@@ -24,6 +24,7 @@ import {
   SEPARATORS,
 } from "./import-records";
 import type {
+  EditTarget,
   ImportColumn,
   ImportMapping,
   ImportRecord,
@@ -80,6 +81,10 @@ export type DecidedResult =
 
 export type JobResult =
   | (Saved & { readonly job: Parameters<typeof sendJob>[0] | undefined })
+  | Refused;
+
+export type ConfirmResult =
+  | (Exclude<JobResult, Refused> & { readonly started: boolean })
   | Refused;
 
 const edit = {
@@ -139,8 +144,7 @@ const reasonDecisionSchema = z.strictObject({
 });
 
 const confirmSchema = z.strictObject({
-  operationId: z.guid(),
-  importId: z.guid(),
+  ...edit,
   planRevision: z.int().positive(),
 });
 
@@ -229,6 +233,13 @@ type Requested = Exclude<
   Awaited<ReturnType<ImportRecords["requestPlan"]>>,
   Refused
 >;
+
+const checkOf = ({ check }: ImportRecord) =>
+  check && {
+    type: "import_plan" as const,
+    planRevision: check.revision,
+    personId: check.personId,
+  };
 
 function withJob(
   { import: record, outcome, request_id: requestId }: Requested,
@@ -372,6 +383,29 @@ export function createImportCommands({
     });
 
     return ok ? undefined : "check_out_of_date";
+  };
+
+  const requestCheck = async (
+    { subject }: ImportCaller,
+    { records, request }: Opened<EditTarget>,
+    code: "changed_elsewhere" | "check_out_of_date",
+  ): Promise<ConfirmResult> => {
+    const decision = await dataTools.use(subject, { key: "imports.prepare" });
+
+    if (!decision.allowed) {
+      return refuse(
+        decision.reason === "not_held" ? code : "temporarily_unavailable",
+      );
+    }
+
+    const requested = await records.requestPlan(request);
+
+    return requested.outcome === "refused"
+      ? requested
+      : {
+          ...withJob(requested, checkOf(requested.import)),
+          started: false,
+        };
   };
 
   return {
@@ -577,14 +611,7 @@ export function createImportCommands({
 
       return requested.outcome === "refused"
         ? requested
-        : withJob(
-            requested,
-            requested.import.check && {
-              type: "import_plan",
-              planRevision: requested.import.check.revision,
-              personId: requested.import.check.personId,
-            },
-          );
+        : withJob(requested, checkOf(requested.import));
     },
 
     async decideRow(caller: ReviewCaller, given: Json): Promise<DecidedResult> {
@@ -768,7 +795,7 @@ export function createImportCommands({
       };
     },
 
-    async confirm(caller: ImportCaller, given: Json): Promise<JobResult> {
+    async confirm(caller: ImportCaller, given: Json): Promise<ConfirmResult> {
       const opened = await openImport(
         caller,
         "imports.run",
@@ -781,34 +808,43 @@ export function createImportCommands({
       }
 
       const { request, records, found } = opened;
-      const { operationId, importId, planRevision } = request;
+      const { planRevision } = request;
 
       if (!found.import.confirmed) {
+        if (found.import.revision !== request.expectedRevision) {
+          return await requestCheck(caller, opened, "changed_elsewhere");
+        }
+
         const code = await isCurrent(caller, opened, found, planRevision);
+
+        if (code === "check_out_of_date") {
+          return await requestCheck(caller, opened, code);
+        }
 
         if (code !== undefined) {
           return refuse(code);
         }
       }
 
-      const confirmed = await records.confirm(
-        operationId,
-        importId,
-        planRevision,
-      );
+      const confirmed = await records.confirm(request, planRevision);
 
       if (confirmed.outcome === "refused") {
-        return confirmed;
+        return confirmed.code === "check_out_of_date"
+          ? await requestCheck(caller, opened, confirmed.code)
+          : confirmed;
       }
 
       const { actingPersonId: personId } = confirmed.import;
 
-      return withJob(
-        confirmed,
-        personId === undefined
-          ? undefined
-          : { type: "import", planRevision, personId },
-      );
+      return {
+        ...withJob(
+          confirmed,
+          personId === undefined
+            ? undefined
+            : { type: "import", planRevision, personId },
+        ),
+        started: true,
+      };
     },
   };
 }

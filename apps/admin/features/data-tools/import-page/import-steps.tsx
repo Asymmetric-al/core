@@ -1,6 +1,9 @@
 "use client";
 
-import type { ImportAnswer } from "@asym/api/admin/imports-migration/import-answers";
+import type {
+  ConfirmedAnswer,
+  ImportAnswer,
+} from "@asym/api/admin/imports-migration/import-answers";
 import {
   COLUMN_WORDS,
   FILE_WORDS,
@@ -29,6 +32,7 @@ import { Results } from "./results";
 import { useReviewAddress } from "./review-address";
 import { ReviewStep } from "./review-step";
 import { StatusBadge } from "./status-badge";
+import type { StepAnswer } from "./step-props";
 import { useDecisions } from "./use-decisions";
 import { changeProblem, useImportChange } from "./use-import-change";
 
@@ -224,6 +228,11 @@ function Section({
   );
 }
 
+const startedCheck = (
+  answer: StepAnswer | undefined,
+): answer is ConfirmedAnswer =>
+  answer !== undefined && "started" in answer && !answer.started;
+
 function builtFrom(view: ImportAnswer, place: Place): string {
   if (view.confirmed) {
     return place;
@@ -294,8 +303,16 @@ function OpenImport({
     readonly revision: number;
   }>();
 
-  const change = useImportChange({
-    onSaved: refresh,
+  const announce = useStatusAnnouncer();
+
+  const change = useImportChange<StepAnswer>({
+    onSaved: async (answer) => {
+      if (startedCheck(answer)) {
+        announce(REVIEW_WORDS.newCheck);
+      }
+
+      await refresh();
+    },
     onOutOfDate: refresh,
   });
 
@@ -347,6 +364,10 @@ function OpenImport({
 
   const check = checkOf(view);
 
+  const needsNewCheck =
+    startedCheck(change.data) &&
+    (plan === null || view.revision < change.data.revision);
+
   return (
     <>
       <Stepper
@@ -376,6 +397,9 @@ function OpenImport({
             prepared={prepared}
             mapping={prepared.mapping}
           />
+        ) : null}
+        {place === "review" && needsNewCheck ? (
+          <p className="text-sm font-medium">{REVIEW_WORDS.newCheck}</p>
         ) : null}
         {place === "review" && check !== null ? (
           <CheckStatus

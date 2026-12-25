@@ -3,6 +3,7 @@ import { importFileTooLargeText } from "@asym/lib/import/profiles";
 import { DATA_TOOLS_LEVELS } from "../../../../packages/api/src/admin/imports-migration/data-tools-levels";
 import { DATA_TOOLS_WORDS } from "../../../../packages/api/src/admin/imports-migration/data-tools-words";
 import {
+  accessEnds,
   addPeople,
   allValues,
   askForRows,
@@ -18,6 +19,7 @@ import {
   fieldUse,
   FILE_WORDS,
   GROUP_WORDS,
+  groupChanged,
   IMPORT_WORDS,
   KEPT_WORDS,
   KIND_WORDS,
@@ -124,6 +126,10 @@ export const DATA_TOOLS_STRINGS: readonly DataToolsString[] = [
     reasonDecided({ decided: 1, others: 1, notPossible: 1 }),
     reasonDecided({ decided: 1200, others: 3, notPossible: 2 }),
   ].map((text) => ({ text })),
+  { text: groupChanged("New", 1980, 1975) },
+  ...["America/New_York", "Asia/Bangkok", "UTC"].map((zone) => ({
+    text: accessEnds(new Date("2026-12-03T22:00:00.000Z"), zone),
+  })),
   { text: addPeople(1) },
   { text: addPeople(1200) },
   ...[

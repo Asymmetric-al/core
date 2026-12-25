@@ -12,6 +12,7 @@ import {
   separatorSchema,
 } from "./import-answers";
 import type {
+  ConfirmedAnswer,
   DecidedAnswer,
   FileStartAnswer,
   ImportAnswer,
@@ -24,6 +25,7 @@ import type {
 import { createImportCommands } from "./import-commands";
 import type {
   CommandResult,
+  ConfirmResult,
   DecidedResult,
   ImportCaller,
   ImportCommandPorts,
@@ -38,6 +40,7 @@ import type {
   RowsView,
 } from "./import-queries";
 import type { FileStart } from "./import-files";
+import type { Saved } from "./import-records";
 import { refusal } from "./outcome-codes";
 import type { Refused } from "./source-binding-ports";
 import { sendJob } from "./telemetry";
@@ -85,6 +88,7 @@ type Refusable =
   | CommandResult
   | DecidedResult
   | JobResult
+  | ConfirmResult
   | ImportView
   | FileStart
   | ProblemView
@@ -146,12 +150,15 @@ const answerWith = (body: Json, status = 200) =>
     headers: { "cache-control": "no-store" },
   });
 
+const savedImport = ({ import: { id, revision } }: Saved): SavedAnswer => ({
+  importId: id,
+  revision,
+});
+
 function savedAs(result: CommandResult): NextResponse {
   requireAccepted(result);
 
-  const { id, revision } = result.import;
-
-  return answerWith({ importId: id, revision } satisfies SavedAnswer);
+  return answerWith(savedImport(result));
 }
 
 const shownMapping = (
@@ -170,7 +177,16 @@ const shownMapping = (
       };
 
 function shownImport(
-  { outcome: _, prepared, kind, plan, groups, check, ...view }: ImportView,
+  {
+    outcome: _,
+    prepared,
+    kind,
+    plan,
+    groups,
+    check,
+    whatChanged,
+    ...view
+  }: ImportView,
   hidden: boolean,
 ): ImportAnswer {
   const shown = (text: string | null) => (hidden ? null : text);
@@ -191,7 +207,12 @@ function shownImport(
             new: plan.new,
             needsFixing: plan.needsFixing,
           },
+    whatChanged:
+      whatChanged === undefined
+        ? null
+        : whatChanged.map((changed) => ({ ...changed })),
     confirm: view.confirm ?? null,
+    accessEnds: view.accessEnds ?? null,
     notice: view.notice ?? null,
     prepared:
       prepared === undefined
@@ -260,27 +281,24 @@ export function createImportHandlers({
       return savedAs(await commands[command](asked, { ...given, importId }));
     };
 
-  const startJob =
-    (command: "buildPlan" | "confirm") =>
-    async (asked: ImportRequest): Promise<NextResponse> => {
-      const importId = foundImport(asked.request);
-      const given = await givenIn(asked.request);
+  const startJob = async <Result extends JobResult>(
+    { request }: ImportRequest,
+    command: (given: JsonObject) => Promise<Result>,
+  ): Promise<Exclude<Result, Refused>> => {
+    const importId = foundImport(request);
+    const given = await givenIn(request);
+    const started = await command({ ...given, importId });
 
-      const started = await commands[command](asked, {
-        ...given,
-        importId,
-      });
+    requireAccepted(started);
 
-      requireAccepted(started);
+    const { job } = started;
 
-      const { job } = started;
+    if (job !== undefined) {
+      later(async () => await sendJob(job, dispatch));
+    }
 
-      if (job !== undefined) {
-        later(async () => await sendJob(job, dispatch));
-      }
-
-      return savedAs(started);
-    };
+    return started;
+  };
 
   return {
     async kinds(asked: ImportRequest): Promise<NextResponse> {
@@ -456,8 +474,28 @@ export function createImportHandlers({
       } satisfies DecidedAnswer);
     },
 
-    plan: startJob("buildPlan"),
-    confirm: startJob("confirm"),
+    async plan(asked: ImportRequest): Promise<NextResponse> {
+      return answerWith(
+        savedImport(
+          await startJob(
+            asked,
+            async (given) => await commands.buildPlan(asked, given),
+          ),
+        ),
+      );
+    },
+
+    async confirm(asked: ImportRequest): Promise<NextResponse> {
+      const confirmed = await startJob(
+        asked,
+        async (given) => await commands.confirm(asked, given),
+      );
+
+      return answerWith({
+        ...savedImport(confirmed),
+        started: confirmed.started,
+      } satisfies ConfirmedAnswer);
+    },
 
     async outcomes(asked: ReviewRequest): Promise<NextResponse> {
       const page = await queries.readOutcomes(asked, {

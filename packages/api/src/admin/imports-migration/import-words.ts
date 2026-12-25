@@ -258,6 +258,8 @@ export const REVIEW_WORDS = {
   askToCheck: "Ask a person who prepares imports to check the rows again.",
   fewerValues: "Show fewer values",
   back: "Go back",
+  whatChanged: "What changed since the last check",
+  newCheck: "This import hasn't started. Your rows need a new check first.",
   changeLater: "You can change each decision until you start the import.",
 } as const;
 
@@ -379,3 +381,51 @@ export const choiceNotPossible = (fields: readonly string[]): string => {
 
 export const addPeople = (count: number): string =>
   count === 1 ? "Add 1 person" : `Add ${count.toLocaleString("en-US")} people`;
+
+export const groupChanged = (
+  label: string,
+  before: number,
+  now: number,
+): string => `${label}: ${whole(before)} before, ${whole(now)} now`;
+
+function zoneNamed(timeZone: string): string {
+  try {
+    return new Intl.DateTimeFormat("en-US", { timeZone }).resolvedOptions()
+      .timeZone;
+  } catch {
+    return "UTC";
+  }
+}
+
+function zoneName(moment: Date, timeZone: string): string {
+  const named = (timeZoneName: "long" | "longGeneric") =>
+    new Intl.DateTimeFormat("en-US", { timeZone, timeZoneName })
+      .formatToParts(moment)
+      .find(({ type }) => type === "timeZoneName")?.value ?? timeZone;
+
+  const generic = named("longGeneric");
+
+  return generic.startsWith("GMT") ? named("long") : generic;
+}
+
+function momentIn(moment: Date, timeZone: string): string {
+  const date = moment.toLocaleDateString("en-GB", {
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+    timeZone,
+  });
+
+  const time = moment
+    .toLocaleTimeString("en-US", {
+      hour: "numeric",
+      minute: "2-digit",
+      timeZone,
+    })
+    .replaceAll(/\s/gu, " ");
+
+  return `${date}, ${time} ${zoneName(moment, timeZone)}`;
+}
+
+export const accessEnds = (moment: Date, timeZone: string): string =>
+  `Your access to start imports ends on ${momentIn(moment, zoneNamed(timeZone))}.`;

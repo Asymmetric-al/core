@@ -16,7 +16,9 @@ import {
   isChecked,
   NO_CHECK,
   NO_PLAN,
+  NOT_PLANNED,
   planChunk,
+  planGone,
   recordsOf,
   rowsOf,
 } from "./memory-plan";
@@ -39,6 +41,8 @@ const heldSchema = z.object({
     )
     .default([]),
 });
+
+const HOUR_MS = 3_600_000;
 
 const JOB_COMMANDS = new Set([
   "read_import_job",
@@ -209,7 +213,7 @@ export function memoryWorld(
 
     stored.row = {
       ...row,
-      ...NO_PLAN,
+      ...planGone(row),
       last_plan_revision: revision,
       checking_revision: revision,
       checking_operation_id: operation,
@@ -316,6 +320,14 @@ export function memoryWorld(
         import: { ...row },
         request_id: await waitingRequest(firstKey),
       };
+    }
+
+    if (row.revision !== args.p_expected_revision) {
+      return { outcome: "changed_elsewhere" };
+    }
+
+    if (Date.parse(row.plan_started_at ?? "") < Date.now() - 24 * HOUR_MS) {
+      return { outcome: "check_out_of_date" };
     }
 
     if (row.needs_fixing_count !== 0) {
@@ -482,6 +494,7 @@ export function memoryWorld(
       status: "ready_to_review",
       plan_revision: revision,
       reviewed_plan_revision: revision,
+      plan_started_at: row.checking_started_at,
     });
 
     return {
@@ -658,7 +671,7 @@ export function memoryWorld(
 
     if (name === "record_data_import_file") {
       return change(stored, operation, {
-        ...NO_PLAN,
+        ...planGone(row),
         ...NO_CHECK,
         status: row.status === "draft" ? "checking_file" : row.status,
         file_id: text.parse(args.p_file_id),
@@ -679,7 +692,7 @@ export function memoryWorld(
     });
 
     return change(stored, operation, {
-      ...NO_PLAN,
+      ...planGone(row),
       ...NO_CHECK,
       mapping_version: mappings.length,
     });
@@ -692,6 +705,7 @@ export function memoryWorld(
       return {
         outcome: "found",
         import: { ...row },
+        time_zone: "Asia/Bangkok",
         check_opened: plans.has(row.checking_revision ?? 0),
         mapping: mappings[(row.mapping_version ?? 0) - 1] ?? null,
       };
@@ -758,6 +772,7 @@ export function memoryWorld(
           file_bytes: null,
           mapping_version: null,
           ...NO_PLAN,
+          ...NOT_PLANNED,
           ...NO_CHECK,
           last_plan_revision: 0,
           reviewed_plan_revision: null,
@@ -867,6 +882,21 @@ export function memoryWorld(
             [...plans.values()].flatMap(({ held }) => held),
           ),
       ),
+    agePlan: async (importId, hours) => {
+      for (const stored of imports.values()) {
+        const { row } = stored;
+
+        if (row.id === importId && row.plan_started_at !== null) {
+          const aged = Date.parse(row.plan_started_at) - hours * HOUR_MS;
+          stored.row = {
+            ...row,
+            plan_started_at: new Date(aged).toISOString(),
+          };
+        }
+      }
+
+      await Promise.resolve();
+    },
     recorded: async () =>
       await Promise.resolve(
         z

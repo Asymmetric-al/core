@@ -8375,8 +8375,10 @@ export type Database = {
           not_written_count: number;
           plan_revision: number | null;
           plan_sha256: string | null;
+          plan_started_at: string | null;
           profile_id: string | null;
           profile_version: string | null;
+          replaced_counts: Json | null;
           retention_class: Database["public"]["Enums"]["imports_migration_retention_class"];
           reviewed_plan_revision: number | null;
           revision: number;
@@ -8428,8 +8430,10 @@ export type Database = {
           not_written_count?: number;
           plan_revision?: number | null;
           plan_sha256?: string | null;
+          plan_started_at?: string | null;
           profile_id?: string | null;
           profile_version?: string | null;
+          replaced_counts?: Json | null;
           retention_class: Database["public"]["Enums"]["imports_migration_retention_class"];
           reviewed_plan_revision?: number | null;
           revision?: number;
@@ -8480,8 +8484,10 @@ export type Database = {
           not_written_count?: number;
           plan_revision?: number | null;
           plan_sha256?: string | null;
+          plan_started_at?: string | null;
           profile_id?: string | null;
           profile_version?: string | null;
+          replaced_counts?: Json | null;
           retention_class?: Database["public"]["Enums"]["imports_migration_retention_class"];
           reviewed_plan_revision?: number | null;
           revision?: number;
@@ -19493,6 +19499,7 @@ export type Database = {
       };
       confirm_data_import: {
         Args: {
+          p_expected_revision: number | null;
           p_import_id: string | null;
           p_operation_id: string | null;
           p_plan_revision: number | null;

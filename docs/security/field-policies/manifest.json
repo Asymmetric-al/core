@@ -13171,6 +13171,26 @@
         "missionary": "---",
         "public": "---",
         "export": "---"
+      },
+      "plan_started_at": {
+        "type": "timestamp with time zone",
+        "nullable": true,
+        "category": "internal",
+        "mission_control": "---",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
+      "replaced_counts": {
+        "type": "jsonb",
+        "nullable": true,
+        "category": "internal",
+        "mission_control": "---",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
       }
     },
     "imports_migration_mapping_versions": {

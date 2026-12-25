@@ -22,7 +22,6 @@ import {
   LEDGER,
 } from "../issue-2547/database-world";
 import { claimArgs, dataOf, deliver, drain } from "../issue-2547/harness";
-import type { Answer } from "../issue-2547/harness";
 import { change } from "../issue-2552/harness";
 import type { Arguments } from "../issue-2552/harness";
 import {
@@ -44,10 +43,11 @@ import {
   callAs,
   codeOf,
   committedRows,
+  inOrder,
   realWorld,
   removeWorld,
 } from "../issue-2557/real-world";
-import type { Member, RealWorld } from "../issue-2557/real-world";
+import type { Member, RealWorld, Step } from "../issue-2557/real-world";
 import {
   fileOf,
   KIND_NAMES,
@@ -84,8 +84,6 @@ const REVIEW_FUNCTIONS = [
 const CHANGED = { data: { outcome: "changed_elsewhere" } };
 const REPLACED = { data: { outcome: "replaced" } };
 const RECORDED = { data: { outcome: "recorded" } };
-
-type Step = (client: pg.Client) => Promise<Answer>;
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "#2561: the migrate job supplies the admin database URL",
@@ -225,33 +223,8 @@ describe.skipIf(!ADMIN_URL)("#2561 the review plan on a real database", () => {
     };
   };
 
-  const race = async (one: Step, other: Step) => {
-    const { rows } = await second.query("select pg_backend_pid() as pid");
-    const { pid } = z.object({ pid: z.number() }).parse(rows[0]);
-
-    await first.query("begin");
-    const answer = await one(first);
-    await second.query("begin");
-    const waiting = other(second);
-
-    await expect
-      .poll(async () => {
-        const blocked = await db.query(
-          "select cardinality(pg_blocking_pids($1)) as blockers",
-          [pid],
-        );
-
-        return z.object({ blockers: z.number() }).parse(blocked.rows[0])
-          .blockers;
-      })
-      .toBeGreaterThan(0);
-
-    await first.query("commit");
-    const late = await waiting;
-    await second.query("commit");
-
-    return [answer, late];
-  };
+  const race = async (one: Step, other: Step) =>
+    await inOrder({ first, second, watcher: db }, one, other);
 
   const human =
     (member: Member, name: string, args: Arguments): Step =>
@@ -273,10 +246,11 @@ describe.skipIf(!ADMIN_URL)("#2561 the review plan on a real database", () => {
       p_expected_revision: revision,
     });
 
-  const confirm = (member: Member, id: string) =>
+  const confirm = (member: Member, id: string, revision: number) =>
     human(member, "confirm_data_import", {
       p_import_id: id,
       p_plan_revision: 1,
+      p_expected_revision: revision,
     });
 
   const actingAs = (member: Member) => {
@@ -372,7 +346,7 @@ describe.skipIf(!ADMIN_URL)("#2561 the review plan on a real database", () => {
         const { s, id, member } = await reviewed(["Fresh"]);
         const { revision } = await readImport(s, id);
         const check = request(member, id, revision);
-        const press = confirm(member, id);
+        const press = confirm(member, id, revision);
 
         await expect(
           confirmFirst ? race(press, check) : race(check, press),
@@ -385,21 +359,26 @@ describe.skipIf(!ADMIN_URL)("#2561 the review plan on a real database", () => {
       }
     });
 
-    it("Confirm and a decision: Confirm takes only what was decided before it", async () => {
+    it("Confirm and a decision: Confirm starts nothing that its page didn't show", async () => {
       const { s, id, member } = await reviewed(["Mailbox", "Fresh"]);
+      const { revision } = await readImport(s, id);
 
       await expect(
-        race(decide(member, id), confirm(member, id)),
-      ).resolves.toMatchObject([RECORDED, RECORDED]);
+        race(decide(member, id), confirm(member, id, revision)),
+      ).resolves.toMatchObject([RECORDED, CHANGED]);
       await expect(readImport(s, id)).resolves.toMatchObject({
-        status: "importing",
+        status: "ready_to_review",
         plan: { new: 1, groups: { left_out: 1 } },
       });
 
       const other = await reviewed(["Mailbox", "Fresh"]);
+      const seen = await readImport(other.s, other.id);
 
       await expect(
-        race(confirm(other.member, other.id), decide(other.member, other.id)),
+        race(
+          confirm(other.member, other.id, seen.revision),
+          decide(other.member, other.id),
+        ),
       ).resolves.toMatchObject([
         { data: { outcome: "needs_decision" } },
         RECORDED,
@@ -1105,7 +1084,7 @@ describe.skipIf(!ADMIN_URL)("#2561 the review plan on a real database", () => {
   });
 
   it("changes no row of the plan after Confirm", async () => {
-    const { id, member } = await reviewed(["Mailbox", "Fresh"]);
+    const { s, id, member } = await reviewed(["Mailbox", "Fresh"]);
     const rewrite = `update ${ROWS} set planned = 'new', decision = 'add_as_new' where import_id = $1 and row_number = 2`;
 
     await expect(committed(decide(member, id))).resolves.toMatchObject(
@@ -1113,9 +1092,11 @@ describe.skipIf(!ADMIN_URL)("#2561 the review plan on a real database", () => {
     );
     await expect(attempt(rewrite, [id])).resolves.toBe("");
 
-    await expect(committed(confirm(member, id))).resolves.toMatchObject(
-      RECORDED,
-    );
+    const { revision } = await readImport(s, id);
+
+    await expect(
+      committed(confirm(member, id, revision)),
+    ).resolves.toMatchObject(RECORDED);
     await expect(attempt(rewrite, [id])).resolves.toBe("23514");
   });
 

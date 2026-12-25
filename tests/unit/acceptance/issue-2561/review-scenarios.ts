@@ -27,6 +27,7 @@ import {
   checkRows,
   confirmHeader,
   MATCHES,
+  pressConfirm,
   readImport,
   saved,
   stage,
@@ -225,8 +226,7 @@ export function describeReview(
       assignment: await world.addColleague(world.A),
     });
 
-    const confirm = async (s: Stage, importId: string, planRevision = 1) =>
-      await s.commands.confirm(s.caller(), decision(importId, planRevision));
+    const confirm = pressConfirm;
 
     const runImport = async (
       s: Stage,

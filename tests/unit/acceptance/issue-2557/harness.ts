@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 
-import type { Json } from "@asym/database/types";
+import type { Json, JsonObject } from "@asym/database/types";
 
 import { createImportCommands } from "../../../../packages/api/src/admin/imports-migration/import-commands";
 import type {
@@ -104,6 +104,7 @@ export interface World extends SwitchWorld {
   readonly replaceStaff: (tenantId: string) => Promise<void>;
   readonly endAssignment: (tenantId: string) => Promise<void>;
   readonly heldRows: (importId: string) => Promise<readonly StoredHold[]>;
+  readonly agePlan: (importId: string, hours: number) => Promise<void>;
   readonly recorded: () => Promise<Json>;
   readonly startFirstImporter: (tenantId: string) => Promise<void>;
 }
@@ -343,6 +344,18 @@ export function stage(world: World, held: readonly DataToolsKey[] = EVERY_KEY) {
     }
   };
 
+  const limit = (key: DataToolsKey, endsAt: Date) => {
+    const tenantId = A;
+    take(key);
+    grants.push({
+      key,
+      grant: module12.grant(world.personOf(tenantId), key, {
+        tenantId,
+        endsAt,
+      }),
+    });
+  };
+
   const commands = createImportCommands(ports);
   const box = outbox();
 
@@ -362,6 +375,7 @@ export function stage(world: World, held: readonly DataToolsKey[] = EVERY_KEY) {
     queries: createImportQueries(ports),
     caller,
     take,
+    limit,
     handToColleague,
   };
 }
@@ -496,3 +510,19 @@ export async function toReview(
 export const turnOn = async (world: World, tenantId = world.A) => {
   await switchOn(world, tenantId, "people_import");
 };
+
+export async function pressConfirm(
+  world: Stage,
+  importId: string,
+  changes: JsonObject = {},
+) {
+  const { plan, revision } = await readImport(world, importId);
+
+  return await world.commands.confirm(world.caller(), {
+    operationId: randomUUID(),
+    importId,
+    planRevision: plan?.revision ?? 1,
+    expectedRevision: revision,
+    ...changes,
+  });
+}

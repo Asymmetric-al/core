@@ -48,7 +48,9 @@ const DRAFT: ImportAnswer = {
   groups: [],
   plan: null,
   outcomes: { written: 0, notWritten: 0 },
+  whatChanged: null,
   confirm: null,
+  accessEnds: null,
   notice: null,
   prepared: { file: null, mapping: null, fields: FIELDS },
 };

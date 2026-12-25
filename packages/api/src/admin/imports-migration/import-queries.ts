@@ -23,6 +23,7 @@ import {
 } from "./import-records";
 import type { ImportKind, ImportMapping, ImportRecord } from "./import-records";
 import {
+  accessEnds,
   addPeople,
   CHECK_STOPPED_WORDS,
   CHOICE_WORDS,
@@ -135,7 +136,16 @@ export interface ImportView {
     readonly rows: number;
   }[];
   readonly outcomes: { readonly written: number; readonly notWritten: number };
+  readonly whatChanged:
+    | readonly {
+        readonly group: ReviewGroup;
+        readonly label: string;
+        readonly before: number;
+        readonly now: number;
+      }[]
+    | undefined;
   readonly confirm: string | undefined;
+  readonly accessEnds: string | undefined;
   readonly notice: string | undefined;
   readonly prepared:
     | {
@@ -276,6 +286,27 @@ function checkOf(
     state: "stopped",
     ...(own[stopped] ?? { happened: reason, nextStep }),
   };
+}
+
+function changedIn({
+  plan,
+  replaced,
+  confirmed,
+}: ImportRecord): ImportView["whatChanged"] {
+  if (plan === undefined || replaced === undefined || confirmed) {
+    return undefined;
+  }
+
+  const changed = REVIEW_GROUPS.flatMap((group) => {
+    const before = replaced[group];
+    const now = plan.groups[group];
+
+    return before === now
+      ? []
+      : [{ group, label: GROUP_WORDS[group], before, now }];
+  });
+
+  return changed.length === 0 ? undefined : changed;
 }
 
 const shownStatus = ({ status, plan }: ImportRecord): ImportRecord["status"] =>
@@ -608,8 +639,13 @@ export function createImportQueries({
         plan !== undefined &&
         plan.new > 0 &&
         plan.needsFixing === 0 &&
-        plan.groups.needs_decision === 0 &&
-        (await holds(subject, "imports.run"));
+        plan.groups.needs_decision === 0;
+
+      const mayRun = ready
+        ? await decide(subject, { key: "imports.run" })
+        : undefined;
+
+      const mayStart = mayRun?.allowed === true;
 
       return {
         outcome: "found",
@@ -630,7 +666,12 @@ export function createImportQueries({
                 rows: plan.groups[group],
               })),
         outcomes: { written: record.written, notWritten: record.notWritten },
-        confirm: ready ? addPeople(plan.new) : undefined,
+        whatChanged: changedIn(record),
+        confirm: ready && mayStart ? addPeople(plan.new) : undefined,
+        accessEnds:
+          mayStart && mayRun.endsAt !== null
+            ? accessEnds(mayRun.endsAt, found.time_zone)
+            : undefined,
         notice: noticeOf(record),
         prepared: (await holds(subject, "imports.prepare"))
           ? {

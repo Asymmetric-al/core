@@ -1,12 +1,13 @@
 import type { ImportAnswer } from "@asym/api/admin/imports-migration/import-answers";
 import {
   FILE_WORDS,
+  groupChanged,
   REVIEW_WORDS,
   rowsToDecide,
   rowsToFix,
 } from "@asym/api/admin/imports-migration/import-words";
 import { Button } from "@asym/ui/components/shadcn/button";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 
 import { GroupCounts } from "./group-counts";
 import { GroupLink } from "./group-link";
@@ -82,6 +83,27 @@ function NoConfirm({
   );
 }
 
+function WhatChanged({
+  groups,
+}: {
+  groups: NonNullable<ImportAnswer["whatChanged"]>;
+}) {
+  const heading = useId();
+
+  return (
+    <div className="text-sm">
+      <p id={heading} className="font-medium">
+        {REVIEW_WORDS.whatChanged}
+      </p>
+      <ul aria-labelledby={heading} className="text-muted-foreground">
+        {groups.map(({ group, label, before, now }) => (
+          <li key={group}>{groupChanged(label, before, now)}</li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 export function ReviewStep({
   view,
   plan,
@@ -150,6 +172,9 @@ export function ReviewStep({
       {checkedAgain && group === null ? (
         <p className="text-sm font-medium">{REVIEW_WORDS.checkedAgain}</p>
       ) : null}
+      {view.whatChanged === null ? null : (
+        <WhatChanged groups={view.whatChanged} />
+      )}
       <GroupCounts
         groups={view.groups}
         rows={plan.rows}
@@ -159,6 +184,9 @@ export function ReviewStep({
       {view.confirm === null ? (
         <NoConfirm view={view} plan={plan} onOpen={open} />
       ) : null}
+      {view.accessEnds === null ? null : (
+        <p className="text-sm">{view.accessEnds}</p>
+      )}
       <div className="flex flex-wrap gap-3">
         {view.confirm === null ? null : (
           <form
@@ -167,9 +195,16 @@ export function ReviewStep({
 
               if (!waits) {
                 change({
-                  same: `confirm/${plan.revision}`,
+                  same: `confirm/${plan.revision}/${view.revision}`,
                   carryOut: async (operationId) =>
-                    await confirmImport(view.id, operationId(0), plan.revision),
+                    await confirmImport(
+                      {
+                        importId: view.id,
+                        operationId: operationId(0),
+                        expectedRevision: view.revision,
+                      },
+                      plan.revision,
+                    ),
                 });
               }
             }}

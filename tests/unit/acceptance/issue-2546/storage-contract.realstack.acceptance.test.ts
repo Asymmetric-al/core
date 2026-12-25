@@ -42,6 +42,23 @@ const IMPORT_JOB = "20270357352550_al2557_import_job.sql";
 const REVIEW_PLAN = "20270357360500_al2561_review_plan.sql";
 const HELD_ROWS = "20270357363180_al2570_held_rows.sql";
 const FIRE_TIME = "20270357377000_al2259_fire_time_assignment.sql";
+const CONFIRM = "20270357386000_al2571_confirm_what_was_seen.sql";
+
+const CHECK_OF_NOW = {
+  checking_revision: "1",
+  checking_operation_id: "gen_random_uuid()",
+  checking_profile_id: "gen_random_uuid()",
+  checking_actor_id: "gen_random_uuid()",
+  checking_started_at: "now()",
+} as const;
+
+const PLAN_OF_ONE = {
+  plan_revision: "1",
+  row_count: "1",
+  new_count: "1",
+  needs_fixing_count: "0",
+} as const;
+
 const LOG = `public.${PHASE_30_TABLE_PREFIX}deletion_log`;
 
 const A = randomUUID();
@@ -1386,6 +1403,7 @@ describe.skipIf(!ADMIN_URL)("#2546 Phase 30 storage contract", () => {
 
     it("the rollback removes the contract, and the migration restores it", async () => {
       const before = await definition();
+      await db.query(batch(`rollback_${CONFIRM}`));
       await db.query(batch(`rollback_${FIRE_TIME}`));
       await db.query(batch(`rollback_${HELD_ROWS}`));
       await db.query(batch(`rollback_${REVIEW_PLAN}`));
@@ -1425,6 +1443,7 @@ describe.skipIf(!ADMIN_URL)("#2546 Phase 30 storage contract", () => {
       await db.query(batch(REVIEW_PLAN));
       await db.query(batch(HELD_ROWS));
       await db.query(batch(FIRE_TIME));
+      await db.query(batch(CONFIRM));
       await db.query("reset search_path");
       await expect(definition()).resolves.toEqual(before);
     }, 120_000);
@@ -1496,6 +1515,31 @@ describe.skipIf(!ADMIN_URL)("#2546 Phase 30 storage contract", () => {
         attempt("postgres", batch(`rollback_${FIRE_TIME}`)),
       ).resolves.toMatchObject({ code });
     });
+
+    it.each([
+      ["a check runs", "checking_file", CHECK_OF_NOW, "P0001"],
+      ["a plan waits for Confirm", "ready_to_review", PLAN_OF_ONE, "P0001"],
+      ["neither is there", "checking_file", {}, ""],
+    ] as const)(
+      "the rollback of Confirm's comparison while %s",
+      async (_, status, columns, code) => {
+        const names = Object.keys(columns);
+        const values = Object.values(columns);
+
+        await db.query(
+          `alter table public.${PHASE_30_TABLE_PREFIX}imports disable trigger user`,
+        );
+        await db.query(
+          `insert into public.${PHASE_30_TABLE_PREFIX}imports
+             (${["tenant_id, environment, id, kind, name, created_by, retention_class, status, file_name, file_id, file_type, file_bytes, mapping_version, last_plan_revision", ...names].join(", ")})
+           values (${["$1, 'preview', gen_random_uuid(), 'people_import', 'People import', gen_random_uuid(), 'import_draft', $2, 'people.csv', gen_random_uuid(), 'csv', 1, 1, 1", ...values].join(", ")})`,
+          [A, status],
+        );
+        await expect(
+          attempt("postgres", batch(`rollback_${CONFIRM}`)),
+        ).resolves.toMatchObject({ code });
+      },
+    );
 
     it.each([null, "authority_lost"])(
       "the fire-time rollback refuses while an import is importing (stopped: %s)",

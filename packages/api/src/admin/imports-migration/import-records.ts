@@ -31,6 +31,17 @@ export const SEPARATORS = [",", ";", "\t"] as const;
 
 const count = z.int().nonnegative();
 
+const replacedSchema = z.object({
+  needs_fixing: count,
+  needs_decision: count,
+  new: count,
+  fill_in: count,
+  no_change: count,
+  kept: count,
+  left_out: count,
+  held: count,
+} satisfies Record<ReviewGroup, typeof count>);
+
 const importSchema = z
   .object({
     tenant_id: z.guid(),
@@ -54,6 +65,7 @@ const importSchema = z
     kept_count: count.nullable(),
     left_out_count: count.nullable(),
     held_count: count.nullable(),
+    replaced_counts: replacedSchema.nullable(),
     checking_started_at: z.string().nullable(),
     checking_stopped: outcomeCode.catch("unexpected_failure").nullable(),
     checking_revision: z.int().positive().nullable(),
@@ -95,6 +107,7 @@ const importSchema = z
               held: row.held_count ?? 0,
             } satisfies Record<ReviewGroup, number>,
           },
+    replaced: row.replaced_counts ?? undefined,
     check:
       row.checking_revision === null ||
       row.checking_started_at === null ||
@@ -176,6 +189,7 @@ const REFUSALS = {
   not_found: "import_not_found",
   not_switched_on: "not_switched_on",
   changed_elsewhere: "changed_elsewhere",
+  check_out_of_date: "check_out_of_date",
   needs_fixing: "rows_need_fixing",
   needs_decision: "rows_need_decision",
   nothing_to_add: "nothing_to_add",
@@ -187,6 +201,7 @@ const refusedSchema = z.object({
     "not_found",
     "not_switched_on",
     "changed_elsewhere",
+    "check_out_of_date",
     "needs_fixing",
     "needs_decision",
     "nothing_to_add",
@@ -206,6 +221,7 @@ const requestedSchema = savedSchema.extend({
 const foundSchema = z.object({
   outcome: z.literal("found"),
   import: importSchema,
+  time_zone: z.string(),
   check_opened: z.boolean(),
   mapping: mappingSchema.nullable(),
 });
@@ -340,20 +356,14 @@ export function createImportRecords(client: RpcClient, tenantId: string) {
         ),
       ),
 
-    confirm: async (
-      operationId: string,
-      importId: string,
-      planRevision: number,
-    ) =>
+    confirm: async (target: EditTarget, planRevision: number) =>
       own(
         answered(
           requestedSchema,
           await client.rpc(
             "confirm_data_import",
             rpcArgs("confirm_data_import", {
-              p_tenant_id: tenantId,
-              p_operation_id: operationId,
-              p_import_id: importId,
+              ...edit(target),
               p_plan_revision: planRevision,
             }),
           ),

@@ -195,7 +195,7 @@ describe("#2561 counts that may be old", () => {
     let rows = [madeRow(5), madeRow(9)];
     server.shows(ready());
     server.on("GET rows", () => answer(pageOf(rows)));
-    server.on("POST confirm", () => answer(saved(9)));
+    server.on("POST confirm", () => answer({ ...saved(9), started: true }));
     await openReview(server, "?group=new");
     loseEveryAnswer();
     await press(choiceIn(5, "Leave out"));

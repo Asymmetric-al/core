@@ -37,6 +37,10 @@ export const savedAnswer = z.object({ importId: z.guid(), revision: row });
 
 export type SavedAnswer = z.output<typeof savedAnswer>;
 
+export const confirmedAnswer = savedAnswer.extend({ started: z.boolean() });
+
+export type ConfirmedAnswer = z.output<typeof confirmedAnswer>;
+
 const mappingSchema = z.object({
   headerRow: row,
   separator: separatorSchema,
@@ -97,7 +101,18 @@ export const importAnswer = z.object({
     .object({ revision: row, rows: count, new: count, needsFixing: count })
     .nullable(),
   outcomes: z.object({ written: count, notWritten: count }),
+  whatChanged: z
+    .array(
+      z.object({
+        group: groupSchema,
+        label: z.string(),
+        before: count,
+        now: count,
+      }),
+    )
+    .nullable(),
   confirm: z.string().nullable(),
+  accessEnds: z.string().nullable(),
   notice: z.string().nullable(),
   prepared: z
     .object({
