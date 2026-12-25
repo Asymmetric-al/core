@@ -316,7 +316,10 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
       scope: "all_legal_entities",
     }),
     "authz.service_account_capability_grants": () => ({
-      capability: "partners.add",
+      capability: "accounting.view",
+    }),
+    "authz.service_accounts": ({ staff: maker }) => ({
+      owner_membership_id: maker.assignment,
     }),
     "private.accounting_account_commands": ({ rows, marker }) => ({
       command_id: rows.get("private.accounting_accounts")?.account_id,

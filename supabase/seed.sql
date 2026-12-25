@@ -15,6 +15,9 @@ SET LOCAL timezone = 'UTC';
 -- ---------------------------------------------------------------------------
 -- 0) Reset public app tables in dependency order.
 -- ---------------------------------------------------------------------------
+-- An agent keeps its owner's membership and its organization (AL-2310); its
+-- grants go with it.
+DELETE FROM authz.service_accounts;
 DELETE FROM authz.memberships;
 DELETE FROM public.contribution_approval_policies;
 DELETE FROM public.notification_queue;
