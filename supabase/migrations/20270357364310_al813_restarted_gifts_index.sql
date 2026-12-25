@@ -6,7 +6,7 @@
 -- interrupted build left, so a fresh dispatch builds it again
 -- (docs/ops/release-job.md, step Migrate). Never mark this version applied
 -- while the index has indisvalid = false.
--- Down: rollback_20270357364210_al813_restarted_gifts_index.sql
+-- Down: rollback_20270357364310_al813_restarted_gifts_index.sql
 
 DROP INDEX CONCURRENTLY IF EXISTS public.recurring_groups_tenant_pred_idx;
 CREATE INDEX CONCURRENTLY recurring_groups_tenant_pred_idx
