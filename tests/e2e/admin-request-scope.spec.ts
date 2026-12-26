@@ -416,13 +416,11 @@ test("care data loaded, a switch to the finance assignment, then a late care res
  * resolved to the second person's only row, in the second organization, so
  * none may leave it (check of the fix lists, JR1).
  *
- * On a production build the session cookie is the page's to read, and the
- * first tab sees the change before it sends anything: no request of the
- * first document leaves the browser after the second sign-in. Under the
- * development sign-in bypass the identity cookie is httpOnly, so the page
- * cannot see the change; there the requests it sends before the first answer
- * still name the first person's assignment, and the server refuses each with
- * the scope-refused mark: none goes out without a scope, and none is answered
+ * With stub sign-in the first tab sees the session signal change before it
+ * sends anything, so no request of the old document leaves the browser.
+ * The development bypass uses an httpOnly identity cookie. Until the first
+ * refusal, requests still name the first person's assignment. Each must
+ * carry that scope and receive the scope-refused mark. None is answered
  * under that assignment. In both, the tab loads a new document, where the
  * proxy refuses the first organization's address to the second person, and
  * shows nothing of the first person's.
