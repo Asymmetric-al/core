@@ -23,7 +23,7 @@ const MIGRATION = "20270357290000_al2671_staff_worker_names.sql";
 const STAFF_SEARCH = "20270357365600_al2671_search_without_accents.sql";
 
 const LATER_PAGES = [
-  "20270357365650_al2671_r36b_task_search_without_accents.sql",
+  "20270357366405_al2671_r36b_task_search_without_accents.sql",
   STAFF_SEARCH,
   "20270357364356_al2671_monthly_commitments.sql",
 ];

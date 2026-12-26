@@ -1,4 +1,4 @@
--- Rollback of 20270357365650_al2671_r36b_task_search_without_accents.sql: puts
+-- Rollback of 20270357366405_al2671_r36b_task_search_without_accents.sql: puts
 -- the comparisons of public.missionary_task_page back as 20270357313000 wrote
 -- them. No stored row changes in either direction.
 --
