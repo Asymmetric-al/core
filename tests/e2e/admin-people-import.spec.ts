@@ -178,6 +178,8 @@ async function checkEachWidth(page: Page, given: number) {
     html.style.fontSize = "200%";
   });
   await check(page);
+  await page.setViewportSize({ width: 320, height: 800 });
+  await check(page);
   await root.evaluate((html) => {
     html.style.fontSize = "";
   });
@@ -250,9 +252,8 @@ const column = (page: Page, name: string) =>
 const REASON = "No field in Asym fits";
 
 async function pressRadio(page: Page, radio: Locator) {
-  const focused = page
-    .getByRole("radiogroup")
-    .filter({ has: radio })
+  const focused = radio
+    .locator('xpath=ancestor::*[@role="radiogroup"][1]')
     .locator(":focus");
 
   await expect(radio).toBeVisible();
@@ -1173,14 +1174,17 @@ async function checkEachLook(page: Page, name: string) {
       await shot(page, `${name}-${width}-${colorScheme}`);
     }
 
-    await page.setViewportSize({ width: 1280, height: 800 });
-
     const root = page.locator("html");
     await root.evaluate((html) => {
       html.style.fontSize = "200%";
     });
-    await check(page);
-    await shot(page, `${name}-200-${colorScheme}`);
+
+    for (const width of [320, 1280]) {
+      await page.setViewportSize({ width, height: 800 });
+      await check(page);
+      await shot(page, `${name}-${width}-200-${colorScheme}`);
+    }
+
     await root.evaluate((html) => {
       html.style.fontSize = "";
     });
