@@ -153,6 +153,7 @@ export function EveRetentionPanel() {
           }
           write={reread.write}
           readFailed={reread.readFailed}
+          readLabel="Reload retention status"
           onReadAgain={reread.readAgain}
         />
         {settled ? (

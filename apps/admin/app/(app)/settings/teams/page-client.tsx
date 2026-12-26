@@ -505,6 +505,7 @@ function InviteMemberDialog({
   onInvited,
   held,
   readFailed,
+  readLabel,
   onReadAgain,
   onUnknown,
 }: {
@@ -786,6 +787,7 @@ function InviteMemberDialog({
                   {error ? null : (
                     <ReadAfterWriteFailed
                       readFailed={readFailed}
+                      readLabel={readLabel}
                       onReadAgain={onReadAgain}
                     />
                   )}
@@ -930,6 +932,7 @@ function ChangeRoleDialog({
   onChanged,
   held,
   readFailed,
+  readLabel,
   onReadAgain,
   onUnknown,
 }: {
@@ -1078,6 +1081,7 @@ function ChangeRoleDialog({
                 {error ? null : (
                   <ReadAfterWriteFailed
                     readFailed={readFailed}
+                    readLabel={readLabel}
                     onReadAgain={onReadAgain}
                   />
                 )}
@@ -1179,6 +1183,7 @@ function RevokeMembershipDialog({
   onRevoked,
   held,
   readFailed,
+  readLabel,
   onReadAgain,
   onUnknown,
 }: {
@@ -1277,6 +1282,7 @@ function RevokeMembershipDialog({
                 {error ? null : (
                   <ReadAfterWriteFailed
                     readFailed={readFailed}
+                    readLabel={readLabel}
                     onReadAgain={onReadAgain}
                   />
                 )}
@@ -1317,6 +1323,7 @@ function RevokeInvitationDialog({
   onRevoked,
   held,
   readFailed,
+  readLabel,
   onReadAgain,
   onUnknown,
 }: {
@@ -1409,6 +1416,7 @@ function RevokeInvitationDialog({
                 {error ? null : (
                   <ReadAfterWriteFailed
                     readFailed={readFailed}
+                    readLabel={readLabel}
                     onReadAgain={onReadAgain}
                   />
                 )}
@@ -1557,6 +1565,7 @@ function MembersDirectory({
   const afterMembersWrite: AfterUnknownWrite = {
     held: peopleReread.write,
     readFailed: peopleReread.readFailed,
+    readLabel: "Reload members",
     onReadAgain: peopleReread.readAgain,
     onUnknown: peopleReread.afterWriteError,
   };
@@ -1564,6 +1573,7 @@ function MembersDirectory({
   const afterInvitationsWrite: AfterUnknownWrite = {
     held: invitationsReread.write,
     readFailed: invitationsReread.readFailed,
+    readLabel: "Reload invitations",
     onReadAgain: invitationsReread.readAgain,
     onUnknown: invitationsReread.afterWriteError,
   };
@@ -1772,6 +1782,7 @@ function MembersDirectory({
               title="Member change not confirmed"
               write={peopleReread.write}
               readFailed={peopleReread.readFailed}
+              readLabel={afterMembersWrite.readLabel}
               onReadAgain={people.isError ? undefined : peopleReread.readAgain}
             />
           )}
@@ -1988,6 +1999,7 @@ function MembersDirectory({
                 title="Invitation not confirmed"
                 write={invitationsReread.write}
                 readFailed={invitationsReread.readFailed}
+                readLabel={afterInvitationsWrite.readLabel}
                 onReadAgain={
                   invitations.isError ? undefined : invitationsReread.readAgain
                 }

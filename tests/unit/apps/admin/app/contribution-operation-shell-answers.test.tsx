@@ -199,9 +199,10 @@ describe("A refund reads its route's answer (rule A, money)", () => {
     15_000,
   );
 
-  it("keeps saying a refund may have been sent when the dialog is opened again while the read fails, and Read again confirms it", async () => {
+  it("keeps the refund warning on reopen and reloads gift details without sending another refund", async () => {
     let readsFail = true;
     let detailReads = 0;
+    let actions = 0;
     vi.stubGlobal(
       "fetch",
       vi.fn(async (input: RequestInfo | URL) => {
@@ -210,6 +211,8 @@ describe("A refund reads its route's answer (rule A, money)", () => {
             "/actions",
           )
         ) {
+          actions += 1;
+
           return Response.json(
             { error: "Internal error", requestId: "req-5xx" },
             { status: 500 },
@@ -236,12 +239,17 @@ describe("A refund reads its route's answer (rule A, money)", () => {
     expect(view.getByText(READ_FAILED_TOO)).toBeTruthy();
 
     readsFail = false;
-    fireEvent.click(view.getByRole("button", { name: "Read again" }));
+    const reload = view.getByRole("button", { name: "Reload gift details" });
+    expect(reload).toHaveProperty("type", "button");
+    const readsBeforeReload = detailReads;
+    fireEvent.click(reload);
 
     await waitFor(() =>
       expect(view.queryByText("Refund may have been sent")).toBeNull(),
     );
     expect(view.queryByText(READ_FAILED_TOO)).toBeNull();
+    expect(detailReads).toBeGreaterThan(readsBeforeReload);
+    expect(actions).toBe(1);
   }, 15_000);
 
   it("a refund whose answer arrives after the shell moved to another gift stays held for its own gift: a read of the other gift does not release it (note 1)", async () => {
