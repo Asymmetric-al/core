@@ -645,6 +645,28 @@ const finding = (
   ...given,
 });
 
+const slowly = () => {
+  const { promise, resolve } = Promise.withResolvers<undefined>();
+  vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+    const response = await answer(url, init);
+
+    if (init?.method === "POST") {
+      await promise;
+    }
+
+    return response;
+  });
+
+  return async () => {
+    await act(async () => {
+      resolve(undefined);
+      await promise;
+    });
+    await waitFor(() => expect(sent).toHaveLength(1));
+    await reload();
+  };
+};
+
 describe("AL-3702: the way into an opening with its own balances", () => {
   it("offers it beside the opening at zero, and saves the answers with nothing in them yet", async () => {
     const view = await section();
@@ -677,6 +699,27 @@ describe("AL-3702: the way into an opening with its own balances", () => {
       },
     });
     expect(view.getByText("No balances yet.")).toBeTruthy();
+  });
+
+  it("doesn't call an opening its own when the answer got lost, because a colleague's may have the same answers", async () => {
+    const view = await section();
+    click(view, "Prepare opening balances");
+    await view.findByRole("button", { name: "Save answers" });
+    choose(view, "Does this legal entity already have books?", "Yes");
+    choose(view, "Which accounting basis will the books use?", "Accrual");
+    choose(view, "Which currency will the books use?", "U.S. dollars");
+    choose(
+      view,
+      "Does it hold, owe or expect money in another currency?",
+      "No",
+    );
+    choose(view, "Does it have field offices?", "No field offices");
+    await pick(view, /month/iu, "January");
+    choose(view, "On which day should the books open?", "January 1, 2026");
+    world.write = "stored_then_lost";
+    click(view, "Save answers");
+    await view.findByRole("heading", { name: /^Balances on/u });
+    expect(view.getByText("Preparation not confirmed")).toBeTruthy();
   });
 
   it("isn't offered to a person who can only look, nor for books Core already holds", async () => {
@@ -898,6 +941,24 @@ describe("AL-3702: the lines of an opening", () => {
         /Line 1, 1000 Bank account: closed at \$1,200\.50 debit, opens at \$1,250\.00 debit\. Why: Found a deposit/u,
       ),
     ).toBeTruthy();
+  });
+
+  it("forgets a reason that is too long once the balances are equal again", async () => {
+    keep(
+      { lines: [line({ closingBalance: 125_000 })] },
+      { outsideBooks: "exist" },
+    );
+    const view = await opening();
+    click(view, "Change line 1");
+    amount(view, OPENS, "Debit", "10");
+    type(view.getByRole("textbox", { name: REASON }), "x".repeat(501));
+    click(view, "Save line");
+    expect(sent).toHaveLength(0);
+    amount(view, OPENS, "Debit", "1250.00");
+    expect(view.queryByRole("textbox", { name: REASON })).toBeNull();
+    click(view, "Save line");
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(linesSent()[0]?.reason).toBeNull();
   });
 
   it("refuses an amount on both sides before it sends anything", async () => {
@@ -1125,6 +1186,61 @@ describe("AL-3702: many balances at once", () => {
   });
 });
 
+describe("AL-3702: a spreadsheet that is still being read", () => {
+  const HEADINGS = "Account,Fund,Debit,Credit,Source";
+
+  function reading(name: string, row: string) {
+    const { promise, resolve } = Promise.withResolvers<ArrayBuffer>();
+    const file = new File([], name, { type: "text/csv" });
+    const bytes = new TextEncoder().encode(`${HEADINGS}\r\n${row}`);
+
+    Object.defineProperty(file, "arrayBuffer", { value: () => promise });
+
+    return {
+      file,
+      arrives: () =>
+        act(async () => {
+          resolve(bytes.buffer);
+          await promise;
+        }),
+    };
+  }
+
+  it("doesn't save the lines of the file before it", async () => {
+    keep();
+    const view = await opening();
+    click(view, "Bring lines from a spreadsheet");
+    const field = view.getByLabelText("Your spreadsheet");
+    const next = reading("next.csv", "1000,Wells,20,,Count");
+    await givenFile(field, spreadsheet(HEADINGS, "1000,Wells,10,,Count"));
+    await view.findByText(/^1 line read\./u);
+    await givenFile(field, next.file);
+    expect(view.queryByText(/line read\./u)).toBeNull();
+    click(view, "Save these lines");
+    expect(sent).toHaveLength(0);
+    await next.arrives();
+    click(view, "Save these lines");
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(linesSent()[0]?.balance).toBe(2000);
+  });
+
+  it("ignores the older file when it is read last", async () => {
+    keep();
+    const view = await opening();
+    click(view, "Bring lines from a spreadsheet");
+    const field = view.getByLabelText("Your spreadsheet");
+    const older = reading("older.csv", "1000,Wells,10,,Count");
+    const newer = reading("newer.csv", "1000,Wells,20,,Count");
+    await givenFile(field, older.file);
+    await givenFile(field, newer.file);
+    await newer.arrives();
+    await older.arrives();
+    click(view, "Save these lines");
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(linesSent()[0]?.balance).toBe(2000);
+  });
+});
+
 describe("AL-3702: the files that show a balance", () => {
   const letter = () =>
     new File(["%PDF-1.7"], "letter.pdf", { type: "application/pdf" });
@@ -1320,6 +1436,9 @@ describe("AL-3702: stating and approving an opening", () => {
 });
 
 describe("AL-3702: a change to an opening that didn't end well", () => {
+  const EARLIER_SAVED =
+    "That was your earlier version. What you changed since then isn’t saved yet. If you were adding a line, change the one that is in the list now, or you’ll have two.";
+
   async function changing() {
     keep(COMPLETE);
     const view = await opening();
@@ -1365,10 +1484,36 @@ describe("AL-3702: a change to an opening that didn't end well", () => {
       client.invalidateQueries({ queryKey: ["admin", "accounting"] }),
     );
 
-    await view.findByText(/^That was your earlier version\./u);
+    await view.findByText(EARLIER_SAVED);
+    expect(view.queryByText(/close this form/u)).toBeNull();
 
     expect(typedDebit(view)).toBe("3000");
     expect(sent).toHaveLength(1);
+  });
+
+  it("keeps what the person typed when the server says that the earlier version was saved, and sends it as a new request", async () => {
+    const view = await changing();
+    world.write = "stored_then_lost";
+    world.unread = true;
+    click(view, "Save line");
+    await view.findByText("Your change isn’t confirmed");
+    amount(view, OPENS, "Debit", "3000");
+    world.unread = false;
+    world.write = Response.json(
+      { error: "Used for something else.", code: "semantic_conflict" },
+      { status: 409 },
+    );
+    click(view, "Save line");
+    await view.findByText(EARLIER_SAVED);
+    expect(view.queryByText(/close this form/u)).toBeNull();
+    expect(typedDebit(view)).toBe("3000");
+    world.write = "applied";
+    click(view, "Save mine anyway");
+    await waitFor(() => expect(sent).toHaveLength(3));
+    expect(sent[1]?.commandId).toBe(sent[0]?.commandId);
+    expect(sent[2]?.commandId).not.toBe(sent[0]?.commandId);
+    expect(lastSent().expectedPreparation).toBe(2);
+    expect(linesSent()).toEqual([{ ...BANK, balance: 300_000 }, RESERVES]);
   });
 
   it("sends the same request again after an answer that never came", async () => {
@@ -1444,28 +1589,6 @@ describe("AL-3702: only one thing is saved at a time", () => {
     },
   );
 
-  const slowly = () => {
-    const { promise, resolve } = Promise.withResolvers<undefined>();
-    vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
-      const response = await answer(url, init);
-
-      if (init?.method === "POST") {
-        await promise;
-      }
-
-      return response;
-    });
-
-    return async () => {
-      await act(async () => {
-        resolve(undefined);
-        await promise;
-      });
-      await waitFor(() => expect(sent).toHaveLength(1));
-      await reload();
-    };
-  };
-
   it("keeps a line open that was opened while the answer about the old books was being saved", async () => {
     const view = await withOldBooks();
     const arrive = slowly();
@@ -1487,6 +1610,100 @@ describe("AL-3702: only one thing is saved at a time", () => {
     await arrive();
     await view.findByText("Version 2 came in between");
     expect(view.getByRole("button", { name: "Save line" })).toBeTruthy();
+  });
+});
+
+describe("AL-3702: what is typed while something is being saved", () => {
+  const locked = (field: HTMLElement) => field.closest("[inert]") !== null;
+
+  it("takes no change to a line until the answer is there", async () => {
+    keep(COMPLETE);
+    const view = await opening();
+    click(view, "Change line 1");
+    amount(view, OPENS, "Debit", "2000");
+    const arrive = slowly();
+    const field = view.getAllByRole("textbox", { name: "Debit" })[0];
+    const account = view.getByRole("combobox", { name: "Account" });
+    expect(field && locked(field)).toBe(false);
+    click(view, "Save line");
+    await waitFor(() => expect(field && locked(field)).toBe(true));
+    expect(locked(account)).toBe(true);
+    expect(locked(view.getByRole("button", { name: "Saving…" }))).toBe(false);
+    await arrive();
+    expect(view.queryByRole("button", { name: "Save line" })).toBeNull();
+  });
+
+  it("gives the fields and the place back when a line wasn't saved", async () => {
+    keep(COMPLETE);
+    const view = await opening();
+    click(view, "Change line 1");
+    world.write = Response.json({ error: "No" }, { status: 400 });
+    const [field] = view.getAllByRole("textbox", { name: "Debit" });
+    const arrive = slowly();
+    field?.focus();
+    click(view, "Save line");
+    await waitFor(() => expect(field && locked(field)).toBe(true));
+    field?.blur();
+    await arrive();
+    await view.findByText("Your change wasn’t saved");
+    expect(field && locked(field)).toBe(false);
+    await waitFor(() => expect(document.activeElement).toBe(field));
+  });
+
+  it("takes no other answers and no other spreadsheet either", async () => {
+    keep(COMPLETE);
+    const view = await opening();
+    click(view, "Bring lines from a spreadsheet");
+    const chosen = view.getByLabelText("Your spreadsheet");
+    await givenFile(
+      chosen,
+      spreadsheet("Account,Fund,Debit,Credit", "1000,Wells,10,"),
+    );
+    await view.findByText(/^1 line read\./u);
+    choose(
+      view,
+      "What should happen with these lines?",
+      "Add them to the lines here now",
+    );
+    const arrive = slowly();
+    click(view, "Save these lines");
+    await waitFor(() => expect(locked(chosen)).toBe(true));
+    await arrive();
+
+    click(view, "Change these answers");
+    const month = view.getByRole("combobox", { name: /month/iu });
+    sent.length = 0;
+    const again = slowly();
+    click(view, "Save answers");
+    await waitFor(() => expect(locked(month)).toBe(true));
+    await again();
+  });
+
+  it("takes no other file until the first one is there", async () => {
+    keep();
+    const view = await opening();
+    click(view, "Add a file");
+    const chosen = view.getByLabelText("File");
+    await givenFile(
+      chosen,
+      new File(["%PDF-1.7"], "letter.pdf", { type: "application/pdf" }),
+    );
+    choose(view, "What does it show?", "The terms the donors accepted");
+    type(view.getByRole("textbox", { name: "Name" }), "Letter");
+    const { promise, resolve } = Promise.withResolvers<undefined>();
+    vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+      await promise;
+
+      return await answer(url, init);
+    });
+    click(view, "Add file");
+    await waitFor(() => expect(locked(chosen)).toBe(true));
+    expect(locked(view.getByRole("textbox", { name: "Name" }))).toBe(true);
+    resolve(undefined);
+    await focused("Files that show your balances");
+    expect(world.uploads.filter(({ route }) => route === "files")).toHaveLength(
+      1,
+    );
   });
 });
 
@@ -1522,6 +1739,31 @@ describe("AL-3702: a colleague saves while a person types", () => {
     click(view, "Save line");
     await waitFor(() => expect(sent).toHaveLength(1));
     expect(linesSent()).toEqual([first, TWO, RESERVES]);
+  });
+
+  it.each(["Change line 1", "Remove line 1"])(
+    "asks when a colleague changed one of two lines that said the same: %s",
+    async (start) => {
+      keep({ lines: [BANK, BANK, RESERVES] });
+      const view = await opening();
+      click(view, start);
+      await colleagueSaves({ lines: [OTHER, BANK, RESERVES] });
+      click(view, start.startsWith("Change") ? "Save line" : "Remove line");
+      await focused(/Version 2 came in between/u);
+      expect(sent).toHaveLength(0);
+      expect(view.getByText(/^It now says: 3000/u)).toBeTruthy();
+    },
+  );
+
+  it("doesn't ask about two lines that say the same while both are still here", async () => {
+    keep({ lines: [BANK, BANK, RESERVES] });
+    const view = await opening();
+    click(view, "Change line 2");
+    amount(view, OPENS, "Debit", "2000");
+    await colleagueSaves({ lines: [BANK, BANK, OTHER] });
+    click(view, "Save line");
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(linesSent()).toEqual([BANK, TWO, OTHER]);
   });
 
   it("shows what the same line says now, and saves over it only when the person says so", async () => {
@@ -1752,6 +1994,35 @@ describe("AL-3702: a colleague saves while a person types", () => {
     expect(decide).not.toHaveBeenCalled();
   });
 
+  it("reads the books again when a colleague saves between the books and the balances", async () => {
+    keep(COMPLETE);
+    const old = latest();
+    let reads = 0;
+    vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+      if (old && url.startsWith(`${URL_OF}/books/opening?`)) {
+        reads += 1;
+
+        if (reads === 1) {
+          keep({ lines: [BANK] });
+
+          return Response.json({
+            state: "found",
+            review: { ...reviewNow(old), state: "replaced" },
+          });
+        }
+      }
+
+      return await answer(url, init);
+    });
+    const view = await opening();
+    expect(reads).toBe(2);
+    expect(view.queryByRole("button", { name: "Change line 2" })).toBeNull();
+    click(view, "Remove line 1");
+    click(view, "Remove line");
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(lastSent().expectedPreparation).toBe(2);
+  });
+
   it("loads the books and the balances together again, and then takes changes", async () => {
     const view = await typing();
     let down = false;
@@ -1914,13 +2185,13 @@ describe("AL-3702: what the page says about an opening", () => {
     const view = await opening();
     expect(
       view.getByRole("link", {
-        name: "Gift of November 3, 2025. $30.00 of an open dispute is money for individual workers. Asym can’t keep books for such money yet, so these books can’t open with it.",
+        name: "Gift of November 3, 2025. $30.00 of an open dispute is money for individual workers. Opening balances can’t hold such money yet, so these books can’t open with it.",
       }),
     ).toBeTruthy();
     expect(view.getByText("Wells: $45.00, all on your lines")).toBeTruthy();
     expect(
       view.getByText(
-        "For individual workers: $30.00, which these books can’t hold yet",
+        "For individual workers: $30.00, which opening balances can’t hold yet",
       ),
     ).toBeTruthy();
   });
@@ -1977,6 +2248,46 @@ describe("AL-3702: what the page says about an opening", () => {
       expect(view.queryByText(STATED)).toBeNull();
     },
   );
+
+  it("says that the opening waits for a dispute of a payment without a gift, beside what else is missing", async () => {
+    keep(COMPLETE);
+    world.review = {
+      findings: [
+        finding("lines_missing"),
+        finding("dispute_not_recorded"),
+        notCarried,
+      ],
+      openDisputes: [
+        disputeOn({
+          giftId: null,
+          reference: null,
+          giftDate: null,
+          amount: null,
+          unrecorded: true,
+          parts: [],
+        }),
+        disputeOn(),
+      ],
+    };
+    const view = await opening();
+    expect(view.getByText("3 things are still missing")).toBeTruthy();
+    expect(view.getByRole("link", { name: "Add the balances." })).toBeTruthy();
+    fireEvent.click(
+      view.getByRole("link", {
+        name: "The payment provider reported a dispute that Asym hasn’t finished recording. These books can open once it has.",
+      }),
+    );
+    await focused(/^Payments Asym can’t match to a gift/u);
+    expect(view.getByText("Amount not known yet")).toBeTruthy();
+    expect(
+      view.getByText(
+        /once Asym has recorded the dispute\. If the payment was taken outside Asym, they can open only with an opening date after the day the dispute ended\./u,
+      ),
+    ).toBeTruthy();
+    expect(view.queryByText(/Review parked payments/u)).toBeNull();
+    expect(view.queryByText(/dispute of this gift/u)).toBeNull();
+    expect(view.queryByText(/null/u)).toBeNull();
+  });
 
   it("says at a line that names two disputed gifts that it counts for neither", async () => {
     keep({ lines: [{ ...BANK, giftReference: "Two gifts" }] });
@@ -2043,12 +2354,12 @@ describe("AL-3702: what the page says about an opening", () => {
     const view = await opening();
     expect(
       view.getAllByText(
-        /Asym hasn’t finished recording a refund or a dispute of this gift/u,
+        /A refund or a dispute of this gift isn’t finished\. Until it is/u,
       ).length,
     ).toBeGreaterThan(0);
   });
 
-  it("says that the books wait for a refund that Asym hasn't finished recording", async () => {
+  it("says that the books wait for a refund that isn't finished, and where it may need a person", async () => {
     keep(COMPLETE, { attested: true });
     const now = booksNow();
     world.books = {
@@ -2060,7 +2371,7 @@ describe("AL-3702: what the page says about an opening", () => {
     const view = await opening();
     expect(
       view.getByText(
-        "Asym knows of a refund or a dispute that it hasn’t finished recording. These books can open once it has.",
+        "A refund or a dispute isn’t finished: the payment provider is still working on it, or Asym hasn’t recorded it yet. These books can open once that is done. If Asym found a difference with the provider, someone with the right to use provider actions can settle it under “Review parked payments” in Contributions. Asym can’t settle anything else by hand yet.",
       ),
     ).toBeTruthy();
   });

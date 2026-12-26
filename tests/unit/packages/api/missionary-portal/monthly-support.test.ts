@@ -18,14 +18,20 @@ const SUPPORT = {
   named_donor_ids: ["taylor"],
 };
 
-const partner = (id: string, named: boolean, has_active_pledge: boolean) => ({
+const partner = (id: string) => ({
   id,
   name: id,
-  ministry_assignment_id: "worker",
-  named_to_worker: named,
-  donor_is_restricted_party: false,
-  has_active_pledge,
-  tags: [],
+  email: null,
+  avatar_url: null,
+});
+
+const giftFrom = (donor_id: string) => ({
+  posted_gift_id: `gift-${donor_id}`,
+  donor_id,
+  gift_date: "2026-11-02",
+  currency: "usd",
+  amount_cents: 5000,
+  is_recurring: false,
 });
 
 function client(answer: () => Response) {
@@ -51,17 +57,12 @@ function client(answer: () => Response) {
         return Response.json({ id: "worker" });
       }
 
-      case "missionary_own_partners": {
-        return Response.json(
-          url.searchParams.has("id")
-            ? []
-            : [
-                partner("taylor", true, false),
-                partner("avery", true, true),
-                partner("unnamed-giving", false, true),
-                partner("unnamed-lapsed", false, false),
-              ],
-        );
+      case "missionary_recent_gifts": {
+        return Response.json(["taylor", "avery"].map(giftFrom));
+      }
+
+      case "missionary_named_partners": {
+        return Response.json(["taylor", "avery"].map(partner));
       }
 
       case "missionary_task_page": {
@@ -99,7 +100,7 @@ describe("monthly support on Home", () => {
     expect(asked).toEqual([{}]);
   });
 
-  it("marks a named partner from the reader's answer, and an unnamed one from the partner reader's own", async () => {
+  it("marks who gives monthly from the reader's answer", async () => {
     const { sessionClient } = client(() => Response.json(SUPPORT));
     const { donorRelationships } = await home(sessionClient);
 
@@ -110,8 +111,6 @@ describe("monthly support on Home", () => {
     ).toEqual({
       taylor: true,
       avery: false,
-      "unnamed-giving": true,
-      "unnamed-lapsed": false,
     });
   });
 

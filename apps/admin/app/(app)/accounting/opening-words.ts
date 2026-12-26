@@ -73,7 +73,7 @@ const FINDING_WORDS: Record<OpeningFinding["reason"], string> = {
   gifts_on_one_line:
     "This line names more than one gift with an open dispute, so it counts for none of them. Name one gift on each line.",
   gift_change_unfinished:
-    "Asym hasn’t finished recording a refund or a dispute of this gift. Until it has, what is left of the gift isn’t certain, so this line can’t be complete.",
+    "A refund or a dispute of this gift isn’t finished. Until it is, what is left of the gift isn’t certain, so this line can’t be complete.",
   lines_missing: "Add the balances.",
   fund_unbalanced: "Debits and credits must be equal within this fund.",
   closing_unbalanced:
@@ -120,7 +120,7 @@ export function findingWords(
   }
 
   if (reason === "fund_of_one_worker" && amount !== null) {
-    return `${inDollars(amount)} of an open dispute is money for individual workers. Asym can’t keep books for such money yet, so these books can’t open with it.`;
+    return `${inDollars(amount)} of an open dispute is money for individual workers. Opening balances can’t hold such money yet, so these books can’t open with it.`;
   }
 
   if (reason === "dispute_not_carried" && amount !== null) {
@@ -150,7 +150,7 @@ export function disputePartWords({
   ofOneWorker,
 }: DisputePart) {
   if (ofOneWorker) {
-    return `${inDollars(amount)}, which these books can’t hold yet`;
+    return `${inDollars(amount)}, which opening balances can’t hold yet`;
   }
 
   if (carried === amount) {

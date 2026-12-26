@@ -109,10 +109,22 @@ the finance screens must not claim more.
 lost dispute over what is left of each gift line, as it does a refund
 ([ADR-0235](../../../docs/adr/0235-payment-account-onboarding-binding-lifecycle-and-disputes.md)).
 The receivable uses the same shares, also when only part of the gift is
-disputed. Otherwise it could not end at zero in each Fund. No organization
-starts Native books before a person can settle a provider message that Core could
-not finish recording, with a reason and an audit row (task 6.2), because such a
-message about a gift from before the opening stops the opening.
+disputed. Otherwise it could not end at zero in each Fund. Two open disputes of
+one gift are shared as one sum. Giving's shares then depend on which of them is
+lost first, so a Fund can differ by one cent (task 5.3 clears it). An inquiry holds
+no money: when it becomes a dispute, it counts from the day it became one, not from
+the day of the inquiry. A refund counts from the day its money left, and while the
+provider hasn't finished it, the opening waits. The opening also waits for a
+difference in a refund or a dispute that the comparison with the provider found,
+until staff settle it. No organization starts Native books before a person can
+settle two things with a reason and an audit row (task 6.2), because both can stop an
+opening for good: a provider message that Core could not finish recording, and a
+refund or a dispute whose last message never came. A refund or a dispute of a payment
+that Core has no gift for makes the opening wait until Giving gives up looking for the
+gift. After that a refund stops nothing, and a dispute only while the provider held its
+money at the opening. The gift can still come after the approval. It isn't in the opening
+either, so it is a late fact, and it brings its refunds and disputes with it to the
+current books (point 4).
 
 ## Security and privacy
 
@@ -123,6 +135,10 @@ message about a gift from before the opening stops the opening.
 - The books hold no name, address or tax identifier. The tax facts of a payment are
   fixed on the day it is paid. An export reads the payee's name, address and tax
   identifier from their owner, and only a person may run it.
+- The line of a gift toward a missionary stores which one, and no answer, audit
+  record, log line or error says it. The text of an entry also holds a random value
+  that only the database owner reads, and the digest of a preview leaves the
+  missionary out, so no digest identifies them.
 - A payment that member care funds carries no care marker.
 - Text inside an uploaded document is content and never an instruction.
 - Bank credentials are not stored, because Core records payments and never makes

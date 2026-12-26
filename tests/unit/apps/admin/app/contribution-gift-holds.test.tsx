@@ -239,6 +239,49 @@ describe("AL-2681: resolving an open gift hold from the contribution detail", ()
     );
   });
 
+  it("keeps the reason length rule in the field's description while staff type, not only in the placeholder (UI-115)", async () => {
+    stubRoutes({
+      detailReads: [detailAnswer({ holds: [openHold], canResolveHolds: true })],
+    });
+
+    const view = renderOverlay();
+
+    const card = within(await holdsRegion(view)).getByRole("group", {
+      name: "Large gift",
+    });
+
+    const field =
+      within(card).getByLabelText<HTMLTextAreaElement>("Resolution reason");
+
+    const description = () =>
+      (field.getAttribute("aria-describedby") ?? "")
+        .split(/\s+/u)
+        .filter(Boolean)
+        .map(
+          (id) =>
+            card.ownerDocument.querySelector(`[id="${id}"]`)?.textContent ?? "",
+        )
+        .join(" ");
+
+    expect(description()).toContain("3 to 500 characters");
+    expect(field.placeholder).not.toMatch(/\d/u);
+
+    fireEvent.change(field, { target: { value: "Confirmed with" } });
+
+    expect(field.value).toBe("Confirmed with");
+    expect(description()).toContain("3 to 500 characters");
+    expect(within(card).getByText(/3 to 500 characters/u)).toBeTruthy();
+
+    fireEvent.change(field, { target: { value: "ab" } });
+    fireEvent.click(within(card).getByRole("button", { name: "Resolve hold" }));
+
+    await expect(
+      within(card).findByText(REASON_REQUIRED),
+    ).resolves.toBeTruthy();
+    expect(description()).toContain("3 to 500 characters");
+    expect(description()).toContain(REASON_REQUIRED);
+  });
+
   it.each([
     ["shorter than 3 characters after trimming", "  ab  "],
     ["longer than 500 characters", "x".repeat(501)],

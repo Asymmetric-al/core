@@ -449,6 +449,7 @@ describe.skipIf(!ADMIN_URL)(
           expect(members).toEqual({
             donation_ids: [donation],
             gifts_without_donation: 0,
+            posted_gift_ids: [],
           });
         }));
 

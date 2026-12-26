@@ -133,6 +133,7 @@ function warnPreferenceDev(context: string, cause: unknown) {
 
 export type NativeCollectionEditViewProps = DocumentViewClientProps & {
   documentActions?: ReactNode;
+  hideMediaPreview?: boolean;
   studioCollection: WebStudioCollectionSlug;
 };
 
@@ -1173,6 +1174,7 @@ function NativeDocumentFormBridge({
 
 export function NativeCollectionEditView({
   documentActions,
+  hideMediaPreview,
   studioCollection,
   ...props
 }: NativeCollectionEditViewProps) {
@@ -1354,8 +1356,8 @@ export function NativeCollectionEditView({
           releaseHead.confirmedHead?.isSubjectGivingOff ? (
             <Alert variant="warning">
               <AlertDescription>
-                Visitors can’t give to the person or fund this page is about
-                right now. Finish setting up giving.
+                Visitors can’t give right now to a person or fund this page is
+                about or links to. Finish setting up giving.
               </AlertDescription>
             </Alert>
           ) : null}
@@ -1435,7 +1437,9 @@ export function NativeCollectionEditView({
                 docPermissions={docPermissions}
                 heading={model.heading}
                 inspectorItems={model.inspectorItems}
-                mediaPreviewUrl={model.mediaPreviewUrl}
+                mediaPreviewUrl={
+                  hideMediaPreview ? null : model.mediaPreviewUrl
+                }
                 previewSupported={previewSupported}
                 previewURL={previewURL}
                 publicPreviewURL={model.publicPreviewURL}

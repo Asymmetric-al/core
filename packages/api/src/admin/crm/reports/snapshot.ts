@@ -60,6 +60,7 @@ const snapshotSchema = z.object({
     .object({
       donation_ids: z.array(z.string()),
       gifts_without_donation: z.int(),
+      posted_gift_ids: z.array(z.string()).default([]),
     })
     .nullable(),
 });

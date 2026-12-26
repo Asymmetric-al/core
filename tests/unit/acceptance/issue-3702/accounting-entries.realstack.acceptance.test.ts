@@ -83,6 +83,7 @@ import {
   changing,
   retiring,
 } from "./chart-of-accounts-harness";
+import { MISSIONARY_MIGRATION } from "./missionary-gifts-harness";
 import {
   addDonor,
   insertOutsideBooks,
@@ -694,7 +695,7 @@ describe.skipIf(!ADMIN_URL)("AL-3702: the entries of Native books", () => {
           content_sha256: sha256(readText(row.content)),
         });
         expect(JSON.parse(readText(row.content))).toMatchObject({
-          format: "native_entry.v3",
+          format: "native_entry.v4",
           id,
           amount: 12_550,
           reason: "Rent for the office.",
@@ -712,7 +713,6 @@ describe.skipIf(!ADMIN_URL)("AL-3702: the entries of Native books", () => {
               legal_entity_id: org.entity,
               native_preparation: 1,
               origin: "by_hand",
-              posting_intent_id: null,
               entry_kind: "ordinary",
               entry_date: LAST,
               amount: 12_550,
@@ -2246,8 +2246,12 @@ describe.skipIf(!ADMIN_URL)("AL-3702: the entries of Native books", () => {
 
     it("goes back only while the books hold no entry, and leaves them as they were", async () => {
       const down = sqlOf(`rollback_${NATIVE_MIGRATION}`);
-      const postingUndone = sqlOf(`rollback_${POSTING_MIGRATION}`);
-      const openingsUndone = sqlOf(`rollback_${OPENINGS_MIGRATION}`);
+
+      const laterUndone = [
+        MISSIONARY_MIGRATION,
+        OPENINGS_MIGRATION,
+        POSTING_MIGRATION,
+      ].map((name) => sqlOf(`rollback_${name}`));
 
       await inBooks(db, async (books) => {
         await db.query("SAVEPOINT empty");
@@ -2260,8 +2264,7 @@ describe.skipIf(!ADMIN_URL)("AL-3702: the entries of Native books", () => {
            DELETE FROM ${LINES};
            DELETE FROM ${ENTRIES};`,
         );
-        await db.query(openingsUndone);
-        await db.query(postingUndone);
+        await db.query(laterUndone.join("\n"));
         await db.query(down);
 
         const { rows } = await db.query(

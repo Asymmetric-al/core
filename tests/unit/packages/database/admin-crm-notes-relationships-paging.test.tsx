@@ -375,19 +375,6 @@ describe("CRM HTTP contracts", () => {
     return () => client.setDefaultOptions(previous);
   });
 
-  function staged(row: { id: string }) {
-    const collectionId: unknown = expect.any(String);
-
-    return {
-      ...row,
-      $key: row.id,
-      $collectionId: collectionId,
-      $hasPendingWrites: false,
-      $origin: "local",
-      $synced: true,
-    };
-  }
-
   it("preserves signed giving and pages records by the opaque cursor", async () => {
     const second = {
       id: "donor-2",
@@ -419,16 +406,11 @@ describe("CRM HTTP contracts", () => {
       wrapper: Wrapper,
     });
 
-    await waitFor(() =>
-      expect(result.current.rows).toStrictEqual([staged(record)]),
-    );
+    await waitFor(() => expect(result.current.rows).toStrictEqual([record]));
     expect(result.current.hasMore).toBe(true);
     act(() => result.current.loadMore());
     await waitFor(() =>
-      expect(result.current.rows).toStrictEqual([
-        staged(record),
-        staged(second),
-      ]),
+      expect(result.current.rows).toStrictEqual([record, second]),
     );
     expect(result.current.hasMore).toBe(false);
     expect(requests).toEqual([
@@ -591,9 +573,7 @@ describe("CRM HTTP contracts", () => {
     );
     refreshed = true;
     await act(() => result.current.onRefresh());
-    await waitFor(() =>
-      expect(result.current.rows).toStrictEqual([staged(partial)]),
-    );
+    await waitFor(() => expect(result.current.rows).toStrictEqual([partial]));
     expect(result.current.hasIncompleteRows).toBe(true);
   });
 

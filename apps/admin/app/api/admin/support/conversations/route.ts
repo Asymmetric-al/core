@@ -1,5 +1,5 @@
 import {
-  listSupportConversations,
+  listSupportConversationWindow,
   withSupportHubAccess,
   toApiErrorResponse,
 } from "@asym/api/admin/support-hub";
@@ -24,17 +24,18 @@ export async function GET(request: Request) {
           ? undefined
           : statusFilterSchema.parse(rawStatus);
 
-      const conversations = await listSupportConversations({
-        inboxId: url.searchParams.get("inboxId") ?? undefined,
-        status,
-        assigneeAgentId: url.searchParams.get("assigneeAgentId") ?? undefined,
-        q: url.searchParams.get("q") ?? undefined,
-        labelSlugs:
-          url.searchParams.get("labels")?.split(",").filter(Boolean) ??
-          undefined,
-      });
+      const { conversations, truncated, limit } =
+        await listSupportConversationWindow({
+          inboxId: url.searchParams.get("inboxId") ?? undefined,
+          status,
+          assigneeAgentId: url.searchParams.get("assigneeAgentId") ?? undefined,
+          q: url.searchParams.get("q") ?? undefined,
+          labelSlugs:
+            url.searchParams.get("labels")?.split(",").filter(Boolean) ??
+            undefined,
+        });
 
-      return Response.json({ conversations });
+      return Response.json({ conversations, truncated, limit });
     } catch (error) {
       return toApiErrorResponse(error, "Failed to list support conversations.");
     }

@@ -41,6 +41,7 @@ function LineRow({ line }: { line: ShownLine }) {
           {[
             `Line ${line.ordinal}`,
             line.fundName ?? "No fund",
+            line.towardMissionary ? "Toward a missionary’s support" : null,
             restriction,
             expenseWords(line),
           ]

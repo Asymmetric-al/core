@@ -15,6 +15,7 @@ import { allowOlderEntriesWithoutLine } from "../shared/older-gift-entries";
 import { addFund } from "./chart-of-accounts-harness";
 import {
   APPLIED,
+  CHANGED,
   DISPUTED,
   EARLY,
   FIRST_MOMENT,
@@ -623,6 +624,108 @@ describe.skipIf(!ADMIN_URL)(
         await expect(disputesOf(org, [])).resolves.toEqual([
           missing(stage.donation, 1000, org.fund),
         ]);
+      });
+    });
+
+    describe("an inquiry that became a dispute", () => {
+      const inquiry = {
+        ...disputed(1000, "warning_needs_response"),
+        created: EARLY,
+      };
+
+      const became = async (at: string, first = inquiry) => {
+        const { org, stage } = await disputedGift(0);
+        const { id } = await giving.dispute(org, stage, first);
+
+        for (const told of [
+          { ...disputed(1000), at },
+          { ...disputed(1000, "under_review"), at: LATER },
+        ]) {
+          await giving.dispute(org, stage, { ...told, id, created: EARLY });
+        }
+
+        return { org, stage };
+      };
+
+      it("asks for no line when it held no money before the opening, and waits for the entry of the dispute", async () => {
+        await inTx(db, async () => {
+          const { org } = await became(FIRST_MOMENT);
+          await expect(disputesOf(org, [])).resolves.toEqual([]);
+          await saved(db, org, simple(org.fund), { attested: true });
+          await expect(opening(org)).resolves.toMatchObject(CHANGED);
+        });
+      });
+
+      it("does the same after the inquiry was closed", async () => {
+        await inTx(db, async () => {
+          const { org } = await became(FIRST_MOMENT, {
+            ...inquiry,
+            status: "warning_closed",
+          });
+
+          await expect(disputesOf(org, [])).resolves.toEqual([]);
+          await saved(db, org, simple(org.fund), { attested: true });
+          await expect(opening(org)).resolves.toMatchObject(CHANGED);
+        });
+      });
+
+      it("finds its messages through their own index, not by reading every message of the account", async () => {
+        await inTx(db, async () => {
+          const { org } = await became(FIRST_MOMENT);
+          await role(db, null);
+          await db.query(
+            `INSERT INTO public.stripe_connect_events
+               (tenant_id, stripe_event_id, event_type, livemode, provider_account_id, event_created_at,
+                payload_sha256, raw_payload, processing_status, processing_outcome)
+             SELECT $1::uuid, 'evt_' || md5($1::text || kind || n), kind, false, $2, now(), repeat('a', 64),
+                    jsonb_build_object('data', jsonb_build_object('object', jsonb_build_object('id', 'dp_other' || n))),
+                    'processed', '{}'
+               FROM generate_series(1, 3000) AS n, unnest(ARRAY['payment_intent.succeeded', 'charge.dispute.updated']) AS kind
+              WHERE kind = 'payment_intent.succeeded' OR n <= 500`,
+            [org.tenant, org.account],
+          );
+          await db.query("ANALYZE public.stripe_connect_events");
+          await db.query("DISCARD PLANS");
+          await db.query(
+            "SELECT set_config('app.current_tenant_id', $1, true)",
+            [org.tenant],
+          );
+
+          const read = async () => {
+            const { rows } = await db.query(
+              `SELECT pg_stat_get_xact_numscans(indexrelid)::int AS scans,
+                      pg_stat_get_xact_tuples_returned(indexrelid)::int AS entries
+                 FROM pg_index
+                WHERE indexrelid = 'public.stripe_connect_events_reversal_messages_idx'::regclass
+                  AND indisvalid`,
+            );
+
+            const { scans, entries } = readRow(rows[0]);
+
+            return [readInteger(scans), readInteger(entries)];
+          };
+
+          const [scans = 0, entries = 0] = await read();
+
+          const { rows } = await db.query(
+            "SELECT opened_on::text AS day FROM private.accounting_gift_disputes($1, $2, NULL)",
+            [org.tenant, org.entity],
+          );
+
+          expect(rows).toEqual([{ day: FIRST_MOMENT.slice(0, 10) }]);
+          const [scansNow = 0, entriesNow = 0] = await read();
+          expect(scansNow - scans).toBe(1);
+          expect(entriesNow - entries).toBeLessThan(100);
+        });
+      });
+
+      it("asks for the line when it became one before the opening, however new its last message is", async () => {
+        await inTx(db, async () => {
+          const { org, stage } = await became(LAST_MOMENT_BEFORE);
+          await expect(disputesOf(org, [])).resolves.toEqual([
+            missing(stage.donation, 1000, org.fund),
+          ]);
+        });
       });
     });
 

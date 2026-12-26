@@ -3,7 +3,7 @@ import { DashboardHome } from "@asym/missionary/components/dashboard-home";
 import type { Metadata } from "next";
 
 export const metadata: Metadata = {
-  title: "Dashboard",
+  title: { absolute: "Home | Missionary Workspace" },
   description: "Overview of your missionary activity and key metrics.",
 };
 

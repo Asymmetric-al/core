@@ -99,6 +99,7 @@ import {
 import {
   ContributionDisputeState,
   ContributionReceiptStatus,
+  RecordedOutsideAsymBadge,
   useContributionDateText,
 } from "./contribution-status";
 import {
@@ -1117,6 +1118,9 @@ function ContributionMobileRow({
                 status={effectiveContributionStatus(contribution)}
               />
               <ContributionDisputeState shared={contribution.shared} />
+              <RecordedOutsideAsymBadge
+                shown={contribution.shared.recordedOutsideAsym}
+              />
             </div>
             <ContributionReceiptStatus
               {...sharedReceiptDisplay(

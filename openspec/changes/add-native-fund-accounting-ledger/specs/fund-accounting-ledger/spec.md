@@ -1133,6 +1133,17 @@ A payment that member care funds MUST carry no care marker and no link back to c
 - **WHEN** staff merge two records of one person
 - **THEN** the merge completes and every posted entry is unchanged
 
+### Requirement: The Books Never Tell Which Worker A Gift Was Toward
+
+An answer, audit record, log line or error of the books MUST NOT tell which worker a gift was toward. This includes digests: if a person can read every other value of the text a digest covers, trying each worker finds the right one. Such a text MUST also hold a random value that nobody is given.
+
+#### Scenario: Somebody tries each worker against the digest of an entry
+
+- **WHEN** a person who may read the books builds the text of a posted entry once
+  for each worker they can see, from everything they are shown
+- **THEN** none of the digests matches the digest of the entry, also not the one for
+  the worker the gift was toward
+
 ### Requirement: Restored Books Are Proved Whole Before They Post
 
 Before restored books post, close, reopen, issue a statement or change, Core MUST check every posted entry against its source or, where the platform keeps one, the record outside the database. What only that record holds MUST count as missing. It MUST show that closed periods still refuse postings. If something is missing, or an open period was caught mid-work, that entity's Native accounting MUST wait for Finance and nothing else does. Restoring one tenant MUST NOT disturb another.

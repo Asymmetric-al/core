@@ -73,10 +73,7 @@ export async function loadOpeningReview(
   return read.review;
 }
 
-export async function loadOpening(
-  queryClient: QueryClient,
-  signal?: AbortSignal,
-): Promise<OpeningShown | null> {
+async function readOpening(signal?: AbortSignal) {
   const answer = await loadBooks(signal);
 
   const preparation =
@@ -95,6 +92,20 @@ export async function loadOpening(
           signal,
         )
       : null;
+
+  return { answer, preparation, review };
+}
+
+export async function loadOpening(
+  queryClient: QueryClient,
+  signal?: AbortSignal,
+): Promise<OpeningShown | null> {
+  const first = await readOpening(signal);
+
+  const { answer, preparation, review } =
+    first.review === null || first.review.state === "open"
+      ? first
+      : await readOpening(signal);
 
   queryClient.setQueryData(BOOKS_QUERY_KEY, answer);
 

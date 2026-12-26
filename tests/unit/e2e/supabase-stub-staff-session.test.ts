@@ -367,9 +367,11 @@ describe("the stub keeps each staff session's last activity, on a clock of its o
     await advance(MINUTE);
     expect((await checkStaffSession(session, null, false)).body).toEqual({
       state: "expired",
+      reason: "time_limit",
     });
     expect((await checkStaffSession(session, null, true)).body).toEqual({
       state: "expired",
+      reason: "time_limit",
     });
   });
 
@@ -411,6 +413,7 @@ describe("the stub keeps each staff session's last activity, on a clock of its o
     await advance(20 * MINUTE);
     expect((await checkStaffSession(session, null, true)).body).toEqual({
       state: "expired",
+      reason: "time_limit",
     });
   });
 

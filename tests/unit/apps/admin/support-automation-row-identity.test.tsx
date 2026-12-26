@@ -50,10 +50,13 @@ describe("editable automation row identity", () => {
         supportHubQueryKeys.agents,
         supportHubQueryKeys.teams,
         supportHubQueryKeys.macros,
-        supportHubQueryKeys.conversations,
       ]) {
         client.setQueryData(key, []);
       }
+
+      client.setQueryData(supportHubQueryKeys.conversations, {
+        conversations: [],
+      });
 
       client.setQueryData(
         supportHubQueryKeys.labels,

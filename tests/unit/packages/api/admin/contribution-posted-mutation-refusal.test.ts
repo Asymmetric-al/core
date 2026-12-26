@@ -140,7 +140,7 @@ function stubContributionSession(options: {
   }
 
   function rpc(name: string, args: Payload) {
-    if (name === "staff_contribution_list") {
+    if (name === "staff_gift_list") {
       return {
         data: contributionListRows([donationRow], args)[0],
         error: null,
