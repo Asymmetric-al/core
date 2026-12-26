@@ -210,7 +210,9 @@ describe("GET /api/assignment (AL-2671, FR-108)", () => {
 
   it("answers an expired staff session as SESSION_EXPIRED and not as a refused scope, because the database shows an expired session no rows", async () => {
     database.rows.mockImplementation(answers([]));
-    database.staffSession.mockImplementation(answers({ state: "expired" }));
+    database.staffSession.mockImplementation(
+      answers({ state: "expired", reason: "time_limit" }),
+    );
 
     const response = await ask();
 
@@ -224,7 +226,9 @@ describe("GET /api/assignment (AL-2671, FR-108)", () => {
 
   it("names the expired staff session in the same answer, so the page learns why, and touches no cookie the next session uses", async () => {
     database.rows.mockImplementation(answers([]));
-    database.staffSession.mockImplementation(answers({ state: "expired" }));
+    database.staffSession.mockImplementation(
+      answers({ state: "expired", reason: "time_limit" }),
+    );
 
     const response = await ask();
 

@@ -117,6 +117,30 @@ test.each(["List view", "Board view"])(
   },
 );
 
+test("Reset filters clears the search and returns the task list to Open", async () => {
+  state.tasks = [
+    makeTask({}),
+    makeTask({ id: "task-2", title: "Send thank-you", status: "completed" }),
+  ];
+  await showPage();
+  showListTab("All");
+  const search = screen.getByPlaceholderText<HTMLInputElement>("Search tasks…");
+  fireEvent.change(search, { target: { value: "Send" } });
+  await expect(screen.findByText("Send thank-you")).resolves.toBeTruthy();
+  await waitFor(() => expect(screen.queryByText("Call partner")).toBeNull());
+
+  const reset = screen.getByRole("button", { name: "Reset filters" });
+  reset.focus();
+  fireEvent.click(reset);
+  await waitFor(() => expect(document.activeElement).toBe(search));
+  expect(search.value).toBe("");
+  expect(
+    screen.getByRole("tab", { name: "Open", selected: true }),
+  ).toBeTruthy();
+  await expect(screen.findByText("Call partner")).resolves.toBeTruthy();
+  await waitFor(() => expect(screen.queryByText("Send thank-you")).toBeNull());
+});
+
 test("keeps the board rendering when a task has a status it has no column for", async () => {
   serveTasks(() => taskList(state.tasks));
 
@@ -304,7 +328,7 @@ test("filters overdue work from its tab without a duplicate chip", async () => {
     ).toBeNull(),
   );
   expect(screen.queryByText("Overdue only")).toBeNull();
-  expect(screen.queryByRole("button", { name: "Clear all" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Reset filters" })).toBeNull();
 
   fireEvent.click(
     within(screen.getByRole("tablist")).getByRole("tab", { name: "Open" }),

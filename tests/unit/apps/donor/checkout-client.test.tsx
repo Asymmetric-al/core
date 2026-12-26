@@ -926,7 +926,7 @@ describe("AL-2681 PR 2b: the guest checkout page", () => {
     expect(stripe.confirms).toHaveLength(0);
   });
 
-  it("asks only for email, name, the card in Stripe's element and an unticked anonymity choice; says one gift covers one legal entity; shows no country, postal code, bank or wallet field of its own", async () => {
+  it("asks only for email, name, the card in Stripe's element and an unticked anonymity choice; says one gift covers one legal entity without asking about designations this page cannot combine; shows no country, postal code, bank or wallet field of its own", async () => {
     render(<CheckoutPageClient {...props()} />);
     await expect(screen.findByLabelText("Email")).resolves.toBeTruthy();
     expect(screen.getByLabelText("First name")).toBeTruthy();
@@ -939,10 +939,11 @@ describe("AL-2681 PR 2b: the guest checkout page", () => {
         .getAttribute("aria-checked") ?? "false",
     ).toBe("false");
     expect(
-      screen.getByText(
-        "Each gift goes to one legal entity of this ministry. Designations of different entities need separate gifts.",
-      ),
+      screen.getByText("Each gift goes to one legal entity of this ministry."),
     ).toBeTruthy();
+    expect(
+      screen.queryByText(/designations of different entities/i),
+    ).toBeNull();
     expect(screen.queryByLabelText(/country|postal|zip/i)).toBeNull();
     expect(screen.queryByText(/bank|apple pay|google pay/i)).toBeNull();
     await expect(screen.findByTestId("payment-element")).resolves.toBeTruthy();
