@@ -828,7 +828,7 @@ const SERVES_NO_WORKER_NAME = {
   "public.search_crm_donors(uuid,text)": "donors' names",
   "public.search_donor_ids(uuid,text,integer)":
     "the ids of the donors it matched; no name of anyone",
-  "public.search_support_tickets(uuid,text,text[])":
+  "public.search_support_tickets(uuid,text,text[],text,text,uuid,integer)":
     "support tickets, with the contact's name as it was given",
   "public.staff_contribution_list(uuid[],uuid[],text[],uuid[],text[],text[],text[],text[],date,date,numeric,numeric,boolean,text,uuid[],text,boolean,text,uuid,integer)":
     "the givers' names; a gift's worker is an id",

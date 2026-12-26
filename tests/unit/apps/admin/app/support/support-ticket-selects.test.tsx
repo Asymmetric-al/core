@@ -540,7 +540,11 @@ describe("an unconfirmed ticket create stays held until a read of the support ti
   });
 });
 
-const ticketSearch = z.object({ p_term: z.string().optional() });
+const ticketSearch = z.object({
+  p_term: z.string().optional(),
+  p_queue_id: z.string().optional(),
+  p_status: z.string().optional(),
+});
 
 async function ticketsPage(props: Parameters<typeof SupportTicketsPage>[0]) {
   let sent = Promise.resolve("{}");
@@ -557,8 +561,6 @@ async function ticketsPage(props: Parameters<typeof SupportTicketsPage>[0]) {
 
     if (searched) {
       sent = request.text();
-      assert.equal(url.searchParams.get("queue_id"), "eq.donor_care");
-      assert.equal(url.searchParams.get("status"), "eq.waiting");
     } else {
       assert.equal(url.pathname, "/rest/v1/support_contacts");
     }
@@ -573,8 +575,13 @@ async function ticketsPage(props: Parameters<typeof SupportTicketsPage>[0]) {
     return new Response(null);
   });
   assert.isDefined(page);
-  const search = (await props.searchParams)?.search;
-  assert.equal(ticketSearch.parse(JSON.parse(await sent)).p_term, search);
+  const { queueId, status, search } = (await props.searchParams) ?? {};
+  assert.deepEqual(
+    ticketSearch.parse(JSON.parse(await sent)),
+    search === undefined
+      ? {}
+      : { p_term: search, p_queue_id: queueId, p_status: status },
+  );
 
   return await page;
 }

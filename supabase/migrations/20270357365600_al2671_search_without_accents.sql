@@ -25,7 +25,13 @@
 --
 -- New, both reading under the caller's own row security:
 --   public.search_donor_ids, for the search on Contributions
---   public.search_support_tickets, for the search in the support tickets
+--   public.search_support_tickets, for the search in the support tickets. It
+--   answers one page and takes the queue, the status and the last id read as
+--   arguments: its search path keeps PostgreSQL from merging it into the query
+--   around it, so a filter or limit set outside would compare every ticket of
+--   the organization again for each page. The inner query puts the tickets in
+--   order first; the outer one compares them in that order until the page is
+--   full. The LEFT JOIN of the one term keeps that order without a second sort.
 -- The running release does not call them. The new release searches as before
 -- where they are missing.
 --
@@ -138,29 +144,38 @@ AS $$
    LIMIT p_limit
 $$;
 
-CREATE FUNCTION public.search_support_tickets(p_tenant_id uuid, p_term text, p_tags text[])
+CREATE FUNCTION public.search_support_tickets(
+  p_tenant_id uuid, p_term text, p_tags text[], p_queue_id text, p_status text, p_after_id uuid, p_limit integer)
 RETURNS SETOF public.support_tickets LANGUAGE sql STABLE SECURITY INVOKER SET search_path = ''
 AS $$
   WITH term AS MATERIALIZED (
     SELECT s.plain, s.pattern FROM authz.search_term(p_term) AS s
   )
   SELECT t.*
-    FROM public.support_tickets AS t
-   CROSS JOIN term
-   WHERE t.tenant_id = p_tenant_id
-     AND (
-       authz.search_matches(t.subject, term.plain, term.pattern)
-       OR authz.search_matches(t.summary, term.plain, term.pattern)
-       OR authz.search_matches(t.contact_name_snapshot, term.plain, term.pattern)
-       OR authz.search_matches(t.contact_email_snapshot, term.plain, term.pattern)
-       OR t.tags OPERATOR(pg_catalog.&&) p_tags
-     )
+    FROM (
+      SELECT asked.*
+        FROM public.support_tickets AS asked
+       WHERE asked.tenant_id = p_tenant_id
+         AND (p_queue_id IS NULL OR asked.queue_id = p_queue_id)
+         AND (p_status IS NULL OR asked.status = p_status)
+         AND (p_after_id IS NULL OR asked.id > p_after_id)
+       ORDER BY asked.id
+      OFFSET 0
+    ) AS t
+    LEFT JOIN term ON true
+   WHERE authz.search_matches(t.subject, term.plain, term.pattern)
+      OR authz.search_matches(t.summary, term.plain, term.pattern)
+      OR authz.search_matches(t.contact_name_snapshot, term.plain, term.pattern)
+      OR authz.search_matches(t.contact_email_snapshot, term.plain, term.pattern)
+      OR t.tags OPERATOR(pg_catalog.&&) p_tags
+   ORDER BY t.id
+   LIMIT p_limit
 $$;
 
 REVOKE ALL ON FUNCTION public.search_donor_ids(uuid, text, integer) FROM PUBLIC, anon, authenticated, service_role;
-REVOKE ALL ON FUNCTION public.search_support_tickets(uuid, text, text[]) FROM PUBLIC, anon, authenticated, service_role;
+REVOKE ALL ON FUNCTION public.search_support_tickets(uuid, text, text[], text, text, uuid, integer) FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public.search_donor_ids(uuid, text, integer) TO authenticated;
-GRANT EXECUTE ON FUNCTION public.search_support_tickets(uuid, text, text[]) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.search_support_tickets(uuid, text, text[], text, text, uuid, integer) TO authenticated;
 
 DO $patch$
 DECLARE

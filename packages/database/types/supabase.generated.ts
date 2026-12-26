@@ -24363,6 +24363,10 @@ export type Database = {
       };
       search_support_tickets: {
         Args: {
+          p_after_id: string | null;
+          p_limit: number | null;
+          p_queue_id: string | null;
+          p_status: string | null;
           p_tags: string[] | null;
           p_tenant_id: string;
           p_term: string | null;

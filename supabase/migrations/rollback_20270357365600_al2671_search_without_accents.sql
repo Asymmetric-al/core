@@ -171,7 +171,7 @@ $patch$;
 RESET ROLE;
 REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
 
-DROP FUNCTION public.search_support_tickets(uuid, text, text[]);
+DROP FUNCTION public.search_support_tickets(uuid, text, text[], text, text, uuid, integer);
 DROP FUNCTION public.search_donor_ids(uuid, text, integer);
 DROP FUNCTION authz.search_matches(text, text, text);
 DROP FUNCTION authz.search_term(text);
