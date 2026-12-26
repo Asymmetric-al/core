@@ -5,7 +5,10 @@ import { describe, expect, it } from "vitest";
 
 import { wordsOf } from "../issue-3702/accounting-names";
 import { accountingNamesInMigrations } from "../issue-3702/accounting-names-in-migrations";
-import { appSources } from "../issue-3702/accounting-imports";
+import {
+  ACCOUNTING_SCHEDULES,
+  appSources,
+} from "../issue-3702/accounting-imports";
 
 const ROOT = path.resolve(import.meta.dirname, "../../../..");
 
@@ -32,13 +35,15 @@ const read = (file: string) => readFileSync(path.resolve(ROOT, file), "utf-8");
 function filesNamingTheDatabase() {
   const names = accountingNamesInMigrations();
 
-  return appSources().filter((file) =>
-    [...wordsOf(read(file))].some((word) => names.has(word)),
+  return appSources().filter(
+    (file) =>
+      !Object.hasOwn(ACCOUNTING_SCHEDULES, file) &&
+      [...wordsOf(read(file))].some((word) => names.has(word)),
   );
 }
 
 describe("AL-1041: one way in to Accounting", () => {
-  it("names the accounting tables and commands in the services alone, besides the kind of its file, the list of causes in the answer of the correction rules and the generated types", () => {
+  it("names the accounting tables and commands in the services and its schedules alone, besides the kind of its file, the list of causes in the answer of the correction rules and the generated types", () => {
     expect(filesNamingTheDatabase()).toStrictEqual([
       ...BANK_SERVICES,
       ...CORRECTION_CAUSES,

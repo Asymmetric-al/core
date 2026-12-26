@@ -5,6 +5,8 @@ import path from "node:path";
 const ROOT = path.resolve(import.meta.dirname, "../../../..");
 
 export const ACCOUNTING_SCHEDULES = {
+  "packages/api/src/workflows/functions/giving-contract-check.ts":
+    "It tells accounting every night that the gifts Giving posted are sound. Nothing in giving waits for it.",
   "packages/api/src/workflows/functions/settlement-schedule.ts":
     "It reads the processor's settlements for accounting on a timer. A schedule has its place among the workflow functions, and nothing in giving waits for it.",
 } as const;
