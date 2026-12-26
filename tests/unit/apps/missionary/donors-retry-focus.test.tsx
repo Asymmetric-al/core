@@ -150,6 +150,17 @@ async function startRetry() {
   return { view, button, pending };
 }
 
+test("announces which list failed to load along with the reason and uses the shared outline retry button", async () => {
+  render(page());
+  const alert = await screen.findByRole("alert");
+  expect(alert.textContent).toContain("Couldn’t load partners");
+  expect(alert.textContent).toContain("Fixture load failure");
+
+  const retry = screen.getByRole("button", { name: "Try again" });
+  expect(retry.className).not.toContain("uppercase");
+  expect(retry.className).not.toContain("tracking-widest");
+});
+
 test("keeps focus on Try again while partners reload, then lands on the list heading", async () => {
   const { view, button, pending } = await startRetry();
 
