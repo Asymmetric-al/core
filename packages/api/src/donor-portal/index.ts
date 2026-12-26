@@ -381,3 +381,5 @@ export {
   getSuspendedDonorRecurring,
   cancelSuspendedDonorRecurring,
 } from "./recurring-routes";
+
+export { requestMonthlyGiftProof } from "./recurring-proof";

@@ -7,7 +7,11 @@ import {
 import { pauseStanding } from "@asym/api/donate/recurring-contract";
 import type { DonorCommitmentRow } from "@asym/api/donate/recurring-contract";
 import { formatPledgeDate } from "@asym/api/donor-portal/pledge-view";
-import { useDonorRecurring, useMonthlyChange } from "@asym/database/hooks";
+import {
+  useDonorRecurring,
+  useMonthlyChange,
+  useMonthlyGiftProof,
+} from "@asym/database/hooks";
 import type {
   MonthlyCardSetup as Setup,
   MonthlyChange,
@@ -26,7 +30,7 @@ import {
 } from "@stripe/react-stripe-js";
 import { loadStripe } from "@stripe/stripe-js/pure";
 import { CircleStop } from "lucide-react";
-import { useId, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import type { ReactNode } from "react";
 
 import { giftDay, listFormat, money } from "./recurring-gift-text";
@@ -811,6 +815,57 @@ function focusLinkedHeading(heading: HTMLHeadingElement | null) {
   }
 }
 
+const PROOF_RETRY_MS = 60_000;
+
+function ConfirmGift({ groupId }: { groupId: string }) {
+  const { mutate, isPending, isSuccess, isError, data, reset } =
+    useMonthlyGiftProof(groupId);
+
+  const [locked, setLocked] = useState(false);
+
+  useEffect(() => {
+    let retry: number | undefined;
+
+    if (isSuccess) {
+      retry = window.setTimeout(() => {
+        reset();
+        setLocked(false);
+      }, PROOF_RETRY_MS);
+    }
+
+    return () => window.clearTimeout(retry);
+  }, [isSuccess, reset]);
+
+  return (
+    <div className="grid gap-2">
+      <div>
+        <Button
+          type="button"
+          variant="outline"
+          disabled={locked}
+          onClick={() => {
+            setLocked(true);
+            mutate(undefined, { onError: () => setLocked(false) });
+          }}
+        >
+          {isPending ? "Sending…" : "Confirm this gift"}
+        </Button>
+      </div>
+      <div role="status" className="grid gap-1 empty:sr-only">
+        {isSuccess ? (
+          <>
+            <p>{data.message}</p>
+            <p>If no email arrives, contact the organization.</p>
+          </>
+        ) : null}
+        {isError
+          ? "We couldn’t send a link right now. Try again in a few minutes."
+          : null}
+      </div>
+    </div>
+  );
+}
+
 function MonthlyGift({
   gift,
   donorId,
@@ -920,13 +975,18 @@ function MonthlyGift({
           {detail ? (
             <GiftDetail gift={detail} parkedStop={parkedStop} />
           ) : (
-            <p className="text-muted-foreground">
-              A monthly gift was given with your email address. Its details stay
-              hidden until it is verified.
-              {active && gift.can_request_stop === true && !parkedStop
-                ? " You can stop it."
-                : ""}
-            </p>
+            <>
+              <p className="text-muted-foreground">
+                A monthly gift was given with your email address. Its details
+                stay hidden until it is verified.
+                {active && gift.can_request_stop === true && !parkedStop
+                  ? " You can stop it."
+                  : ""}
+              </p>
+              {source === "portal" && !wallet ? (
+                <ConfirmGift groupId={gift.group_id} />
+              ) : null}
+            </>
           )}
           {detail && !wallet ? (
             <RestartHistory
