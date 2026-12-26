@@ -4,7 +4,7 @@ import { rpcArgs } from "@asym/database/types";
 import { z } from "zod";
 
 import { createDefaultProbeTransportPort } from "../../domains/ports";
-import { registrationExpiry } from "../../domains/registration-expiry";
+import { createPageRegistrationExpiry } from "../../domains/registration-expiry";
 import { checkWebsite, websitePorts } from "../../domains/website-health";
 import { requireWorkflowAdminClient } from "../admin-client";
 import { inngest } from "../inngest/client";
@@ -60,7 +60,10 @@ async function frontServes(binding: Binding) {
   );
 }
 
-async function observe(binding: Binding) {
+async function observe(
+  binding: Binding,
+  registrationExpiry: ReturnType<typeof createPageRegistrationExpiry>,
+) {
   const control =
     binding.record_name && binding.digest
       ? { name: binding.record_name, digest: binding.digest }
@@ -107,11 +110,12 @@ export async function recheckPage(
   }
 
   const page = pageSchema.parse(data);
+  const registrationExpiry = createPageRegistrationExpiry();
 
   for (let offset = 0; offset < page.length; offset += 4) {
     await Promise.all(
       page.slice(offset, offset + 4).map(async (binding) => {
-        const result = await inspect(binding);
+        const result = await inspect(binding, registrationExpiry);
 
         const saved =
           "from" in client
