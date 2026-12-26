@@ -2,6 +2,7 @@
 
 import { formatMoney } from "@asym/api/money";
 import { formatGiftDay } from "@asym/lib/hooks/use-locale-format";
+import { foldForSearch } from "@asym/lib/search-text";
 import {
   DataGridPanel,
   DataGridSearch,
@@ -314,10 +315,10 @@ export function FundsGrid({
     pageSize: 10,
   });
 
-  const query = search.trim().toLowerCase();
+  const query = foldForSearch(search.trim());
 
   const rows = funds.filter(
-    (fund) => !query || fund.label.toLowerCase().includes(query),
+    (fund) => !query || foldForSearch(fund.label).includes(query),
   );
 
   const table = useTable({

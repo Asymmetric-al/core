@@ -1,3 +1,5 @@
+import { foldForSearch } from "@asym/lib/search-text";
+
 import { parseDisplayDate } from "./donors-page-dates";
 
 import type { Donor } from "./donor-types";
@@ -15,7 +17,7 @@ function includesSearchTerm(
   value: string | null | undefined,
   searchTerm: string,
 ): boolean {
-  return (value || "").toLowerCase().includes(searchTerm);
+  return foldForSearch(value || "").includes(searchTerm);
 }
 
 function matchesSearchTerm(
@@ -83,7 +85,7 @@ export function filterAndSortDonors(
   donors: Donor[],
   filters: DonorListFilters,
 ): Donor[] {
-  const normalizedSearchTerm = filters.searchTerm.trim().toLowerCase();
+  const normalizedSearchTerm = foldForSearch(filters.searchTerm.trim());
 
   return donors
     .filter((donor) => {

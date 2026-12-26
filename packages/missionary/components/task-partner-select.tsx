@@ -1,5 +1,6 @@
 "use client";
 
+import { foldForSearch } from "@asym/lib/search-text";
 import {
   Avatar,
   AvatarFallback,
@@ -115,9 +116,9 @@ export function TaskPartnerSelect({
           onBlur?.();
         }}
         filter={(donor, query) =>
-          `${donor.name} ${donor.email ?? ""}`
-            .toLocaleLowerCase()
-            .includes(query.trim().toLocaleLowerCase())
+          foldForSearch(`${donor.name} ${donor.email ?? ""}`).includes(
+            foldForSearch(query.trim()),
+          )
         }
       >
         <div className="flex min-w-0 items-center gap-2">
