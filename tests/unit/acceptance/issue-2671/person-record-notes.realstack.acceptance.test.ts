@@ -385,6 +385,12 @@ describe.skipIf(!ADMIN_URL)(
         expect(idsOf((await listed(staff, A, "íris åk")).rows)).toEqual([
           unlabelled,
         ]);
+        expect(idsOf((await listed(staff, A, "IRIS AKESSON")).rows)).toEqual([
+          unlabelled,
+        ]);
+        expect(idsOf((await listed(staff, A, "tomas nunez")).rows)).toEqual([
+          spelled,
+        ]);
         expect(idsOf((await listed(staff, A, "household")).rows)).toEqual([
           labelled,
         ]);

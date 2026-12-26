@@ -35,7 +35,9 @@
 --    author keeps its stored author_name or 'Mission Control'. Where no label
 --    is stored and the link is a person, the label is that person's name as the
 --    caller's own row access on public.donors gives it, in the row and in the
---    search. Signature, owner, grants, SECURITY INVOKER and search path stay.
+--    search. Both names are compared with the term as the list's other values
+--    are, through authz.search_matches. Signature, owner, grants, SECURITY
+--    INVOKER and search path stay.
 -- 4. An index on the spelling-free form of the stored link, so that opening a
 --    person's record does not read every note of the organization.
 --
@@ -70,7 +72,7 @@ BEGIN
   FOR v_expected IN
     SELECT * FROM (VALUES
       ('public.staff_donor_activities(uuid,integer)', '404aba7ecd66db7f4646e963f9cf341f'),
-      ('public.crm_notes_page(uuid,text,text,boolean,integer,integer)', 'cfdb9edfd28f6211003bb199cbb49281')
+      ('public.crm_notes_page(uuid,text,text,boolean,integer,integer)', '69d81d16afa8464caf8114e201969cba')
     ) AS f (signature, body)
   LOOP
     IF (SELECT pg_catalog.md5(p.prosrc)
@@ -210,8 +212,8 @@ CREATE OR REPLACE FUNCTION public.crm_notes_page(p_tenant_id uuid, p_search text
  STABLE
  SET search_path TO ''
 AS $function$
-  WITH term AS (
-    SELECT pg_catalog.lower(NULLIF(pg_catalog.btrim(p_search), '')) AS value
+  WITH term AS MATERIALIZED (
+    SELECT s.plain, s.pattern FROM authz.search_term(NULLIF(pg_catalog.btrim(p_search), '')) AS s
   ),
   filtered AS (
     SELECT n.*,
@@ -225,17 +227,18 @@ AS $function$
      WHERE n.tenant_id = p_tenant_id
        AND (n.visibility <> 'restricted' OR (SELECT authz.assignment_is_tenant_admin()))
        AND (
-         t.value IS NULL
-         OR pg_catalog.strpos(pg_catalog.lower(n.title), t.value) > 0
-         OR pg_catalog.strpos(pg_catalog.lower(n.body), t.value) > 0
-         OR pg_catalog.strpos(pg_catalog.lower(pg_catalog.btrim(pg_catalog.regexp_replace(n.body, '[[:space:]]+', ' ', 'g'))), t.value) > 0
-         OR pg_catalog.strpos(pg_catalog.lower(CASE
+         t.plain IS NULL
+         OR authz.search_matches(n.title, t.plain, t.pattern)
+         OR authz.search_matches(n.body, t.plain, t.pattern)
+         OR (SELECT authz.search_matches(shown.words, t.plain, t.pattern)
+               FROM (SELECT pg_catalog.btrim(pg_catalog.regexp_replace(n.body, '[[:space:]]+', ' ', 'g')) AS words OFFSET 0) AS shown)
+         OR authz.search_matches(CASE
               WHEN n.author_profile_id IS NULL THEN COALESCE(NULLIF(pg_catalog.btrim(n.author_name), ''), 'Mission Control')
               ELSE COALESCE(a.name, 'Name not set')
-            END), t.value) > 0
-         OR pg_catalog.strpos(pg_catalog.lower(COALESCE(n.linked_record_id, '')), t.value) > 0
-         OR pg_catalog.strpos(pg_catalog.lower(COALESCE(n.linked_record_label, '')), t.value) > 0
-         OR pg_catalog.strpos(pg_catalog.lower(COALESCE(n.linked_record_type, '')), t.value) > 0
+            END, t.plain, t.pattern)
+         OR authz.search_matches(COALESCE(n.linked_record_id, ''), t.plain, t.pattern)
+         OR authz.search_matches(COALESCE(n.linked_record_label, ''), t.plain, t.pattern)
+         OR authz.search_matches(COALESCE(n.linked_record_type, ''), t.plain, t.pattern)
          OR (
            NULLIF(pg_catalog.btrim(n.linked_record_label), '') IS NULL
            AND n.linked_record_type IS DISTINCT FROM 'missionary_profile'
@@ -244,7 +247,7 @@ AS $function$
                FROM public.donors AS d
               WHERE d.tenant_id = n.tenant_id
                 AND d.id = CASE WHEN pg_catalog.pg_input_is_valid(n.linked_record_id, 'uuid') THEN n.linked_record_id::uuid END
-                AND pg_catalog.strpos(pg_catalog.lower(d.name), t.value) > 0
+                AND authz.search_matches(d.name, t.plain, t.pattern)
            )
          )
        )

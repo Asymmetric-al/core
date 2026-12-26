@@ -6,6 +6,11 @@
 -- Either order with the application works: the release that shows notes on the
 -- person's record then shows the record without them, and the notes list shows
 -- the stored label and the stored author name again.
+--
+-- Run it before the rollback of an earlier migration that defines either
+-- function: this file stops unless both texts are the ones its migration
+-- wrote, and the rollback of the accent-free search stops while this
+-- migration's notes list is in force.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';
@@ -17,7 +22,7 @@ BEGIN
   FOR v_expected IN
     SELECT * FROM (VALUES
       ('public.staff_donor_activities(uuid,integer)', '5a910a244b44cfd5e51cf10945b01f09'),
-      ('public.crm_notes_page(uuid,text,text,boolean,integer,integer)', '1dbc63581633e0e4d4c8bc3b31f11724')
+      ('public.crm_notes_page(uuid,text,text,boolean,integer,integer)', '10981d61458e05426980dac22e7e9562')
     ) AS f (signature, body)
   LOOP
     IF (SELECT pg_catalog.md5(p.prosrc)
@@ -35,8 +40,8 @@ CREATE OR REPLACE FUNCTION public.crm_notes_page(p_tenant_id uuid, p_search text
  STABLE
  SET search_path TO ''
 AS $function$
-  WITH term AS (
-    SELECT pg_catalog.lower(NULLIF(pg_catalog.btrim(p_search), '')) AS value
+  WITH term AS MATERIALIZED (
+    SELECT s.plain, s.pattern FROM authz.search_term(NULLIF(pg_catalog.btrim(p_search), '')) AS s
   ),
   filtered AS (
     SELECT n.*
@@ -44,14 +49,15 @@ AS $function$
      WHERE n.tenant_id = p_tenant_id
        AND (n.visibility <> 'restricted' OR (SELECT authz.assignment_is_tenant_admin()))
        AND (
-         t.value IS NULL
-         OR pg_catalog.strpos(pg_catalog.lower(n.title), t.value) > 0
-         OR pg_catalog.strpos(pg_catalog.lower(n.body), t.value) > 0
-         OR pg_catalog.strpos(pg_catalog.lower(pg_catalog.btrim(pg_catalog.regexp_replace(n.body, '[[:space:]]+', ' ', 'g'))), t.value) > 0
-         OR pg_catalog.strpos(pg_catalog.lower(COALESCE(NULLIF(pg_catalog.btrim(n.author_name), ''), 'Mission Control')), t.value) > 0
-         OR pg_catalog.strpos(pg_catalog.lower(COALESCE(n.linked_record_id, '')), t.value) > 0
-         OR pg_catalog.strpos(pg_catalog.lower(COALESCE(n.linked_record_label, '')), t.value) > 0
-         OR pg_catalog.strpos(pg_catalog.lower(COALESCE(n.linked_record_type, '')), t.value) > 0
+         t.plain IS NULL
+         OR authz.search_matches(n.title, t.plain, t.pattern)
+         OR authz.search_matches(n.body, t.plain, t.pattern)
+         OR (SELECT authz.search_matches(shown.words, t.plain, t.pattern)
+               FROM (SELECT pg_catalog.btrim(pg_catalog.regexp_replace(n.body, '[[:space:]]+', ' ', 'g')) AS words OFFSET 0) AS shown)
+         OR authz.search_matches(COALESCE(NULLIF(pg_catalog.btrim(n.author_name), ''), 'Mission Control'), t.plain, t.pattern)
+         OR authz.search_matches(COALESCE(n.linked_record_id, ''), t.plain, t.pattern)
+         OR authz.search_matches(COALESCE(n.linked_record_label, ''), t.plain, t.pattern)
+         OR authz.search_matches(COALESCE(n.linked_record_type, ''), t.plain, t.pattern)
        )
   ),
   ordered AS (
