@@ -66,6 +66,32 @@ describe("mission control needs attention read model", () => {
     });
   });
 
+  it.each([
+    "payment_event_deferred",
+    "payment_unmatched",
+    "payment_refund_review",
+    "payment_dispute",
+  ])("sends %s to the parked payments unless it names a gift", (issue_type) => {
+    const row = {
+      id: "item",
+      task_id: "task",
+      issue_type,
+      urgency: "high",
+      status: "open",
+      summary: "Review the payment.",
+      dedupe_key: "task-attention:task",
+      first_seen_at: "2026-05-26T00:00:00Z",
+      last_seen_at: "2026-05-26T01:00:00Z",
+    };
+
+    expect(mapNeedsAttentionRow({ ...row, details: null }).destination).toBe(
+      "parked_payments",
+    );
+    expect(
+      mapNeedsAttentionRow({ ...row, details: { contributionId: "gift" } }),
+    ).toMatchObject({ destination: null, contributionId: "gift" });
+  });
+
   it.each(["monthly_gifts", "stopping_monthly_gifts"])(
     "names an unconfirmed monthly gift request and keeps its destination %s",
     (destination) => {

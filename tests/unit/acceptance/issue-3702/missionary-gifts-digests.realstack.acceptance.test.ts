@@ -151,6 +151,7 @@ const TOUCHES_ANOTHER_DIGEST = new Set([
   "open_bank_statement_file",
   "open_data_import_plan",
   "open_opening_file",
+  "parked_provider_work",
   "pause_recurring_gift",
   "pending_bank_statement_file",
   "pending_opening_file",

@@ -46,7 +46,7 @@ function isTenantGuardName(name) {
 
 function stripNonCodeFromSql(
   sql,
-  { stripLineComments = true, allowMultilineQuotes = true } = {},
+  { stripLineComments = true, allowMultilineQuotes = true, maskLiteral } = {},
 ) {
   let out = "";
   let i = 0;
@@ -131,7 +131,7 @@ function stripNonCodeFromSql(
           }
         }
 
-        out += "''";
+        out += maskLiteral?.(sql.slice(i + 1, j - 1)) ?? "''";
         i = j;
         continue;
       }
@@ -747,6 +747,118 @@ export function findDownOwnershipViolations(
   return violations;
 }
 
+const PATCHED_FUNCTION_BLOCK_RE = /\bDO\s+(\$\w*\$)([\s\S]*?)\1/gi;
+
+const MIXED_GUARD_SWITCH_RE =
+  /\bIF\s+starts_with\s*\(\s*change\.target\s*,\s*'tenant_guard\.'\s*\)\s+THEN\s+SET\s+LOCAL\s+ROLE\s+tenant_guard\s*;\s*END\s+IF\s*;/gi;
+
+function guardRoleAfter(text, active) {
+  const command = text.trim();
+
+  if (/^SET\s+LOCAL\s+ROLE\s+(?:tenant_guard|"tenant_guard")$/i.test(command)) {
+    return true;
+  }
+
+  if (
+    /\b(?:SET\s+(?:(?:LOCAL|SESSION)\s+)?ROLE|RESET\s+(?:ROLE|ALL))\b/i.test(
+      command,
+    ) ||
+    /^(?:COMMIT|ROLLBACK|ABORT|END(?!\s+(?:IF|LOOP|CASE)\b))\b/i.test(command)
+  ) {
+    return false;
+  }
+
+  return active;
+}
+
+function unguardedPatchTargets(body, outerSql) {
+  const targets = new Set();
+
+  const commands = stripNonCodeFromSql(body, {
+    maskLiteral(value) {
+      if (value === "tenant_guard.") {
+        return "'tenant_guard.'";
+      }
+
+      if (/^"?tenant_guard"?\s*\./i.test(value)) {
+        for (const fn of extractTenantGuardFunctionsFromList(value)) {
+          targets.add(fn);
+        }
+
+        return "'guard-target'";
+      }
+
+      return "''";
+    },
+  });
+
+  if (targets.size === 0 || !/\bpg_get_functiondef\s*\(/i.test(commands)) {
+    return [];
+  }
+
+  let active = false;
+
+  for (const { text } of splitStatementsWithLines(
+    stripNonCodeFromSql(outerSql),
+  )) {
+    active = guardRoleAfter(text, active);
+  }
+
+  const guardPath = commands.replaceAll(
+    MIXED_GUARD_SWITCH_RE,
+    "SET LOCAL ROLE tenant_guard;",
+  );
+
+  let guardTargetSeen = false;
+
+  for (const { text } of splitStatementsWithLines(guardPath)) {
+    guardTargetSeen ||= text.includes("'guard-target'");
+
+    if (guardTargetSeen && /\bEXECUTE\b/i.test(text) && !active) {
+      return targets;
+    }
+
+    active = guardRoleAfter(text, active);
+  }
+
+  return [];
+}
+
+export function findPatchedOwnershipViolations(
+  sql,
+  { file = "<inline>", postgresOwnedFunctions = new Set() } = {},
+) {
+  const code = String(sql).replaceAll(/^[ \t]*--.*$/gm, (line) =>
+    " ".repeat(line.length),
+  );
+
+  const violations = [];
+
+  for (const block of code.matchAll(PATCHED_FUNCTION_BLOCK_RE)) {
+    const body = block[2];
+
+    if (!/pg_get_functiondef/i.test(body) || !/\bEXECUTE\b/i.test(body)) {
+      continue;
+    }
+
+    const outerSql = code.slice(0, block.index);
+
+    for (const fn of unguardedPatchTargets(body, outerSql)) {
+      if (!postgresOwnedFunctions.has(fn)) {
+        violations.push({
+          file,
+          line: outerSql.split("\n").length,
+          kind: "REPLACE FUNCTION",
+          fn,
+          detail: `${fn} is replaced from its own text outside SET LOCAL ROLE tenant_guard ... RESET ROLE`,
+        });
+      }
+    }
+  }
+
+  return violations;
+}
+
 export function verifyDownSqlOwnership({
   migrationsDir = defaultMigrationsDir,
   log = console.log,
@@ -766,13 +878,20 @@ export function verifyDownSqlOwnership({
   for (const file of files) {
     const sql = readFileSync(path.join(migrationsDir, file), "utf-8");
     const isRollbackFile = ROLLBACK_FILE_RE.test(file);
+
+    const ownedByPostgres = isRollbackFile
+      ? postgresOwnedFunctions
+      : (afterFile.get(file) ?? postgresOwnedFunctions);
+
     violations.push(
       ...findDownOwnershipViolations(sql, {
         file,
         isRollbackFile,
-        postgresOwnedFunctions: isRollbackFile
-          ? postgresOwnedFunctions
-          : (afterFile.get(file) ?? postgresOwnedFunctions),
+        postgresOwnedFunctions: ownedByPostgres,
+      }),
+      ...findPatchedOwnershipViolations(sql, {
+        file,
+        postgresOwnedFunctions: ownedByPostgres,
       }),
     );
   }

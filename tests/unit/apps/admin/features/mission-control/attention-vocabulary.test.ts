@@ -66,6 +66,7 @@ describe("Mission Control attention vocabulary", () => {
       "Open requested stops",
     ],
     ["monthly_gifts", "/contributions?monthlyGifts=all", "Open monthly gifts"],
+    ["parked_payments", "/contributions?parked=open", "Review parked payments"],
   ] as const)(
     "links %s to that list in Contributions",
     (destination, href, label) => {

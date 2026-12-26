@@ -505,6 +505,45 @@ export interface ParkedProviderResolution {
   payment_object_id: string | null;
 }
 
+export type ParkedMessageSettlement =
+  | "already_recorded"
+  | "outside_core"
+  | "no_money_moved"
+  | "superseded";
+
+export interface ParkedProviderMessage {
+  what: "refund" | "refund_total" | "dispute";
+  told?:
+    | "pending"
+    | "succeeded"
+    | "failed"
+    | "warning"
+    | "open"
+    | "lost"
+    | "won"
+    | "closed";
+  toldAt: string;
+  testMode: boolean;
+  cause: string;
+  settle?: ParkedMessageSettlement;
+  canRetry: boolean;
+  canIdentify: boolean;
+  requestOpen?: boolean;
+  amount?: MoneyCents;
+  currency?: string;
+  core?: {
+    state: string;
+    amount?: MoneyCents;
+    currency?: string;
+    sameGift?: boolean;
+  };
+  giftAmount?: MoneyCents;
+  giftCurrency?: string;
+  giftLowered?: boolean;
+  contributionId?: string;
+  seen: string;
+}
+
 export interface ParkedProviderWorkItem {
   id: string;
   kind: ParkedProviderResolution["item_kind"];
@@ -541,6 +580,7 @@ export interface ParkedProviderWorkItem {
   collectedCurrency?: string;
   account?: string;
   paymentObject?: string;
+  message?: ParkedProviderMessage;
 }
 
 export interface ParkedProviderWorkPage {
