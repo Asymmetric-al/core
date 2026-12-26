@@ -283,7 +283,7 @@ async function groupRows(
     ? sourceFields(await owners.peopleFields(question.actingPerson))
     : [];
 
-  const emailMatch = (match: MatchAnswer) => ({
+  const searchBasis = (match: MatchAnswer) => ({
     ids: fittedBy(match),
     marked: match.match === "uncertain" && match.reason === "shared_mailbox",
   });
@@ -296,7 +296,7 @@ async function groupRows(
               row: staged.row,
               values: valuesOf(staged),
               separateFrom: fittedBy(match),
-              emailMatch: emailMatch(match),
+              emailMatch: searchBasis(match),
             },
           ]
         : [],
@@ -317,7 +317,7 @@ async function groupRows(
               values: valuesOf(staged),
               record,
               ...(!("by" in match && match.by === "source_id") && {
-                emailMatch: emailMatch(match),
+                emailMatch: searchBasis(match),
               }),
             },
           ];
