@@ -936,9 +936,6 @@ BEGIN
 END;
 $$;
 
-GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
-SET LOCAL ROLE tenant_guard;
-
 -- The People command calls this inside its own transaction after entering the organization.
 -- Only held permits a write. The request, lease and import stay locked through the receipt.
 CREATE FUNCTION tenant_guard.hold_import_write(
@@ -1001,9 +998,13 @@ BEGIN
   RETURN 'held';
 END;
 $$;
+ALTER FUNCTION tenant_guard.hold_import_write(uuid, uuid, bigint, uuid, integer, uuid, integer) OWNER TO postgres;
 REVOKE ALL ON FUNCTION tenant_guard.hold_import_write(uuid, uuid, bigint, uuid, integer, uuid, integer)
   FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION tenant_guard.hold_import_write(uuid, uuid, bigint, uuid, integer, uuid, integer) TO tenant_guard;
+
+GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
+SET LOCAL ROLE tenant_guard;
 
 CREATE FUNCTION tenant_guard.end_data_import(
   p_tenant_id uuid,

@@ -63,10 +63,11 @@ AS $$
     ) AS g;
 $$;
 
+DROP FUNCTION tenant_guard.hold_import_write(uuid, uuid, bigint, uuid, integer, uuid, integer);
+
 GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
 SET LOCAL ROLE tenant_guard;
 
-DROP FUNCTION tenant_guard.hold_import_write(uuid, uuid, bigint, uuid, integer, uuid, integer);
 DROP FUNCTION tenant_guard.stop_claimed_import(uuid, uuid, bigint, text);
 DROP FUNCTION tenant_guard.give_up_import(uuid, uuid, bigint);
 DROP FUNCTION tenant_guard.settle_import_stop(uuid, uuid, bigint, boolean, boolean);

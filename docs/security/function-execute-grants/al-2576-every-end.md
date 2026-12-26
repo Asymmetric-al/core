@@ -4,7 +4,7 @@
 | ----------------------------------------------------------------------------------- | -------- | --------------------------------------- |
 | `public.end_data_import(uuid, uuid, uuid, text)`                                    | INVOKER  | `postgres` (owner), `authenticated`     |
 | `tenant_guard.end_data_import(uuid, uuid, uuid, text)`                              | DEFINER  | `tenant_guard` (owner), `authenticated` |
-| `tenant_guard.hold_import_write(uuid, uuid, bigint, uuid, integer, uuid, integer)`  | INVOKER  | `tenant_guard` (owner)                  |
+| `tenant_guard.hold_import_write(uuid, uuid, bigint, uuid, integer, uuid, integer)`  | INVOKER  | `postgres` (owner), `tenant_guard`      |
 | `tenant_guard.stop_claimed_import(uuid, uuid, bigint, text)`                        | DEFINER  | `tenant_guard` (owner), `service_role`  |
 | `public.stop_claimed_import(uuid, bigint, text)`                                    | INVOKER  | `postgres` (owner), `service_role`      |
 | `public.settle_import_stop(uuid, bigint, boolean, boolean)`                         | INVOKER  | `postgres` (owner), `service_role`      |
