@@ -16,7 +16,11 @@ END;
 $$;
 
 DROP FUNCTION public.create_crm_person(uuid, uuid, jsonb);
+
+SET LOCAL ROLE tenant_guard;
 DROP FUNCTION tenant_guard.create_crm_person(uuid, uuid, jsonb);
+RESET ROLE;
+
 DROP FUNCTION tenant_guard.create_person(uuid, text, uuid, text, jsonb, uuid[]);
 DROP FUNCTION tenant_guard.person_receipt_answer(uuid, text, jsonb);
 DROP FUNCTION tenant_guard.person_values(jsonb);

@@ -5,7 +5,10 @@ SET LOCAL lock_timeout = '5s';
 SET LOCAL search_path = '';
 
 DROP FUNCTION public.create_imported_person(uuid, uuid, integer, uuid, jsonb, uuid[]);
+
+SET LOCAL ROLE tenant_guard;
 DROP FUNCTION tenant_guard.create_imported_person(uuid, uuid, integer, uuid, jsonb, uuid[]);
+RESET ROLE;
 
 NOTIFY pgrst, 'reload schema';
 
