@@ -86,6 +86,23 @@ const netOf = (held: HeldFigure, span: Span) =>
   (span === "within" ? 0 : held.beforeCents) +
   (span === "before" ? 0 : held.debitCents - held.creditCents);
 
+function groupByFund(figures: readonly HeldFigure[]) {
+  const grouped = new Map<string, HeldFigure[]>();
+
+  figures.forEach((held) => {
+    const { fundId } = held;
+    const group = grouped.get(fundId);
+
+    if (group) {
+      group.push(held);
+    } else {
+      grouped.set(fundId, [held]);
+    }
+  });
+
+  return grouped;
+}
+
 export function booksOf(report: AccountingReport) {
   const accounts = new Map(
     report.accounts.map((account) => [account.accountId, account]),
@@ -106,8 +123,20 @@ export function booksOf(report: AccountingReport) {
   const accountsIn = (roles: readonly AccountRole[]) =>
     report.accounts.filter(({ accountRole }) => roles.includes(accountRole));
 
+  let byFund: Map<string, HeldFigure[]> | undefined;
+
+  const figuresIn = (fundId?: string) => {
+    if (fundId === undefined) {
+      return report.figures;
+    }
+
+    byFund ??= groupByFund(report.figures);
+
+    return byFund.get(fundId) ?? [];
+  };
+
   const heldBy = (asked: Asked) =>
-    report.figures.filter((held) => {
+    figuresIn(asked.fundId).filter((held) => {
       const accountRole = accounts.get(held.accountId)?.accountRole;
 
       return (
@@ -115,7 +144,6 @@ export function booksOf(report: AccountingReport) {
         (asked.accountRoles === undefined ||
           (accountRole !== undefined &&
             asked.accountRoles.includes(accountRole))) &&
-        (asked.fundId === undefined || held.fundId === asked.fundId) &&
         (asked.donorRestriction === undefined ||
           held.donorRestriction === asked.donorRestriction) &&
         (asked.expenseFunction === undefined ||
