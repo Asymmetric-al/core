@@ -26,10 +26,10 @@
 -- starts empty and no row is rewritten: a total that stopped before this file ends with the
 -- next refund message of its gift, or when a person tries it again.
 --
--- Recovery. This file runs in one transaction. A second run fails at its first
--- CREATE FUNCTION, because the function exists, and changes nothing. The check is
--- true only once this file has committed. Then follow docs/ops/release-job.md, "If the
--- migration committed but its ledger row is missing".
+-- Recovery. This file runs in one transaction. A second run fails at ADD COLUMN, because
+-- the column exists, and changes nothing. The check is true only once this file has
+-- committed. Then follow docs/ops/release-job.md, "If the migration committed but its
+-- ledger row is missing".
 -- Check begins
 -- SELECT pg_catalog.to_regprocedure('private.refund_total_readings(uuid,uuid,uuid)') IS NOT NULL AS committed;
 -- Check ends
