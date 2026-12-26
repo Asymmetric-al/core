@@ -1443,6 +1443,57 @@ async function pickField(page: Page, name: string, field: string) {
   await expect(card.getByText("Chosen by you")).toBeVisible();
 }
 
+test("keeps affirmative restrictions when setting blanks on a chosen field", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 800 });
+  imports().offer(PERSON);
+  await startImport(page);
+  await giveFile(
+    page,
+    "people.csv",
+    "first_name,last_name,Preference\nAna,Reyes,yes\nBen,Okoro,No",
+  );
+  await page.getByRole("radio", { name: "Row 1", exact: true }).click();
+  await button(page, "Use this row").click();
+  await expect(heading(page, "Confirm your columns")).toBeFocused();
+  await pressRadio(
+    page,
+    page.getByRole("radio", { name: "Use as First name" }),
+  );
+  await pressRadio(page, page.getByRole("radio", { name: "Use as Last name" }));
+  await pickField(page, "Preference", "No mail");
+
+  const preference = column(page, "Preference");
+  const other = preference.getByRole("textbox", { name: "Other text" });
+  await press(page, preference.getByRole("button", { name: "Treat as blank" }));
+  await tabTo(page, other);
+  await page.keyboard.type("Yes");
+  await page.keyboard.press("Enter");
+  await press(page, button(page, "Check the rows"));
+  await expect(page.getByText(/uncheck.*Treat as blank/iu)).toBeVisible();
+  await expect(heading(page, "Confirm your columns")).toBeVisible();
+  await press(page, preference.getByRole("checkbox", { name: "Yes" }), "Space");
+  await press(page, preference.getByRole("checkbox", { name: "No" }), "Space");
+  await press(page, button(page, "Check the rows"));
+  await expect(heading(page, "Review and import")).toBeFocused();
+  await press(
+    page,
+    step(page, "Review and import").getByRole("button"),
+    "ArrowLeft",
+  );
+  await expect(step(page, "Columns").getByRole("button")).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(heading(page, "Confirm your columns")).toBeFocused();
+  await tabTo(page, other);
+  await page.keyboard.type("X");
+  await page.keyboard.press("Enter");
+  await expect(other).toHaveAccessibleDescription(/restriction/iu);
+  await expect(preference.getByRole("checkbox", { name: "No" })).toBeChecked();
+  await check(page);
+  expect(imports().failures).toEqual([]);
+});
+
 for (const { width, look } of [
   { width: 1280, look: checkEachLook },
   { width: 320, look: check },

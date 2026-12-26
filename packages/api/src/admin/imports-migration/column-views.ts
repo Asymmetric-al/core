@@ -146,21 +146,27 @@ export const leftOutView = (
 export const overridesView = (
   { columns, confirmed }: ImportMapping,
   viewer: string,
-  seesFile: boolean,
+  visible: MappingView | undefined,
 ): readonly OverrideView[] =>
-  columns.flatMap(({ column, header, field, rules }) => {
+  columns.flatMap(({ column, field, rules }, index) => {
     if (!confirmed || field === null || rules?.override === undefined) {
       return [];
     }
 
-    const { reason, ...given } = reasonView(rules.override, viewer);
+    const shown = visible?.columns[index];
+
+    const visibleColumn =
+      shown?.column === column && shown.rules?.override !== undefined
+        ? shown
+        : undefined;
 
     return [
       {
         column,
-        header: seesFile ? header : null,
-        reason: seesFile ? reason : null,
-        ...given,
+        header: visibleColumn?.header ?? null,
+        reason: visibleColumn?.rules?.override?.reason ?? null,
+        at: rules.override.at,
+        yours: rules.override.by === viewer,
       },
     ];
   });

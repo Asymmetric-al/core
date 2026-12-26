@@ -9,7 +9,7 @@ import type { ColumnWait } from "@asym/lib/import/cells";
 
 import type { LeftOutReason } from "./column-labels";
 import type { GivenRules, SentRules } from "./column-schemas";
-import { readAs, restrictionFor, restrictionKeys } from "./column-use";
+import { isYes, readAs, restrictionFor, restrictionKeys } from "./column-use";
 import type { PeopleField } from "./import-owners";
 import type { GivenColumn, ImportColumn } from "./import-records";
 import { lockedColumnLabel } from "./import-words";
@@ -285,11 +285,18 @@ export function decidedColumns(
       return { code: next };
     }
 
-    decided.push(
-      next.field !== null && restrictions.has(next.field)
-        ? { ...next, restrictionField: next.field }
-        : next,
-    );
+    if (next.field !== null && restrictions.has(next.field)) {
+      if (next.rules?.blankTokens?.some(isYes)) {
+        return {
+          code: "restriction_blank",
+          present: { columns: [next.column] },
+        };
+      }
+
+      decided.push({ ...next, restrictionField: next.field });
+    } else {
+      decided.push(next);
+    }
   }
 
   return { columns: decided };

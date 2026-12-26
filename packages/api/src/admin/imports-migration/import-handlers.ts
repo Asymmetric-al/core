@@ -252,6 +252,7 @@ function shownImport(
     groups: [...groups],
     overrides: overrides.map((override) => ({
       ...override,
+      header: shown(override.header),
       reason: shown(override.reason),
     })),
     leftOut: leftOut.map((column) => ({

@@ -1,3 +1,4 @@
+import { isYes } from "@asym/api/admin/imports-migration/column-labels";
 import type { ImportColumnAnswer } from "@asym/api/admin/imports-migration/import-answers";
 import {
   blankTokensChosen,
@@ -82,13 +83,17 @@ const waitsForReason = (column: ImportColumnAnswer, rules: GivenRules) =>
   storedReason(column, rules) === undefined &&
   writtenReason(rules).trim() === "";
 
+const blanksRestriction = ({ restriction }: RuledColumn, rules: GivenRules) =>
+  restriction !== undefined && rules.blankTokens?.some(isYes) === true;
+
 export const isMissingRule = (
   column: RuledColumn,
   rules: GivenRules,
 ): boolean =>
   waitsForFormat(column, rules) ||
   waitsForCountry(column, rules) ||
-  waitsForReason(column, rules);
+  waitsForReason(column, rules) ||
+  blanksRestriction(column, rules);
 
 function SomethingElse({ column, rules, hidden, needed, onChange }: RuleProps) {
   const id = useId();
@@ -279,16 +284,9 @@ function CountryChoice({ column, rules, needed, onChange }: RuleProps) {
 const isSame = (left: string, right: string) =>
   left.trim().toLowerCase() === right.trim().toLowerCase();
 
-function BlankTokens({
-  offered,
-  rules,
-  needed,
-  typed,
-  onChange,
-}: Pick<RuleProps, "needed" | "onChange" | "rules" | "typed"> & {
-  readonly offered: readonly string[];
-}) {
+function BlankTokens({ column, rules, needed, typed, onChange }: RuleProps) {
   const id = useId();
+  const { blankTokens: offered } = column;
   const { blankTokens: chosen = [] } = rules;
 
   const [listed, setListed] = useState(() => [
@@ -298,7 +296,9 @@ function BlankTokens({
 
   const announce = useStatusAnnouncer();
   const isFull = chosen.length >= MOST_TOKENS;
-  const isWaiting = needed && typed.trim() !== "";
+  const forbidden = column.restriction !== undefined && isYes(typed);
+  const conflict = blanksRestriction(column, rules);
+  const isWaiting = forbidden || (needed && typed.trim() !== "");
   const [isOpen, setIsOpen] = useState(chosen.length > 0 || typed !== "");
 
   const choose = (token: string, isChosen: boolean, left?: string) => {
@@ -323,7 +323,7 @@ function BlankTokens({
   const add = () => {
     const token = typed.trim();
 
-    if (token === "") {
+    if (token === "" || forbidden) {
       return;
     }
 
@@ -337,7 +337,10 @@ function BlankTokens({
   };
 
   return (
-    <Collapsible open={isOpen || isWaiting} onOpenChange={setIsOpen}>
+    <Collapsible
+      open={isOpen || isWaiting || conflict}
+      onOpenChange={setIsOpen}
+    >
       <div className="-ml-4">
         <CollapsibleTrigger
           render={
@@ -357,22 +360,35 @@ function BlankTokens({
             {RULE_WORDS.blankTokensNote}
           </FieldDescription>
           <div className="flex flex-wrap gap-x-6 gap-y-3">
-            {listed.map((token, index) => (
-              <div key={token} className="flex min-w-0 items-center gap-2">
-                <Checkbox
-                  id={`${id}-${index}`}
-                  expandTouchTarget
-                  checked={chosen.some((each) => isSame(each, token))}
-                  onCheckedChange={(isChosen) => {
-                    choose(token, isChosen);
-                  }}
-                />
-                <FieldLabel htmlFor={`${id}-${index}`}>
-                  <span className="wrap-anywhere">{token}</span>
-                </FieldLabel>
-              </div>
-            ))}
+            {listed.map((token, index) => {
+              const checked = chosen.some((each) => isSame(each, token));
+              const invalid = conflict && checked && isYes(token);
+
+              return (
+                <div key={token} className="flex min-w-0 items-center gap-2">
+                  <Checkbox
+                    id={`${id}-${index}`}
+                    expandTouchTarget
+                    data-waits={invalid}
+                    aria-invalid={invalid ? true : undefined}
+                    aria-describedby={invalid ? `${id}-conflict` : undefined}
+                    checked={checked}
+                    onCheckedChange={(isChosen) => {
+                      choose(token, isChosen);
+                    }}
+                  />
+                  <FieldLabel htmlFor={`${id}-${index}`}>
+                    <span className="wrap-anywhere">{token}</span>
+                  </FieldLabel>
+                </div>
+              );
+            })}
           </div>
+          {conflict ? (
+            <FieldError id={`${id}-conflict`}>
+              {RULE_WORDS.uncheckRestriction}
+            </FieldError>
+          ) : null}
           <div className="flex max-w-sm flex-col gap-2">
             <FieldLabel htmlFor={`${id}-other`}>
               {RULE_WORDS.otherToken}
@@ -401,7 +417,9 @@ function BlankTokens({
             </div>
             {isWaiting ? (
               <FieldError id={`${id}-waiting`}>
-                {RULE_WORDS.tokenNotAdded}
+                {forbidden
+                  ? RULE_WORDS.restrictionNotBlank
+                  : RULE_WORDS.tokenNotAdded}
               </FieldError>
             ) : null}
             {isFull ? (
@@ -423,9 +441,7 @@ export function ColumnRules(props: RuleProps) {
       {doubt === undefined ? null : <SomethingElse {...props} />}
       {kind === "date" ? <DateFormatChoice {...props} /> : null}
       {kind === "phone" ? <CountryChoice {...props} /> : null}
-      {blankTokens.length === 0 ? null : (
-        <BlankTokens offered={blankTokens} {...props} />
-      )}
+      {blankTokens.length === 0 ? null : <BlankTokens {...props} />}
     </>
   );
 }

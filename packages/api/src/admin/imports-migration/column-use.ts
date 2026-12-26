@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { isYes } from "./column-labels";
 import { PEOPLE_FIELD_KINDS } from "./import-owners";
 import type { PeopleField, PeopleFieldKind } from "./import-owners";
 import type { ImportColumn } from "./import-records";
@@ -15,7 +16,6 @@ const FLAG_KINDS: ReadonlySet<PeopleFieldKind> = new Set([
   "restriction",
 ]);
 
-const YES = new Set(["yes", "y", "true", "1", "x"]);
 const NO = new Set(["no", "n", "false", "0"]);
 
 type Reading =
@@ -53,8 +53,7 @@ export const DEFAULT_ADDRESS = "address";
 export const isAddressKind = (kind: PeopleFieldKind): boolean =>
   ADDRESS_KINDS.has(kind);
 
-export const isYes = (value: string): boolean =>
-  YES.has(value.trim().toLowerCase());
+export { isYes } from "./column-labels";
 
 const isNo = (value: string) => NO.has(value.trim().toLowerCase());
 

@@ -21,7 +21,7 @@ import { recordedTelemetry, refusalBody } from "../issue-2545/harness";
 import { answerRpc } from "../issue-2552/harness";
 import { readImport as storedImport } from "../issue-2557/harness";
 import type { Stage } from "../issue-2557/harness";
-import { memoryWorld } from "../issue-2557/memory-world";
+import { CARD, cellWorld, STAMPED } from "../issue-2559/harness";
 import {
   columnsStage,
   LEAVE_OUT,
@@ -55,7 +55,7 @@ describe("#2560 the routes", () => {
 
   beforeEach(async () => {
     s = await columnsStage(
-      memoryWorld(tenantId, PROFILE, { assignmentId, userId }),
+      cellWorld(tenantId, PROFILE, { assignmentId, userId }),
     );
     hidden = false;
     offlineCaller(
@@ -84,9 +84,17 @@ describe("#2560 the routes", () => {
     );
 
     const text = await response.text();
-    const { prepared, revision } = importAnswer.parse(JSON.parse(text));
 
-    return { text, revision, columns: prepared?.mapping?.columns ?? [] };
+    const { prepared, revision, overrides } = importAnswer.parse(
+      JSON.parse(text),
+    );
+
+    return {
+      text,
+      revision,
+      overrides,
+      columns: prepared?.mapping?.columns ?? [],
+    };
   };
 
   const send = async (columns: readonly Json[]) =>
@@ -252,6 +260,59 @@ describe("#2560 the routes", () => {
       /Preference|Private|no_mail|No mail/iu,
     );
     expect((await shown()).revision).toBe(imported.revision);
+  });
+
+  it("withhold a restriction heading and reason in the override list when access changes", async () => {
+    imported = await named(
+      s,
+      `first_name,last_name,Preference,Group\nAna,Reyes,${CARD},${CARD}`,
+    );
+    const reason = "Our private preference codes";
+    const other = "Our group codes";
+
+    const accepted = await send([
+      ...OTHER_COLUMNS.slice(0, 2),
+      {
+        column: 3,
+        field: "no_mail",
+        chosen: true,
+        rules: { override: { reason } },
+      },
+      {
+        column: 4,
+        field: "cf_blood_type",
+        chosen: true,
+        rules: { override: { reason: other } },
+      },
+    ]);
+
+    expect(accepted.status).toBe(200);
+
+    const visible = {
+      column: 3,
+      header: "Preference",
+      reason,
+      at: STAMPED,
+      yours: true,
+    };
+
+    const ordinary = { ...visible, column: 4, header: "Group", reason: other };
+    const withheld = { ...visible, header: null, reason: null };
+    expect((await shown()).overrides).toEqual([visible, ordinary]);
+    s.answers.mayEdit = (field) => field !== "no_mail";
+    const { text, columns, overrides } = await shown();
+
+    expect(columns[2]?.restriction).toBeNull();
+    expect(overrides).toEqual([withheld, ordinary]);
+    expect(text).not.toMatch(/Preference|no_mail|No mail/iu);
+    s.answers.mayEdit = undefined;
+    hidden = true;
+    expect((await shown()).overrides).toEqual([
+      withheld,
+      { ...withheld, column: 4 },
+    ]);
+    hidden = false;
+    expect((await shown()).overrides).toEqual([visible, ordinary]);
   });
 
   it("name the columns by number and the fields by name in a refusal, never a heading", async () => {

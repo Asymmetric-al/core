@@ -200,6 +200,11 @@ export const OUTCOMES = {
     reason: "A restriction must stay with its own field.",
     nextStep: "Ask someone who can edit that field to confirm it in Columns.",
   },
+  restriction_blank: {
+    status: 409,
+    reason: "Yes, Y, True, 1 and X all set a restriction.",
+    nextStep: "Uncheck these values under Treat as blank in Columns.",
+  },
   address_source_needed: {
     status: 409,
     reason: "Do these addresses come from a change-of-address service?",

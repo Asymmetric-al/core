@@ -2,9 +2,22 @@ import type { JsonObject } from "@asym/database/types";
 import { describe, expect, it } from "vitest";
 
 import type { PeopleField } from "../../../../packages/api/src/admin/imports-migration/import-owners";
-import { checkRows, confirmHeader, saved, target } from "../issue-2557/harness";
+import { createPeopleImportJob } from "../../../../packages/api/src/admin/imports-migration/people-import-job";
+import { sendJob } from "../../../../packages/api/src/admin/imports-migration/telemetry";
+import { recordedTelemetry } from "../issue-2545/harness";
+import { drain } from "../issue-2547/harness";
+import { REGISTRY } from "../issue-2552/harness";
+import {
+  checkRows,
+  confirmHeader,
+  pressConfirm,
+  saved,
+  target,
+} from "../issue-2557/harness";
+import { failingOnce, recoverImport } from "../issue-2557/job-scenarios";
 import {
   columnsStage,
+  checked,
   DATE_FILE,
   OMIT_DATE,
   confirmWith,
@@ -78,6 +91,168 @@ describe("an identified restriction column", () => {
     code: "restriction_required",
     present: { columns: [3] },
   };
+
+  const blanks = (field: string, ...blankTokens: string[]) => [
+    ...names,
+    { column: 3, field, chosen: true, rules: { blankTokens } },
+  ];
+
+  it.each(["yes", " Y ", "TrUe", "1", "\u00A0X\u3000"])(
+    "refuses %s as a blank on both a template and a newly chosen restriction",
+    async (token) => {
+      const world = await columnsStage();
+
+      for (const heading of ["no_mail", "Preference"]) {
+        const record = await named(world, content(heading, token));
+        await expect(
+          confirmWith(world, record, blanks("no_mail", "No", token)),
+        ).resolves.toEqual({ ...refused, code: "restriction_blank" });
+        expect((await preparedOf(world, record.id)).view.revision).toBe(
+          record.revision,
+        );
+      }
+    },
+  );
+
+  it("checks blanks again when a column moves from an ordinary field to a restriction", async () => {
+    const world = await columnsStage();
+
+    const ordinary = await checked(
+      world,
+      content("Preference"),
+      blanks("cf_blood_type", "YES"),
+    );
+
+    expect(ordinary.plan?.new).toBe(1);
+    expect(world.matched[0]?.values.map(({ field }) => field)).toEqual([
+      "first_name",
+      "last_name",
+    ]);
+    await expect(
+      confirmWith(world, ordinary, blanks("no_mail", "YES")),
+    ).resolves.toEqual({ ...refused, code: "restriction_blank" });
+  });
+
+  it("stops before staging if a saved blank would discard a restriction", async () => {
+    const world = await columnsStage();
+    world.offer(
+      PERSON.map((field) =>
+        field.key === "no_mail" ? { ...field, kind: "yes_no" } : field,
+      ),
+    );
+    const record = await named(world, content("Preference", "X"));
+
+    const confirmed = saved(
+      await confirmWith(world, record, blanks("no_mail", "x")),
+    );
+
+    world.offer(PERSON);
+    world.changeCatalog();
+    const result = await checkRows(world, target(confirmed));
+
+    expect(result.check?.stopped).toBe("restriction_blank");
+    expect(result.plan).toBeUndefined();
+    expect(world.matched).toEqual([]);
+
+    const corrected = saved(
+      await confirmWith(world, result, blanks("no_mail", "No")),
+    );
+
+    const recovered = await checkRows(world, target(corrected));
+
+    expect(recovered.plan?.new).toBe(1);
+    expect(world.matched[0]?.values).toContainEqual({
+      field: "no_mail",
+      value: "X",
+    });
+  });
+
+  const denied = (field: string) => field !== "no_mail";
+
+  const handedOff = async (withheld: boolean) => {
+    const s = await columnsStage();
+
+    const { id } = await checked(
+      s,
+      [
+        "first_name,last_name,Preference",
+        "Ana,Reyes,yes",
+        "Ben,Okoro,Y",
+        "Cy,Lee,True",
+        "Di,Moss,1",
+        "Eli,Tran, X ",
+        "Fran,Diaz,No",
+        "Gus,Smith,Unset",
+      ].join("\n"),
+      blanks("no_mail", "No", "unset"),
+    );
+
+    await s.handToColleague();
+
+    if (withheld) {
+      s.answers.mayEdit = denied;
+    }
+
+    const confirmed = await pressConfirm(s, id, {
+      notWritten: withheld ? ["no_mail"] : [],
+    });
+
+    if (confirmed.outcome === "refused" || confirmed.job === undefined) {
+      throw new Error("Confirm gave no job");
+    }
+
+    await sendJob(confirmed.job, s.planBox.dispatcher);
+
+    const job = createPeopleImportJob({
+      owners: s.owners,
+      access: s.ports.access,
+      registry: REGISTRY,
+      telemetry: recordedTelemetry().ports,
+    });
+
+    return { s, id, job };
+  };
+
+  it.each(["at handoff", "before writing"])(
+    "keeps all five yes values distinct from blanks when edit access ends %s",
+    async (when) => {
+      const { s, id, job } = await handedOff(when === "at handoff");
+      s.answers.mayEdit = denied;
+      await drain(s.world.work, job, s.planBox);
+      const outcomes = await s.world.outcomes(id);
+
+      expect(
+        outcomes.map(({ outcome, reason_code }) => [outcome, reason_code]),
+      ).toEqual([
+        ...Array.from({ length: 5 }, () => [
+          "not_added",
+          "restriction_not_saved",
+        ]),
+        ["added", null],
+        ["added", null],
+      ]);
+      expect(s.asked.map(({ origin }) => origin.row)).toEqual([7, 8]);
+    },
+  );
+
+  it("recovers each recorded restriction if edit access ends after the owner wrote", async () => {
+    const { s, id, job } = await handedOff(false);
+    const { work } = s.world;
+    const broken = failingOnce(work, "record_import_outcomes", "before");
+    await expect(drain(broken, job, s.planBox)).rejects.toThrow(/./u);
+    await expect(s.world.outcomes(id)).resolves.toEqual([]);
+    s.answers.mayEdit = denied;
+    await recoverImport(s.world, s.planBox);
+    await drain(work, job, s.planBox);
+    const outcomes = await s.world.outcomes(id);
+
+    expect(s.people.size).toBe(7);
+    expect(
+      outcomes.map(({ added_record_id: person }) =>
+        person === null ? null : [...s.crm.personOf(person).restrictions],
+      ),
+    ).toEqual([...Array.from({ length: 5 }, () => ["no_mail"]), [], []]);
+  });
 
   it.each([
     ["leave out", LEAVE_OUT],
