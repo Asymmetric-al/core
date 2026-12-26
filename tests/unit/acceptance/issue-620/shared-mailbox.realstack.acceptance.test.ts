@@ -175,6 +175,57 @@ describe.skipIf(!ADMIN_URL)("#620 a person who shares a mailbox", () => {
     expect(JSON.stringify(event)).not.toContain("example.org");
   });
 
+  it("keeps omissions after a deliberate clear and cannot recreate erased evidence on retry", async () => {
+    const mary = await known("Mary");
+    await decide(db, running, [mary]);
+    const asked = { separateFrom: [mary] };
+    const { personId } = sharerIn(await createImported(db, running, asked));
+    const target = [world.A, personId];
+
+    await db.query(
+      "select private.erase_crm_audit_values($1, 'party', $2)",
+      target,
+    );
+    await expect(sharedOf(db, world.A)).resolves.toHaveLength(1);
+    await db.query(
+      `update ${RECEIPTS} set party_id = null, values_digest = null, erased_at = now()
+        where tenant_id = $1 and party_id = $2`,
+      target,
+    );
+    await db.query(
+      `delete from ${SHARED} where tenant_id = $1 and party_id = $2`,
+      target,
+    );
+
+    await expect(createImported(db, running, asked)).resolves.toEqual(
+      refused("changed_since_check"),
+    );
+    await expect(sharedOf(db, world.A)).resolves.toEqual([]);
+    await expect(
+      valueOf(
+        db,
+        "select jsonb_agg(to_jsonb(e)) as value from private.crm_audit_history($1, 'party', $2) e",
+        target,
+      ),
+    ).resolves.toMatchObject([
+      {
+        actor_profile_id: world.personOf(world.A),
+        operation: "person.create",
+        changed_fields: ["first_name", "last_name"],
+        left_out: ["email"],
+        after_snapshot: null,
+        erased_at: expect.any(String),
+      },
+    ]);
+    await expect(
+      valueOf(
+        db,
+        "select after_snapshot -> 'email' as value from private.crm_audit_history($1, 'party', $2)",
+        [world.A, mary],
+      ),
+    ).resolves.toBe(MAIL);
+  });
+
   it("gets the same answer again, also once the address is free, and nothing is written twice", async () => {
     const mary = await known("Mary");
     await decide(db, running, [mary]);

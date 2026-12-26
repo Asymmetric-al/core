@@ -231,6 +231,26 @@ describe.skipIf(!ADMIN_URL)("#620 CRM audit values", () => {
     );
   });
 
+  it("keeps values, input context and omitted fields out of the permanent field list", async () => {
+    expect.assertions(6);
+
+    for (const [changed, omitted] of [
+      ["ana@example.org", "{}"],
+      ["Ana", "{}"],
+      ["phone_country", "{}"],
+      ["typed_email", "{}"],
+      ["first_name", "{ana@example.org}"],
+      ["email", "{email}"],
+    ] as const) {
+      await refused(
+        `insert into ${AUDIT} (tenant_id, actor_kind, operation, resource_type, resource_id, source_surface, changed_fields, left_out)
+         values ($1, 'system', 'person.create', 'party', $2, 'api', array[$3::text], $4)`,
+        "23514",
+        [first, record, changed, omitted],
+      );
+    }
+  });
+
   it("requires one values row in the same tenant for every event", async () => {
     expect.assertions(3);
     await db.query(

@@ -61,7 +61,12 @@ ALTER TABLE public.crm_audit_events
     left_out IN ('{}', '{email}') AND NOT left_out && changed_fields),
   ADD CONSTRAINT crm_audit_events_fields_check CHECK (
     pg_catalog.cardinality(changed_fields) > 0 AND pg_catalog.array_ndims(changed_fields) = 1
-    AND pg_catalog.array_position(changed_fields, NULL) IS NULL),
+    AND pg_catalog.array_position(changed_fields, NULL) IS NULL
+    -- Extend this vocabulary with the owning writer. A key supplied by a caller is not a field name.
+    AND changed_fields <@ ARRAY[
+      'first_name', 'last_name', 'email', 'phone', 'address_street', 'address_street2',
+      'address_city', 'address_state', 'address_zip', 'address_country', 'body'
+    ]),
   ADD CONSTRAINT crm_audit_events_values_fkey FOREIGN KEY (tenant_id, id)
     REFERENCES private.crm_audit_values (tenant_id, event_id) DEFERRABLE INITIALLY DEFERRED;
 
