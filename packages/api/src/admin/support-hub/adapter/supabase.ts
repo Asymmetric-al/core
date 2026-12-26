@@ -28,6 +28,7 @@ import {
 } from "../request-context";
 import { macroActionSchema } from "../schemas";
 import { SUPPORT_CONVERSATION_WINDOW_LIMIT } from "./types";
+import { readWindowAssignments, windowLabelsById } from "./window-labels";
 
 import type {
   AddPrivateNoteInput,
@@ -844,6 +845,35 @@ async function updateConversationById(
   );
 }
 
+async function truncatedWindowData(rows: readonly { id: string }[]) {
+  const { scope, supabase } = tenantScope();
+
+  const [snapshot, assignments] = await Promise.all([
+    tenantSnapshot(),
+    readWindowAssignments(rows, ({ from, to, ids, probe }) => {
+      let query = supabase
+        .from("support_conversation_labels")
+        .select("conversation_id,label_id")
+        .eq("tenant_id", scope);
+
+      if (ids) {
+        query = query.in("conversation_id", ids);
+      }
+
+      if (!probe) {
+        query = query.order("created_at");
+      }
+
+      return readList(
+        query.order("conversation_id").order("label_id").range(from, to),
+        "support_conversation_labels.select",
+      );
+    }),
+  ]);
+
+  return [snapshot, windowLabelsById(assignments, snapshot.labels)] as const;
+}
+
 export const supabaseSupportHubAdapter: SupportHubAdapter = {
   conversations: {
     count: countConversations,
@@ -922,10 +952,9 @@ export const supabaseSupportHubAdapter: SupportHubAdapter = {
         );
       }
 
-      const [snapshot, labelsById] = await Promise.all([
-        tenantSnapshot(),
-        conversationLabelsById(),
-      ]);
+      const [snapshot, labelsById] = truncated
+        ? await truncatedWindowData(rows)
+        : await Promise.all([tenantSnapshot(), conversationLabelsById()]);
 
       const conversations = rows.map((row) =>
         toConversation(row, snapshot, labelsById.get(row.id) ?? []),
