@@ -1,5 +1,6 @@
 -- Rollback of 20270357401000_al620_create_person.sql. Only while no person was made by the command:
--- it stops when a receipt or an audit event exists. The code that calls the two entries goes first.
+-- it stops when a receipt or an audit event exists. The code that calls the
+-- entry goes first, and rollback_20270357401001_al620_create_imported_person.sql before this file.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 SET LOCAL search_path = '';
@@ -14,9 +15,7 @@ BEGIN
 END;
 $$;
 
-DROP FUNCTION public.create_imported_person(uuid, uuid, integer, uuid, jsonb, uuid[]);
 DROP FUNCTION public.create_crm_person(uuid, uuid, jsonb);
-DROP FUNCTION tenant_guard.create_imported_person(uuid, uuid, integer, uuid, jsonb, uuid[]);
 DROP FUNCTION tenant_guard.create_crm_person(uuid, uuid, jsonb);
 DROP FUNCTION tenant_guard.create_person(uuid, text, uuid, text, jsonb, uuid[]);
 DROP FUNCTION tenant_guard.person_receipt_answer(uuid, text, jsonb);
