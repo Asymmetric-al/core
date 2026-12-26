@@ -32,6 +32,8 @@ import type { ComponentType } from "react";
 import { getQueryClient, QueryProvider } from "@asym/database/providers";
 import { toast } from "sonner";
 
+import { isString } from "../../../helpers/workflow-values";
+
 function makeNote(
   index: number,
   overrides: Partial<CrmNoteRow> = {},
@@ -743,5 +745,292 @@ describe("CRM notes workspace", () => {
 
     scrollToEnd();
     expect(nextPages()).toHaveLength(2);
+  });
+
+  it.each([
+    {
+      name: "a lost connection",
+      fail: () => Promise.reject(new TypeError("Failed to fetch")),
+    },
+    {
+      name: "a 503 server error",
+      fail: () =>
+        Promise.resolve(
+          Response.json({ error: "Unavailable" }, { status: 503 }),
+        ),
+    },
+  ])(
+    "treats $name as unconfirmed, locks editing so retries reuse the same key, and refreshes notes",
+    async ({ fail }) => {
+      seed(notesState({ notes: [makeNote(0)] }));
+      pending.resolve(response.clone());
+
+      const posts: { key: string | null; body: string }[] = [];
+      let getCount = 0;
+
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async (path: string, init: RequestInit) => {
+          if (path === "/api/admin/crm/notes" && init.method === "POST") {
+            posts.push({
+              key: new Headers(init.headers).get("idempotency-key"),
+              body: isString(init.body) ? init.body : "",
+            });
+
+            if (posts.length === 1) {
+              return await fail();
+            }
+
+            return Response.json(
+              { note: makeNote(50), duplicate: true },
+              { status: 201 },
+            );
+          }
+
+          getCount += 1;
+
+          return response.clone();
+        }),
+      );
+
+      render(<NotesPage />, { wrapper: QueryProvider });
+
+      const composer = screen.getByRole("complementary", { name: "New note" });
+
+      const title = within(composer).getByRole<HTMLInputElement>("textbox", {
+        name: "Title",
+      });
+
+      const body = within(composer).getByRole<HTMLTextAreaElement>("textbox", {
+        name: "Body",
+      });
+
+      fireEvent.change(title, { target: { value: "Gala follow-up" } });
+      fireEvent.change(body, { target: { value: "Thank the table hosts." } });
+      fireEvent.click(
+        within(composer).getByRole("button", { name: "Save note" }),
+      );
+
+      const alert = await within(composer).findByRole("alert");
+      expect(alert.textContent).toContain("CRM note may have been saved");
+      expect(alert.textContent).not.toContain("was not saved");
+
+      const toastTitles = toast
+        .getToasts()
+        .map((item) => ("title" in item ? item.title : null));
+
+      expect(toastTitles).toContain("CRM note may have been saved");
+      expect(toastTitles).not.toContain("CRM note was not saved");
+      await waitFor(() => expect(getCount).toBeGreaterThanOrEqual(1));
+
+      expect(title.readOnly).toBe(true);
+      expect(body.readOnly).toBe(true);
+      fireEvent.change(title, { target: { value: "Edited duplicate" } });
+      fireEvent.change(body, { target: { value: "Edited body" } });
+      expect(title.value).toBe("Gala follow-up");
+      expect(body.value).toBe("Thank the table hosts.");
+
+      fireEvent.click(
+        within(composer).getByRole("button", { name: "Try again" }),
+      );
+
+      await waitFor(() => expect(posts).toHaveLength(2));
+      expect(posts[1]?.key).toBe(posts[0]?.key);
+      expect(posts[1]?.body).toBe(posts[0]?.body);
+      await waitFor(() => expect(title.value).toBe(""));
+      expect(within(composer).queryByRole("alert")).toBeNull();
+      expect(title.readOnly).toBe(false);
+    },
+  );
+
+  it("lets staff clear an unconfirmed draft after checking the list and mints a fresh key if they later write the same text", async () => {
+    seed(notesState({ notes: [makeNote(0)] }));
+    pending.resolve(response.clone());
+
+    const postKeys: (string | null)[] = [];
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (path: string, init: RequestInit) => {
+        if (path === "/api/admin/crm/notes" && init.method === "POST") {
+          postKeys.push(new Headers(init.headers).get("idempotency-key"));
+
+          if (postKeys.length === 1) {
+            return await Promise.reject(new TypeError("Failed to fetch"));
+          }
+
+          return Response.json({ note: makeNote(51) }, { status: 201 });
+        }
+
+        return response.clone();
+      }),
+    );
+
+    render(<NotesPage />, { wrapper: QueryProvider });
+
+    const composer = screen.getByRole("complementary", { name: "New note" });
+
+    const title = within(composer).getByRole<HTMLInputElement>("textbox", {
+      name: "Title",
+    });
+
+    const body = within(composer).getByRole<HTMLTextAreaElement>("textbox", {
+      name: "Body",
+    });
+
+    fireEvent.change(title, { target: { value: "Gala follow-up" } });
+    fireEvent.change(body, { target: { value: "Thank the table hosts." } });
+    fireEvent.click(
+      within(composer).getByRole("button", { name: "Save note" }),
+    );
+
+    await within(composer).findByRole("alert");
+    fireEvent.click(
+      within(composer).getByRole("button", { name: "Clear draft" }),
+    );
+
+    expect(postKeys).toHaveLength(1);
+    expect(within(composer).queryByRole("alert")).toBeNull();
+    expect(title.value).toBe("");
+    expect(body.value).toBe("");
+    expect(title.readOnly).toBe(false);
+    expect(document.activeElement).toBe(title);
+
+    fireEvent.change(title, { target: { value: "Gala follow-up" } });
+    fireEvent.change(body, { target: { value: "Thank the table hosts." } });
+    fireEvent.click(
+      within(composer).getByRole("button", { name: "Save note" }),
+    );
+
+    await waitFor(() => expect(postKeys).toHaveLength(2));
+    expect(postKeys[1]).not.toBe(postKeys[0]);
+  });
+
+  it("shows a Refresh notes recovery action when the automatic refresh fails and restores focus when it succeeds", async () => {
+    const previousDefaults = client.getDefaultOptions();
+    client.setDefaultOptions({
+      ...previousDefaults,
+      queries: { ...previousDefaults.queries, retry: false },
+    });
+
+    try {
+      seed(notesState({ notes: [makeNote(0)] }));
+      pending.resolve(response.clone());
+
+      let failRefresh = true;
+
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async (path: string, init: RequestInit) => {
+          if (path === "/api/admin/crm/notes" && init.method === "POST") {
+            return await Promise.reject(new TypeError("Failed to fetch"));
+          }
+
+          if (failRefresh) {
+            return Response.json({ error: "Read failed" }, { status: 503 });
+          }
+
+          return response.clone();
+        }),
+      );
+
+      render(<NotesPage />, { wrapper: QueryProvider });
+      await screen.findByText("Follow-up note 01");
+
+      const composer = screen.getByRole("complementary", { name: "New note" });
+
+      fireEvent.change(
+        within(composer).getByRole("textbox", { name: "Title" }),
+        { target: { value: "Gala follow-up" } },
+      );
+      fireEvent.change(
+        within(composer).getByRole("textbox", { name: "Body" }),
+        { target: { value: "Thank the table hosts." } },
+      );
+      fireEvent.click(
+        within(composer).getByRole("button", { name: "Save note" }),
+      );
+
+      const refreshButton = await within(composer).findByRole("button", {
+        name: "Refresh notes",
+      });
+
+      expect(within(composer).getByRole("alert").textContent).toContain(
+        "The notes list couldn’t be refreshed either, so this note is still not confirmed.",
+      );
+
+      failRefresh = false;
+      refreshButton.focus();
+      fireEvent.click(refreshButton);
+
+      await waitFor(() =>
+        expect(
+          within(composer).queryByRole("button", { name: "Refresh notes" }),
+        ).toBeNull(),
+      );
+      expect(document.activeElement).toBe(
+        within(composer).getByRole("button", { name: "Try again" }),
+      );
+    } finally {
+      client.setDefaultOptions(previousDefaults);
+    }
+  });
+
+  it("keeps the unconfirmed warning when a retry gets a 4xx refusal instead of saying it was not saved", async () => {
+    seed(notesState({ notes: [makeNote(0)] }));
+    pending.resolve(response.clone());
+
+    let postCount = 0;
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (path: string, init: RequestInit) => {
+        if (path === "/api/admin/crm/notes" && init.method === "POST") {
+          postCount += 1;
+
+          if (postCount === 1) {
+            return await Promise.reject(new TypeError("Failed to fetch"));
+          }
+
+          return Response.json(
+            { error: "You need staff CRM access to add notes." },
+            { status: 403 },
+          );
+        }
+
+        return response.clone();
+      }),
+    );
+
+    render(<NotesPage />, { wrapper: QueryProvider });
+
+    const composer = screen.getByRole("complementary", { name: "New note" });
+
+    fireEvent.change(within(composer).getByRole("textbox", { name: "Title" }), {
+      target: { value: "Gala follow-up" },
+    });
+    fireEvent.change(within(composer).getByRole("textbox", { name: "Body" }), {
+      target: { value: "Thank the table hosts." },
+    });
+    fireEvent.click(
+      within(composer).getByRole("button", { name: "Save note" }),
+    );
+
+    await within(composer).findByRole("alert");
+    fireEvent.click(
+      within(composer).getByRole("button", { name: "Try again" }),
+    );
+
+    await waitFor(() => expect(postCount).toBe(2));
+
+    const toastTitles = toast
+      .getToasts()
+      .map((item) => ("title" in item ? item.title : null));
+
+    expect(toastTitles).toContain("CRM note may have been saved");
+    expect(toastTitles).not.toContain("CRM note was not saved");
+    expect(within(composer).getByRole("alert").textContent).toContain(
+      "CRM note may have been saved",
+    );
   });
 });

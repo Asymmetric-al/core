@@ -242,6 +242,7 @@ export function useAdminCrmNotesGrid() {
   }, [fetchNextPage, hasNextPage, isFetchingNextPage]);
 
   return {
+    clearPendingNote: createMutation.clearPending,
     configured: firstPage?.configured ?? true,
     createNote: createMutation.mutateAsync,
     createNoteError:
