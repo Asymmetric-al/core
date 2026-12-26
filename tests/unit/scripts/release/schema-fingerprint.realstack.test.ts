@@ -95,8 +95,6 @@ function isSweptSite(value: unknown): value is SweptSite {
 
 /** A throwaway role of review L4's cases; dropped once its databases are. */
 const FP_ROLE = "wp13r_fp_owner";
-let first = "";
-let second = "";
 const scratch = mkdtempSync(path.join(tmpdir(), "release-fingerprint-"));
 
 const harnessAdminUrl =
@@ -124,17 +122,73 @@ function replay(label: string, args: string[] = []) {
   created.push(db.name);
   applyChain(db.url, args);
 
-  return db.url;
+  return db;
+}
+
+type ReplayDatabase = ReturnType<typeof replay>;
+
+function cloneReplay(label: string, template: ReplayDatabase) {
+  const name = uniqueName(label);
+  psql(adminDatabaseUrl, `CREATE DATABASE ${name} TEMPLATE ${template.name};`);
+  created.push(name);
+  psql(
+    adminDatabaseUrl,
+    `ALTER DATABASE ${name} SET search_path = public, extensions;`,
+  );
+  const url = databaseUrlFor(name);
+
+  expect(
+    queryJson({
+      databaseUrl: url,
+      sql: `SELECT json_build_object(
+        'database', current_database(),
+        'searchPath', current_setting('search_path'),
+        'donors', to_regclass('cms.donors'),
+        'tenants', to_regclass('cms.tenants'),
+        'invalidIndex', to_regnamespace('invalid_index_case'),
+        'planted', (SELECT attname FROM pg_attribute
+          WHERE attrelid = 'public.tenants'::regclass AND attname = 'fingerprint_planted'),
+        'leftover', to_regclass('public.leftover_for_gate'),
+        'payload', to_regclass('cms.payload_migrations'),
+        'heads', (SELECT count(*) FROM platform.migration_heads),
+        'migrations', (SELECT count(*) FROM supabase_migrations.schema_migrations)
+      )`,
+    }),
+  ).toEqual({
+    database: name,
+    searchPath: "public, extensions",
+    donors: null,
+    tenants: null,
+    invalidIndex: null,
+    planted: null,
+    leftover: null,
+    payload: null,
+    heads: 0,
+    migrations: 0,
+  });
+
+  return { name, url };
+}
+
+let plainDatabases:
+  | { first: ReplayDatabase; pristine: ReplayDatabase }
+  | undefined;
+
+function plainReplays() {
+  if (!plainDatabases) {
+    const first = replay("fp_first");
+    plainDatabases = { first, pristine: cloneReplay("fp_pristine", first) };
+  }
+
+  return plainDatabases;
 }
 
 // One fresh replay with the hosted defaults, as the release job makes it,
 // shared by the suites below.
-let flagged = "";
+let flagged: ReplayDatabase | undefined;
 
 function flaggedReplay() {
-  if (!flagged) {
-    flagged = replay("fp_hosted", ["--hosted-defaults"]);
-  }
+  flagged ??= replay("fp_hosted", ["--hosted-defaults"]);
 
   return flagged;
 }
@@ -161,9 +215,12 @@ describe.skipIf(!adminDatabaseUrl)(
   "schema fingerprint (real stack)",
   { timeout: 180_000 },
   () => {
+    let first = "";
+    let second = "";
+
     beforeAll(() => {
-      first = replay("fp_first");
-      second = replay("fp_second");
+      first = plainReplays().first.url;
+      second = replay("fp_second").url;
     }, 300_000);
 
     it("gives two fresh replays of the migration chain the same fingerprint", () => {
@@ -172,10 +229,13 @@ describe.skipIf(!adminDatabaseUrl)(
       expect(a.count).toBeGreaterThan(1000);
       expect(diffFingerprints(a, b)).toMatchObject({ equal: true });
       expect(a.digest).toBe(b.digest);
+      expect(
+        captureFingerprint({ databaseUrl: plainReplays().pristine.url }).digest,
+      ).toBe(a.digest);
     });
 
     it("refuses DELETE and TRUNCATE of recorded heads even in replica mode", () => {
-      const db = replay("protected_heads");
+      const db = cloneReplay("protected_heads", plainReplays().pristine).url;
       psql(
         db,
         "SELECT platform.record_migration_head('supabase', '20260101000000')",
@@ -350,15 +410,10 @@ describe.skipIf(!adminDatabaseUrl)(
     });
 
     function plantedDifference(plant: string) {
-      const copy = uniqueName("fp_plant");
-      psql(
-        adminDatabaseUrl,
-        `CREATE DATABASE ${copy} TEMPLATE ${new URL(first).pathname.slice(1)};`,
-      );
-      created.push(copy);
-      const planted = databaseUrlFor(copy);
+      const { pristine } = plainReplays();
+      const planted = cloneReplay("fp_plant", pristine).url;
       psql(planted, plant);
-      const expected = captureFingerprint({ databaseUrl: first });
+      const expected = captureFingerprint({ databaseUrl: pristine.url });
       const actual = captureFingerprint({ databaseUrl: planted });
       const diff = diffFingerprints(expected, actual);
 
@@ -553,8 +608,8 @@ describe.skipIf(!adminDatabaseUrl || !harnessAdminUrl)(
     beforeAll(async () => {
       platform = new Replay(harnessAdminUrl, true);
       await platform.build();
-      plain = replay("fp_plain");
-      withDefaults = flaggedReplay();
+      plain = cloneReplay("fp_plain", plainReplays().pristine).url;
+      withDefaults = flaggedReplay().url;
     }, 600_000);
 
     afterAll(async () => {
@@ -702,10 +757,10 @@ describe.skipIf(!adminDatabaseUrl)(
   { timeout: 900_000 },
   () => {
     it("starts where a fresh project starts, so it fingerprints equal to a fresh replay with the hosted defaults", () => {
-      const fresh = captureFingerprint({ databaseUrl: flaggedReplay() });
+      const fresh = captureFingerprint({ databaseUrl: flaggedReplay().url });
       // A project after its first rebuild: it carries the chain's end state,
       // default privileges included.
-      const rebuilt = replay("fp_rebuilt", ["--hosted-defaults"]);
+      const rebuilt = cloneReplay("fp_rebuilt", flaggedReplay()).url;
       // The rebuild, as the release job runs it: the platform's defaults
       // back first...
       restoreHostedDefaultPrivileges({
@@ -915,7 +970,7 @@ describe.skipIf(!adminDatabaseUrl)(
 
     let expected = "";
     beforeAll(() => {
-      const url = replay("recovery_reference", ["--hosted-defaults"]);
+      const { url } = cloneReplay("recovery_reference", flaggedReplay());
       installLedger(url);
       migratePayload(url);
       expected = path.join(scratch, "recovery-reference.json");
@@ -926,7 +981,7 @@ describe.skipIf(!adminDatabaseUrl)(
     }, 300_000);
 
     function recoveryFixture(open: boolean) {
-      const url = replay("first_recovery", ["--hosted-defaults"]);
+      const { url } = cloneReplay("first_recovery", flaggedReplay());
       installLedger(url);
       const password = () => randomBytes(32).toString("base64url");
 
