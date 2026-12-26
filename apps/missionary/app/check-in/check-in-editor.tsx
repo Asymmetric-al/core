@@ -98,18 +98,19 @@ function OtherText({ other }: { other: CheckInDraft | null }) {
       <h2 id={heading} className="text-sm font-medium">
         The other text, saved {when.moment(other.savedAt)}
       </h2>
-      <ScrollArea
-        className="rounded-md border bg-muted/40"
-        viewportProps={{
-          className: "max-h-80",
-          "aria-labelledby": heading,
-          role: "group",
-        }}
-      >
-        <p className="px-3 py-2 text-base wrap-anywhere whitespace-pre-wrap md:text-sm">
-          {other.text}
-        </p>
-      </ScrollArea>
+      <div className="rounded-md border bg-muted/40">
+        <ScrollArea
+          viewportProps={{
+            className: "max-h-80",
+            "aria-labelledby": heading,
+            role: "group",
+          }}
+        >
+          <p className="px-3 py-2 text-base wrap-anywhere whitespace-pre-wrap md:text-sm">
+            {other.text}
+          </p>
+        </ScrollArea>
+      </div>
     </section>
   );
 }
@@ -144,9 +145,9 @@ export function CheckInEditor({ draft }: { draft: CheckInDraft | null }) {
         <div className="flex flex-col gap-4">
           <Alert variant="warning">
             <TriangleAlert aria-hidden="true" />
-            <AlertTitle className="line-clamp-none">
+            <AlertTitle>
               {conflict.other
-                ? "Your check-in was changed somewhere else"
+                ? "Changed somewhere else"
                 : "Your saved check-in is gone"}
             </AlertTitle>
             <AlertDescription>
@@ -178,21 +179,23 @@ export function CheckInEditor({ draft }: { draft: CheckInDraft | null }) {
           Write as much or as little as you like. It saves as you write. To
           delete it, clear the text.
         </FieldDescription>
-        <Textarea
-          ref={field}
-          id={id}
-          value={writing.text}
-          readOnly={!writing.canWrite}
-          autoComplete="off"
-          aria-describedby={`${id}-help`}
-          aria-invalid={writing.storable ? undefined : true}
-          aria-errormessage={writing.storable ? undefined : `${id}-status`}
-          className="min-h-64"
-          onChange={(event) => writing.write(event.target.value)}
-          onCompositionStart={writing.startComposing}
-          onCompositionEnd={writing.endComposing}
-          onBlur={writing.leaveField}
-        />
+        <div className="flex min-h-64 flex-col">
+          <Textarea
+            ref={field}
+            id={id}
+            value={writing.text}
+            readOnly={!writing.canWrite}
+            autoComplete="off"
+            aria-describedby={`${id}-help`}
+            aria-invalid={writing.storable ? undefined : true}
+            aria-errormessage={writing.storable ? undefined : `${id}-status`}
+            className="grow"
+            onChange={(event) => writing.write(event.target.value)}
+            onCompositionStart={writing.startComposing}
+            onCompositionEnd={writing.endComposing}
+            onBlur={writing.leaveField}
+          />
+        </div>
         <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
           <SaveStatus id={`${id}-status`} status={writing.status} />
           {writing.nearLimit ? (

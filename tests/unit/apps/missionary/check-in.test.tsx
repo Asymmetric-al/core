@@ -302,7 +302,7 @@ describe("AL-2141: a missionary's private check-in", () => {
     server.stored = written("<b>Theirs</b>\nhttps://example.org", 2);
     await wait(3000);
     const alert = await notice();
-    expect(alert.textContent).toMatch(/changed somewhere else/);
+    expect(alert.textContent).toMatch(/Changed somewhere else/);
     expect(alert.textContent).not.toMatch(/Theirs/);
     const other = screen.getByRole("region", { name: /The other text/ });
     expect(within(other).getByText(/<b>Theirs<\/b>/).tagName).toBe("P");

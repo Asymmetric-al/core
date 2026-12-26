@@ -211,9 +211,7 @@ test.describe("AL-2141: a missionary's private check-in", () => {
       .fill(`${"Written on the phone.\n".repeat(60)}<b>Plain</b>`);
     await expect(said(phone, /^Draft saved/)).toBeVisible();
     await desk.getByLabel(FIELD).fill("Written at the desk.");
-    await expect(
-      said(desk, "Your check-in was changed somewhere else"),
-    ).toBeVisible();
+    await expect(said(desk, "Changed somewhere else")).toBeVisible();
     await expect(desk.getByLabel(FIELD)).toHaveValue("Written at the desk.");
     await expect(
       desk.getByRole("region", { name: /The other text/ }),
