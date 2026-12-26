@@ -24,7 +24,7 @@ export function useReportScope(
   const agents = useSupportAgents({ enabled: kind === "agent" });
   const inboxes = useSupportInboxes({ enabled: kind === "inbox" });
   const labels = useSupportLabels();
-  const teams = useSupportTeams();
+  const teams = useSupportTeams({ enabled: kind === "team" });
 
   const source = {
     all: null,
