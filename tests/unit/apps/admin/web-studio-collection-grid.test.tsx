@@ -1176,8 +1176,8 @@ describe("NativeCollectionGrid", () => {
       "fetch",
       vi.fn(async (url: string) =>
         url.startsWith("/api/admin/missionaries")
-          ? people.promise
-          : organizations.promise,
+          ? await people.promise
+          : await organizations.promise,
       ),
     );
 
