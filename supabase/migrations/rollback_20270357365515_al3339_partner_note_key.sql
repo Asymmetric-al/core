@@ -1,4 +1,4 @@
--- Rollback of 20270357364730_al3339_partner_note_key.sql.
+-- Rollback of 20270357365515_al3339_partner_note_key.sql.
 -- Roll the application back first: the new one calls the seven-argument command.
 -- Notes and their crm_command_logs rows stay. A draft that is sent again after
 -- this rollback is stored a second time, as before.
