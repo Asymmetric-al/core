@@ -1,4 +1,4 @@
--- Rollback of 20270357422300_al2147_guide_invitation.sql. Operator use only; the
+-- Rollback of 20270357366530_al2147_guide_invitation.sql. Operator use only; the
 -- migration runner never applies it. Run it only after the missionary release
 -- that calls these functions is no longer serving. It drops the stored choices:
 -- every hidden invitation is shown again.

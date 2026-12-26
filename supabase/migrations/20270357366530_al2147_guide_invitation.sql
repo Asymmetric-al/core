@@ -29,7 +29,7 @@
 -- created: run this file again.
 --
 -- Grants: docs/security/function-execute-grants/al-2147-guide-invitation.md.
--- Down: rollback_20270357422300_al2147_guide_invitation.sql, after the missionary
+-- Down: rollback_20270357366530_al2147_guide_invitation.sql, after the missionary
 -- release that calls the two public functions is no longer serving.
 
 BEGIN;
