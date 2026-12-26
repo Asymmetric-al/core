@@ -94,7 +94,11 @@ tenant and assignment as `x-asym-tenant` and `x-asym-assignment`, read from
 the document scope when each call is made, and sends neither when the
 document has no scope. A file an own-API route serves is downloaded with
 `ownApiDownload` (or `useOwnApiDownload` from `@asym/ui/hooks`), never linked
-or opened as a page, because a page load carries no header.
+or opened as a page, because a page load carries no header. When the route
+asks the person to confirm their identity (403 with `x-asym-fresh-proof`),
+`ownApiDownload` waits for the open identity dialog, which reports its outcome
+through `waitForStaffProofWith`, and asks for the file again once the person
+has confirmed. A page does not ask for a second press.
 
 The server treats both headers as proposals: `getAuthContext` passes them to
 the resolver, which checks them against the caller's own live rows. The human

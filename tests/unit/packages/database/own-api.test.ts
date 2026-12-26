@@ -189,6 +189,143 @@ describe("ownApiDownload", () => {
     expect(failure.status).toBe(401);
   });
 
+  describe("a route that asks the person to confirm their identity", () => {
+    const identityRequest = () =>
+      Response.json(
+        {
+          code: "FRESH_PROOF_REQUIRED",
+          error: "Confirm your identity to continue.",
+        },
+        { status: 403, headers: { "x-asym-fresh-proof": "required" } },
+      );
+
+    it("is asked for the same file again once the open identity dialog reports a confirmation", async () => {
+      const { ownApiDownload, waitForStaffProofWith } = await load();
+      await renderDocumentScope(SCOPE);
+      fetchMock.mockResolvedValueOnce(identityRequest()).mockResolvedValueOnce(
+        new Response("a,b\n", {
+          headers: {
+            "content-disposition": 'attachment; filename="donors.csv"',
+          },
+        }),
+      );
+      vi.stubGlobal(
+        "URL",
+        Object.assign(URL, {
+          createObjectURL: vi.fn(() => "blob:own-api"),
+          revokeObjectURL: vi.fn(),
+        }),
+      );
+      const handedOver: string[] = [];
+
+      const click = vi
+        .spyOn(HTMLAnchorElement.prototype, "click")
+        .mockImplementation(function recordClick(this: HTMLAnchorElement) {
+          handedOver.push(this.download);
+        });
+
+      let confirm!: (confirmed: boolean) => void;
+
+      const dialog = vi.fn(
+        () =>
+          new Promise<boolean>((resolve) => {
+            confirm = resolve;
+          }),
+      );
+
+      waitForStaffProofWith(dialog);
+
+      const download = ownApiDownload(
+        "/api/admin/crm/reports/export?slice=donors",
+      );
+
+      await vi.waitFor(() => expect(dialog).toHaveBeenCalledOnce());
+      expect(fetchMock).toHaveBeenCalledOnce();
+      expect(handedOver).toEqual([]);
+
+      confirm(true);
+      await download;
+
+      expect(fetchMock.mock.calls.map((call) => call[0])).toEqual([
+        "/api/admin/crm/reports/export?slice=donors",
+        "/api/admin/crm/reports/export?slice=donors",
+      ]);
+      expect(sentHeaders(1).get("x-asym-tenant")).toBe(SCOPE.tenantId);
+      expect(sentHeaders(1).get("x-asym-assignment")).toBe(SCOPE.assignmentId);
+      expect(handedOver).toEqual(["donors.csv"]);
+      click.mockRestore();
+    });
+
+    it.each([
+      [
+        "the dialog is closed without a confirmation",
+        () => Promise.resolve(false),
+      ],
+      ["no identity dialog is open", () => null],
+      ["the page has no identity dialog", null],
+    ])(
+      "rejects as an identity request, asked once, when %s",
+      async (_case, dialog) => {
+        const { ownApiDownload, OwnApiDownloadError, waitForStaffProofWith } =
+          await load();
+
+        fetchMock.mockResolvedValue(identityRequest());
+
+        if (dialog) {
+          waitForStaffProofWith(dialog);
+        }
+
+        const failure = await ownApiDownload(
+          "/api/admin/crm/reports/export?slice=donors",
+        ).catch((error: unknown) => error);
+
+        assert.instanceOf(failure, OwnApiDownloadError);
+        expect(failure.status).toBe(403);
+        expect(failure.proofRequired).toBe(true);
+        expect(failure.message).toBe("Confirm your identity to continue.");
+        expect(fetchMock).toHaveBeenCalledOnce();
+      },
+    );
+
+    it("is the only refusal the identity dialog is waited for", async () => {
+      const { ownApiDownload, OwnApiDownloadError, waitForStaffProofWith } =
+        await load();
+
+      fetchMock.mockResolvedValue(
+        Response.json({ error: "Forbidden" }, { status: 403 }),
+      );
+      const dialog = vi.fn(() => Promise.resolve(true));
+      waitForStaffProofWith(dialog);
+
+      const failure = await ownApiDownload("/api/donor/statements/2026").catch(
+        (error: unknown) => error,
+      );
+
+      assert.instanceOf(failure, OwnApiDownloadError);
+      expect(failure.proofRequired).toBe(false);
+      expect(dialog).not.toHaveBeenCalled();
+      expect(fetchMock).toHaveBeenCalledOnce();
+    });
+
+    it("stops waiting for a dialog that has left the page", async () => {
+      const { ownApiDownload, OwnApiDownloadError, waitForStaffProofWith } =
+        await load();
+
+      fetchMock.mockResolvedValue(identityRequest());
+      const dialog = vi.fn(() => Promise.resolve(true));
+      const forget = waitForStaffProofWith(dialog);
+      forget();
+
+      const failure = await ownApiDownload(
+        "/api/admin/crm/reports/export?slice=donors",
+      ).catch((error: unknown) => error);
+
+      assert.instanceOf(failure, OwnApiDownloadError);
+      expect(dialog).not.toHaveBeenCalled();
+      expect(fetchMock).toHaveBeenCalledOnce();
+    });
+  });
+
   describe("the file's address (council round 1 on slice B, SB4)", () => {
     function stubFiles() {
       let next = 0;

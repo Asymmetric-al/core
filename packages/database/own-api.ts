@@ -101,6 +101,26 @@ export function confirmSlowReadsWith(
   };
 }
 
+type StaffProofWait = () => Promise<boolean> | null;
+
+let waitForStaffProof: StaffProofWait | null = null;
+
+export function waitForStaffProofWith(wait: StaffProofWait): () => void {
+  waitForStaffProof = wait;
+
+  return () => {
+    if (waitForStaffProof === wait) {
+      waitForStaffProof = null;
+    }
+  };
+}
+
+function freshProofAsked(response: Response): string | null | undefined {
+  return response.status === 403
+    ? response.headers?.get?.("x-asym-fresh-proof")
+    : null;
+}
+
 function readSignal(caller: AbortSignal | null | undefined): AbortSignal {
   return caller
     ? AbortSignal.any([caller, scopeRetirementSignal])
@@ -290,12 +310,9 @@ export function ownApiFetch(
       return response;
     }
 
-    const proof =
-      response.status === 403
-        ? response.headers?.get?.("x-asym-fresh-proof")
-        : null;
+    const proof = freshProofAsked(response);
 
-    if (response.status === 403 && proof && typeof window !== "undefined") {
+    if (proof && typeof window !== "undefined") {
       window.dispatchEvent(
         new CustomEvent(STAFF_PROOF_EVENT, { detail: proof }),
       );
@@ -340,11 +357,17 @@ function fileNameFrom(response: Response, fallback: string): string {
  */
 export class OwnApiDownloadError extends Error {
   readonly status: number;
+  readonly proofRequired: boolean;
 
-  constructor(status: number, routeMessage: string | null) {
+  constructor(
+    status: number,
+    routeMessage: string | null,
+    proofRequired = false,
+  ) {
     super(routeMessage ?? `Download failed with status ${status}`);
     this.name = "OwnApiDownloadError";
     this.status = status;
+    this.proofRequired = proofRequired;
   }
 }
 
@@ -400,11 +423,20 @@ export async function ownApiDownload(
   });
 
   if (!response.ok) {
+    const proofRequired = Boolean(freshProofAsked(response));
+
+    if (proofRequired && (await waitForStaffProof?.())) {
+      await ownApiDownload(path, options);
+
+      return;
+    }
+
     const { error } = await readErrorBody(response);
 
     throw new OwnApiDownloadError(
       response.status,
       error !== undefined && error !== "" ? error : null,
+      proofRequired,
     );
   }
 
