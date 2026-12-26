@@ -7,7 +7,7 @@
 -- index that an interrupted build left, so a fresh dispatch builds it again
 -- (docs/ops/release-job.md, step Migrate). Never mark this version applied while the
 -- index has indisvalid = false.
--- Down: rollback_20270357365200_al3702_reversal_messages_index.sql
+-- Down: rollback_20270357365545_al3702_reversal_messages_index.sql
 
 DROP INDEX CONCURRENTLY IF EXISTS public.stripe_connect_events_reversal_messages_idx;
 CREATE INDEX CONCURRENTLY stripe_connect_events_reversal_messages_idx

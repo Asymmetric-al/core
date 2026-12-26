@@ -60,7 +60,7 @@
 --    from the day the provider decided it. The provider's messages say these days
 --    (private.gift_refund_made_at, private.gift_refund_failed_at,
 --    private.gift_dispute_days), in whatever order Giving worked them off;
---    20270357365200 finds them. Where Core asked the provider for a refund, its answer
+--    20270357365545 finds them. Where Core asked the provider for a refund, its answer
 --    counts like a message, and it names the day the money left. A refund whose money
 --    left and came back is a change also when only the message that it came back names
 --    the money.
