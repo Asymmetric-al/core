@@ -9,6 +9,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
+import { Activity } from "react";
 import {
   afterAll,
   afterEach,
@@ -26,6 +27,7 @@ import {
 } from "../../../../apps/admin/node_modules/@tanstack/react-query/build/modern/index.js";
 import { NativeCollectionEditView } from "../../../../apps/admin/src/cms-ui/web-studio/collections/shared/document-workspace/NativeCollectionEditView";
 import { WebStudioDocument } from "../../../../apps/admin/src/cms-ui/web-studio/shell/web-studio-document";
+import { readSavedForm } from "../../../../apps/admin/src/cms-ui/web-studio/shell/web-studio-sent-form";
 
 import type { ReactNode } from "react";
 
@@ -54,6 +56,7 @@ const REFUSED =
 
 const fixture = vi.hoisted(() => ({
   fields: {},
+  hasReader: false,
   navigate: () => undefined,
   router: { push: () => undefined },
   autosaved: false,
@@ -115,7 +118,11 @@ vi.mock(
     useDocumentInfo: () => fixture.info,
     useDocumentTitle: () => ({ title: "About" }),
     useAllFormFields: () => [fixture.fields],
-    useForm: () => ({ getData: () => fixture.fields, isValid: true }),
+    useForm: () => ({
+      getData: () => fixture.fields,
+      getFields: fixture.hasReader ? () => fixture.fields : undefined,
+      isValid: true,
+    }),
     useFormFields: (select: (context: [object]) => boolean) =>
       select([fixture.fields]),
     useRouter: () => fixture.router,
@@ -253,6 +260,8 @@ beforeAll(() => {
 beforeEach(() => {
   window.history.replaceState(null, "", `/web-studio/collections/pages/${DOC}`);
   fixture.autosaved = false;
+  fixture.fields = {};
+  fixture.hasReader = false;
   fixture.info = openedPage(OPENED);
   heads = {
     head: { sourceUpdatedAt: OPENED, sourceVersionId: VERSION },
@@ -394,6 +403,45 @@ describe("AL-2671: each save names the save it started from", () => {
     await send(AUTOSAVE);
 
     expect(loadedTimes()).toEqual([COLLEAGUE]);
+  });
+
+  it("keeps sent fields across reader changes and forgets them on a document change", async () => {
+    fixture.fields = { title: { value: "About" } };
+    fixture.hasReader = true;
+    const { rerender } = await openEditor();
+    answers.push(saved(SAVED));
+    await send(AUTOSAVE);
+    rerender(editor());
+
+    const sent = () => readSavedForm(`pages/${DOC}`, { updatedAt: SAVED });
+    expect(sent()).toBe(fixture.fields);
+
+    fixture.info = openedPage(OPENED, OTHER_DOC);
+    rerender(editor());
+    fixture.info = openedPage(OPENED);
+    rerender(editor());
+    expect(sent()).toEqual({});
+  });
+
+  it("resumes an in-flight save even if the form has no field reader", async () => {
+    const shown = (mode: "hidden" | "visible") => (
+      <Activity mode={mode}>{editor()}</Activity>
+    );
+
+    const { rerender } = render(shown("visible"));
+    await screen.findAllByText("Visibility");
+    const answer = Promise.withResolvers<Response>();
+    answers.push(() => answer.promise);
+    const save = window.fetch(AUTOSAVE, { method: "PATCH", body: "{}" });
+    await waitFor(() => expect(calls).toHaveLength(1));
+
+    rerender(shown("hidden"));
+    rerender(shown("visible"));
+    await act(async () => {
+      answer.resolve(saved(SAVED)());
+      await save;
+    });
+    expect(loadedTimes()).toEqual([OPENED]);
   });
 
   it("names no save on a read, on another document or on another collection", async () => {

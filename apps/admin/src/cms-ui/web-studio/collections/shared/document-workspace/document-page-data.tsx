@@ -75,13 +75,19 @@ export function DocumentTextRecord({
   saveKey: string | null;
   textRef: RefObject<DocumentText>;
 }): null {
-  const { dispatchFields, setModified } = useForm();
+  const { dispatchFields, getFields, setModified } = useForm();
   const [fields] = useAllFormFields();
   const modified = useFormModified();
 
   useEffect(() => {
-    const { stored } = textRef.current;
-    const now = { fields, isSending, savedAt };
+    const { hasLeft, stored, typed } = textRef.current;
+    const resumingSave = hasLeft && (typed ?? stored)?.isSending;
+
+    const now = {
+      fields: resumingSave ? (getFields?.() ?? fields) : fields,
+      isSending,
+      savedAt,
+    };
 
     textRef.current = {
       ...textRef.current,
@@ -93,6 +99,7 @@ export function DocumentTextRecord({
   }, [
     dispatchFields,
     fields,
+    getFields,
     isSending,
     modified,
     savedAt,

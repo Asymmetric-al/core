@@ -2,25 +2,33 @@ import type { Data, FieldState, FormState } from "payload";
 
 type ReadFields = (() => FormState) | undefined;
 
+export type FormOwner = {
+  readonly key: string;
+  saved?: { readonly fields: FormState; readonly savedAt: string };
+};
+
 type SentForm = {
   readonly fields: FormState;
-  readonly owner: symbol;
+  readonly owner: FormOwner;
 };
 
 type OpenForm = {
-  readonly owner: symbol;
+  readonly owner: FormOwner;
   readonly read: ReadFields;
-  saved?: { readonly fields: FormState; readonly savedAt: string };
 };
 
 const openForms = new Map<string, OpenForm>();
 
-export function openForm(key: string, read: ReadFields): () => void {
-  const owner = Symbol("open form");
-  openForms.set(key, { owner, read });
+export function openForm(
+  key: string,
+  read: ReadFields,
+  owner?: FormOwner,
+): () => void {
+  const form: OpenForm = { owner: owner ?? { key }, read };
+  openForms.set(key, form);
 
   return () => {
-    if (openForms.get(key)?.owner === owner) {
+    if (openForms.get(key) === form) {
       openForms.delete(key);
     }
   };
@@ -40,15 +48,13 @@ export function keepSavedForm(
   savedAt: string,
   sent: SentForm | null,
 ): void {
-  const form = openForms.get(key);
-
-  if (sent && form?.owner === sent.owner) {
-    form.saved = { fields: sent.fields, savedAt };
+  if (sent?.owner.key === key) {
+    sent.owner.saved = { fields: sent.fields, savedAt };
   }
 }
 
 export function readSavedForm(key: string, { updatedAt }: Data): FormState {
-  const saved = openForms.get(key)?.saved;
+  const saved = openForms.get(key)?.owner.saved;
 
   return saved && saved.savedAt === updatedAt ? saved.fields : {};
 }

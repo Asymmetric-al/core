@@ -34,6 +34,7 @@ import {
 } from "../../../shell/web-studio-save-status";
 
 import type { SaveStatus } from "../../../shell/web-studio-save-status";
+import type { FormOwner } from "../../../shell/web-studio-sent-form";
 import type { FormState } from "payload";
 
 const QUIET_AFTER_TYPING_MS = 2500;
@@ -63,6 +64,21 @@ function subscribeToConnection(listener: () => void) {
   };
 }
 
+export function useOpenForm(saveKey: string | null): void {
+  const { getFields } = useForm();
+  const owner = useRef<FormOwner | null>(null);
+
+  useEffect(() => {
+    if (owner.current?.key !== saveKey) {
+      owner.current = saveKey ? { key: saveKey } : null;
+    }
+
+    const form = owner.current;
+
+    return form ? openForm(form.key, getFields, form) : undefined;
+  }, [getFields, saveKey]);
+}
+
 export function useAutosaveRetry({
   address,
   saveKey,
@@ -73,7 +89,6 @@ export function useAutosaveRetry({
   status: SaveStatus;
 }): void {
   const form = useForm();
-  const { getFields } = form;
   const [fields] = useAllFormFields();
   const modified = useFormModified();
   const processing = useFormProcessing();
@@ -173,8 +188,6 @@ export function useAutosaveRetry({
   useEffect(() => registerSessionEndCleanup(stopForSessionEnd), []);
 
   useEffect(() => openText(saveKey, form.getData), [form, saveKey]);
-
-  useEffect(() => openForm(saveKey, getFields), [getFields, saveKey]);
 
   useEffect(() => {
     if (holdsOtherValues(lastFields.current, fields)) {
