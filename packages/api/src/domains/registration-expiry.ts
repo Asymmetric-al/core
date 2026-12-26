@@ -6,13 +6,7 @@ function isRegistryUrl(url: string) {
 }
 
 const registry = z.object({
-  services: z
-    .array(z.tuple([z.array(z.string()), z.array(z.string())]))
-    .refine((services) =>
-      services.some(
-        ([names, urls]) => names.some(Boolean) && urls.some(isRegistryUrl),
-      ),
-    ),
+  services: z.array(z.tuple([z.array(z.string()), z.array(z.string())])).min(1),
 });
 
 const domainRecord = z.object({
@@ -184,64 +178,64 @@ async function lookupExpiry(
 export function createPageRegistrationExpiry(read: Reader = fetch) {
   let bootstrap: Promise<Registry> | undefined;
   let validated: Registry | undefined;
+  const cancelRetries = new AbortController();
 
   const request = async (signal: AbortSignal) => {
+    const deadline = bootstrap
+      ? AbortSignal.any([signal, cancelRetries.signal])
+      : signal;
+
     const response = readJson(
       "https://data.iana.org/rdap/dns.json",
       read,
-      signal,
+      deadline,
       registry,
     );
 
-    const result = await beforeAbort(response, signal);
-
-    validated ??= result;
-
-    return validated;
-  };
-
-  const retrySlowRequest = async (
-    pending: Promise<Registry>,
-    signal: AbortSignal,
-  ) => {
-    const fallback = new AbortController();
-
     try {
-      return await Promise.any([
-        pending,
-        request(AbortSignal.any([signal, fallback.signal])),
-      ]);
-    } finally {
-      fallback.abort();
+      const result = await beforeAbort(response, deadline);
+
+      if (
+        result.services.every(
+          ([names, urls]) => names.some(Boolean) && urls.some(isRegistryUrl),
+        )
+      ) {
+        validated ??= result;
+        bootstrap = undefined;
+        cancelRetries.abort();
+      }
+
+      return validated ?? result;
+    } catch (error) {
+      if (validated && deadline.aborted && !signal.aborted) {
+        return validated;
+      }
+
+      throw error;
     }
   };
 
   const loadRegistry = async (signal: AbortSignal) => {
-    if (validated) {
-      return validated;
-    }
+    const expires = performance.now() + lookupTimeoutMs;
 
-    while (bootstrap) {
-      const pending = bootstrap;
+    for (let pending = bootstrap; pending; pending = bootstrap) {
       const halfway = AbortSignal.timeout(lookupTimeoutMs / 2);
 
       try {
-        return await beforeAbort(pending, AbortSignal.any([signal, halfway]));
-      } catch {
-        signal.throwIfAborted();
-
-        if (halfway.aborted) {
-          if (pending === bootstrap) {
-            bootstrap = retrySlowRequest(pending, signal);
-          }
-
-          return await beforeAbort(bootstrap, signal);
-        }
-
-        if (pending === bootstrap) {
-          bootstrap = undefined;
+        await beforeAbort(pending, AbortSignal.any([signal, halfway]));
+      } catch (error) {
+        if (signal.aborted || performance.now() >= expires) {
+          throw error;
         }
       }
+
+      if (pending === bootstrap) {
+        break;
+      }
+    }
+
+    if (validated) {
+      return validated;
     }
 
     bootstrap = request(signal);

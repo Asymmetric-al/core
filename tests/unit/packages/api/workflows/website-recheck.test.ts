@@ -142,6 +142,16 @@ test.each([
     () => Response.json({ services: [[["org"], ["https://"]]] }),
   ],
   [
+    "malformed service alongside a valid service",
+    () =>
+      Response.json({
+        services: [
+          [["org"], ["https://"]],
+          [["uk"], ["https://uk.fixture/"]],
+        ],
+      }),
+  ],
+  [
     "oversized document",
     () =>
       new Response(
@@ -195,6 +205,32 @@ test("bounds directory attempts to one per host even during an outage", async ()
   expect(read).toHaveBeenCalledTimes(5);
   expect(saved).toHaveLength(5);
   expect(saved.every((row) => row.p_registration === "unknown")).toBe(true);
+});
+
+test("uses a valid service for its caller without sharing a damaged directory", async () => {
+  const read = vi.fn(readRdap).mockResolvedValueOnce(
+    Response.json({
+      services: [
+        [["org"], ["https://"]],
+        [["uk"], ["https://uk.fixture/"]],
+      ],
+    }),
+  );
+
+  const saved = await recheck(
+    ["one.co.uk", "two.org", "missing.invalid", "four.org"],
+    read,
+  );
+
+  expect(saved.map((row) => row.p_registration)).toEqual([
+    "ok",
+    "ok",
+    "unknown",
+    "ok",
+  ]);
+  expect(read.mock.calls.filter(([url]) => url === bootstrapUrl)).toHaveLength(
+    2,
+  );
 });
 
 function delay(ms: number) {
@@ -302,6 +338,43 @@ test("starts fresh after both bootstrap requests in a batch stall", async () => 
   ]);
   expect(saved[4]?.p_generation).toBe("5");
 });
+
+test.each([4450, 8100])(
+  "a failed fallback releases other hosts while the original fails after %i ms",
+  async (firstDelay) => {
+    useDeadlineClock();
+
+    const read = vi
+      .fn(readRdap)
+      .mockImplementationOnce(async () => {
+        await delay(firstDelay);
+        throw new Error("original dropped");
+      })
+      .mockImplementationOnce(async () => {
+        await delay(25);
+        throw new Error("fallback dropped");
+      });
+
+    const work = recheck(fiveHosts.slice(0, 4), read);
+    await vi.advanceTimersByTimeAsync(8000);
+
+    const saved = await work;
+
+    expect(saved.map((row) => row.p_registration)).toEqual([
+      "unknown",
+      "unknown",
+      "ok",
+      "ok",
+    ]);
+    expect(read.mock.calls.map(([url]) => url)).toEqual([
+      bootstrapUrl,
+      bootstrapUrl,
+      bootstrapUrl,
+      "https://org.fixture/rdap/domain/three.org",
+      "https://org.fixture/rdap/domain/four.org",
+    ]);
+  },
+);
 
 test("keeps a slow valid bootstrap and cancels the unused fallback", async () => {
   useDeadlineClock();
