@@ -18,7 +18,8 @@
 --    the row, to count how many people of the file share it. A household is never of one.
 -- 4. confirm_data_import accepts a plan without a new person when it fills somebody in.
 -- 5. read_import_chunk also hands out the rows that write to a matched person, with the
---    record, the revision the plan saw and the planned changes, and what each column means.
+--    record, the revision the plan saw, every person the row fitted for the protection
+--    check, the planned changes and what each column means.
 --    read_import_chunk_sources gives the source ID of those rows too, so that the owner of
 --    People binds everybody the import writes to, and says whether a member chose this
 --    person: a decision that was only about an address is no choice of a person.
@@ -563,6 +564,7 @@ BEGIN
                        ELSE pg_catalog.jsonb_build_object(
                               'record_id', s.record_id,
                               'record_revision', s.record_revision,
+                              'fitted_record_ids', s.fitted_record_ids,
                               'changes', s.changes) END
                ORDER BY s.position), '[]'::jsonb)
         FROM public.imports_migration_staged_rows AS s

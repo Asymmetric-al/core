@@ -556,6 +556,81 @@ export function describeBound(
       });
     });
 
+    describe("choosing one of several matches", () => {
+      const rows = [{ first_name: "Ana", donor: "D-1", phone: "555-0101" }];
+
+      const chooseAna = async () => {
+        const ana = people.know("Ana");
+        const anna = people.know("Anna");
+
+        s.answers.find = () => ({
+          found: "several_people",
+          records: [
+            { id: anna, revision: "r1", firstName: "differs" },
+            { id: ana, revision: "r1", firstName: "agrees" },
+          ],
+        });
+
+        const { id } = await plan(rows);
+        await decide(id, 2, "use_match");
+
+        return id;
+      };
+
+      it.each(
+        guards.flatMap(([who, protect]) =>
+          ["Ana", "Anna"].map((name) => [name, who, protect] as const),
+        ),
+      )("writes nothing when %s becomes %s", async (name, who, protect) => {
+        const id = await chooseAna();
+        protect(s, idOf(name));
+        await run(id);
+
+        expect(s.crm.asked).toEqual([]);
+        expect(bindings.saved()).toEqual([]);
+        await expect(stored(id)).resolves.toEqual([
+          [2, "not_filled_in", CHANGED],
+        ]);
+        await expect(outcomesOf(id, "not_filled_in")).resolves.toEqual(
+          name === "Ana" && who === HIDDEN
+            ? []
+            : [
+                {
+                  row: 2,
+                  happened: "We couldn't write everything in this row.",
+                  nextStep: "Check this person in the People list.",
+                  notes: [],
+                },
+              ],
+        );
+      });
+
+      it("checks both once, writes only to the chosen person and recognizes the same match on replay", async () => {
+        const id = await chooseAna();
+        const asked: string[][] = [];
+
+        await run(id, {
+          staffAmong: async (question) => {
+            asked.push(question.recordIds.toSorted());
+
+            return await s.owners.staffAmong(question);
+          },
+        });
+
+        expect(asked).toEqual([[idOf("Ana"), idOf("Anna")].toSorted()]);
+        await expect(stored(id)).resolves.toEqual([[2, "filled_in", null]]);
+        await expect(plan(rows)).resolves.toMatchObject({
+          plan: { updates: 0, groups: { no_change: 1, needs_decision: 0 } },
+        });
+        expect(s.searched).toHaveLength(1);
+        expect(s.crm.asked).toHaveLength(1);
+        expect(phonesOf("Ana")).toEqual(["555-0101"]);
+        nothingWritten("Anna");
+        expect(bindings.saved()).toHaveLength(1);
+        expect(boundIds()).toEqual({ "D-1": idOf("Ana") });
+      });
+    });
+
     describe("a person who became protected since the check", () => {
       const cases = guards.flatMap(([who, protect]) =>
         (["Fill", "Part", "Use"] as const).map(

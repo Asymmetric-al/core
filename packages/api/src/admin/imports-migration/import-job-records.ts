@@ -65,6 +65,7 @@ const rowsSchema = z.object({
         planned: z.enum(["fill_in", "kept"]),
         record_id: z.guid(),
         record_revision: z.string().min(1),
+        fitted_record_ids: z.array(z.guid()).min(1).nullable(),
         changes: changesSchema,
       }),
     ]),

@@ -310,7 +310,10 @@ export function createPeopleImportJob({
         sourceId: its.source_id ?? undefined,
         chosen: its.chosen,
         separateFrom,
-        people: row.planned === "new" ? separateFrom : [row.record_id],
+        people:
+          row.planned === "new"
+            ? separateFrom
+            : [row.record_id, ...(row.fitted_record_ids ?? [])],
       };
     });
 

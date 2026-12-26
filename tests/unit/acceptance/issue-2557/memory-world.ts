@@ -831,6 +831,7 @@ export function memoryWorld(
                       ...handed,
                       record_id: staged.record_id,
                       record_revision: staged.record_revision,
+                      fitted_record_ids: staged.fitted_record_ids,
                       changes: staged.changes,
                     },
                   ];
@@ -945,11 +946,17 @@ export function memoryWorld(
       confirmed: args.p_confirmed ?? null,
     });
 
+    const namespaceId = args.p_confirmed === true ? source : null;
+
     return change(stored, operation, {
       ...NO_PLAN,
       ...NO_CHECK,
       mapping_version: mappings.length,
-      source_namespace_id: args.p_confirmed === true ? source : null,
+      source_namespace_id: namespaceId,
+      reviewed_plan_revision:
+        row.source_namespace_id === namespaceId
+          ? row.reviewed_plan_revision
+          : null,
     });
   };
 

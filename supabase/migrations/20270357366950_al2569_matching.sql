@@ -5,7 +5,8 @@
 --
 -- 1. public.imports_migration_imports.source_namespace_id: the source the IDs in the file come
 --    from (AL-2554). It is set with the confirmed columns, in the same statement as their new
---    version, and must be a source of the same organization and environment.
+--    version, and must be a source of the same organization and environment. A change
+--    of source, including clearing it, ends carry-forward from the earlier review.
 -- 2. public.imports_migration_row_duplicates: at most one answer of the owner of possible
 --    duplicates for each row that added a person after an uncertain match. Without a
 --    duplicate_id the owner had nothing to file. A row without an entry is still to be filed.
@@ -160,6 +161,7 @@ DECLARE
   v_import public.imports_migration_imports%ROWTYPE;
   v_step public.imports_migration_import_steps%ROWTYPE;
   v_version integer;
+  v_source_namespace_id uuid;
   v_earlier jsonb;
   v_columns jsonb;
   v_person_id uuid;
@@ -174,6 +176,7 @@ BEGIN
 
   v_environment := private.imports_environment();
   v_columns := p_columns;
+  v_source_namespace_id := CASE WHEN p_confirmed THEN p_source_namespace_id END;
 
   SELECT i.*
     INTO v_import
@@ -302,7 +305,9 @@ BEGIN
 
   UPDATE public.imports_migration_imports AS i
      SET mapping_version = v_version,
-         source_namespace_id = CASE WHEN p_confirmed THEN p_source_namespace_id END,
+         source_namespace_id = v_source_namespace_id,
+         reviewed_plan_revision = CASE WHEN i.source_namespace_id IS NOT DISTINCT FROM v_source_namespace_id
+                                       THEN i.reviewed_plan_revision END,
          plan_revision = NULL,
          row_count = NULL,
          new_count = NULL,
