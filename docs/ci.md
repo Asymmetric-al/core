@@ -352,11 +352,10 @@ git grep -n 'test:e2e:web-studio-tenant' -- .github/workflows
 Use the owning CI script’s runner, project, workers and filters. The Support Hub spec is one file of `test:e2e:smoke`; run `node scripts/run-with-ci-env.mjs -- node node_modules/@playwright/test/cli.js test tests/e2e/support-hub.smoke.spec.ts --project=chromium --workers=1` for the Support Hub route. Run the spec on servers started the way its CI step starts
 them (`tests/e2e/README.md`; `docs/ai/rules/testing.md`, "Working in parallel
 checkouts"). Run the spec files that drive what you changed, not the whole
-browser suite, and say in the handback which you ran. The full browser job
-(`test-e2e`) does not block a merge into `develop`. Of its specs a pull request
-runs only the Web Studio ones, and only when it changes Web Studio
-([`affected-cms`](#affected-cms)), so any other spec that nobody ran before the
-handback is first read after the merge.
+browser suite, and say in the handback which you ran. The extended browser jobs
+(`test-e2e` and `test-e2e-cms`) run after a merge into `develop`. A pull request
+that touches Web Studio runs its browser steps early in
+[`affected-cms`](#affected-cms). Run other affected specs locally before handback.
 
 ### Full profile
 
@@ -806,7 +805,7 @@ workspace.
 - _Why it exists:_ The merge queue skips `test-e2e-cms`, so these specs ran only after a merge. Between 11 and 25 December 2026, 36 of about 43 red `CI Integration` runs on `develop` came from two pull requests that broke them, #3371 and #3731 (AL-3618). Both change files on the list.
 - _Share and time:_ 32 of the 200 merges up to 25 December 2026 change a file on the list, about one in six. Its first run, on 25 December 2026, took 17 minutes: 2.5 for the setup, 3.5 for the first step and 11 for the second, and no test needed a retry. On `develop` the same two steps take 4 to 5 and 12 to 15 minutes. The limit is 45 minutes.
 - _What it does not cover:_ Code that Web Studio shares with the rest of Mission Control: `proxy.ts`, the tenant and session code in `packages/auth` and `packages/database`, `next.config.ts` and `bun.lock`. Listing the proxy, tenant and session files would run the job on 6 more of those 200 merges. The push to `develop` still runs both steps on every merge.
-- _Keeping it right:_ `tests/unit/scripts/cms-browser-scope.test.ts` fails when a `@cms` spec, or a test file it loads, is not on the list. No test checks the app and package files: when you add code outside the listed folders that only Web Studio or the CMS pages use, add it to the list. `tests/unit/workflows/tests-once-in-merge-queue.test.ts` fails when a step here differs from the step of the same name in `test-e2e`.
+- _Keeping it right:_ `tests/unit/scripts/cms-browser-scope.test.ts` fails when a `@cms` spec, or a test file it loads, is not on the list. When you add code outside the listed folders that only Web Studio or the CMS pages use, add it to the list. `tests/unit/workflows/tests-once-in-merge-queue.test.ts` fails when a step here differs from the step of the same name in `test-e2e-cms`.
 - _On failure:_ Also when the job is cancelled or reaches its limit, it prints the end of both server logs and uploads `affected-cms-report` (the Playwright reports, `test-results/` and the logs), kept 7 days.
 - _Debug locally:_ `bun run test:e2e:cms:local`, or the spec by path as in [Local checks before a handback](#local-checks-before-a-handback).
 
@@ -1006,8 +1005,8 @@ The two jobs start together after browser smoke. Each has a fresh Postgres servi
   runs the image with `--pull never` and stops if it is missing.
   `tests/unit/workflows/ci-image-pulls.test.ts` fails if that order or the
   logout changes, or if `stack.mjs` pulls.
-- _Fork pull requests:_ a job's services start before its first step. Nine of
-  the sixteen jobs can start for a fork's pull request: the six database jobs, `smoke`,
+- _Fork pull requests:_ a job's services start before its first step. Nine jobs
+  can start for a fork's pull request, including the six database jobs, `smoke`,
   `local-supabase` and `api-contract`. Each pulls its service image and then
   fails at its first step, "Reject fork pull requests". `affected-database`, `affected-cms`, `test-e2e-smoke`,
   `test-e2e`, `test-e2e-cms` and `tenant-address-production` skip forks in their job condition; `preview-database` needs the
@@ -1025,7 +1024,7 @@ The two jobs start together after browser smoke. Each has a fresh Postgres servi
   workflow, or an image of `stack.mjs`, names a digest that
   `.github/ci-images.json` does not list, or names the public registry again.
 - _Bump:_ add the new digest to `.github/ci-images.json`, merge, and dispatch
-  the mirror (§ Mirror CI images workflow); then update the sixteen `image:`
+  the mirror (§ Mirror CI images workflow). Then update all matching `image:`
   lines and `POSTGRES_IMAGE` (or `POSTGREST_IMAGE`) in `stack.mjs` together.
 - _Local runs:_ `bun run test:api-contract:up` does not pull. Run
   `docker pull` for the two mirrored images first, after `docker login ghcr.io`
