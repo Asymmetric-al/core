@@ -112,6 +112,11 @@ const staffWorkerNames = (org: Org) => [
 const unmaskedLoginNames = (org: Org) =>
   unmasked(org, (n) => [n.loginFirst, n.loginLast]);
 
+const noteAuthorNames = (org: Org) => [
+  ...unmaskedLoginDisplay(org),
+  ...maskedPublic(org),
+];
+
 const own = (org: Org, level: Level) => [names(org, level).publicName];
 const ownLabel = (org: Org, level: Level) => [labelOf(org, level)];
 
@@ -739,6 +744,43 @@ const READERS = {
           `select public.crm_relationships_page(${t(x)}, null, null, null, false, 0, 200, now()) as r`,
       ),
     },
+  "authz.crm_note_author_names()": {
+    audience: "staff_directory",
+    calls: (org) => [
+      ...asStaff(
+        () => "select * from authz.crm_note_author_names()",
+        "any staff",
+        noteAuthorNames,
+      )(org),
+      ...asWorkers("select * from authz.crm_note_author_names()", () => [])(
+        org,
+      ),
+      ...asDonor(
+        () => "select * from authz.crm_note_author_names()",
+        () => [],
+      )(org),
+    ],
+  },
+  "public.crm_notes_page(uuid,text,text,boolean,integer,integer)": {
+    audience: "staff_directory",
+    calls: (org) => [
+      ...asStaff(
+        (o) =>
+          `select public.crm_notes_page(${t(o)}, null, 'createdAt', true, 0, 100) as r`,
+        "any staff",
+        noteAuthorNames,
+      )(org),
+      ...asWorkers(
+        `select public.crm_notes_page(${t(org)}, null, 'createdAt', true, 0, 100) as r`,
+        () => [],
+      )(org),
+    ],
+    cross: crossAs(
+      ADMIN,
+      (_o, x) =>
+        `select public.crm_notes_page(${t(x)}, null, 'createdAt', true, 0, 100) as r`,
+    ),
+  },
   "tenant_guard.read_accounting_fund_mapping(uuid,uuid)": {
     audience: "public",
     calls: asStaff(
@@ -843,6 +885,8 @@ const SERVES_NO_WORKER_NAME = {
   "public.web_studio_release_standing(uuid,uuid[])":
     "a release's id and yes or no answers about it; asks private.giving_config_for only whether it answers",
   "public.crm_donor_rows(uuid,text)": "donors' names",
+  "public.staff_donor_activities(uuid,integer)":
+    "a person's activities and the notes linked to the person: type, title, words, amount and time, and no author",
   "public.crm_donors_by_giving(uuid,text,boolean,integer,text,uuid,text,text[],text[],text[],boolean)":
     "donors' names",
   "public.crm_donors_list(uuid)": "donors' names",
