@@ -14,7 +14,7 @@ on every push to `production`, and on the GitHub merge queue's
 
 | Workflow          | File                                   | Branches                                                       | Jobs                                                                                                                                                               | Target time                                                                              |
 | ----------------- | -------------------------------------- | -------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------- |
-| Fast checks       | `.github/workflows/ci.yml`             | all PR bases; pushes on `production`; `merge_group`            | `format`, `integrity`, `lint`, `typecheck`, `build`, `affected-tests`, `affected-database`, `affected-cms`, `test-unit` (3 shards), `acceptance-tests` → `ci-gate` | ~5 min on a pull request, ~20 min when it changes Web Studio; ~13 min in the merge queue |
+| Fast checks       | `.github/workflows/ci.yml`             | all PR bases; pushes on `production`; `merge_group`            | `format`, `integrity`, `lint`, `typecheck`, `build`, `affected-tests`, `affected-database`, `affected-cms`, `test-unit` (6 shards), `acceptance-tests` → `ci-gate` | ~5 min on a pull request, ~20 min when it changes Web Studio; ~13 min in the merge queue |
 | Integration + E2E | `.github/workflows/ci-integration.yml` | all PR bases; pushes on `develop`, `production`; `merge_group` | `migrate → smoke`; `test-e2e-smoke → test-e2e`; `instant-nav`; `tenant-address-production`                                                                         | ~5–25 min                                                                                |
 
 The local operator MFA and auth-mail jobs exercise real authentication against local Supabase. Domain and session tests cover website-only admission and refusal of signed-in routes on organization names. CI cannot attest to the assigned domains, surface mappings, key presence or response headers of a hosted environment. The release operator records those checks against the actual release. See [Release 11 domain preflight and read-back](ops/release-job.md#release-11-domain-preflight-and-read-back).
@@ -160,18 +160,19 @@ when the proof has to wait for another push.
 Current workflow semantics:
 
 - `ci.yml` is the always-on correctness gate for all PRs, including automation-created stacked PRs. `compilation-plan` selects affected apps only for dependency/build-configuration changes on PRs to `develop`; ordinary source/docs changes skip compilation. Missing diff context, production PRs/pushes, other PR bases, and explicit manual CI request full compilation.
+- `compilation-plan` and `ci-gate` check out only the policy script's directories (`scripts/verify`, `scripts/lib` and `packages/env/src`) and the files Git includes above them. Planning still fetches full history. Its name-only diff reads the trees of both commits, including paths outside the sparse checkout. If the policy gains an import elsewhere, update both checkouts and the isolated policy test.
 - A push to `develop` does not run `ci.yml`, compiles nothing and triggers no Vercel deployment. Superseded PR runs are canceled; production push runs are not canceled.
 - `ci-gate` accepts `build: skipped` only after a successful plan explicitly requests no build and all correctness prerequisites pass. A failed/canceled requested build or failed plan still blocks merging.
 - `acceptance-tests` runs `bun run test:acceptance` on a GitHub-hosted runner, with no `needs`. It is skipped only on a pull request that leaves the long tests to the merge queue; on every other event `ci-gate` fails unless it succeeded. It is the only job in `ci.yml` that runs `tests/unit/acceptance/`: `bun run test:unit` excludes that directory unless it is given test filters, in which case Vitest's own filter matching decides which files run. The database jobs also run the real-database acceptance files. After the acceptance suite the same job runs `bun run test:oracles`, the laws of the behavior oracles with the repository's fixed seed, as a second unconditional step.
-- `test-unit` runs every non-acceptance unit test on each event that runs the long tests (fork PRs are excluded), as three matrix shards (`bun run test:unit --no-coverage --shard=<i>/3`) that start when `lint` and `typecheck` succeed. In the merge queue the first red shard cancels the others; on every other event each shard finishes. Nothing is skipped by what a PR changes; sharding only cuts wall time. `ci-gate` reads the matrix result, which is `success` only when every shard succeeded.
+- `test-unit` runs every non-acceptance unit test on each event that runs the long tests (fork PRs are excluded), across parallel matrix shards that start when `lint` and `typecheck` succeed. In the merge queue the first red shard cancels the others; on every other event each shard finishes. Nothing is skipped by what a PR changes; sharding only cuts wall time. `ci-gate` reads the matrix result, which is `success` only when every shard succeeded.
 - `instant-nav` compiles donor and Mission Control for production PRs/pushes and explicit manual integration QA. On same-repository PRs into `develop` it compiles donor only when the change can affect donor or the `instant()` guards, and Mission Control only when it can affect Mission Control, an app's proxy or the shared session code the staff idle limit spec guards. On `develop` it is a visible, non-required check that no gate needs; on `production`, `e2e-gate` requires it. The required migration and smoke checks are long tests, so a same-repository pull request into `develop` leaves them to the merge queue.
 - Explicit `qa:smoke` previews compile on the standard GitHub runner, then use `vercel deploy --prebuilt --target=preview`; Vercel does not compile the source again. Preview serving and fixed subscription costs still apply.
 - `ci-integration.yml` runs on all PR bases. Pushes still run only on `develop` and `production`.
 - `api-contract.yml` runs on all PR bases with no path filter and on `merge_group`. Its one job, `api-contract`, is a required check on `develop` in its own right, not through a gate; see [API Contract workflow](#api-contract-workflow-api-contractyml).
-- `local-supabase.yml` runs on all PR bases with no path filter and on `merge_group`. `local-supabase`, `local-supabase-auth-mail-a` and `local-supabase-auth-mail-b` are required checks on `develop`. The first two run their own tests. `local-supabase-auth-mail-b` is a gate over `local-supabase-auth-mail-b-1` and `local-supabase-auth-mail-b-2`; see [Local Supabase stack workflow](#local-supabase-stack-workflow-local-supabaseyml).
+- `local-supabase.yml` runs on all PR bases with no path filter and on `merge_group`. `local-supabase`, `local-supabase-auth-mail-a` and `local-supabase-auth-mail-b` are required checks on `develop`. The first two run their own tests. `local-supabase-auth-mail-b` gates four parallel jobs, `local-supabase-auth-mail-b-1` through `local-supabase-auth-mail-b-4`. See [Local Supabase stack workflow](#local-supabase-stack-workflow-local-supabaseyml).
 - `shadscan-report` calls the reusable `.github/workflows/shadscan.yml`, which runs the locked workspace Shadscan audit once on the submitted head commit, uploads the raw report and its JSON summary from a read-only job, then publishes advisory scores from a separate job. It is not required: `ci-gate` does not need it, and no score, finding or scan failure blocks a merge. See [Shadscan](guides/development/shadscan.md) for reading and triaging the report.
-- `e2e-smoke-gate` needs all six database jobs, `smoke`, and `test-e2e-smoke` and passes
-  only when all eight succeeded; `integration-gate` summarizes `migrate`,
+- `e2e-smoke-gate` needs all eight database jobs, `smoke`, and `test-e2e-smoke` and passes
+  only when all ten succeeded. `integration-gate` summarizes `migrate`,
   `smoke`, and that gate. A skipped need never passes either gate (fail closed). Both gates are skipped with the long tests on a pull request that leaves them to the merge queue.
   On failure each gate logs one `Root cause: <job> (<result>)` line naming the
   first non-success need in dependency order, so an upstream `migrate` or
@@ -194,7 +195,7 @@ Current workflow semantics:
   false there, independently of `test-e2e`: with `always()`, a skipped
   `test-e2e` alone would not skip it. Required checks `ci-gate`,
   `migrate`, `smoke`, and `e2e-smoke-gate` still run and report on
-  merge-group commits; `e2e-smoke-gate` still needs all six database jobs, `smoke`, and
+  merge-group commits; `e2e-smoke-gate` still needs all eight database jobs, `smoke`, and
   `test-e2e-smoke` to succeed (fails closed). The required `api-contract`
   check and the three required `local-supabase*` checks, each from its own
   workflow, also run and report there.
@@ -488,7 +489,7 @@ the merge, the unit, acceptance and oracle tests in the merge queue:
 | Left out of the fast profile       | Why                                             | Covered by                                          |
 | ---------------------------------- | ----------------------------------------------- | --------------------------------------------------- |
 | `skills:verify`                    | 183 s alone on a loaded Windows host            | `integrity` job (required through `ci-gate`)        |
-| `verify:supabase-client-inventory` | 65 s alone on the same host                     | `integrity` job (required through `ci-gate`)        |
+| `verify:supabase-client-inventory` | 65 s alone on the same host                     | `format` job (required through `ci-gate`)           |
 | Standalone `verify:eslint`         | Runs inside lint on ignore or suppression edits | `lint` job (required through `ci-gate`)             |
 | `verify:comments`                  | 15 s; reads the whole repository                | `lint` job (required through `ci-gate`)             |
 | Compilation                        | Minutes per app                                 | `build` job when the compilation plan selects apps  |
@@ -639,9 +640,9 @@ bun run openspec:validate
 
 ### `format`
 
-- _What it checks:_ Runs `bun run format:check` (Oxfmt from the root, with nested configs disabled).
-- _Why it exists:_ Reports formatting problems as formatting problems.
-- _Debug locally:_ Run `bun run format:check`; to repair selected files use `bun run format -- <paths>`.
+- _What it checks:_ Runs `bun run format:check` (Oxfmt from the root, with nested configs disabled), then `bun run verify:supabase-client-inventory`. The inventory compares every Supabase client factory, wrapper and call site in `apps/`, `packages/`, `scripts/` and `tests/` with `tooling/quality/supabase-client-inventory.json`.
+- _Why they share a job:_ Both checks need the same checkout and dependencies. The inventory runs in parallel with `integrity` without starting another runner. Either failure blocks `ci-gate`.
+- _Debug locally:_ Run the command from the failing step. To repair formatting use `bun run format -- <paths>`. To refresh the inventory use `node scripts/verify/supabase-client-inventory.mts --write` and review the diff.
 
 ### `integrity`
 
@@ -656,11 +657,7 @@ bun run openspec:validate
   `bun run verify:migration-expand-only -- --require-base`,
   `bun run verify:migration-file-rules` (each new migration that runs its own
   transaction names its recovery, and each bounds its lock waits),
-  `bun run verify:supabase-client-inventory` (every Supabase client factory,
-  wrapper and call site in `apps/`, `packages/`, `scripts/` and `tests/`
-  matches `tooling/quality/supabase-client-inventory.json`; regenerate it with
-  `node scripts/verify/supabase-client-inventory.mts --write`
-  and review the diff), `bun run verify:module-mocks` (design L6) and
+  `bun run verify:module-mocks` (design L6) and
   `bun run verify:typescript-programs` (design L9, described below). On a
   pull request and in the merge queue the `verify:oracles` step sets
   `ORACLE_REVIEW_BASE`, and the check prints a notice on
@@ -816,12 +813,12 @@ workspace.
 ### `test-unit`
 
 - _What it checks:_ Runs `bun run test:unit --no-coverage` (Vitest, targets `tests/unit/**/*.test.ts(x)`, `environment: "node"`), excluding `tests/unit/acceptance/`, which runs once in `acceptance-tests`. Each event that runs the long tests runs all of these files. Fork pull requests skip this job, a same-repository pull request leaves it to the merge queue, and there is no changed-path filter.
-- _Shards:_ A matrix of three jobs (`test-unit (1)` to `test-unit (3)` in the checks list), each running `bun run test:unit --no-coverage --shard=<i>/3`. Vitest assigns files to shards by a hash of their path, in equal counts, so each file runs in exactly one shard; `tests/unit/scripts/unit-test-shards.test.ts` checks that against Vitest's own assignment. In the merge queue `fail-fast` is on, so the first red shard cancels the others and `ci-gate` fails once its remaining jobs finish, usually `build` and `acceptance-tests` within five minutes of the start; on every other event it is off and each shard finishes (AL-3450). In 24 queue groups with a unit failure on 22 and 23 December 2026, none had a failure in more than one shard. The shards wait for `lint` and `typecheck` (about three minutes), so a lint or compile error fails `ci-gate` without waiting for them. `ci-gate` needs `test-unit` and requires `"unit": "success"`; a matrix job's result is `success` only when every shard succeeded.
-- _Timing:_ Unsharded, the job took 795–1,222 s on the last five develop pushes (test step median about 971 s, with the acceptance directory). Modelled from the per-file times of three of those runs, each shard job takes about 5–7.5 minutes, of which setup (checkout, canvas packages, Node, Bun, install) is about 1.3–1.5 minutes, against about 12–18 minutes for one job without the acceptance directory. Each shard repeats the setup and GitHub rounds each job up to a whole minute, so billed minutes for `test-unit` rise from about 12–18 to about 17–23 per run; the repository is public, so hosted minutes are free. In the merge queue on 23 December 2026 a shard took about 7–12 minutes with setup.
+- _Shards:_ A matrix of six jobs (`test-unit (1)` to `test-unit (6)` in the checks list), each running `bun run test:unit --no-coverage --shard=<i>/6`. Vitest assigns files to shards by a hash of their path, in equal counts, so each file runs in exactly one shard; `tests/unit/scripts/unit-test-shards.test.ts` checks that against Vitest's own assignment. In the merge queue `fail-fast` is on, so the first red shard cancels the others and `ci-gate` fails once its remaining jobs finish, usually `build` and `acceptance-tests` within five minutes of the start; on every other event it is off and each shard finishes (AL-3450). In 24 queue groups with a unit failure on 22 and 23 December 2026, none had a failure in more than one shard. The shards wait for `lint` and `typecheck` (about three minutes), so a lint or compile error fails `ci-gate` without waiting for them. `ci-gate` needs `test-unit` and requires `"unit": "success"`; a matrix job's result is `success` only when every shard succeeded.
+- _Timing:_ Across six successful merge groups on 26 December 2026, the slowest of three unit jobs took a median of 742.5 seconds. Reassigning those files to six shards projects 415.8 seconds (44% less). Repeating setup raises the median sum of runner time from 1,936 to 2,101 seconds per group. These estimates exclude runner wait and other jobs. Standard GitHub-hosted runners are free for this public repository.
 - _Coverage:_ The shards collect none (AL-3537): each report covered only the files its shard ran, and nothing merged or read them. `bun run test:unit` without `--no-coverage` still collects it.
 - _Why it exists:_ Validates pure logic, utilities, and shared package behaviour without a browser or network.
 - _Server-entry load gate:_ `tests/unit/scripts/server-entries-load.test.ts` loads every server entry the way the hosting runtime loads it, on a Node that refuses `require()` of an ES module. What it loads, what it keeps external and what it does not cover: [the server-entry load gate](ops/server-entry-load-gate.md).
-- _Debug locally:_ Run the failing file or directory with `bunx vitest run <path>`, or with `bun run test:unit <filter>` for coverage output in `coverage/` (with test filters Vitest's own matching decides which files run, acceptance files included). For a changed area, `node scripts/verify/tests-naming-changes.mjs --run` runs the tests you changed and every root Vitest file that names a file you changed. Watch a focused file with `bunx vitest <path>`. The whole suite is CI's: run `bun run test:unit`, or one CI shard's files with `bun run test:unit --shard=<i>/3`, only on a machine you do not share (Vitest hashes the forward-slash path, so the split matches CI's; on Windows the runner also leaves out `tests/unit/scripts/bun-version.test.ts`, which can move one file across a shard boundary). On POSIX hosts, workflow shell probes under `tests/unit/workflows/` require `jq` on `PATH`.
+- _Debug locally:_ Run the failing file or directory with `bunx vitest run <path>`, or with `bun run test:unit <filter>` for coverage output in `coverage/` (with test filters Vitest's own matching decides which files run, acceptance files included). For a changed area, `node scripts/verify/tests-naming-changes.mjs --run` runs the tests you changed and every root Vitest file that names a file you changed. Watch a focused file with `bunx vitest <path>`. The whole suite is CI's: run `bun run test:unit`, or one CI shard's files with `bun run test:unit --shard=<i>/6`, only on a machine you do not share (Vitest hashes the forward-slash path, so the split matches CI's; on Windows the runner also leaves out `tests/unit/scripts/bun-version.test.ts`, which can move one file across a shard boundary). On POSIX hosts, workflow shell probes under `tests/unit/workflows/` require `jq` on `PATH`.
 
 Optional focused CMS unit coverage (not a `ci.yml` job today): `bun run test:unit:cms`.
 
@@ -884,11 +881,23 @@ Coverage uses `@vitest/coverage-v8` matching the exact Vitest release and runs u
 
 ### Parallel database jobs
 
-All six jobs start independently. Each rejects forks, builds the same Postgres service, applies SQL and Payload migrations, verifies their status and seeds its own database. After a successful seed every verification step runs even if an earlier proof failed. A failed proof fails its job. A failed setup or cancellation skips subsequent proofs.
+All eight jobs start independently. Each rejects forks, builds the same Postgres service, applies SQL and Payload migrations, verifies their status and seeds its own database. After a successful seed every verification step runs even if an earlier proof failed. A failed proof fails its job. A failed setup or cancellation skips subsequent proofs.
 
 - `migrate-release` runs the release database, schema fingerprint and CMS roles suites. It also runs `cms:qualify` on a disposable database on the same server.
-- Four jobs cover every `*.realstack.acceptance.test.ts` in issues 2670 through 2689 and the other feature-issue real-stack directories. Issue 2681 holds nearly half the test time, so it is divided. `migrate-program-1` runs the 2681 files that do not start with `w`. `migrate-program-2` runs issues 2674 through 2679. `migrate-program-3` runs issues 2670 through 2673 and the 2681 files that start with `w`. `migrate-program-4` runs issue 2680, issues 2682 through 2689 and the feature-issue directories (`669`, `694`, `1041`, `1047`, `1055`, `1086`, `1090`, `1133`, `2070`, `2145`, `2147`, `3581`, `3702`). The suite of issue 2683 there also starts Postgres containers: it restores the job's migrated and seeded database into a new server. A new file joins a job automatically. Files sharing one database run serially. The disk inventory test requires each real-database file in exactly one blocking step.
-- The split follows measured test time. On 25 December 2026, across six passing merge-queue runs, the three former shards took whole-job medians of 25.6, 30.2 and 22.9 minutes (max 32.8 in that six-run sample; 34.6 over 15 runs), making `migrate-program-2` the slowest required job in the queue. Per-file test medians totaled 68.4 minutes across all 494 files (plus about 3.4 minutes of setup and Vitest import overhead per job). Splitting into four shards projects 16.9, 17.4, 17.6 and 16.5 test minutes (roughly 20 to 21 minutes total per shard), moving the growing feature-issue directories off `migrate-program-2` onto `migrate-program-4`. When one job again takes far longer than the others, measure per file and move a whole pattern.
+- Six `migrate-program-*` jobs run the program suites. Each runs Vitest with `--no-file-parallelism`. The disk inventory test requires exactly one blocking step for each real-database file. Issue 2683 also restores the job's migrated and seeded database into a separate Postgres container.
+
+The last character **before** `.realstack.acceptance.test.ts` splits issue 2681 across four of the jobs. A new file in a listed directory joins its shard automatically.
+
+| Job                 | Whole issue directories                                                                                        | Issue 2681 ending                 |
+| ------------------- | -------------------------------------------------------------------------------------------------------------- | --------------------------------- |
+| `migrate-program-1` | 620, 2676                                                                                                      | `a` through `e`                   |
+| `migrate-program-2` | 2670–2674, 2677, 2678                                                                                          | —                                 |
+| `migrate-program-3` | 2562, 2680                                                                                                     | `f` through `r`                   |
+| `migrate-program-4` | 2675 and feature issues 669, 694, 1041, 1047, 1055, 1080, 1086, 1090, 1133, 1144, 2070, 2145, 2147, 3581, 3702 | —                                 |
+| `migrate-program-5` | 2679, 2686–2689                                                                                                | `s`                               |
+| `migrate-program-6` | 2682–2685                                                                                                      | Everything else, including digits |
+
+Replaying 14 successful merge groups from 26 December 2026 projects a drop from 20:24 to 13:08 for the median slowest program job, excluding runner wait. The extra two databases cost about 5:12 of runner time per group. See [the comparison with eight shards](../openspec/changes/rebalance-ci-test-scope/design.md#six-isolated-databases-26-december-2026). If one job starts taking much longer, measure per-file times again and move a whole pattern.
 
 ### `smoke` (needs: `migrate`)
 
@@ -904,7 +913,7 @@ All six jobs start independently. Each rejects forks, builds the same Postgres s
   them makes the required path its own length (about five minutes) instead of
   all three in series (about ten). When `migrate` fails it still runs, and the
   gate still blames `migrate` first.
-- _Branch behavior:_ Produces `e2e-smoke-gate`, which also needs all six database jobs and
+- _Branch behavior:_ Produces `e2e-smoke-gate`, which also needs all eight database jobs and
   `smoke`; `integration-gate` summarizes that gate. Both gates fail when any
   need is skipped, failed, or cancelled, and log one `Root cause:` line for
   the first non-success in the order of their dependencies. See § Branch protection for which contexts GitHub
@@ -977,7 +986,7 @@ All six jobs start independently. Each rejects forks, builds the same Postgres s
 
 ### `instant-nav`
 
-- _What it does:_ Builds donor in production mode with the Next.js testing API exposed (`VERCEL_ENV=preview`, `EXPOSE_TESTING_API=1`), starts it on port 3006 and runs the `instant()` navigation guards in `tests/e2e/instant-navigation.spec.ts` with `--retries=0`. See `instant-nav.rig.md`. On its own scope decision (below) it then runs `bun run test:e2e:staff-idle-limit:production`: it builds Mission Control in production mode against the Supabase stub (no testing API) and runs the staff idle limit spec, `tests/e2e/staff-idle-limit.spec.ts`, then on the same build Mission Control's tenant-address spec, `tests/e2e/admin-tenant-address.spec.ts`, with `--retries=0` and one 20-minute cap. That second spec proves, among other things, that a link prefetched before a person's access is revoked shows no row of that organization. The job's cap is 35 minutes.
+- _What it does:_ Builds donor in production mode with the Next.js testing API exposed (`VERCEL_ENV=preview`, `EXPOSE_TESTING_API=1`), starts it on port 3006 and runs the `instant()` navigation guards in `tests/e2e/instant-navigation.spec.ts` with `--retries=0`. See `instant-nav.rig.md`. On its own scope decision (below) it then runs `bun run test:e2e:staff-idle-limit:production`: it builds Mission Control in production mode against the Supabase stub (no testing API) and runs the staff idle limit spec, `tests/e2e/staff-idle-limit.spec.ts`, then on the same build Mission Control's tenant-address spec, `tests/e2e/admin-tenant-address.spec.ts`, and its request-scope spec, `tests/e2e/admin-request-scope.spec.ts`, with `--retries=0` and one 20-minute cap for the build and all three. The stub is reset before the second and the third. All three run even when an earlier one fails, and any failure fails the step. The second proves, among other things, that a link prefetched before a person's access is revoked shows no row of that organization. The third proves that an open page stops using a scope that no longer holds: a tab left open when another person signs in, an organization or assignment switch, and an answer that arrives after the assignment is revoked. Its answers are made up at the network boundary, so it proves what the page does, not what the server allows. One of its cases needs the development sign-in and skips here; `test-e2e` runs it. The job's cap is 35 minutes.
 - _When it runs:_ Production PRs and pushes, manual dispatch, and same-repository PRs into `develop`. On `develop` PRs a first step, `node scripts/verify/instant-navigation-scope.mjs`, makes two decisions from the change set and logs the reason for each. `run=` says whether the change can affect donor or the guards (donor, shared packages, tooling, vendored packages, root scripts, `tests/e2e/**`, Playwright configuration, root manifests, lockfile, Turbo and TypeScript configuration, or this workflow); if not, the donor build, server and guards are skipped. `idle=` says whether it can affect the staff idle limit spec (Mission Control, any app's `proxy.ts`, and the same shared inputs except the donor app; `packages/**` covers the reporter and its request reader in `packages/ui`, `packages/database/session-activity.ts`, `packages/auth/**` and `packages/api/src/auth/**`); if not, that step is skipped. The shared setup (canvas prebuild, Bun, dependencies, Chromium) is skipped only when both say no. So a PR that changes only a Mission Control screen builds Mission Control and runs the spec without the donor build and guards, and one that changes only a donor screen runs the guards without the spec. An unknown change set runs both. That step runs only on `develop` PRs, so production PRs and pushes and dispatch never depend on it. Only a `develop` PR for which it wrote exactly `run=false` or `idle=false` skips that half; when it wrote nothing both run, and when it fails the job fails.
 - _Branch behavior:_ On `develop` it is a visible, non-required check: no gate needs it and it has no `continue-on-error`, so a failure shows red without blocking a merge. On `production`, `e2e-gate` requires it to succeed.
 - _Debug locally:_ Follow `instant-nav.rig.md`; `next dev` cannot produce a valid verdict for these guards.
@@ -991,7 +1000,7 @@ All six jobs start independently. Each rejects forks, builds the same Postgres s
 
 ### Service container images
 
-- Sixteen jobs run one `postgres` service each: the six database jobs, `smoke`, `test-e2e-smoke`,
+- Eighteen jobs run one `postgres` service each: the eight database jobs, `smoke`, `test-e2e-smoke`,
   `test-e2e` and `tenant-address-production` here, `affected-database` and `affected-cms` (`ci.yml`), `api-contract` (`api-contract.yml`), `local-supabase`
   (`local-supabase.yml`), `preview-database` (`qa-smoke-preview-deploy.yml`)
   and `release-database` (`release.yml`). Each pulls
@@ -1017,8 +1026,8 @@ All six jobs start independently. Each rejects forks, builds the same Postgres s
   runs the image with `--pull never` and stops if it is missing.
   `tests/unit/workflows/ci-image-pulls.test.ts` fails if that order or the
   logout changes, or if `stack.mjs` pulls.
-- _Fork pull requests:_ a job's services start before its first step. Nine of
-  the sixteen jobs can start for a fork's pull request: the six database jobs, `smoke`,
+- _Fork pull requests:_ a job's services start before its first step. Eleven of
+  the eighteen jobs can start for a fork's pull request: the eight database jobs, `smoke`,
   `local-supabase` and `api-contract`. Each pulls its service image and then
   fails at its first step, "Reject fork pull requests". `affected-database`, `affected-cms`, `test-e2e-smoke`,
   `test-e2e` and `tenant-address-production` skip forks in their job condition; `preview-database` needs the
@@ -1036,7 +1045,7 @@ All six jobs start independently. Each rejects forks, builds the same Postgres s
   workflow, or an image of `stack.mjs`, names a digest that
   `.github/ci-images.json` does not list, or names the public registry again.
 - _Bump:_ add the new digest to `.github/ci-images.json`, merge, and dispatch
-  the mirror (§ Mirror CI images workflow); then update the sixteen `image:`
+  the mirror (§ Mirror CI images workflow); then update the eighteen `image:`
   lines and `POSTGRES_IMAGE` (or `POSTGREST_IMAGE`) in `stack.mjs` together.
 - _Local runs:_ `bun run test:api-contract:up` does not pull. Run
   `docker pull` for the two mirrored images first, after `docker login ghcr.io`
@@ -1168,9 +1177,9 @@ the secrets it needs by name and the owner's steps to switch it on, is
 
 The workflow runs on every pull request, every merge group and manual dispatch, with no path filter (AL-2671), so its three required checks, `local-supabase`, `local-supabase-auth-mail-a` and `local-supabase-auth-mail-b`, report on every change (see [Branch protection](#branch-protection)). On a same-repository pull request they report `skipped` and run in the merge queue instead. A newer push to a pull request cancels its older run; a manual run or one in a merge group is never cancelled.
 
-Four jobs start in parallel on independent stacks. `local-supabase` runs the release replay, fingerprint comparison, database proofs and guest giving. `local-supabase-auth-mail-a` (which includes the seeded CMS journey), `local-supabase-auth-mail-b-1` and `local-supabase-auth-mail-b-2` divide the files of the auth-mail Playwright config between them, each with one worker and zero retries. A failed job records its own artifacts.
+Six jobs start in parallel on independent stacks. `local-supabase` runs the release replay, fingerprint comparison, database proofs and guest giving. Five jobs divide the auth-mail Playwright specs between them, each with one worker and zero retries. `local-supabase-auth-mail-a` includes the seeded CMS journey with `CMS_LOCAL_STRICT=1`. `local-supabase-auth-mail-b-1` runs the session-cookie spec alone. Jobs `-b-2` through `-b-4` share the remaining specs. Each failed job records its own artifacts.
 
-`local-supabase-auth-mail-b` runs no test. It is the required check for `-b-1` and `-b-2` (AL-3450): it fails unless both succeeded, so a failed, cancelled or skipped one never passes, and its log names the first that did not succeed on a `Root cause:` line. To retry, use "Re-run failed jobs": GitHub runs the failed mail job and then the gate again.
+`local-supabase-auth-mail-b` runs no test. It is the required check for `-b-1` through `-b-4` (AL-3450). It fails unless all four succeeded. Its log lists every result and names the first failed, cancelled or skipped job on a `Root cause:` line. Use "Re-run failed jobs" to retry the failed mail job and then the gate.
 
 The mail specs are divided by measured minutes, not by count. Give a new spec to the mail job with the shortest recent runs. `tests/unit/workflows/local-supabase-every-failure.test.ts` fails unless each spec in the config belongs to exactly one mail job. The minutes behind the current division are in `openspec/changes/rebalance-ci-test-scope/design.md` §11.
 
