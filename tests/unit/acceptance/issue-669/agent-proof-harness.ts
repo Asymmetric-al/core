@@ -21,6 +21,8 @@ export type ConnectionValues = {
   capabilities?: readonly (string | null)[] | null;
   issued_for_host?: string;
   host_generation?: string;
+  client_id?: string;
+  client_name?: string;
   allowed_by_assignment_id?: string;
   expires_at?: string;
   ended_at?: string | null;

@@ -102,12 +102,12 @@ const REFUSALS: readonly Refusal[] = [
     onConnection("expires_at = clock_timestamp()"),
   ],
   [
-    "it is 10:16 and the token ended at 10:15",
+    "the token ended a moment ago, after this transaction began",
     "credential",
     "credential_expired",
     async (db, _world, { token }) => {
       await db.query(
-        "UPDATE authz.agent_tokens SET access_expires_at = clock_timestamp() - interval '1 minute' WHERE id = $1",
+        "UPDATE authz.agent_tokens SET access_expires_at = clock_timestamp() WHERE id = $1",
         [token],
       );
     },
@@ -423,6 +423,15 @@ describe.skipIf(!ADMIN_URL)(
           ).resolves.toEqual({ ours: host, found: 1 });
         }
       }));
+
+    it("does not take a sign that only looks like a letter of its name for that letter", async () => {
+      await expect(
+        one(
+          db,
+          "SELECT private.agent_request_host(U&'\\212A.example') = 'k.example' AS same, private.agent_request_host('K.example') AS host",
+        ),
+      ).resolves.toEqual({ same: false, host: "k.example" });
+    });
 
     it("answers an unknown token like an ended one, and records nothing", () =>
       withBooks(async (world, connected) => {
@@ -876,6 +885,50 @@ describe.skipIf(!ADMIN_URL)(
         { issued_for_host: "a.example:443" },
       ],
       [
+        "a label of 64 characters in its address",
+        "agent_connections_issued_for_host_check",
+        { issued_for_host: `${"a".repeat(64)}.example` },
+      ],
+      [
+        "an address of 254 bytes",
+        "agent_connections_issued_for_host_check",
+        {
+          issued_for_host: [63, 63, 63, 62]
+            .map((length) => "a".repeat(length))
+            .join("."),
+        },
+      ],
+      [
+        "an address without a dot",
+        "agent_connections_issued_for_host_check",
+        { issued_for_host: "localhost" },
+      ],
+      [
+        "an empty name of its program",
+        "agent_connections_client_name_check",
+        { client_name: "" },
+      ],
+      [
+        "a name of its program that is too long",
+        "agent_connections_client_name_check",
+        { client_name: "a".repeat(121) },
+      ],
+      [
+        "an empty program",
+        "agent_connections_client_id_check",
+        { client_id: "" },
+      ],
+      [
+        "a program that is too long",
+        "agent_connections_client_id_check",
+        { client_id: "a".repeat(2049) },
+      ],
+      [
+        "an end that never comes",
+        "agent_connections_ended_at_check",
+        { ended_at: "infinity", end_cause: "person" },
+      ],
+      [
         "no end",
         "agent_connections_expires_at_check",
         { expires_at: "infinity" },
@@ -915,6 +968,56 @@ describe.skipIf(!ADMIN_URL)(
         ).rejects.toMatchObject({ constraint });
       }),
     );
+
+    it("accepts the longest address, program and name", () =>
+      withBooks(async (world) => {
+        await role(db, null);
+        await expect(
+          addRow(
+            db,
+            "authz.agent_connections",
+            connectionRow(world, {
+              issued_for_host: [63, 63, 63, 61]
+                .map((length) => "a".repeat(length))
+                .join("."),
+              client_id: "a".repeat(2048),
+              client_name: "a".repeat(120),
+            }),
+          ),
+        ).resolves.toMatchObject({ tenant_id: world.tenant });
+      }));
+
+    it("names what a connection and a token belong to by six keys, none of which lets a row go", () =>
+      inTx(db, async () => {
+        await db.query("SET LOCAL search_path = ''");
+
+        const { rows } = await db.query(
+          `SELECT conname AS name, pg_get_constraintdef(oid) AS text
+           FROM pg_constraint
+          WHERE contype = 'f'
+            AND conrelid IN ('authz.agent_connections'::regclass, 'authz.agent_tokens'::regclass)
+          ORDER BY conname`,
+        );
+
+        expect(
+          Object.fromEntries(
+            readRows(rows).map(({ name, text }) => [name, text]),
+          ),
+        ).toEqual({
+          agent_connections_allowed_by_fk:
+            "FOREIGN KEY (allowed_by_assignment_id, tenant_id) REFERENCES authz.memberships(id, tenant_id) ON DELETE RESTRICT",
+          agent_connections_legal_entity_fk:
+            "FOREIGN KEY (tenant_id, legal_entity_id) REFERENCES public.legal_entities(tenant_id, id) ON DELETE RESTRICT",
+          agent_connections_service_account_fk:
+            "FOREIGN KEY (service_account_id, tenant_id) REFERENCES authz.service_accounts(id, tenant_id) ON DELETE RESTRICT",
+          agent_connections_tenant_fk:
+            "FOREIGN KEY (tenant_id) REFERENCES public.tenants(id) ON DELETE RESTRICT",
+          agent_tokens_connection_fk:
+            "FOREIGN KEY (connection_id, tenant_id) REFERENCES authz.agent_connections(id, tenant_id) ON DELETE RESTRICT",
+          agent_tokens_tenant_fk:
+            "FOREIGN KEY (tenant_id) REFERENCES public.tenants(id) ON DELETE RESTRICT",
+        });
+      }));
 
     it("ties a connection's agent and its maker, and a token, to one organization", () =>
       withBooks(async (world, connected) => {

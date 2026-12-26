@@ -1399,7 +1399,7 @@ function closingParenthesis(text, open) {
  * EXCEPTION section. Nested blocks and CASE are tracked only to find where
  * the outer block's own section would start.
  */
-function outerBlockHasHandler(main) {
+export function outerBlockHasHandler(main) {
   const open = [];
 
   for (const [, word] of main.matchAll(
@@ -1482,7 +1482,7 @@ export function laneCheckProblem({ schema, language, body }) {
   return null;
 }
 
-function entryStatement(body) {
+export function entryStatement(body) {
   const raw = stripComments(body);
 
   const masked = stripComments(raw, {

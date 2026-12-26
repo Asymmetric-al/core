@@ -18,7 +18,8 @@
 -- 4. tenant_guard.begin_agent_command proves, in the transaction that does the work: the digest,
 --    the agent, its owner, the organization and the right (tenant_guard.lock_live_agent), the
 --    connection, its scope and its address. It then takes one of the places for requests at the
---    same moment (private.take_agent_slot): 2 for each agent, 5 for each organization.
+--    same moment (private.take_agent_slot): 2 for each agent, 5 for each organization. A token
+--    that is over is refused before any lock.
 -- 5. A refusal is an answer, not an error: an error would roll back its audit row. The answer has
 --    one of three words: credential, right or busy. private.agent_refusal finds the exact cause,
 --    which only the audit row gets. An error that is not lock_live_agent's own refusal, such as a
@@ -201,7 +202,7 @@ CREATE TYPE tenant_guard.agent_command AS (
 );
 
 COMMENT ON TYPE tenant_guard.agent_command IS
-  'The answer of tenant_guard.begin_agent_command (AL-2898). Either refusal is credential, right or busy and every other field is NULL, or refusal is NULL. person is the owner''s command context: only the right that was asked for is proved for the agent.';
+  'The answer of tenant_guard.begin_agent_command (AL-2898). Either refusal is credential, right or busy and every other field is NULL, or refusal is NULL. person is the owner''s command context: only the right that was asked for is proved for the agent. legal_entity_id is the connection''s. Whether the owner may still read or change that entity is not proved here: the inner function asks each time.';
 
 CREATE FUNCTION private.agent_connection_state(
   p_connection authz.agent_connections,
@@ -461,7 +462,7 @@ END;
 $$;
 
 COMMENT ON FUNCTION private.take_agent_slot(UUID, UUID) IS
-  'Takes one of an agent''s 2 places and one of its organization''s 5 for requests at the same moment, until the transaction ends (AL-2898). False when none is free. It never waits. A transaction that asks twice gets the places it has. The two numbers have no source but this file. EXECUTE for tenant_guard only.';
+  'Takes one of an agent''s 2 places and one of its organization''s 5 for requests at the same moment, until the transaction ends (AL-2898). False when none is free. It never waits. The places count requests that have passed the proof. A request that still waits for a person''s command holds none and is not counted. A transaction that asks twice gets the places it has. The two numbers have no source but this file. EXECUTE for tenant_guard only.';
 
 CREATE FUNCTION tenant_guard.begin_agent_command(
   p_tenant_id UUID,
@@ -495,6 +496,8 @@ BEGIN
          token.access_expires_at,
          connection.id AS connection_id,
          connection.credential_epoch,
+         connection.end_cause,
+         connection.expires_at AS connection_expires_at,
          agent.id AS agent_id,
          agent.owner_membership_id,
          owner.user_id AS owner_id
@@ -520,18 +523,24 @@ BEGIN
   -- Outside the nested block below: a refusal rolls that one back, and the names with it.
   PERFORM private.name_agent_for_audit(v_shown.agent_id, v_shown.token_id, v_shown.owner_id);
 
-  BEGIN
-    v_person := tenant_guard.lock_live_agent(
-      p_tenant_id, v_shown.agent_id, v_shown.owner_membership_id,
-      v_shown.credential_epoch, p_capability
-    );
-    v_proved := true;
-  EXCEPTION WHEN insufficient_privilege THEN
-    GET STACKED DIAGNOSTICS v_message = MESSAGE_TEXT;
-    IF v_message IS DISTINCT FROM v_refusal THEN
-      RAISE;
-    END IF;
-  END;
+  -- A token that is over stays over, so it waits for nobody and locks no row. A stopped agent is
+  -- not asked for here: its cause has a later place in the order of private.agent_refusal.
+  IF v_shown.end_cause IS NULL
+     AND v_shown.connection_expires_at > pg_catalog.clock_timestamp()
+     AND v_shown.access_expires_at > pg_catalog.clock_timestamp() THEN
+    BEGIN
+      v_person := tenant_guard.lock_live_agent(
+        p_tenant_id, v_shown.agent_id, v_shown.owner_membership_id,
+        v_shown.credential_epoch, p_capability
+      );
+      v_proved := true;
+    EXCEPTION WHEN insufficient_privilege THEN
+      GET STACKED DIAGNOSTICS v_message = MESSAGE_TEXT;
+      IF v_message IS DISTINCT FROM v_refusal THEN
+        RAISE;
+      END IF;
+    END;
+  END IF;
 
   IF v_proved THEN
     SELECT connection.*
@@ -596,7 +605,7 @@ END;
 $$;
 
 COMMENT ON FUNCTION tenant_guard.begin_agent_command(UUID, BYTEA, TEXT, TEXT) IS
-  'The opening of every agent''s entry (ADR-0224, amendment of 25 December 2026, AL-2898). The entry calls it right after tenant_guard.enter, with one literal right, and returns when refusal is not NULL. It proves the credential, the organization, the agent, its owner, the right, the scope and the address, and holds the queues, the organization, the owner''s membership, the agent and the connection until the transaction ends. The server passes what it received: the SHA-256 digest of the access token and the address the request came to. It refuses with an answer: credential, right or busy. A refused attempt with a known token leaves one audit row with the cause; busy leaves none. It raises 42501 in a request that carries a signed-in person or an assignment, 25001 outside READ COMMITTED and 22023 for a blank right. EXECUTE for tenant_guard only.';
+  'The opening of every agent''s entry (ADR-0224, amendment of 25 December 2026, AL-2898). The entry calls it once in a transaction, right after tenant_guard.enter, with one literal right, and returns when refusal is not NULL. It proves the credential, the organization, the agent, its owner, the right, the scope and the address, and holds the queues, the organization, the owner''s membership, the agent and the connection until the transaction ends. The server passes what it received: the SHA-256 digest of the access token and the address the request came to. It refuses with an answer: credential, right or busy. A refused attempt with a known token leaves one audit row with the cause; busy leaves none. A token that has ended or expired is refused before any of those locks. It raises 42501 in a request that carries a signed-in person or an assignment and, for a token that is not over, 25001 outside READ COMMITTED and 22023 for a blank right. EXECUTE for tenant_guard only.';
 
 ALTER FUNCTION private.agent_connection_state(authz.agent_connections) OWNER TO postgres;
 ALTER FUNCTION private.agent_request_host(TEXT) OWNER TO postgres;
