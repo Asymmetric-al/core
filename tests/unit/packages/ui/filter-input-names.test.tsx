@@ -74,14 +74,17 @@ describe.each([
   });
 });
 
-test("names and focuses saved-view renaming while preserving the update payload", async () => {
+async function startRenamingSavedView() {
   const { SavedFilters } =
     await import("../../../../packages/ui/components/shadcn/data-table/filters/saved-filters");
 
   const { createEmptyFilterState } =
     await import("../../../../packages/ui/components/shadcn/data-table/filters/types");
 
-  const onUpdate = vi.fn<() => void>();
+  const onUpdate =
+    vi.fn<(id: string, name: string, description?: string) => void>();
+
+  const onDelete = vi.fn<(id: string) => void>();
   const noop = () => {};
 
   render(
@@ -98,7 +101,7 @@ test("names and focuses saved-view renaming while preserving the update payload"
       currentFilter={createEmptyFilterState()}
       onApplyFilter={noop}
       onSaveFilter={noop}
-      onDeleteFilter={noop}
+      onDeleteFilter={onDelete}
       onUpdateFilter={onUpdate}
       onSetDefault={noop}
     />,
@@ -111,10 +114,34 @@ test("names and focuses saved-view renaming while preserving the update payload"
     name: "Rename saved view",
   });
 
+  return { name, onUpdate, onDelete };
+}
+
+test("names and focuses saved-view renaming while preserving the update payload", async () => {
+  const { name, onUpdate } = await startRenamingSavedView();
+
   await waitFor(() => expect(document.activeElement).toBe(name));
   fireEvent.change(name, { target: { value: " Active partners " } });
   fireEvent.click(screen.getByRole("button", { name: "Confirm rename" }));
   expect(onUpdate).toHaveBeenCalledWith("view-1", "Active partners", undefined);
+});
+
+test("shows an X to cancel renaming a saved view and reserves trash for Delete", async () => {
+  const { name, onUpdate, onDelete } = await startRenamingSavedView();
+  fireEvent.change(name, { target: { value: "Discarded draft" } });
+
+  const cancel = screen.getByRole("button", { name: "Cancel rename" });
+  expect(cancel.querySelector("svg.lucide-x")).toBeTruthy();
+  fireEvent.click(cancel);
+  expect(screen.getByRole("button", { name: "Current partners" })).toBeTruthy();
+  expect(onUpdate).not.toHaveBeenCalled();
+  expect(onDelete).not.toHaveBeenCalled();
+
+  fireEvent.click(screen.getByRole("button", { name: "Open actions" }));
+  const remove = await screen.findByRole("menuitem", { name: "Delete" });
+  expect(remove.querySelector("svg.lucide-trash")).toBeTruthy();
+  fireEvent.click(remove);
+  expect(onDelete).toHaveBeenCalledExactlyOnceWith("view-1");
 });
 
 test("forwards native accessible names through input-group public controls", async () => {

@@ -8,6 +8,7 @@ import {
   Trash2Icon,
   PencilIcon,
   CheckIcon,
+  XIcon,
 } from "lucide-react";
 import {
   useState,
@@ -239,7 +240,7 @@ export function SavedFilters({
                           onClick={handleCancelEdit}
                           aria-label="Cancel rename"
                         >
-                          <Trash2Icon className="size-3" />
+                          <XIcon className="size-3" />
                         </Button>
                       </div>
                     ) : (
