@@ -7,6 +7,7 @@ import {
   readdirSync,
   readFileSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import path from "node:path";
@@ -193,7 +194,22 @@ export function aptFixture(files: Record<string, string> = {}) {
     writeFileSync(path.join(aptDir, file), contents);
   }
 
+  symlinkSync(process.execPath, path.join(binDir, "node"));
+
+  for (const file of [
+    "scripts/lib/psql.mjs",
+    "packages/env/src/database-url.mjs",
+  ]) {
+    mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+    writeFileSync(path.join(root, file), readScript(file));
+  }
+
   const fakes = {
+    psql: `[[ "$*" == "--version" && -n "\${CLIENT_VERSION:-}" ]] || exit 1
+echo "psql (PostgreSQL) $CLIENT_VERSION"
+exit "\${CLIENT_STATUS:-0}"`,
+    pg_dump: `[[ "$*" == "--version" && -n "\${DUMP_VERSION:-}" ]] || exit 1
+echo "pg_dump (PostgreSQL) $DUMP_VERSION"`,
     sudo: `for argument in "$@"; do
   case "$argument" in
     /*) case "$argument" in "$FIXTURE_ROOT"/*) ;; *) echo "refusing host path: $argument" >&2; exit 97 ;; esac ;;

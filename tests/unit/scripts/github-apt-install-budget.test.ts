@@ -60,6 +60,40 @@ describeLinux.each(installCases)(
       `apt-get install -y ${packages}`,
     ];
 
+    test.each(["16.0", "18.7 (Ubuntu 18.7-1)"])(
+      "reuses PostgreSQL client %s without touching apt",
+      (version) => {
+        const fixture = aptFixture(runnerImageAptFiles);
+
+        const result = fixture.run({
+          script,
+          env: { CLIENT_VERSION: version, DUMP_VERSION: version },
+        });
+
+        expect(result.status).toBe(0);
+        expect(result.calls).toEqual([]);
+        expect(fixture.exists(".core-ci-apt-source")).toBe(false);
+      },
+    );
+
+    const unsuitableClients: Record<string, string>[] = [
+      { CLIENT_VERSION: "15.8", DUMP_VERSION: "18.7" },
+      { CLIENT_VERSION: "unknown", DUMP_VERSION: "18.7" },
+      { CLIENT_VERSION: "18.7", DUMP_VERSION: "" },
+      { CLIENT_VERSION: "", DUMP_VERSION: "18.7" },
+      { CLIENT_VERSION: "18.7", DUMP_VERSION: "18.7", CLIENT_STATUS: "1" },
+    ];
+
+    test.each(unsuitableClients)(
+      "installs for an unusable client %j",
+      (env) => {
+        const result = aptFixture().run({ script, env });
+
+        expect(result.status).toBe(0);
+        expect(result.calls).toEqual([...updateCalls, ...installCalls]);
+      },
+    );
+
     test("installs the exact existing packages once with the bounded default install timeout", () => {
       const result = aptFixture().run({ script });
 
