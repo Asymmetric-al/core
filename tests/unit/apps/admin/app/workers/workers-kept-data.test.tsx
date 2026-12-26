@@ -16,9 +16,14 @@ import {
   PathParamsContext,
   SearchParamsContext,
 } from "next/dist/shared/lib/hooks-client-context.shared-runtime";
+import { useState } from "react";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import {
+  InviteMissionaryFields,
+  InviteMissionarySubmit,
+} from "../../../../../../apps/admin/app/(app)/settings/teams/invite-missionary-fields";
 import { forgetUnconfirmedWrites } from "../../../../../../apps/admin/features/mission-control/use-reread-after-unknown";
 import { WorkerRecord } from "../../../../../../apps/admin/features/mission-control/workers/worker-record";
 import { WorkersDirectory } from "../../../../../../apps/admin/features/mission-control/workers/workers-directory";
@@ -206,6 +211,18 @@ async function returnToWindow(...paths: string[]) {
 
 const row = (name: string) => screen.queryByRole("link", { name });
 
+async function retryTwice(path: string, name = "Retry") {
+  const answer = vi.fn(refuse(503)).mockImplementationOnce(refuse(403));
+  answers.set(path, answer);
+  const retry = screen.getByRole("button", { name });
+  act(() => {
+    fireEvent.click(retry);
+    fireEvent.click(retry);
+  });
+  await waitFor(() => expect(getQueryClient().isFetching()).toBe(0));
+  expect(answer).toHaveBeenCalledOnce();
+}
+
 const PASSING: [string, Answer][] = [
   ["a 500", refuse(500)],
   [
@@ -219,6 +236,23 @@ const PASSING: [string, Answer][] = [
 ];
 
 describe("ISM-04: the workers' directory after a failed reread", () => {
+  it.each([
+    [WORKERS, "", WORKERS_FAILED],
+    [ALIASES, "review=alias", ALIASES_FAILED],
+    [FUNDS, "review=funds", FUNDS_FAILED],
+  ])(
+    "overlapping retries cannot cancel a refusal from %s",
+    async (path, filter, failed) => {
+      show(<WorkersDirectory />, filter);
+      await screen.findByRole("link", { name: "Worker Kestrel" });
+      answers.set(path, refuse(503));
+      await returnToWindow(path);
+      await retryTwice(path);
+      await screen.findByText(failed);
+      expect(row("Worker Kestrel")).toBeNull();
+    },
+  );
+
   it.each(PASSING)(
     "keeps the rows and the search after %s, says they may be out of date, and Retry reads them again",
     async (_name, failure) => {
@@ -359,6 +393,64 @@ describe("ISM-04: the directory's alias and fund checks after a failed reread", 
   });
 });
 
+describe("ISM-04: a worker's record after a failed reread", () => {
+  it("overlapping retries cannot cancel a refusal of the worker", async () => {
+    show(<WorkerRecord />);
+    const heading = { name: "Worker Kestrel" };
+    await screen.findByRole("heading", heading);
+    answers.set(RECORD, refuse(503));
+    await returnToWindow(RECORD);
+    await retryTwice(RECORD, "Try again");
+    await waitFor(() =>
+      expect(screen.queryByRole("heading", heading)).toBeNull(),
+    );
+  });
+
+  it("overlapping retries cannot cancel an alias refusal on the record", async () => {
+    show(<WorkerRecord />);
+    const heading = { name: "Worker Kestrel" };
+    await screen.findByRole("heading", heading);
+    answers.set(ALIASES, refuse(503));
+    await returnToWindow(ALIASES);
+    await retryTwice(ALIASES);
+    await screen.findByText(ALIASES_FAILED);
+    expect(screen.getByRole("heading", heading)).toBeTruthy();
+  });
+
+  it.each([401, 403, 404, 410])(
+    "keeps the worker on a 500 but withdraws the record on a %i until a successful read",
+    async (status) => {
+      const heading = { name: "Worker Kestrel" };
+
+      show(<WorkerRecord />);
+      await screen.findByRole("heading", heading);
+
+      answers.set(RECORD, refuse(500));
+      await returnToWindow(RECORD);
+      expect(screen.getByRole("heading", heading)).toBeTruthy();
+      expect(
+        screen.getByText("This worker could not be read again."),
+      ).toBeTruthy();
+
+      answers.set(RECORD, refuse(status));
+      await returnToWindow(RECORD);
+      expect(screen.queryByRole("heading", heading)).toBeNull();
+      expect(
+        screen.queryByRole("button", { name: "Restrict Worker Kestrel" }),
+      ).toBeNull();
+
+      answers.set(RECORD, refuse(500));
+      await returnToWindow(RECORD);
+      expect(screen.getByText(WORKERS_FAILED)).toBeTruthy();
+      expect(screen.queryByRole("heading", heading)).toBeNull();
+
+      answers.set(RECORD, LOADED[RECORD]);
+      await returnToWindow(RECORD);
+      expect(screen.getByRole("heading", heading)).toBeTruthy();
+    },
+  );
+});
+
 describe("ISM-04: the alias notice on a worker's record after a failed reread", () => {
   const WARNING = "Public alias to change";
 
@@ -389,6 +481,116 @@ describe("ISM-04: the alias notice on a worker's record after a failed reread", 
     await returnToWindow(ALIASES);
     expect(screen.queryByText(WARNING)).toBeNull();
     expect(screen.getByText(ALIASES_STALE)).toBeTruthy();
+  });
+});
+
+describe("ISM-04: the worker selected for an invitation in Teams", () => {
+  const picker = { name: "Worker record" };
+  const submit = { name: "Create invitation" };
+  const retryTitle = "Refresh the workers before creating an invitation";
+
+  function Invitation({ onSubmit }: { onSubmit: () => void }) {
+    const [assignmentId, setAssignmentId] = useState<string | null>(null);
+
+    return (
+      <form
+        onSubmit={(event) => {
+          event.preventDefault();
+          onSubmit();
+        }}
+      >
+        <InviteMissionaryFields
+          assignmentId={assignmentId}
+          onAssignmentIdChange={setAssignmentId}
+          disabled={false}
+        />
+        <InviteMissionarySubmit disabled={false}>
+          Create invitation
+        </InviteMissionarySubmit>
+      </form>
+    );
+  }
+
+  it("keeps a selection through a temporary failure and waits for a fresh list before sending", async () => {
+    const workers = [{ ...kestrel, hasLogin: false }];
+    const loaded = () => Response.json({ workers });
+    getQueryClient().setQueryData(["admin", "workers"], workers);
+    answers.set(WORKERS, loaded);
+    const sent = vi.fn<() => void>();
+    show(<Invitation onSubmit={sent} />);
+    await waitFor(() => expect(reads).toContain(WORKERS));
+    await waitFor(() => expect(getQueryClient().isFetching()).toBe(0));
+    await screen.findByText("Choose a worker");
+    fireEvent.click(screen.getByRole("combobox", picker));
+    expect(sent).not.toHaveBeenCalled();
+    fireEvent.click(
+      await screen.findByRole("option", { name: /Worker Kestrel/ }),
+    );
+    await waitFor(() =>
+      expect(screen.getByRole("combobox", picker).textContent).toContain(
+        "Worker Kestrel",
+      ),
+    );
+    expect(sent).not.toHaveBeenCalled();
+
+    answers.set(WORKERS, refuse(503));
+    await returnToWindow(WORKERS);
+    expect(screen.getByText(retryTitle)).toBeTruthy();
+    expect(screen.getByRole("combobox", picker).textContent).toContain(
+      "Worker Kestrel",
+    );
+    expect(screen.getByRole("button", submit).hasAttribute("disabled")).toBe(
+      true,
+    );
+
+    answers.set(WORKERS, loaded);
+    const retry = screen.getByRole("button", { name: "Retry" });
+    expect(retry.getAttribute("type")).toBe("button");
+    fireEvent.click(retry);
+    await waitFor(() => expect(screen.queryByText(retryTitle)).toBeNull());
+    expect(sent).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", submit).hasAttribute("disabled")).toBe(
+      false,
+    );
+    expect(screen.getByRole("combobox", picker).textContent).toContain(
+      "Worker Kestrel",
+    );
+
+    answers.set(WORKERS, refuse(403));
+    await returnToWindow(WORKERS);
+    expect(screen.getByText(WORKERS_FAILED)).toBeTruthy();
+    expect(screen.queryByRole("combobox", picker)).toBeNull();
+    expect(screen.queryByRole("button", submit)).toBeNull();
+
+    answers.set(WORKERS, refuse(503));
+    await returnToWindow(WORKERS);
+    expect(screen.getByText(WORKERS_FAILED)).toBeTruthy();
+    expect(screen.queryByText("Worker Kestrel")).toBeNull();
+  });
+
+  it("overlapping retries cannot cancel a refusal in the invitation form", async () => {
+    const workers = [{ ...kestrel, hasLogin: false }];
+    getQueryClient().setQueryData(["admin", "workers"], workers);
+    answers.set(WORKERS, refuse(503));
+    const sent = vi.fn<() => void>();
+    show(<Invitation onSubmit={sent} />);
+    await screen.findByText(retryTitle);
+    await retryTwice(WORKERS);
+    await screen.findByText(WORKERS_FAILED);
+    expect(screen.queryByRole("combobox", picker)).toBeNull();
+    expect(screen.queryByRole("button", submit)).toBeNull();
+    expect(sent).not.toHaveBeenCalled();
+  });
+
+  it("avoids claiming there are no eligible workers after a failed refresh", async () => {
+    show(<Invitation onSubmit={vi.fn<() => void>()} />);
+    await screen.findByText("Open Workers");
+    answers.set(WORKERS, refuse(503));
+    await returnToWindow(WORKERS);
+    expect(screen.getByText(retryTitle)).toBeTruthy();
+    expect(screen.queryByText("Open Workers")).toBeNull();
+    expect(screen.queryByRole("button", submit)).toBeNull();
+    expect(screen.queryByRole("combobox", picker)).toBeNull();
   });
 });
 

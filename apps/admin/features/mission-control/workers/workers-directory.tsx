@@ -264,7 +264,9 @@ export function WorkersDirectory() {
           variant="outline"
           size="sm"
           onClick={() => {
-            workers.refetch().catch(globalThis.reportError);
+            workers
+              .refetch({ cancelRefetch: false })
+              .catch(globalThis.reportError);
           }}
         >
           Try again
@@ -308,7 +310,9 @@ export function WorkersDirectory() {
           <AliasCheckFailed
             stale={keptWarnings.refreshError !== null}
             onRetry={() => {
-              warnings.refetch().catch(globalThis.reportError);
+              warnings
+                .refetch({ cancelRefetch: false })
+                .catch(globalThis.reportError);
             }}
           />
         ) : null}
@@ -319,7 +323,9 @@ export function WorkersDirectory() {
           <FundNamesCheckFailed
             stale={keptFunds.refreshError !== null}
             onRetry={() => {
-              fundNames.refetch().catch(globalThis.reportError);
+              fundNames
+                .refetch({ cancelRefetch: false })
+                .catch(globalThis.reportError);
             }}
           />
         ) : null}
@@ -334,7 +340,9 @@ export function WorkersDirectory() {
           <RereadFailed
             title="Couldn’t refresh the workers"
             onRetry={() => {
-              workers.refetch().catch(globalThis.reportError);
+              workers
+                .refetch({ cancelRefetch: false })
+                .catch(globalThis.reportError);
             }}
           />
         ) : null}

@@ -182,9 +182,12 @@ export function useWorkers() {
 }
 
 export function useWorker(assignmentId: string) {
+  const key = workerQueryKey(assignmentId);
+
   return useQuery({
     ...FRESH,
-    queryKey: workerQueryKey(assignmentId),
+    queryKey: key,
+    ...useListLoadOptions(key, 0),
     queryFn: async () =>
       (
         await getJson(

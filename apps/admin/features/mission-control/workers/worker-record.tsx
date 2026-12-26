@@ -85,7 +85,9 @@ function AliasNotice({ assignmentId }: { assignmentId: string }) {
         <AliasCheckFailed
           stale={kept.refreshError !== null}
           onRetry={() => {
-            warnings.refetch().catch(globalThis.reportError);
+            warnings
+              .refetch({ cancelRefetch: false })
+              .catch(globalThis.reportError);
           }}
         />
       ) : null}
@@ -192,7 +194,7 @@ export function WorkerRecord() {
   const canChange = capabilities.includes(SAFETY_CAPABILITY);
   const canInvite = capabilities.includes(MEMBERS_CAPABILITY);
   const query = useWorker(assignmentId);
-  const worker = query.data;
+  const { data: worker } = readKeptLoad(query);
 
   const securityHeld = useRereadAfterUnknown(
     workerQueryKey(assignmentId),
@@ -218,7 +220,9 @@ export function WorkerRecord() {
               variant="outline"
               size="sm"
               onClick={() => {
-                query.refetch().catch(globalThis.reportError);
+                query
+                  .refetch({ cancelRefetch: false })
+                  .catch(globalThis.reportError);
               }}
             >
               Try again
@@ -262,7 +266,9 @@ export function WorkerRecord() {
             variant="outline"
             size="sm"
             onClick={() => {
-              query.refetch().catch(globalThis.reportError);
+              query
+                .refetch({ cancelRefetch: false })
+                .catch(globalThis.reportError);
             }}
           >
             Try again
