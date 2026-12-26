@@ -20642,6 +20642,10 @@ export type Database = {
         };
         Returns: Json;
       };
+      end_agent_connection_by_token: {
+        Args: { p_client_id: string | null; p_digest: string | null };
+        Returns: Json;
+      };
       end_sealed_care_emergency: {
         Args: { p_emergency_id: string | null };
         Returns: Json;
@@ -20718,6 +20722,28 @@ export type Database = {
           p_tenant_id: string;
         };
         Returns: boolean;
+      };
+      exchange_agent_code: {
+        Args: {
+          p_access_digest: string | null;
+          p_address: string | null;
+          p_challenge: string | null;
+          p_client_id: string | null;
+          p_code_digest: string | null;
+          p_redirect_uri: string | null;
+          p_refresh_digest: string | null;
+        };
+        Returns: Json;
+      };
+      exchange_agent_refresh: {
+        Args: {
+          p_access_digest: string | null;
+          p_address: string | null;
+          p_client_id: string | null;
+          p_new_refresh_digest: string | null;
+          p_refresh_digest: string | null;
+        };
+        Returns: Json;
       };
       expire_eve_audit_event: {
         Args: { p_audit_event_id: string | null };
@@ -25776,6 +25802,10 @@ export type Database = {
       touch_operator_domain_verification_check: {
         Args: { p_attempt_id: string | null; p_tenant_id: string };
         Returns: Json;
+      };
+      trim_agent_credentials: {
+        Args: { p_limit: number | null };
+        Returns: number;
       };
       trim_sign_in_windows: {
         Args: Record<PropertyKey, never>;
