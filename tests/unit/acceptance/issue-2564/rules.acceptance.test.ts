@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, test } from "vitest";
 
 import {
   createColumnReader,
@@ -31,6 +31,8 @@ import type { Fixture } from "../issue-2087/harness";
 const FIELDS: ImportTargetProfile["fields"] = [
   { key: "name", cardinality: "single", kind: "text" },
   { key: "email", cardinality: "multiple", kind: "email" },
+  { key: "id", cardinality: "single", kind: "source_id" },
+  { key: "postal", cardinality: "single", kind: "postal_code" },
   { key: "born", cardinality: "single", kind: "date" },
 ];
 
@@ -170,6 +172,68 @@ describe("#2564 a workbook row beside a protected column", () => {
 
     expect(rows).toMatchObject([shifted(found, 3)]);
   });
+});
+
+test("rejects only definite ID padding and warns without rewriting a postal code", async () => {
+  const planned = await planOf(
+    {
+      styles:
+        '<numFmts><numFmt numFmtId="170" formatCode="00000"/><numFmt numFmtId="171" formatCode="0;00000"/></numFmts><cellXfs><xf/><xf numFmtId="170"/><xf numFmtId="9"/><xf numFmtId="171"/></cellXfs>',
+      sheets: [
+        {
+          rows: [
+            row(1, text("A1", "Name"), text("B1", "Id"), text("C1", "Postal")),
+            row(7, text("A7", "Ana"), '<c r="B7" s="1"><v>1234</v></c>'),
+            row(8, text("A8", "Bo"), '<c r="C8" s="1"><v>2134</v></c>'),
+            row(9, text("A9", "Cy"), '<c r="B9" s="1"><v>12345</v></c>'),
+            row(
+              10,
+              text("A10", "Dee"),
+              '<c r="B10" s="1"><f>1+2</f><v>3</v></c>',
+            ),
+            row(11, text("A11", "Eli"), '<c r="B11" s="2"><v>1234</v></c>'),
+            row(12, text("A12", "Flo"), '<c r="B12" s="3"><v>1234</v></c>'),
+            row(13, text("A13", "Gia"), text("B13", "1234")),
+          ].join(""),
+        },
+      ],
+    },
+    ["name", "id", "postal"],
+  );
+
+  await expect(rowsIn(planned)).resolves.toMatchObject([
+    {
+      ordinal: 7,
+      effects: [],
+      problems: [{ code: "lost_zeros", value: "1234" }],
+    },
+    {
+      effects: [{}, { value: "2134" }],
+      warnings: [{ code: "shorter_than_column", value: "2134" }],
+    },
+    ...["12345", "=1+2", "1234", "1234", "1234"].map((value) => ({
+      effects: [{}, { value }],
+      problems: [],
+    })),
+  ]);
+
+  const exact = await planOf(
+    {
+      sheets: [
+        {
+          rows: [
+            row(1, text("A1", "Name"), text("B1", "Id")),
+            row(2, text("A2", "Ana"), text("B2", "01234")),
+          ].join(""),
+        },
+      ],
+    },
+    ["name", "id"],
+  );
+
+  await expect(rowsIn(exact)).resolves.toMatchObject([
+    { effects: [{}, { value: "01234" }] },
+  ]);
 });
 
 const DATE_STYLES =

@@ -102,6 +102,7 @@ export interface ImportTextRow {
   readonly ordinal: number;
   readonly cells: readonly string[];
   readonly malformedColumns: readonly number[];
+  readonly paddedColumns?: readonly number[] | undefined;
   readonly partialDates?: readonly number[] | undefined;
 }
 

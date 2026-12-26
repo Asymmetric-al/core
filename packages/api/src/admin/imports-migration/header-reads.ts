@@ -62,12 +62,15 @@ function withFirstRows(
   const readId = createCellReading("source_id", {}, whole);
   const lostZeros: number[] = [];
 
-  for (const { ordinal, cells, partialDates } of rows) {
+  for (const { ordinal, cells, partialDates, paddedColumns } of rows) {
     const cell = cells[column - 1] ?? "";
 
-    reader.add(cell, ordinal, partialDates?.includes(column));
+    const padded = paddedColumns?.includes(column);
+
+    reader.add(cell, ordinal, partialDates?.includes(column), padded);
 
     if (
+      !padded &&
       readId(cell).problem === "lost_zeros" &&
       holdsIdentifier(cell) === undefined
     ) {
@@ -91,6 +94,7 @@ function withFirstRows(
   }
 
   const doubt = firstOf(whole.doubt, first.doubt?.rows);
+  const padded = firstOf(ids.padded ?? null, first.ids.padded?.rows);
 
   return {
     dates: {
@@ -99,6 +103,7 @@ function withFirstRows(
       differing: first.dates.differing ?? dates.differing,
     },
     ids: {
+      ...(padded && { padded }),
       scientific: firstOf(ids.scientific, first.ids.scientific?.rows),
       decimal: firstOf(ids.decimal, first.ids.decimal?.rows),
       lostZeros: firstOf(ids.lostZeros, lostZeros),

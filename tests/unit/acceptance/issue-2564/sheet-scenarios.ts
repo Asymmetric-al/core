@@ -10,6 +10,7 @@ import { row, text, workbook } from "../issue-2087/harness";
 import type { Fixture } from "../issue-2087/harness";
 import {
   checkRows,
+  PEOPLE_FIELDS,
   readImport,
   saved,
   stage,
@@ -373,6 +374,105 @@ export function describeSheets(
       };
 
       await expect(rowsIn(excel)).resolves.toEqual(await rowsIn(text1));
+    });
+
+    it("reports numeric padding without a peer and never matches the shortened ID", async () => {
+      s.offer([
+        ...PEOPLE_FIELDS,
+        {
+          key: "source",
+          label: "Source ID",
+          cardinality: "single",
+          kind: "source_id",
+          required: false,
+        },
+        {
+          key: "postal",
+          label: "Postal code",
+          cardinality: "single",
+          kind: "postal_code",
+          required: false,
+        },
+      ]);
+
+      const existing = { id: randomUUID(), revision: "r1" };
+
+      s.answers.match = ({ sourceId }) =>
+        sourceId === "1234"
+          ? { match: "matched", by: "source_id", record: existing }
+          : { match: "none" };
+
+      const { id } = await uploadWorkbook(s, {
+        styles:
+          '<numFmts><numFmt numFmtId="170" formatCode="00000"/></numFmts><cellXfs><xf/><xf numFmtId="170"/></cellXfs>',
+        sheets: [
+          {
+            name: "People",
+            rows: [
+              rowsOf([[...NAMES, "Source ID", "Postal code"]]),
+              row(
+                17,
+                text("A17", "Ana"),
+                text("B17", "Reyes"),
+                '<c r="D17" s="1"><v>1234</v></c>',
+              ),
+              row(
+                22,
+                text("A22", "Bo"),
+                text("B22", "Reyes"),
+                '<c r="E22" s="1"><v>2134</v></c>',
+              ),
+            ].join(""),
+          },
+        ],
+      });
+
+      const named = saved(await nameSheetRow(s, await readImport(s, id), 1, 1));
+
+      const confirmed = saved(
+        await s.commands.confirmColumns(s.caller(), {
+          ...target(named),
+          columns: [
+            ...THREE_COLUMNS,
+            { column: 4, field: "source" },
+            { column: 5, field: "postal" },
+          ],
+          addressService: false,
+          source: { name: "Old donor system" },
+        }),
+      );
+
+      const view = await s.queries.readImport(s.caller(), id);
+      const record = await checkRows(s, target(confirmed));
+
+      expect(s.matched.map(({ row: number }) => number)).toEqual([22]);
+      expect(record.plan).toMatchObject({ needsFixing: 1, new: 1, updates: 0 });
+      expect(view).toMatchObject({
+        prepared: {
+          idReport: [
+            {
+              column: 4,
+              problems: [
+                {
+                  happened: expect.stringMatching(/Row 17.*leading zero/u),
+                  nextStep: expect.stringContaining("text"),
+                },
+              ],
+            },
+            {
+              column: 5,
+              problems: [
+                {
+                  happened: expect.stringMatching(
+                    /Row 22.*postal code.*leading zero/u,
+                  ),
+                  nextStep: expect.stringContaining("text"),
+                },
+              ],
+            },
+          ],
+        },
+      });
     });
 
     it("keeps four-byte letters whole at the preview limit and stages the full text", async () => {

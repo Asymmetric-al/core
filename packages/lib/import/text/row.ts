@@ -15,7 +15,7 @@ export interface MappedColumn {
   readonly field: ImportTargetField;
   readonly longest: number;
   readonly isBlank: (cell: string) => boolean;
-  readonly readCell?: (cell: string) => CellReading;
+  readonly readCell?: (cell: string, padded?: boolean) => CellReading;
 }
 
 export interface StagedColumns {
@@ -257,13 +257,19 @@ export function planRow(
     const { key, cardinality, kind } = target.field;
     const named = { field: key, column, value };
 
+    const padded = row.paddedColumns?.includes(column);
+
     const { problem, ...reading } =
       kind === "date" && partialDates.has(column)
         ? { problem: "partial_date" as const }
-        : (target.readCell?.(value) ?? {});
+        : (target.readCell?.(value, padded) ?? {});
 
     const effect = { ...named, ...reading };
-    const warning = warningCode(value, target);
+
+    const warning =
+      kind === "postal_code" && padded
+        ? "shorter_than_column"
+        : warningCode(value, target);
 
     if (problem !== undefined) {
       problems.push({ code: problem, ...named });

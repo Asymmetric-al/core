@@ -360,6 +360,7 @@ export const FILE_WORDS = {
     "You can't check letters while values are hidden. Switch Hide values off to see them.",
   lettersRight: "Yes, they look right",
   idsToRepair: "IDs that need fixing",
+  workbookValues: "IDs and postal codes to check",
 } as const;
 
 export const SENDING_STOPPED = {
@@ -741,6 +742,12 @@ export const shortenedIds = (found: FoundRows): string =>
 
 export const decimalIds = (found: FoundRows): string =>
   `${namedRows(found)} ${found.count === 1 ? "holds an ID" : "hold IDs"} saved with decimals, like 1001.0.`;
+
+export const paddedNumbers = (found: FoundRows, postal: boolean): Advice => ({
+  happened: `${namedRows(found)} ${found.count === 1 ? "has" : "have"} ${postal ? "a postal code" : "an ID"} with leading zeros that Excel shows but did not save.`,
+  nextStep:
+    "Format the column as text in Excel and put the zeros back before saving the file.",
+});
 
 export const idsWithoutZeros = ({
   length,

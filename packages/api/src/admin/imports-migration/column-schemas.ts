@@ -85,6 +85,7 @@ export const findingsSchema: z.ZodType<ColumnFindings> = z.object({
     differing: z.string().nullable(),
   }),
   ids: z.object({
+    padded: foundRows.optional(),
     scientific: foundRows.nullable(),
     decimal: foundRows.nullable(),
     lostZeros: foundRows.extend({ length: count }).nullable(),

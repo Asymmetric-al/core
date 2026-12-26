@@ -52,6 +52,7 @@ export interface CellStyle {
   readonly date: DateStyle;
   readonly altersDigits: boolean;
   readonly shownDigits: number;
+  readonly padding?: { readonly positive: number; readonly zero: number };
 }
 
 export const PLAIN_STYLE: CellStyle = {
@@ -161,6 +162,30 @@ function withGroupingCommas(number: string): string {
     : number;
 }
 
+function minimumDigits(section: string): number {
+  const [whole = ""] = section.split(".");
+
+  if (/[%/]|E[+-]/iu.test(section) || /,\s*$/u.test(whole)) {
+    return 0;
+  }
+
+  return whole.match(/0/gu)?.length ?? 0;
+}
+
+export function hasLeadingPadding(
+  { padding }: CellStyle,
+  stored: string,
+): boolean {
+  if (padding === undefined || !/^\d+(?:\.0+)?$/u.test(stored)) {
+    return false;
+  }
+
+  const [whole = ""] = stored.split(".");
+  const digits = /^0+$/u.test(whole) ? padding.zero : padding.positive;
+
+  return whole.length < digits;
+}
+
 function numberStyleOf(code: string): Omit<CellStyle, "date"> {
   const sections = code
     .replaceAll(LITERAL_TEXT, literalShown)
@@ -189,7 +214,18 @@ function numberStyleOf(code: string): Omit<CellStyle, "date"> {
     }
   }
 
-  return { altersDigits, shownDigits };
+  const [positive = "", , zero = positive] = sections;
+
+  const padding = {
+    positive: minimumDigits(positive),
+    zero: minimumDigits(zero),
+  };
+
+  return {
+    altersDigits,
+    shownDigits,
+    ...(shownDigits > 1 && !/\[[<>=]/u.test(code) && { padding }),
+  };
 }
 
 export function styleOfFormat(

@@ -160,7 +160,10 @@ export function FileStep({
           onRead={readAgain}
         />
       ) : null}
-      <IdReport report={step.prepared.idReport ?? []} />
+      <IdReport
+        report={step.prepared.idReport ?? []}
+        workbook={file.sheet !== null}
+      />
       {letters === null ? null : (
         <FileLetters
           samples={letters.samples}
