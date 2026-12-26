@@ -25,6 +25,7 @@ import { POST as addPartner } from "../../../../../packages/api/src/missionary-p
 import {
   PATCH as patchDonor,
   POST_ACTIVITY,
+  PUT_UPDATE_ACCESS,
 } from "../../../../../packages/api/src/missionary-portal/donor";
 import * as donors from "../../../../../packages/api/src/missionary-portal/donors";
 import { taskCommandDone } from "../../../../../packages/api/tests/fixtures/missionary-task-command";
@@ -138,6 +139,8 @@ const WORKER_RPCS = new Set([
   "missionary_task_counts",
   "missionary_task_command",
   "missionary_own_follower_requests",
+  "missionary_removed_update_readers",
+  "set_partner_update_access",
   "update_missionary_partner",
   "record_missionary_partner_activity",
   "decide_follower_request",
@@ -466,6 +469,14 @@ beforeEach(() => {
       return query(answer, null, true);
     }
 
+    if (fn === "set_partner_update_access") {
+      return query(answer === null ? null : true, null, true);
+    }
+
+    if (fn === "missionary_removed_update_readers") {
+      return query([]);
+    }
+
     if (fn === "missionary_own_workspace_record") {
       return query(RECORD);
     }
@@ -623,6 +634,10 @@ const ROUTES: [string, () => Promise<Response>][] = [
   [
     "partner edit",
     () => patchDonor(request("PATCH", "/x", { spouse: "Sam" }), params),
+  ],
+  [
+    "partner removed from updates",
+    () => PUT_UPDATE_ACCESS(request("PUT", "/x", { removed: true }), params),
   ],
   [
     "partner activity",
@@ -902,6 +917,94 @@ describe("AL-2678 WP5 rest part C: the workspace routes", () => {
 
     expect(response.status).toBe(404);
   });
+
+  it.each([true, false])(
+    "removing a partner from updates (%s) is one call to set_partner_update_access, which decides whose partner it is where it writes (AL-3534)",
+    async (removed) => {
+      const response = await PUT_UPDATE_ACCESS(
+        request("PUT", "/x", { removed }),
+        params,
+      );
+
+      expect(response.status).toBe(200);
+      await expect(response.json()).resolves.toEqual({ ok: true });
+      expect(observed.rpc.mock.calls).toEqual([
+        [
+          "set_partner_update_access",
+          { p_tenant_id: TENANT, p_donor_id: ID, p_removed: removed },
+        ],
+      ]);
+      expect(observed.from).not.toHaveBeenCalledWith("donors");
+    },
+  );
+
+  it("a partner the entry answers with nothing cannot be removed from updates: 404 (AL-3534)", async () => {
+    answer = null;
+
+    const response = await PUT_UPDATE_ACCESS(
+      request("PUT", "/x", { removed: true }),
+      params,
+    );
+
+    expect(response.status).toBe(404);
+  });
+
+  it.each([
+    ["no answer", {}],
+    ["a word", { removed: "yes" }],
+    ["a second field", { removed: true, donorId: ID }],
+  ])(
+    "removing a partner from updates with %s is refused and saves nothing (AL-3534)",
+    async (_name, body) => {
+      const response = await PUT_UPDATE_ACCESS(
+        request("PUT", "/x", body),
+        params,
+      );
+
+      expect(response.status).toBe(400);
+      expect(observed.rpc).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([
+    ["removed", [{ donor_id: ID }], null, true],
+    ["not removed", [], null, false],
+    ["unknown because the read failed", null, { message: "down" }, null],
+  ])(
+    "the partner list says a partner is %s from updates (AL-3534)",
+    async (_name, data, error, expected) => {
+      const baseRpc = fake.rpcReply.getMockImplementation();
+      assert.isDefined(baseRpc);
+      vi.spyOn(console, "error").mockReturnValue(undefined);
+      fake.rpcReply.mockImplementation((fn: string, callArgs?: unknown) => {
+        if (fn === "missionary_own_partners") {
+          return query([
+            {
+              id: ID,
+              ministry_assignment_id: WORKER,
+              name: "Pat",
+              named_to_worker: true,
+              donor_is_restricted_party: false,
+            },
+          ]);
+        }
+
+        return fn === "missionary_removed_update_readers"
+          ? query(data, error)
+          : baseRpc(fn, callArgs);
+      });
+      const response = await donors.GET(request("GET"));
+
+      expect(response.status).toBe(200);
+      await expect(response.json()).resolves.toMatchObject({
+        donors: [{ id: ID, updates_removed: expected }],
+      });
+      expect(observed.rpc.mock.calls).toContainEqual([
+        "missionary_removed_update_readers",
+        { p_donor_ids: [ID] },
+      ]);
+    },
+  );
 
   it("a partner activity is one call to record_missionary_partner_activity, which decides whether the partner is shown where it writes; the route reads no donor (C2; red: a read first)", async () => {
     const response = await POST_ACTIVITY(

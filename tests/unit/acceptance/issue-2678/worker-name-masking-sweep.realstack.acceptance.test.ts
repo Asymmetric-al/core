@@ -862,6 +862,8 @@ const SERVES_NO_WORKER_NAME = {
     "donor and commitment ids, amounts and statuses; no name of anyone",
   "public.missionary_partners_with_gifts(uuid[])":
     "the donor ids it was asked about; no name of anyone",
+  "public.missionary_removed_update_readers(uuid[])":
+    "the donor ids it was asked about; no name of anyone",
   "public.missionary_named_partners(uuid[])": "donors' names",
   "public.missionary_recent_gifts()":
     "gift and donor ids, dates and amounts; no name of anyone",

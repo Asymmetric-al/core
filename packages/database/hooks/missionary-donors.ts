@@ -67,6 +67,7 @@ export interface MissionaryDonorRow {
   last_gift_date: string | null;
   last_gift_amount: number | null;
   has_gift_history?: boolean | null;
+  updates_removed?: boolean | null;
   frequency: string;
   email: string;
   phone: string;
@@ -147,6 +148,7 @@ const partnerSchema = z.looseObject({
   last_gift_date: z.string().nullable(),
   last_gift_amount: z.number().nullable(),
   has_gift_history: z.boolean().nullish(),
+  updates_removed: z.boolean().nullish(),
   frequency: z.string(),
   email: z.string(),
   phone: z.string(),

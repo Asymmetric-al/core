@@ -567,3 +567,9 @@ Donors and missionaries read the same rows through `public.donor_own_*` and `pub
 | `posts`                  | posts tenant read                  | the partners-only branch finds the follower through the same helper |
 
 The donor portal reads its own profile fields through `public.donor_own_record()`, and the missionary workspace reads pledge rows through `public.missionary_own_pledge_rows(...)`. `tests/unit/acceptance/issue-2678/own-record-readers.realstack.acceptance.test.ts` checks the rows each policy admits for callers in two organizations.
+
+## Amendment: AL-3534 (people who gave read partners-only updates), the partners-only branch of `posts`
+
+`supabase/migrations/20270357422000_al3534_givers_read_partner_updates.sql` repoints the partners-only branch of `"posts tenant read"` to `authz.caller_partner_assignments()`. Under a donor assignment it admits an update of a ministry assignment that helper returns: one the caller follows with approval, as before, or one the caller gave to and something of the gift is kept. A follow the missionary marked `removed` ends both. The policy keeps its name, role, command and every other condition, and it drops no row that it admitted before, because no row had the status `removed` before this migration.
+
+`private.caller_can_read_post` (comments, authors and reactions) and `private.approved_update_audience` (private photos and comment names) ask the same rule, so the places agree. The migration also adds `tenant_guard_isolation` on `follows`, for the command that writes the removal. `tests/unit/acceptance/issue-2680/giver-reads-partner-updates.realstack.acceptance.test.ts` checks every place for the same people in two organizations.

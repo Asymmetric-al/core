@@ -349,6 +349,7 @@ export const FUNCTION_READS: FunctionRead[] = [
   read("missionary_posted_lines_page", "", ["worker"]),
   read("missionary_recent_gifts", "", ["worker"]),
   read("missionary_recurring_support", organization, ["worker"]),
+  read("missionary_removed_update_readers", list("donorRecord"), ["worker"]),
   read("posted_gift_anonymity_for_staff", list("posted"), STAFF),
   read("posted_gift_effective_lines_for_staff", "", STAFF),
   read(

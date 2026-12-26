@@ -1,0 +1,17 @@
+## AL-3534 people who gave read partners-only updates
+
+| Function                                                      | Security | EXECUTE grantees (exact)                |
+| ------------------------------------------------------------- | -------- | --------------------------------------- |
+| `private.update_partner_assignments(uuid, uuid, uuid)`        | INVOKER  | `postgres` (owner)                      |
+| `authz.caller_partner_assignments()`                          | DEFINER  | `postgres` (owner), `authenticated`     |
+| `tenant_guard.set_partner_update_access(uuid, uuid, boolean)` | DEFINER  | `tenant_guard` (owner), `authenticated` |
+| `public.set_partner_update_access(uuid, uuid, boolean)`       | INVOKER  | `postgres` (owner), `authenticated`     |
+| `public.missionary_removed_update_readers(uuid[])`            | DEFINER  | `postgres` (owner), `authenticated`     |
+
+Migration `20270357422000_al3534_givers_read_partner_updates.sql` adds all five with `SET search_path = ''`, each revoked by name before its one grant.
+
+`private.update_partner_assignments` holds the one rule of ADR-0242, decision 2, path 1: the ministry assignments whose partners-only updates a person may read in one organization, by an approved follow or by a gift of which something is kept, unless the missionary removed them. The policy `"posts tenant read"` asks it through `authz.caller_partner_assignments()`, which takes no argument and reads the organization and the sign-in from the request. It answers ministry assignment ids about the caller alone, and never says which of a follow or a gift admitted them. `private.caller_can_read_post` and `private.approved_update_audience` ask the same rule and keep their grants.
+
+`set_partner_update_access` is a human command under `partners.add`. It works only on a partner the calling missionary sees by name, answers `NULL` for anybody else, and writes one row of `public.follows` and one audit entry for each change. The audit entry holds ids and no name.
+
+`missionary_removed_update_readers` resolves the caller through `private.require_caller_missionary_worker()`. Of the partner ids it is asked about, at most 250, it answers those the missionary removed and sees by name. It says nothing about gifts. `authz.caller_partner_assignments` and `missionary_removed_update_readers` are on `AUTHENTICATED_DEFINERS`.

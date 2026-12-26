@@ -423,7 +423,7 @@ describe.skipIf(!ADMIN_URL)(
 
     describe("criterion 1: post-state", () => {
       it.each(H.TABLES)(
-        "1: public.%s has the exact authorized PERMISSIVE policies and deparsed quals (D-18: WP4b part 1 adds tenant_guard_isolation on missionaries; AL-2681 PR 2a adds a SELECT-only tenant_guard_isolation on funds, which the intake command reads; D-18, AL-2675: WP2c rest B moves each staff read, and follows' staff branch, to the staff-read helper)",
+        "1: public.%s has the exact authorized PERMISSIVE policies and deparsed quals (D-18: WP4b part 1 adds tenant_guard_isolation on missionaries; AL-2681 PR 2a adds a SELECT-only tenant_guard_isolation on funds, which the intake command reads; D-18, AL-2675: WP2c rest B moves each staff read, and follows' staff branch, to the staff-read helper; AL-3534: the partner removal command adds tenant_guard_isolation on follows)",
         (t) =>
           tx(async () => {
             const p = await policies(t);
@@ -461,7 +461,7 @@ describe.skipIf(!ADMIN_URL)(
                     qual: currentQual(t),
                     withCheck: null,
                   },
-                  ...(t === "funds"
+                  ...(t === "funds" || t === "follows"
                     ? [
                         {
                           name: "tenant_guard_isolation",

@@ -22562,6 +22562,12 @@ export type Database = {
         };
         Returns: Json;
       };
+      missionary_removed_update_readers: {
+        Args: { p_donor_ids: string[] | null };
+        Returns: {
+          donor_id: string;
+        }[];
+      };
       missionary_task_command: {
         Args: {
           p_command_id: string | null;
@@ -25289,6 +25295,14 @@ export type Database = {
           p_tenant_id: string;
         };
         Returns: Json;
+      };
+      set_partner_update_access: {
+        Args: {
+          p_donor_id: string | null;
+          p_removed: boolean | null;
+          p_tenant_id: string;
+        };
+        Returns: boolean;
       };
       set_publication_policy: {
         Args: {
