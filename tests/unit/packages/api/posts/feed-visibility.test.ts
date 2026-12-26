@@ -104,7 +104,9 @@ const transport = callerTransport(caller, async (input, init) => {
     for (const [name, value] of searchParams) {
       if (value.startsWith("eq.")) {
         s.sessionCalls.push(["eq", name, value.slice(3)]);
-      } else if (!["select", "order", "offset", "limit"].includes(name)) {
+      } else if (name === "order") {
+        s.sessionCalls.push(["order", value]);
+      } else if (!["select", "offset", "limit"].includes(name)) {
         throw new Error(`Unexpected feed filter ${name}`);
       }
     }
@@ -333,6 +335,13 @@ describe("AL-3338 UI-002: a missionary's own published updates are their worker'
     const unknown = await GET(request("?status=published&scope=everyone"));
     expect(unknown.status).toBe(400);
     expect(s.sessionCalls).toEqual([]);
+  });
+
+  it("breaks a tie on the created time by id, so two pages neither repeat nor skip an update", async () => {
+    caller.role = "missionary";
+    await GET(request("?status=draft&scope=own&limit=100&offset=100"));
+
+    expect(s.sessionCalls).toContainEqual(["order", "created_at.desc,id.desc"]);
   });
 
   it("leaves the shared published feed unscoped, so partners and donors still read every update row security lets them see", async () => {

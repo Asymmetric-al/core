@@ -12,13 +12,18 @@ import {
 } from "../../../fixtures/pg-results";
 import { migrationBody } from "../issue-2674/harness";
 import { ADMIN_URL, IN_MIGRATE_JOB, MIG, asRole } from "./harness";
+import { withAccents } from "../shared/with-accents";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
   expect(ADMIN_URL).toBeTruthy(),
 );
 
 const MIGRATION = "20270357290000_al2671_staff_worker_names.sql";
-const LATER_PAGE = "20270357364356_al2671_monthly_commitments.sql";
+
+const LATER_PAGES = [
+  "20270357366401_al2671_search_without_accents.sql",
+  "20270357364356_al2671_monthly_commitments.sql",
+];
 
 const CARE = "public.member_care_directory_rows(uuid,uuid,integer)";
 const DIRECTORY = "public.admin_missionary_directory_rows(integer,integer)";
@@ -505,6 +510,29 @@ describe.skipIf(!ADMIN_URL)(
       }
     });
 
+    it("a masked worker stands in the list at the alias's place, not at the real name's", async () => {
+      const worker = workerOf("A", "restricted", "none");
+      const alias = "Zephyr";
+
+      const others = workersOf("A").filter(({ id }) => id !== worker.id);
+
+      await during(
+        () =>
+          asOwner("update public.parties set public_alias = $2 where id = $1", [
+            worker.party,
+            alias,
+          ]),
+        async () => {
+          const { rows } = await relationships("A", "development");
+
+          expect(rows.map((row) => row.displayName)).toEqual([
+            ...others.map(staffSee).sort(),
+            alias,
+          ]);
+        },
+      );
+    });
+
     const duplicates = async (org: Org) =>
       readInteger(
         readColumn(
@@ -564,11 +592,17 @@ describe.skipIf(!ADMIN_URL)(
       };
 
       for (const worker of workersOf("A")) {
-        await expect(found(staffSee(worker))).resolves.toEqual([worker.id]);
-        await expect(found(worker.loginWord)).resolves.toEqual([]);
-        await expect(
-          found(isNamed(worker.level) ? worker.alias : worker.display),
-        ).resolves.toEqual([]);
+        for (const spelled of [String, withAccents]) {
+          await expect(found(spelled(staffSee(worker)))).resolves.toEqual([
+            worker.id,
+          ]);
+          await expect(found(spelled(worker.loginWord))).resolves.toEqual([]);
+          await expect(
+            found(
+              spelled(isNamed(worker.level) ? worker.alias : worker.display),
+            ),
+          ).resolves.toEqual([]);
+        }
       }
     });
 
@@ -661,7 +695,9 @@ describe.skipIf(!ADMIN_URL)(
 
       await during(
         async () => {
-          await db.query(migrationBody(`${MIG}/rollback_${LATER_PAGE}`));
+          for (const later of LATER_PAGES) {
+            await db.query(migrationBody(`${MIG}/rollback_${later}`));
+          }
         },
         async () => {
           const installed = await definitions();

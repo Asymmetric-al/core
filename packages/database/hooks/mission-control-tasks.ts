@@ -56,7 +56,7 @@ const attentionItemsSchema = z.array(
     summary: z.string(),
     contributionId: z.string().nullable(),
     donorId: z.string().nullable(),
-    destination: z.enum(DESTINATIONS).nullish(),
+    destination: z.enum(DESTINATIONS).nullish().catch(null),
     answers: z.array(z.enum(ANSWERS)).optional(),
     firstSeenAt: z.string(),
     lastSeenAt: z.string(),

@@ -18,6 +18,8 @@ import {
   accountOf,
   backward,
   forward,
+  limitStopBackward,
+  liveAgentBackward,
   memberOf,
   one,
   organization,
@@ -78,6 +80,8 @@ describe.skipIf(!ADMIN_URL)(
     it("neither rewrites the table nor changes a row that was there", () =>
       inTx(db, async () => {
         const { tenant, admin, owner } = await organization(db);
+        await db.query(limitStopBackward());
+        await db.query(liveAgentBackward());
         await db.query(backward());
         await endAssignment(db, admin, owner.assignment);
 
