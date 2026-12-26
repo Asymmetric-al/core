@@ -22,6 +22,7 @@ export function EndImport({
       <Button
         type="button"
         variant="outline"
+        size="multiline"
         aria-describedby={id}
         aria-disabled={busy ? true : undefined}
         onClick={() => {

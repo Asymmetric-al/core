@@ -38,6 +38,14 @@ const CHUNK_ROWS = 100;
 
 const RIGHT_GONE = /^Stopped: .+ no longer has permission \(.+\)\./u;
 
+async function viewAfterPermissionLoss(s: Confirmed) {
+  await s.handToColleague();
+  const view = await s.view();
+  expect("notice" in view ? view.notice : undefined).toMatch(RIGHT_GONE);
+
+  return view;
+}
+
 const CHECK_PAUSED = {
   state: "stopped",
   happened: "The person who started this check no longer has permission.",
@@ -121,11 +129,9 @@ export function describeFireTime(
       expect(s.asked).toHaveLength(CHUNK_ROWS);
       await expect(world.outcomes(s.id)).resolves.toHaveLength(CHUNK_ROWS);
 
-      await s.handToColleague();
-      await expect(s.view()).resolves.toMatchObject({
+      await expect(viewAfterPermissionLoss(s)).resolves.toMatchObject({
         status: { code: "needs_attention" },
         outcomes: { written: CHUNK_ROWS, notWritten: 0 },
-        notice: expect.stringMatching(RIGHT_GONE),
       });
     });
 
@@ -180,11 +186,9 @@ export function describeFireTime(
       await s.drain();
       expect(s.asked).toHaveLength(CHUNK_ROWS);
 
-      await s.handToColleague();
-      await expect(s.view()).resolves.toMatchObject({
+      await expect(viewAfterPermissionLoss(s)).resolves.toMatchObject({
         status: { code: "needs_attention" },
         outcomes: { written: CHUNK_ROWS, notWritten: 0 },
-        notice: expect.stringMatching(RIGHT_GONE),
       });
     });
 
@@ -202,11 +206,9 @@ export function describeFireTime(
         [4, "added"],
       ]);
 
-      await s.handToColleague();
-      await expect(s.view()).resolves.toMatchObject({
+      await expect(viewAfterPermissionLoss(s)).resolves.toMatchObject({
         status: { code: "needs_attention" },
         outcomes: { written: 2, notWritten: 0 },
-        notice: expect.stringMatching(RIGHT_GONE),
       });
     });
 
@@ -219,10 +221,8 @@ export function describeFireTime(
       await expect(s.drain(endedBeforeRecording())).resolves.toEqual(expected);
       await expect(rowsOf(s.id)).resolves.toEqual([]);
 
-      await s.handToColleague();
-      await expect(s.view()).resolves.toMatchObject({
+      await expect(viewAfterPermissionLoss(s)).resolves.toMatchObject({
         outcomes: { written: 0, notWritten: 0 },
-        notice: expect.stringMatching(RIGHT_GONE),
       });
     });
 
@@ -340,10 +340,8 @@ export function describeFireTime(
         expect(askedRows(s).at(-1)).toBe(goneAt);
         await expect(rowsOf(s.id)).resolves.toEqual(kept);
 
-        await s.handToColleague();
-        await expect(s.view()).resolves.toMatchObject({
+        await expect(viewAfterPermissionLoss(s)).resolves.toMatchObject({
           outcomes: { written: kept.length, notWritten: 0 },
-          notice: expect.stringMatching(RIGHT_GONE),
         });
       },
     );
