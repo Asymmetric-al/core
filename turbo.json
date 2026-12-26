@@ -16,6 +16,7 @@
       "outputs": [
         ".next/**",
         "!.next/cache/**",
+        "!.next/dev/**",
         "!.next/diagnostics/analyze/**",
         "dist/**",
         "*.tsbuildinfo",
