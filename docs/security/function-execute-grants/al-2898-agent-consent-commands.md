@@ -1,4 +1,4 @@
-## AL-2898 step 6 C2, a person allows, refuses and ends a program
+## AL-2898 step 6 C2, a person allows, refuses and ends a program that acts as an agent
 
 | Function                                                                                | Security | EXECUTE grantees (exact)                |
 | --------------------------------------------------------------------------------------- | -------- | --------------------------------------- |
