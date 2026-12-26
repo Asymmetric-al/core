@@ -1,3 +1,5 @@
+export { AGENT_CAPABILITIES } from "./agent-capabilities";
+
 export { CAPABILITY_BUNDLES, ROLE_DEFAULT_BUNDLES } from "./bundles";
 
 export type { BundleKey, GrantSubjectKey, NamedGrantSubject } from "./bundles";

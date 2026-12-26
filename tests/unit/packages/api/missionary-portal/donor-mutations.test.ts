@@ -78,6 +78,7 @@ describe("missionary donor mutations", () => {
         p_title: "Phone Call",
         p_note: "Left voicemail",
         p_date: "2026-05-21T12:00:00.000Z",
+        p_idempotency_key: null,
       },
     ]);
     expect(supabase.from).toEqual([]);

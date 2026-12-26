@@ -1,0 +1,8 @@
+{
+  "reasons": [
+    "AL-2671 FR-38 (20270357366000): the identity command and the CRM import set a worker's identity through one writer. private.write_worker_identity is a postgres-owned SECURITY INVOKER function with an empty search path that refuses unless the transaction entered the organization it is given. It holds the statements that set_worker_identity ran itself before, so the guard gains no table privilege."
+  ],
+  "entries": [
+    "private.write_worker_identity(uuid,uuid,uuid,uuid,text,text,text,text,text,text,text,uuid,bigint) EXECUTE"
+  ]
+}

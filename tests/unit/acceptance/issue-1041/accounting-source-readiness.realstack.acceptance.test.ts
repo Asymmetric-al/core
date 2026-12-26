@@ -519,13 +519,12 @@ describe.skipIf(!ADMIN_URL)(
       });
     });
 
-    it("lets no request role read, write or declare, the service role, an administrator and the guard included", async () => {
+    it("lets no request role read, write or declare, the service role, an administrator and a guard without an organization included", async () => {
       await inTx(db, async () => {
         const org = await oneEntityTenant(db);
         await declare(db, org, "deposit_groups");
 
-        const writes = [
-          `INSERT INTO ${TRAIL} SELECT * FROM ${TRAIL}`,
+        const changes = [
           `UPDATE ${TRAIL} SET is_enabled = true`,
           `DELETE FROM ${TRAIL}`,
         ];
@@ -547,8 +546,12 @@ describe.skipIf(!ADMIN_URL)(
           expect(declared.code, name).toBe("42501");
 
           for (const sql of name === "tenant_guard"
-            ? writes
-            : [...writes, `SELECT * FROM ${TRAIL}`]) {
+            ? changes
+            : [
+                ...changes,
+                `INSERT INTO ${TRAIL} SELECT * FROM ${TRAIL}`,
+                `SELECT * FROM ${TRAIL}`,
+              ]) {
             await role(db, name);
             expect((await attempt(db, sql)).code, `${name}: ${sql}`).toBe(
               "42501",
@@ -578,7 +581,24 @@ describe.skipIf(!ADMIN_URL)(
           ).rows,
         );
 
-        expect(exposed).toEqual([]);
+        expect(exposed).toEqual([{ proname: "check_posted_gifts_contract" }]);
+
+        const mayDeclare = readRows(
+          (
+            await db.query(
+              `SELECT a.grantee::regrole::text AS name
+                 FROM pg_proc AS p, aclexplode(p.proacl) AS a
+                WHERE p.pronamespace = 'private'::regnamespace
+                  AND p.proname = 'record_accounting_source_readiness'
+                ORDER BY 1`,
+            )
+          ).rows,
+        );
+
+        expect(mayDeclare).toEqual([
+          { name: "postgres" },
+          { name: "tenant_guard" },
+        ]);
         await expect(trailOf(db, org)).resolves.toHaveLength(1);
       });
     });

@@ -28,7 +28,12 @@ export const GET = withOperation(
     });
 
     try {
+      if (!auth.assignment) {
+        throw new ApiHttpError(403, "Tenant or assignment mismatch");
+      }
+
       const response = await getAdminCrmDonorDetail({
+        assignment: auth.assignment,
         crmWritesEnabled: true,
         donorId: getRecordIdFromPath(request),
         isTenantAdministrator: actor.isTenantAdministrator,

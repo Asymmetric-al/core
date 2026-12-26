@@ -26,19 +26,26 @@ import { useEffect, useId, useRef, useState } from "react";
 import type { RefObject } from "react";
 
 import { runDetached } from "../_lib/route-guards";
-import { Moment } from "../accounting/moment";
+import { Moment } from "../_lib/moment";
 import { CreateSupportAssignmentForm } from "./create-support-assignment-form";
 import {
   SUPPORT_ASSIGNMENTS_QUERY_KEY,
   isNoAccess,
   loadSupportAssignments,
 } from "./field-accounts-api";
+import { SupportSources, UncountedSources } from "./support-sources";
 
 import type { SupportAssignment } from "@asym/api/field-accounts/answer";
 
 const FIRST_PAGE: string | null = null;
 
-function SupportAssignmentItem({ item }: { item: SupportAssignment }) {
+function SupportAssignmentItem({
+  item,
+  canChange,
+}: {
+  item: SupportAssignment;
+  canChange: boolean;
+}) {
   return (
     <Item variant="outline" size="sm" tabIndex={-1}>
       <ItemContent className="min-w-0">
@@ -53,6 +60,7 @@ function SupportAssignmentItem({ item }: { item: SupportAssignment }) {
           Created <Moment at={item.createdAt} />
         </p>
       </ItemContent>
+      <SupportSources assignment={item} canChange={canChange} />
     </Item>
   );
 }
@@ -231,7 +239,11 @@ export function SupportAssignments({ canCreate }: { canCreate: boolean }) {
       {assignments.length > 0 ? (
         <ItemGroup ref={items} aria-labelledby={headingId} className="gap-2">
           {assignments.map((item) => (
-            <SupportAssignmentItem key={item.supportAssignmentId} item={item} />
+            <SupportAssignmentItem
+              key={item.supportAssignmentId}
+              item={item}
+              canChange={canCreate}
+            />
           ))}
         </ItemGroup>
       ) : null}
@@ -251,6 +263,9 @@ export function SupportAssignments({ canCreate }: { canCreate: boolean }) {
         >
           Show more
         </Button>
+      ) : null}
+      {latest && assignments.length > 0 ? (
+        <UncountedSources legalEntities={latest.legalEntities} />
       ) : null}
       {latest ? (
         <p role="status" className="text-sm text-muted-foreground">

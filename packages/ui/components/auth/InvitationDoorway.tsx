@@ -239,13 +239,19 @@ export function InvitationDoorway({
     });
   };
 
-  const feedback =
-    checkedHash && !verifier
-      ? "This invitation link is incomplete. Open the full link you received to accept it."
-      : errorMessage;
+  const feedback = verifier
+    ? errorMessage
+    : "This invitation link is incomplete. Open the full link you received to accept it.";
 
   const guidance = (
-    <div className="min-h-27 sm:min-h-22">
+    <div
+      aria-hidden={!checkedHash}
+      className={
+        verifier
+          ? "grid min-h-27 items-center sm:min-h-22"
+          : "aria-hidden:invisible"
+      }
+    >
       {feedback ? (
         <AuthMessage tone="error">{feedback}</AuthMessage>
       ) : (

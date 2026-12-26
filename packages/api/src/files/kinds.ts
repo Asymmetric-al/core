@@ -35,6 +35,20 @@ export const FILE_KINDS = {
       open: "open_bank_statement_file",
     },
   },
+  opening_evidence: {
+    bucket: "private-files",
+    addBy: ["accounting.manage_setup"],
+    readBy: ["accounting.manage_setup"],
+    holdBy: [],
+    retentionClass: "opening_balance_evidence",
+    maxBytes: 15 * 1024 * 1024,
+    contentTypes: ["application/pdf", "image/jpeg", "image/png", "text/csv"],
+    commands: {
+      start: "start_opening_file",
+      pending: "pending_opening_file",
+      open: "open_opening_file",
+    },
+  },
 } as const satisfies Readonly<Record<string, FileKindRule>>;
 
 export type FileKind = keyof typeof FILE_KINDS;

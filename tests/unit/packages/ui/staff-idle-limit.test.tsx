@@ -782,6 +782,20 @@ describe("confirming a staff session", () => {
     },
   );
 
+  it("hides the page without loading an external stylesheet", async () => {
+    const pending = pendingResponse();
+    h.activity.mockReturnValueOnce(pending.promise);
+
+    const { container } = render(
+      <StaffIdleLimit deadlines={{ ...due }} appName="Mission Control" />,
+    );
+
+    await advance(0);
+    expect(getComputedStyle(container).display).toBe("none");
+    await act(async () => pending.resolve(answer(at(60))));
+    expect(getComputedStyle(container).display).not.toBe("none");
+  });
+
   it("conceals in the same task as the deadline GET and as scheduling the unavailable retry", async () => {
     const marker = () =>
       document.querySelector("[data-staff-session-concealed]") !== null;

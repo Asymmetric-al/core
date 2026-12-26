@@ -1179,15 +1179,8 @@ describe.skipIf(!ADMIN_URL)(
         const waiting = admit(s2, { ...world, gift });
         await expect(blockedBy(db, pid)).resolves.toBe(true);
         await launch(s1, "COMMIT");
-        const answer = await waiting;
+        await expect(waiting).resolves.toMatchObject(APPLIED);
         await s2.query("COMMIT");
-
-        expect(["applied", "stale"]).toContain(answer.outcome);
-        await s1.query("BEGIN");
-        await expect(admit(s1, { ...world, gift })).resolves.toMatchObject({
-          outcome: answer.outcome === "stale" ? "applied" : "exact_replay",
-        });
-        await s1.query("COMMIT");
 
         await expect(restrictionOf(gift)).resolves.toContain(
           "with_donor_restrictions",

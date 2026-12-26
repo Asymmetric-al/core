@@ -1,0 +1,6 @@
+{
+  "reasons": [
+    "AL-3702: imports must run without accounting, so the guarded import functions and private.accounting_environment() both ask private.environment_kind(), a postgres-owned definer without arguments, for the environment marker's kind. It writes nothing, and the guard still holds nothing in platform."
+  ],
+  "entries": ["private.environment_kind() EXECUTE"]
+}

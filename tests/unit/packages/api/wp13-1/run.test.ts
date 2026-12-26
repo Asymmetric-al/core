@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { parseImportChunk } from "../../../../../packages/api/src/admin/crm/imports/parse";
 import {
+  IMPORT_RUN_BUDGET_MS,
   purgeImports,
   runImports,
 } from "../../../../../packages/api/src/admin/crm/imports/run";
@@ -165,13 +166,28 @@ describe("import schedule", () => {
     vi.useRealTimers();
   });
 
-  it("rotates validate, apply and reverse for at most twenty chunks without returning input", async () => {
+  it("takes validate, apply and reverse in turns past twenty chunks until its three minutes are used, without returning input", async () => {
     const { db, store } = ports();
+    const started = Date.now();
+    vi.mocked(db.claim_import_chunk).mockImplementation(async ({ p_phase }) => {
+      vi.advanceTimersByTime(500);
+
+      return { ...claim, phase: p_phase };
+    });
+
     const result = await runImports(db, store);
-    expect(db.claim_import_chunk).toHaveBeenCalledTimes(20);
-    expect(db.stage_import_chunk).toHaveBeenCalledTimes(7);
-    expect(db.apply_import_chunk).toHaveBeenCalledTimes(7);
-    expect(db.reverse_import_chunk).toHaveBeenCalledTimes(6);
+    const elapsed = Date.now() - started;
+
+    expect(result.failed).toBe(0);
+    expect(result.chunks).toBeGreaterThan(300);
+    expect(elapsed).toBeGreaterThan(170_000);
+    expect(elapsed).toBeLessThanOrEqual(180_000);
+    expect(
+      vi
+        .mocked(db.claim_import_chunk)
+        .mock.calls.slice(0, 6)
+        .map(([arg]) => arg.p_phase),
+    ).toEqual(["validate", "apply", "reverse", "validate", "apply", "reverse"]);
     expect(db.reverse_import_chunk).toHaveBeenCalledWith({
       p_batch_id: batch,
       p_attempt: 2,
@@ -215,7 +231,7 @@ describe("import schedule", () => {
   it("finishes the fenced stage when a successful read crosses the deadline", async () => {
     const { db, store } = ports();
     vi.mocked(store.read).mockImplementation(async () => {
-      vi.advanceTimersByTime(21_000);
+      vi.advanceTimersByTime(IMPORT_RUN_BUDGET_MS + 1000);
 
       return { bytes: Buffer.from(line), eof: true };
     });
@@ -239,7 +255,7 @@ describe("import schedule", () => {
     vi.mocked(db.claim_import_chunk)
       .mockResolvedValue(null)
       .mockImplementationOnce(async () => {
-        vi.advanceTimersByTime(9000);
+        vi.advanceTimersByTime(IMPORT_RUN_BUDGET_MS - 11_000);
 
         return claim;
       })
@@ -259,14 +275,17 @@ describe("import schedule", () => {
     ).toEqual(["validate", "apply", "reverse", "apply", "reverse"]);
   });
 
-  it.each([11_000, 20_001])(
-    "yields a validation claim returned after %i ms without reading or recording progress",
-    async (elapsed) => {
+  it.each([
+    [9000, ["validate", "apply", "reverse"]],
+    [-1, ["validate"]],
+  ])(
+    "yields a validation claim returned with %i ms left without reading or recording progress",
+    async (left, phases) => {
       const { db, store } = ports();
       vi.mocked(db.claim_import_chunk)
         .mockResolvedValue(null)
         .mockImplementationOnce(async () => {
-          vi.advanceTimersByTime(elapsed);
+          vi.advanceTimersByTime(IMPORT_RUN_BUDGET_MS - left);
 
           return claim;
         });
@@ -285,9 +304,7 @@ describe("import schedule", () => {
       });
       expect(
         vi.mocked(db.claim_import_chunk).mock.calls.map(([arg]) => arg.p_phase),
-      ).toEqual(
-        elapsed === 11_000 ? ["validate", "apply", "reverse"] : ["validate"],
-      );
+      ).toEqual(phases);
     },
   );
 
@@ -300,7 +317,7 @@ describe("import schedule", () => {
           return null;
         }
 
-        vi.advanceTimersByTime(20_001);
+        vi.advanceTimersByTime(IMPORT_RUN_BUDGET_MS + 1);
 
         return { ...claim, phase, object_key: null };
       });
@@ -319,7 +336,7 @@ describe("import schedule", () => {
   it("does not claim another validation without time for a full storage read", async () => {
     const { db, store } = ports();
     vi.mocked(db.stage_import_chunk).mockImplementationOnce(async () => {
-      vi.advanceTimersByTime(11_000);
+      vi.advanceTimersByTime(IMPORT_RUN_BUDGET_MS - 9000);
 
       return { state: "validating", cursor: 5, problem: null };
     });
@@ -358,6 +375,120 @@ describe("import schedule", () => {
     expect(db.stage_import_chunk).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({ p_batch_id: other.batch_id }),
     );
+  });
+
+  it.each([
+    ["answers at once", 0],
+    ["waits ten seconds for the database", 10_000],
+  ])(
+    "claims a batch whose chunk failed once in a run, and still works for the other organization, when a later claim %s",
+    async (_case, wait) => {
+      const { db, store } = ports();
+      const started = Date.now();
+      const failing = { id: randomUUID(), due: started, claims: 0, chunks: 0 };
+      const healthy = { id: randomUUID(), due: started, claims: 0, chunks: 0 };
+      const queue = [failing, healthy];
+
+      vi.mocked(db.claim_import_chunk).mockImplementation(
+        async ({ p_phase }) => {
+          if (p_phase !== "apply") {
+            return null;
+          }
+
+          if (failing.claims > 0) {
+            vi.advanceTimersByTime(wait);
+          }
+
+          const [next] = queue
+            .filter(({ due }) => due <= Date.now())
+            .toSorted((a, b) => a.due - b.due);
+
+          if (!next) {
+            return null;
+          }
+
+          next.claims++;
+          next.due = Date.now() + 60_000;
+
+          return {
+            ...claim,
+            batch_id: next.id,
+            phase: p_phase,
+            object_key: null,
+          };
+        },
+      );
+      vi.mocked(db.apply_import_chunk).mockImplementation(
+        async ({ p_batch_id }) => {
+          vi.advanceTimersByTime(500);
+
+          if (p_batch_id === failing.id) {
+            throw new Error("raw database text");
+          }
+
+          healthy.chunks++;
+          healthy.due = Date.now();
+
+          return { state: "committing", cursor: 5, problem: null };
+        },
+      );
+
+      const result = await runImports(db, store);
+
+      expect(result).toEqual({ chunks: healthy.chunks, failed: 1 });
+      expect(failing.claims).toBe(1);
+      expect(healthy.chunks).toBeGreaterThanOrEqual(2);
+      expect(Date.now() - started).toBeLessThan(60_000);
+    },
+  );
+
+  it("starts no read after a failed claim that could outlast the shortened run", async () => {
+    const { db, store } = ports();
+    const started = Date.now();
+    const reads: number[] = [];
+
+    vi.mocked(db.claim_import_chunk).mockImplementation(async ({ p_phase }) =>
+      p_phase === "validate" ? { ...claim, batch_id: randomUUID() } : null,
+    );
+    vi.mocked(store.read).mockImplementation(async () => {
+      reads.push(Date.now() - started);
+      vi.advanceTimersByTime(4000);
+
+      if (reads.length === 1) {
+        throw new Error("raw signed URL");
+      }
+
+      return { bytes: Buffer.from(line), eof: true };
+    });
+
+    const { failed } = await runImports(db, store);
+
+    expect(failed).toBe(1);
+    expect(reads.length).toBeGreaterThan(1);
+    expect((reads.at(-1) ?? 0) + 10_000 + 2000).toBeLessThanOrEqual(30_000);
+    expect(Date.now() - started).toBeLessThanOrEqual(30_000);
+  });
+
+  it("a second failure cannot extend the first claim's deadline", async () => {
+    const { db, store } = ports();
+    vi.mocked(db.claim_import_chunk)
+      .mockResolvedValue(null)
+      .mockResolvedValueOnce(claim)
+      .mockResolvedValueOnce({ ...claim, phase: "apply", object_key: null });
+    vi.mocked(store.read).mockImplementationOnce(async () => {
+      vi.advanceTimersByTime(9000);
+      throw new Error("read failed");
+    });
+    vi.mocked(db.apply_import_chunk).mockImplementationOnce(async () => {
+      vi.advanceTimersByTime(21_000);
+      throw new Error("write failed");
+    });
+
+    await expect(runImports(db, store)).resolves.toEqual({
+      chunks: 0,
+      failed: 2,
+    });
+    expect(db.claim_import_chunk).toHaveBeenCalledTimes(2);
   });
 
   it("stops after three failed claims without throwing or returning provider details", async () => {

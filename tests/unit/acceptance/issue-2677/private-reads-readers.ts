@@ -430,6 +430,7 @@ export const FUNCTION_READS: FunctionRead[] = [
   ),
   read("run_local_giving_reconciliation", "", STAFF, /"intakes":\s*[1-9]/),
   read("search_crm_donors", `${organization}, 'Reveal'`, STAFF),
+  read("search_donor_ids", `${organization}, 'Reveal', 10`, STAFF, ANY_ROW),
   read("staff_contribution_agreement", id("pledge"), STAFF),
   read("staff_contribution_list", "", STAFF),
   read("staff_contributions_summary", "", STAFF),
@@ -468,6 +469,7 @@ export const FUNCTION_READS: FunctionRead[] = [
   ),
   read("staff_organization_funds_awaiting_review", "", STAFF),
   read("staff_monthly_gifts", "", STAFF),
+  read("staff_person_communications", id("donorRecord"), STAFF, /receipt/),
   read("staff_pledge_givers", "", STAFF),
   read(
     "staff_giving_report_snapshot",
@@ -532,6 +534,8 @@ export const NO_MONEY_OR_MEDIA_ANSWER = {
     "the gift dates a pause of the caller's own monthly gift would cover, without an amount or a name",
   read_accounting_books:
     "who keeps a legal entity's books, what was attested to start them and whether Core already holds a gift for it, never which",
+  read_opening_package:
+    "the balances a legal entity brings into its books in Asym and what they still lack, with how many gifts of each Fund came before them and how much, never whose",
   read_accounting_chart:
     "a legal entity's chart of accounts, what its board set aside and the names of Giving's Funds, never a balance or a gift",
   check_bank_statement:
@@ -570,6 +574,8 @@ export const NO_MONEY_OR_MEDIA_ANSWER = {
     "who approves refunds and corrections, and above which amount",
   read_field_accounts_doorway:
     "a legal entity's name and that its Field Accounts have not started",
+  read_field_support_sources:
+    "which missionaries and funds count for a legal entity's support assignments, a protected worker by public name only, never a gift or an amount",
   site_pages_withdrawn_for_safety:
     "the published pages a worker restriction took down, by document",
   staff_home_counts: "how many donors, workers and funds the caller may read",
@@ -664,6 +670,8 @@ export const CHANGES_SOMETHING = {
   prepare_native_books:
     "keeps what a person attested to start a legal entity's books in Asym",
   confirm_bank_evidence: "writes down a payment a staff member saw at the bank",
+  keep_opening_file:
+    "keeps a file that shows a balance a legal entity's books in Asym open with",
   import_bank_statement: "adds the rows of a bank statement",
   withdraw_bank_evidence:
     "takes back a payment a staff member confirmed by hand",
@@ -687,6 +695,8 @@ export const CHANGES_SOMETHING = {
   save_ministry_update: "saves an update",
   set_assignment_legal_entity:
     "sets which legal entities a staff member may act in",
+  set_field_support_source:
+    "sets which support assignment a missionary or a fund counts for",
   set_contribution_approval_policy: "sets who approves corrections",
   set_deductibility_default:
     "sets what donors receive when a fund says nothing",

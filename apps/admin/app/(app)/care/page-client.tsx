@@ -1,7 +1,9 @@
 "use client";
 
 import { TenantLink as Link } from "@asym/auth/tenant-navigation";
+import { readKeptLoad } from "@asym/database/load-failure";
 import { useMC } from "@asym/lib/mission-control/context";
+import { DataGridRefreshNotice } from "@asym/ui/components/data-grid-panel";
 import { PageShell } from "@asym/ui/components/primitives/page-shell";
 import {
   Alert,
@@ -38,19 +40,15 @@ function CareOverviewSkeleton() {
 
 function MemberCareDashboardContent() {
   const dashboard = useCareDashboard();
+  const kept = readKeptLoad(dashboard);
 
-  if (dashboard.isError && isCareAccessDeniedError(dashboard.error)) {
-    return (
-      <CareNoAccessState
-        title="Member Care"
-        description={OVERVIEW_DESCRIPTION}
-      />
-    );
+  if (kept.loadError && isCareAccessDeniedError(kept.loadError)) {
+    return <CareNoAccessState title="Member Care" />;
   }
 
   let content: React.ReactNode;
 
-  if (dashboard.isError) {
+  if (kept.loadError) {
     content = (
       <Alert variant="destructive">
         <AlertCircle aria-hidden="true" />
@@ -67,18 +65,33 @@ function MemberCareDashboardContent() {
         </AlertDescription>
       </Alert>
     );
-  } else if (dashboard.isLoading || !dashboard.data) {
-    content = <CareOverviewSkeleton />;
-  } else {
+  } else if (kept.data) {
     content = (
-      <CareOverview
-        personnel={dashboard.data.personnel}
-        personnelTotal={dashboard.data.personnelTotal}
-        activities={dashboard.data.activities}
-        requirements={dashboard.data.requirements}
-        lastContacts={dashboard.data.lastContacts}
-      />
+      <>
+        {kept.refreshError ? (
+          <DataGridRefreshNotice
+            className="px-0"
+            error={{
+              title: "Couldn’t refresh Member Care",
+              message:
+                "This is the last loaded overview. It may be out of date.",
+              onRetry: () => {
+                runDetached(dashboard.refetch());
+              },
+            }}
+          />
+        ) : null}
+        <CareOverview
+          personnel={kept.data.personnel}
+          personnelTotal={kept.data.personnelTotal}
+          activities={kept.data.activities}
+          requirements={kept.data.requirements}
+          lastContacts={kept.data.lastContacts}
+        />
+      </>
     );
+  } else {
+    content = <CareOverviewSkeleton />;
   }
 
   return (
@@ -108,12 +121,7 @@ export default function MemberCareDashboardPage() {
   const { capabilities } = useMC();
 
   if (!capabilities.includes("care.access")) {
-    return (
-      <CareNoAccessState
-        title="Member Care"
-        description={OVERVIEW_DESCRIPTION}
-      />
-    );
+    return <CareNoAccessState title="Member Care" />;
   }
 
   return <MemberCareDashboardContent />;
