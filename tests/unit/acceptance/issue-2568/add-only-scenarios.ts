@@ -1290,6 +1290,16 @@ export function describeAddOnly(
         }
       });
 
+      it("is no news for somebody who may not see what the file says", async () => {
+        const id = await imported([{ first_name: "New", household: "H2" }]);
+        s.take("imports.prepare");
+        s.take("imports.run");
+
+        await expect(outcomesOf(id, "added")).resolves.toMatchObject({
+          rows: [{ row: 2, happened: "Added", notes: [] }],
+        });
+      });
+
       it("counts two rows for the same person as one person", async () => {
         const ana = people.know("Ana");
         people.know("Annie");

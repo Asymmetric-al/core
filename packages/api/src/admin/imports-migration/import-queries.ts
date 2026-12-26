@@ -717,7 +717,9 @@ function outcomeRow(
 
   const notes = [
     ...(seesCells ? unsavedRestrictions(row, outcome, fields) : []),
-    ...(isAlone(row, fields) ? [ADDITION_WORDS.householdAlone] : []),
+    ...(seesCells && isAlone(row, fields)
+      ? [ADDITION_WORDS.householdAlone]
+      : []),
     ...(isRestricted(row, sights) ? [ADDITION_WORDS.doNotContact] : []),
   ];
 
