@@ -11,9 +11,16 @@ import {
   describe,
   expect,
   it,
+  vi,
 } from "vitest";
 import { z } from "zod";
 
+import { turnOn } from "../issue-2557/harness";
+import {
+  confirmedImport,
+  nextEvent,
+  peopleFile,
+} from "../issue-2557/job-scenarios";
 import { addMember, realWorld } from "../issue-2557/real-world";
 import type { RealWorld } from "../issue-2557/real-world";
 import { addPerson, mergeInto } from "../issue-2569/live-people";
@@ -27,11 +34,13 @@ import {
   createImported,
   DONORS,
   grantImportsRun,
+  IMPORTS,
   RECEIPTS,
   refused,
   rowsPerTable,
   runningImport,
   STAGED,
+  stagedValues,
   valueOf,
   valuesOf,
 } from "./harness";
@@ -239,6 +248,8 @@ describe.skipIf(!ADMIN_URL)("#620 a person who shares a mailbox", () => {
       refused("changed_since_check"),
     );
     await expect(sharedOf(db, world.A)).resolves.toEqual([]);
+    const erasedAt: unknown = expect.any(String);
+
     await expect(
       valueOf(
         db,
@@ -252,7 +263,7 @@ describe.skipIf(!ADMIN_URL)("#620 a person who shares a mailbox", () => {
         changed_fields: ["first_name", "last_name"],
         left_out: ["email"],
         after_snapshot: null,
-        erased_at: expect.any(String),
+        erased_at: erasedAt,
       },
     ]);
     await expect(
@@ -681,6 +692,7 @@ describe.skipIf(!ADMIN_URL)("#620 what an import row was added without", () => {
   });
 
   afterEach(async () => {
+    vi.restoreAllMocks();
     await db.query("rollback");
   });
 
@@ -689,43 +701,84 @@ describe.skipIf(!ADMIN_URL)("#620 what an import row was added without", () => {
   });
 
   it("recovers a committed creation with its omission when a retry reports a refusal", async () => {
-    const running = await claimedImport(db, await realWorld(db), 1);
-    const { world, id, rows, request, token } = running;
+    const world = await realWorld(db);
+    await turnOn(world);
+    const job = await confirmedImport(world, peopleFile(1), 1);
+    const { id } = job;
+    const running = { world, id, rows: await stagedValues(db, id) };
     const mary = await addPerson(db, world.A, { name: "Mary", email: MAIL });
     await decide(db, running, [mary]);
     await grantImportsRun(db);
 
-    const { personId } = sharerIn(
-      await createImported(db, running, { separateFrom: [mary] }),
-    );
+    job.answers.sight = (label) => ({ sight: "seen", label, now: [] });
+    const created: string[] = [];
 
+    const write = vi
+      .spyOn(job.owners, "addPerson")
+      .mockImplementation(async ({ origin, separateFrom }) => {
+        const answer = await createImported(db, running, {
+          row: origin.row,
+          separateFrom,
+        });
+
+        created.push(sharerIn(answer).personId);
+        throw new Error("response lost");
+      });
+
+    await job.start();
+    const event = nextEvent(job);
+    await expect(job.run(event)).rejects.toThrow("unexpected_failure");
+    expect(created).toHaveLength(1);
+    await expect(world.outcomes(id)).resolves.toEqual([]);
     await db.query(
       "update public.parties set security_level = 'restricted', public_alias = 'Alias' where id = $1",
       [mary],
     );
-    await expect(
-      world.work.rpc("record_import_outcomes", {
-        p_dispatch_request_id: request,
-        p_fencing_token: token,
-        p_outcomes: [
-          {
-            row_number: rows[0]?.row ?? 0,
-            outcome: "not_added",
-            reason_code: "changed_since_check",
-            added_record_id: null,
-          },
-        ],
-      }),
-    ).resolves.toMatchObject({
-      data: { outcome: "recorded", written_count: 1, not_written_count: 0 },
-    });
+    job.answers.sight = () => ({ sight: "hidden" });
+    await world.work.expireLeases();
+    const recovered = await job.run(event, 1);
+    const replay = await job.run(event);
+
+    expect(write).toHaveBeenCalledOnce();
     await expect(world.outcomes(id)).resolves.toMatchObject([
       {
         outcome: "added",
-        added_record_id: personId,
+        added_record_id: created[0],
         left_out_fields: ["email"],
         reason_code: "row_unfinished",
       },
+    ]);
+    await expect(
+      valueOf(
+        db,
+        `select jsonb_build_array(status, written_count, not_written_count, incomplete_count) as value
+           from ${IMPORTS} where id = $1`,
+        [id],
+      ),
+    ).resolves.toEqual(["needs_attention", 1, 0, 1]);
+
+    const completed = {
+      outcome: "completed",
+      next: "none",
+      result: { added: 1, notAdded: 0 },
+    };
+
+    expect(recovered).toEqual({ ...completed, replayed: false });
+    expect(replay).toEqual({ ...completed, replayed: true });
+    expect(
+      job.telemetry
+        .lines()
+        .filter(([name]) => name === "[imports-migration] progress_recorded"),
+    ).toMatchObject([
+      [
+        "[imports-migration] progress_recorded",
+        {
+          importId: id,
+          stage: "needs_attention",
+          rowCount: 1,
+          changedCount: 1,
+        },
+      ],
     ]);
   });
 

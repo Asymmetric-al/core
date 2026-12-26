@@ -344,16 +344,22 @@ export function describeImportJob(
       const rows = CHUNK_ROWS * 2 + 5;
       const s = await confirmedImport(world, peopleFile(rows), 1);
       const written: number[] = [];
+      const results = [];
 
       await s.start();
 
       while (s.box.events.length > 0) {
-        await s.run(nextEvent(s));
+        results.push(await s.run(nextEvent(s)));
         const view = await s.view();
         written.push("outcomes" in view ? view.outcomes.written : -1);
       }
 
       expect(written).toEqual([CHUNK_ROWS, CHUNK_ROWS * 2, rows]);
+      expect(results).toMatchObject([
+        { outcome: "completed", result: { added: CHUNK_ROWS, notAdded: 0 } },
+        { outcome: "completed", result: { added: CHUNK_ROWS, notAdded: 0 } },
+        { outcome: "completed", result: { added: 5, notAdded: 0 } },
+      ]);
       expect(s.asked.map(({ origin }) => origin.row)).toEqual(
         Array.from({ length: rows }, (_value, index) => index + 2),
       );
@@ -540,7 +546,9 @@ export function describeImportJob(
 
       s.answers.next = undefined;
       await s.recover();
-      await s.drain();
+      await expect(s.drain()).resolves.toMatchObject([
+        { outcome: "completed", result: { added: 3, notAdded: 0 } },
+      ]);
 
       expect(s.asked.map(({ origin }) => origin.row)).toEqual([3, 4, 4, 6]);
       await expect(s.view()).resolves.toMatchObject({
@@ -591,9 +599,14 @@ export function describeImportJob(
       await s.recover();
 
       await expect(s.drain()).resolves.toMatchObject([
-        { outcome: "completed", result: { added: 0, notAdded: 0 } },
+        { outcome: "completed", result: { added: 3, notAdded: 0 } },
       ]);
       expect(s.asked).toHaveLength(3);
+      expect(
+        s.telemetry
+          .lines()
+          .filter(([name]) => name === "[imports-migration] progress_recorded"),
+      ).toHaveLength(1);
     });
 
     it("changes nothing when a finished chunk is delivered again", async () => {
@@ -717,6 +730,18 @@ export function describeImportJob(
       });
       await expect(record([added(2)])).resolves.toMatchObject({
         data: { status: "importing", written_count: 1 },
+      });
+      await expect(
+        record([
+          {
+            row_number: 2,
+            outcome: "not_added",
+            reason_code: "changed_since_check",
+            added_record_id: null,
+          },
+        ]),
+      ).resolves.toMatchObject({
+        data: { chunk_counts: { added: 1, not_added: 0 } },
       });
       await expect(world.outcomes(s.id)).resolves.toMatchObject([
         { row_number: 2, added_record_id: first },

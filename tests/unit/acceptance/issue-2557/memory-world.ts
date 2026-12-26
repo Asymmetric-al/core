@@ -846,7 +846,9 @@ export function memoryWorld(
     }
 
     if (
-      row.status !== "importing" ||
+      (row.status !== "importing" &&
+        (held.p_outcomes.length > 0 ||
+          !["done", "needs_attention"].includes(row.status))) ||
       held.p_outcomes.some(
         ({ outcome, left_out_fields: leftOut }) =>
           leftOut !== null && outcome !== "added",
@@ -861,6 +863,8 @@ export function memoryWorld(
     ) {
       return { code: "22023", message: "refused" };
     }
+
+    const before = outcomes.size;
 
     for (const outcome of held.p_outcomes) {
       if (
@@ -885,23 +889,37 @@ export function memoryWorld(
 
     const ended = isDone ? "done" : "needs_attention";
 
-    stored.row = {
-      ...stored.row,
-      ...counts,
-      revision: row.revision + 1,
-      status: isFinished ? ended : "importing",
-      importing_stopped: isFinished ? null : stored.row.importing_stopped,
-    };
+    if (outcomes.size > before) {
+      stored.row = {
+        ...stored.row,
+        ...counts,
+        revision: row.revision + 1,
+        status: isFinished ? ended : "importing",
+        importing_stopped: isFinished ? null : stored.row.importing_stopped,
+      };
+    }
 
-    if (isLost && !isFinished) {
+    if (isLost && (!isFinished || outcomes.size === before)) {
       return AUTHORITY_LOST;
     }
+
+    const decided = planned.map(({ content }) => outcomes.get(content.ordinal));
+
+    const inChunk = (wanted: RowOutcome["outcome"]) =>
+      decided.filter((decision) => decision?.outcome === wanted).length;
 
     return {
       data: {
         outcome: "recorded",
         tenant_id: tenant,
         status: stored.row.status,
+        chunk_counts: {
+          added: inChunk("added"),
+          not_added: inChunk("not_added"),
+          filled_in: inChunk("filled_in"),
+          not_filled_in: inChunk("not_filled_in"),
+          kept: inChunk("kept"),
+        },
         written_count: counts.written_count,
         not_written_count: counts.not_written_count,
       },

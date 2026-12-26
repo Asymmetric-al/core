@@ -130,10 +130,21 @@ export const duplicateAnswers = z.array(
   ]),
 );
 
+const chunkCounts = z.object({
+  added: count,
+  not_added: count,
+  filled_in: count,
+  not_filled_in: count,
+  kept: count,
+});
+
+export type ChunkCounts = z.output<typeof chunkCounts>;
+
 const recordedSchema = z.object({
   outcome: z.literal("recorded"),
   tenant_id: z.guid(),
   status: z.enum(["importing", "done", "needs_attention"]),
+  chunk_counts: chunkCounts,
   written_count: count,
   not_written_count: count,
 });
