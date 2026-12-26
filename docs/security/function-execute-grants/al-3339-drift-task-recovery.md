@@ -4,4 +4,4 @@
 | ----------------------------------------------------------- | -------- | -------------------------------------- |
 | `tenant_guard.reconcile_payment_account(uuid, uuid, jsonb)` | DEFINER  | `tenant_guard` (owner), `service_role` |
 
-`20270357369000_al3339_drift_task_recovery.sql` patches this function so that a reading that matches the binding completes the binding's open `payment_account_drift` task. A task that staff have taken or that records a permanent loss stays as it is. The owner, mode, grants and answers do not change.
+`20270357369010_al3339_drift_task_recovery.sql` completes an open system `payment_account_drift` task when a known card capability maps to the binding's status. A task assigned to a person or queue, already in progress or recording a permanent loss stays as it is. The owner, mode, grants and answers do not change.

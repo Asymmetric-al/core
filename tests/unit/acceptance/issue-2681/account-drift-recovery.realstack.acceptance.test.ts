@@ -14,6 +14,7 @@ import {
   replica,
   role,
   said,
+  secondEntityBinding,
   seedTwoTenants,
   twoSessions,
 } from "./wp8a-rest2a-harness";
@@ -32,7 +33,7 @@ const OWNER = randomUUID();
 
 const MATCHING = { closed: false, card_payments_status: "active" };
 
-const DIFFERING = { closed: false, card_payments_status: "inactive" };
+const DIFFERING = { closed: false, card_payments_status: "restricted" };
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires a migrated database", () =>
   expect(ADMIN_URL).toBeTruthy(),
@@ -55,8 +56,8 @@ describe.skipIf(!ADMIN_URL)(
       return readRowId(
         (
           await db.query(
-            "SELECT id FROM public.payment_provider_accounts WHERE tenant_id = $1",
-            [side.tenant],
+            "SELECT id FROM public.payment_provider_accounts WHERE tenant_id = $1 AND provider_account_id = $2 AND NOT livemode",
+            [side.tenant, side.account],
           )
         ).rows[0],
       );
@@ -102,6 +103,7 @@ describe.skipIf(!ADMIN_URL)(
       await db.query(
         `UPDATE public.payment_account_bindings
             SET status = $2,
+                activated_at = CASE WHEN $2 = 'pending' THEN NULL ELSE activated_at END,
                 restricted_at = CASE WHEN $2 = 'restricted' THEN pg_catalog.now() ELSE restricted_at END,
                 disconnected_at = CASE WHEN $2 = 'disconnected' THEN pg_catalog.now() ELSE disconnected_at END
           WHERE id = $1`,
@@ -146,6 +148,7 @@ describe.skipIf(!ADMIN_URL)(
           outcome: "already_flagged",
           task_id: first.task_id,
         });
+        await editTask(first.task_id, "created_at = now() - interval '1 day'");
         const history = await historyOf(first.task_id);
 
         await expect(read(A, MATCHING)).resolves.toMatchObject({
@@ -157,6 +160,16 @@ describe.skipIf(!ADMIN_URL)(
         const second = await read(A, DIFFERING);
         expect(second).toMatchObject({ outcome: "drift_flagged" });
         expect(second.task_id).not.toBe(first.task_id);
+        expect(
+          (
+            await db.query(
+              `SELECT 1 FROM public.mission_control_tasks first_task, public.mission_control_tasks second_task
+              WHERE first_task.id = $1 AND second_task.id = $2
+                AND second_task.created_at > first_task.created_at`,
+              [first.task_id, second.task_id],
+            )
+          ).rowCount,
+        ).toBe(1);
         await expect(read(A, DIFFERING)).resolves.toMatchObject({
           outcome: "already_flagged",
           task_id: second.task_id,
@@ -218,14 +231,16 @@ describe.skipIf(!ADMIN_URL)(
         const seen = async () => {
           await role(db, null);
 
-          return (
-            await db.query(
-              `SELECT (SELECT to_jsonb(b) FROM public.payment_account_bindings AS b WHERE b.id = $2) AS binding,
+          return readRow(
+            (
+              await db.query(
+                `SELECT (SELECT to_jsonb(b) FROM public.payment_account_bindings AS b WHERE b.id = $2) AS binding,
                       (SELECT jsonb_agg(to_jsonb(a) ORDER BY a.id) FROM public.mission_control_attention_items AS a
                         WHERE a.tenant_id = $1) AS attention`,
-              [A.tenant, A.binding],
-            )
-          ).rows[0];
+                [A.tenant, A.binding],
+              )
+            ).rows[0],
+          );
         };
 
         const before = await seen();
@@ -251,6 +266,60 @@ describe.skipIf(!ADMIN_URL)(
         await expect(tasksOf(A)).resolves.toMatchObject([{ status: "open" }]);
       }));
 
+    it.each(["pending", "restricted"])(
+      "requires a known capability before completing drift on a %s binding",
+      (status) =>
+        inTx(db, async () => {
+          const { A } = await seedTwoTenants(db);
+          await setBinding(A, status);
+          const drift = await read(A, MATCHING);
+          expect(drift.outcome).toBe("drift_flagged");
+
+          for (const reading of [
+            { closed: false, card_payments_status: null },
+            { closed: false },
+            { closed: false, card_payments_status: "unknown" },
+          ]) {
+            await expect(read(A, reading)).resolves.toMatchObject({
+              outcome: "in_line",
+            });
+            await expect(tasksOf(A)).resolves.toMatchObject([
+              { id: drift.task_id, status: "open", ended: false },
+            ]);
+          }
+
+          await read(A, { closed: false, card_payments_status: status });
+          await expect(tasksOf(A)).resolves.toMatchObject([
+            { id: drift.task_id, status: "completed", ended: true },
+          ]);
+        }),
+    );
+
+    it("leaves a task assigned only to a queue open", () =>
+      inTx(db, async () => {
+        const { A } = await seedTwoTenants(db);
+        const drift = await read(A, DIFFERING);
+
+        const queue = readRowId(
+          (
+            await db.query(
+              `INSERT INTO public.mission_control_queues (tenant_id, key, name)
+             VALUES ($1, 'review-drift', 'Review drift') RETURNING id`,
+              [A.tenant],
+            )
+          ).rows[0],
+        );
+
+        await db.query(
+          "UPDATE public.mission_control_tasks SET queue_id = $2 WHERE id = $1",
+          [drift.task_id, queue],
+        );
+        await read(A, MATCHING);
+        await expect(tasksOf(A)).resolves.toMatchObject([
+          { id: drift.task_id, status: "open", ended: false },
+        ]);
+      }));
+
     it.each([
       ["in progress", "status = 'in_progress'"],
       ["assigned", `assignee_profile_id = '${OWNER}'`],
@@ -269,12 +338,14 @@ describe.skipIf(!ADMIN_URL)(
         await editTask(drift.task_id, change);
 
         const row = async () =>
-          (
-            await db.query(
-              "SELECT to_jsonb(t) AS task FROM public.mission_control_tasks AS t WHERE id = $1",
-              [drift.task_id],
-            )
-          ).rows;
+          readRow(
+            (
+              await db.query(
+                "SELECT to_jsonb(t) AS task FROM public.mission_control_tasks AS t WHERE id = $1",
+                [drift.task_id],
+              )
+            ).rows[0],
+          );
 
         const before = await row();
         await expect(read(A, MATCHING)).resolves.toMatchObject({
@@ -299,14 +370,23 @@ describe.skipIf(!ADMIN_URL)(
     it("leaves the follow-up of the organization's other binding open", () =>
       inTx(db, async () => {
         const { A } = await seedTwoTenants(db);
+
+        const other = {
+          ...A,
+          entity: A.otherEntity,
+          otherEntity: A.entity,
+          ...(await secondEntityBinding(db, A)),
+        };
+
         const drift = await read(A, DIFFERING);
-        await role(db, null);
-        await db.query(
-          "UPDATE public.mission_control_task_links SET record_id = gen_random_uuid()::text WHERE task_id = $1",
-          [drift.task_id],
-        );
+        const otherDrift = await read(other, DIFFERING);
         await read(A, MATCHING);
-        await expect(tasksOf(A)).resolves.toMatchObject([{ status: "open" }]);
+        await expect(tasksOf(A)).resolves.toEqual(
+          expect.arrayContaining([
+            expect.objectContaining({ id: drift.task_id, status: "completed" }),
+            expect.objectContaining({ id: otherDrift.task_id, status: "open" }),
+          ]),
+        );
       }));
 
     it.each([

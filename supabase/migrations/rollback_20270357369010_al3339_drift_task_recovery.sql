@@ -1,4 +1,4 @@
--- Down for 20270357369000_al3339_drift_task_recovery.sql. Restores the previous
+-- Down for 20270357369010_al3339_drift_task_recovery.sql. Restores the previous
 -- text of tenant_guard.reconcile_payment_account, with the same owner and
 -- grants. Tasks a matching reading completed stay completed: they are history,
 -- and the next mismatch opens its own task. After this, a matching reading
@@ -16,17 +16,20 @@ DECLARE
   body text := pg_catalog.pg_get_functiondef(target);
   needle text := $new$  IF v_target = v_binding.status THEN
     -- A matching reading ends the mismatch, so the next one opens its own task.
-    -- Work staff have taken and evidence of a permanent loss stay as they are.
+    -- Unknown capabilities can map to pending or restricted without evidence
+    -- of recovery. Keep those tasks, assignments and permanent loss records.
     UPDATE public.mission_control_tasks AS t
        SET status = 'completed',
            completed_at = pg_catalog.clock_timestamp(),
            updated_at = pg_catalog.clock_timestamp()
      WHERE t.tenant_id = p_tenant_id
+       AND p_snapshot ->> 'card_payments_status' IN ('active', 'pending', 'restricted', 'unsupported')
        AND t.source_module = 'payments'
        AND t.issue_type = 'payment_account_drift'
        AND t.created_by_kind = 'system'
        AND t.status = 'open'
        AND t.assignee_profile_id IS NULL
+       AND t.queue_id IS NULL
        AND EXISTS (
          SELECT 1
            FROM public.mission_control_task_links AS l

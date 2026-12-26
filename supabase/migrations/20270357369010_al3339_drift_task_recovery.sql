@@ -5,10 +5,10 @@
 -- date and the facts of the first mismatch.
 --
 -- tenant_guard.reconcile_payment_account now completes the binding's drift task
--- when a reading matches the binding. A failed read returns before that and
--- closes nothing. The task keeps its title, description and links. It stays as
--- it is when
---   staff have it: in progress, assigned, or already closed; or
+-- when a known card capability maps to the binding's status. A failed read or
+-- an absent or unknown capability closes nothing. The task keeps its title,
+-- description and links. It stays as it is when
+--   it is in progress, assigned to a person or queue, or already closed, or
 --   it records that the account was closed or its access lost, on any of its
 --   links. private.ended_payment_finance_task and
 --   tenant_guard.ended_payment_comparison read that evidence. A closed account
@@ -33,8 +33,8 @@
 --   'A matching reading ends the mismatch') > 0 AS committed;
 -- Check ends
 -- Then follow docs/ops/release-job.md, "If the migration committed but its
--- ledger row is missing", with this check and version 20270357369000.
--- Down: rollback_20270357369000_al3339_drift_task_recovery.sql
+-- ledger row is missing", with this check and version 20270357369010.
+-- Down: rollback_20270357369010_al3339_drift_task_recovery.sql
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 SET LOCAL search_path = '';
@@ -50,17 +50,20 @@ DECLARE
     RETURN pg_catalog.jsonb_build_object($old$;
   replacement text := $new$  IF v_target = v_binding.status THEN
     -- A matching reading ends the mismatch, so the next one opens its own task.
-    -- Work staff have taken and evidence of a permanent loss stay as they are.
+    -- Unknown capabilities can map to pending or restricted without evidence
+    -- of recovery. Keep those tasks, assignments and permanent loss records.
     UPDATE public.mission_control_tasks AS t
        SET status = 'completed',
            completed_at = pg_catalog.clock_timestamp(),
            updated_at = pg_catalog.clock_timestamp()
      WHERE t.tenant_id = p_tenant_id
+       AND p_snapshot ->> 'card_payments_status' IN ('active', 'pending', 'restricted', 'unsupported')
        AND t.source_module = 'payments'
        AND t.issue_type = 'payment_account_drift'
        AND t.created_by_kind = 'system'
        AND t.status = 'open'
        AND t.assignee_profile_id IS NULL
+       AND t.queue_id IS NULL
        AND EXISTS (
          SELECT 1
            FROM public.mission_control_task_links AS l
