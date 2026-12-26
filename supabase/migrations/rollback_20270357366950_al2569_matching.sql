@@ -4,6 +4,9 @@ BEGIN;
 SET LOCAL lock_timeout = '5s';
 SET LOCAL search_path = '';
 
+LOCK TABLE public.imports_migration_imports, public.imports_migration_staged_rows,
+  public.imports_migration_row_duplicates IN ACCESS EXCLUSIVE MODE;
+
 DO $$
 BEGIN
   IF EXISTS (SELECT FROM public.imports_migration_row_duplicates)
