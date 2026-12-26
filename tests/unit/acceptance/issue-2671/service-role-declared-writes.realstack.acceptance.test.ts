@@ -10,10 +10,10 @@ import {
 import { inTx } from "../issue-2681/wp8a-p2r1a-harness";
 
 const FORWARD =
-  "supabase/migrations/20270357366200_al2671_service_role_declared_writes.sql";
+  "supabase/migrations/20270357366402_al2671_service_role_declared_writes.sql";
 
 const ROLLBACK =
-  "supabase/migrations/rollback_20270357366200_al2671_service_role_declared_writes.sql";
+  "supabase/migrations/rollback_20270357366402_al2671_service_role_declared_writes.sql";
 
 const DECLARED = {
   contribution_refund_attempts: ["INSERT", "SELECT", "UPDATE"],

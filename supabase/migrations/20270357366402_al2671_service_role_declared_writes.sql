@@ -39,7 +39,7 @@
 --      WHERE has_table_privilege('service_role', 'public.' || name, writes)
 --   ) AS committed;
 --
--- Down: rollback_20270357366200_al2671_service_role_declared_writes.sql
+-- Down: rollback_20270357366402_al2671_service_role_declared_writes.sql
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';

@@ -1,4 +1,4 @@
--- Rollback for 20270357366200_al2671_service_role_declared_writes.sql
+-- Rollback for 20270357366402_al2671_service_role_declared_writes.sql
 -- service_role gets back exactly the writes that file took. They came only
 -- from the default privileges of postgres in public, so this file reads those:
 -- a hosted database, whose defaults give service_role INSERT, UPDATE and
