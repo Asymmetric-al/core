@@ -13,8 +13,8 @@ export function serveFeed() {
       }
 
       if (
-        path === "/api/posts?status=draft&scope=own" ||
-        path === "/api/posts?status=published&scope=own"
+        path === "/api/posts?status=draft&scope=own&limit=100&offset=0" ||
+        path === "/api/posts?status=published&scope=own&limit=100&offset=0"
       ) {
         return Response.json({ posts: [] });
       }
