@@ -316,7 +316,10 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
       scope: "all_legal_entities",
     }),
     "authz.service_account_capability_grants": () => ({
-      capability: "partners.add",
+      capability: "accounting.view",
+    }),
+    "authz.service_accounts": ({ staff: maker }) => ({
+      owner_membership_id: maker.assignment,
     }),
     "private.accounting_account_commands": ({ rows, marker }) => ({
       command_id: rows.get("private.accounting_accounts")?.account_id,
@@ -609,6 +612,19 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
       requester_assignment_id: requester.assignment,
       request_command_id: randomUUID(),
       status: "decision_pending",
+    }),
+    "public.crm_audit_events": ({ rows, staff: actor }) => ({
+      actor_profile_id: actor.user,
+      actor_kind: "human",
+      operation: "person.create",
+      resource_type: "party",
+      resource_id: rows.get("public.parties")?.id,
+      source_surface: "crm_record",
+    }),
+    "public.crm_person_receipts": ({ rows }) => ({
+      identity: `crm/${randomUUID()}`,
+      values_digest: "a".repeat(64),
+      party_id: rows.get("public.parties")?.id,
     }),
     "public.crm_command_logs": () => ({
       idempotency_key: randomUUID(),

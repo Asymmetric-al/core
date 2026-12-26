@@ -2214,7 +2214,7 @@ describe("EmailStudio page", () => {
       ).toBe(false);
     });
 
-    it("after an unknown save whose read fails too, says in the Save dialog and on the page that it is still not confirmed, and Read again releases Save once the templates are read", async () => {
+    it("shows the unconfirmed save in the dialog and on the page until email templates reload", async () => {
       getQueryClient().setQueryDefaults(
         getAdminSurfaceQueryKey("emailTemplates"),
         { retry: false },
@@ -2271,7 +2271,9 @@ describe("EmailStudio page", () => {
       expect(screen.getByText("Template may have been saved")).toBeTruthy();
 
       readable = true;
-      fireEvent.click(screen.getByRole("button", { name: "Read again" }));
+      fireEvent.click(
+        screen.getByRole("button", { name: "Reload email templates" }),
+      );
 
       await waitFor(() =>
         expect(screen.queryByText("Template may have been saved")).toBeNull(),
