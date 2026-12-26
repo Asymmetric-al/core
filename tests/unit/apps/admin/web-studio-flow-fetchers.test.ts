@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { expect, test } from "vitest";
+import { readLoadFailure } from "@asym/database/load-failure";
 
 import { fetchStudioFunds } from "../../../../apps/admin/src/cms-ui/web-studio/flows/studio-funds";
 import { fetchStudioMissionaries } from "../../../../apps/admin/src/cms-ui/web-studio/flows/studio-missionaries";
@@ -143,4 +144,18 @@ test("fetchStudioSites attaches a ZodError cause when the schema does not match"
 
   expect(error.message).toBe("Sites didn't load. Try again.");
   expect(error.cause).toBeDefined();
+});
+
+test("unreadable Studio replies retain the latest loaded choices", async () => {
+  const unreadable = async () => new Response("{");
+
+  for (const fetchChoices of [
+    () => fetchStudioFunds(undefined, unreadable),
+    () => fetchStudioMissionaries(undefined, unreadable),
+    () => fetchStudioSites({ apiURL: "/api/cms", fetcher: unreadable }),
+  ]) {
+    const error = await rejectionOf<unknown>(fetchChoices());
+    expect(error.cause).toBeInstanceOf(SyntaxError);
+    expect(readLoadFailure(error, { hasRows: true }).retained).toBe(error);
+  }
 });

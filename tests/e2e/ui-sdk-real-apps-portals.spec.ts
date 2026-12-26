@@ -1398,6 +1398,13 @@ test.describe("Donor portal keyboard and forms in the running app", () => {
               )
             : route.continue(),
       );
+      await page.route(
+        (url) => url.pathname === "/api/donor/recurring",
+        (route) =>
+          route.request().method() === "GET"
+            ? json(route, { commitments: [], nextCursor: null })
+            : route.continue(),
+      );
       const feedRequests: string[] = [];
       let feedLoads = false;
       let hold: ReturnType<typeof deferred> | null = null;

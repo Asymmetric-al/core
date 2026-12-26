@@ -14,6 +14,7 @@ import { toast, useConfig } from "@payloadcms/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Pin } from "lucide-react";
 
+import { runDetached } from "../../../../../../lib/detached";
 import {
   DASHBOARD_DOCUMENTS_QUERY_KEY,
   PINNED_DOCUMENTS_QUERY_KEY,
@@ -53,7 +54,7 @@ export function DocumentPinToggle({
   const document = { id: documentId, collectionSlug };
   const key = pinnedDocumentKey(document);
 
-  const { blocking } = readLoadFailure(pins.error, {
+  const { blocking, retained } = readLoadFailure(pins.error, {
     hasRows: pins.data !== undefined,
   });
 
@@ -82,27 +83,49 @@ export function DocumentPinToggle({
   }
 
   return (
-    <Tooltip>
-      <TooltipTrigger
-        render={
+    <>
+      <Tooltip>
+        <TooltipTrigger
+          render={
+            <Button
+              type="button"
+              variant={pinned ? "secondary" : "outline"}
+              size="sm"
+              aria-label="Pin to Studio home"
+              aria-pressed={pinned}
+              disabled={pins.isPending || blocking !== null || toggle.isPending}
+              focusableWhenDisabled={toggle.isPending}
+              onClick={() => toggle.mutate(!pinned)}
+            >
+              <Pin aria-hidden="true" />
+              {/* A toggle keeps one name; pressed state shows as the filled
+                variant and `aria-pressed`. Phones show the icon only. */}
+              <span className="hidden md:inline">Pin</span>
+            </Button>
+          }
+        />
+        <TooltipContent>{hint}</TooltipContent>
+      </Tooltip>
+      {retained ? (
+        <span
+          role="status"
+          className="inline-flex items-center gap-1 text-sm text-muted-foreground"
+        >
+          Pins may be out of date.
           <Button
             type="button"
-            variant={pinned ? "secondary" : "outline"}
             size="sm"
-            aria-label="Pin to Studio home"
-            aria-pressed={pinned}
-            disabled={pins.isPending || blocking !== null || toggle.isPending}
-            focusableWhenDisabled={toggle.isPending}
-            onClick={() => toggle.mutate(!pinned)}
+            variant="outline"
+            disabled={pins.isFetching}
+            focusableWhenDisabled
+            onClick={() => {
+              runDetached(pins.refetch());
+            }}
           >
-            <Pin aria-hidden="true" />
-            {/* A toggle keeps one name; pressed state shows as the filled
-                variant and `aria-pressed`. Phones show the icon only. */}
-            <span className="hidden md:inline">Pin</span>
+            Retry pins
           </Button>
-        }
-      />
-      <TooltipContent>{hint}</TooltipContent>
-    </Tooltip>
+        </span>
+      ) : null}
+    </>
   );
 }

@@ -375,6 +375,71 @@ describe("the donor settings save when the portal refresh fails (AL-2681 WP8c-2 
     expect(donor()).toMatchObject({ doNotEmail: false, newsOptOut: false });
   });
 
+  it("does not republish a delayed save over a newer refused read", async () => {
+    const saved = deferredResponse();
+    const started = Promise.withResolvers<undefined>();
+
+    const transport: typeof fetch = (path, init) => {
+      if (init?.method === "PATCH") {
+        started.resolve(undefined);
+
+        return saved.promise;
+      }
+
+      return respond(path, init);
+    };
+
+    vi.stubGlobal("fetch", transport);
+    answers.getBody = { portal: makeSnapshot() };
+
+    const { result } = renderHook(
+      () => ({
+        snapshot: useDonorPortalSnapshot(),
+        update: useUpdateDonorPortal(),
+      }),
+      { wrapper: Wrapper },
+    );
+
+    await waitFor(() => expect(result.current.snapshot.isSuccess).toBe(true));
+    const save = result.current.update.mutateAsync({ newsOptOut: true });
+    await started.promise;
+    answers.getStatus = 403;
+    answers.getBody = { error: "Unavailable" };
+    await act(async () => {
+      await result.current.snapshot.refetch();
+    });
+
+    const state = () => getQueryClient().getQueryState(DONOR_PORTAL_QUERY_KEY);
+    expect(state()?.data).toBeUndefined();
+    await act(async () => {
+      saved.resolve(jsonReply({ saved: true, portal: makeSnapshot() }, 200));
+      await expect(save).resolves.toMatchObject({ saved: true });
+    });
+
+    expect(state()?.data).toBeUndefined();
+    expect(state()?.error).toMatchObject({ status: 403 });
+    expect(answers.getCalls).toBe(2);
+  });
+
+  it("keeps the last authorized snapshot when the refreshed JSON is unreadable", async () => {
+    answers.getBody = { portal: makeSnapshot() };
+
+    const { result } = renderHook(() => useDonorPortalSnapshot(), {
+      wrapper: Wrapper,
+    });
+
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    const shown = result.current.data;
+    answers.getHandler = () => new Response("{");
+
+    await act(async () => {
+      await result.current.refetch();
+    });
+
+    await waitFor(() => expect(result.current.isError).toBe(true));
+    expect(result.current.data).toEqual(shown);
+  });
+
   it("stores the refreshed portal when the save returns one", async () => {
     const fresh = { summary: { giftCount: 4 } };
     answers.body = { portal: fresh, saved: true };

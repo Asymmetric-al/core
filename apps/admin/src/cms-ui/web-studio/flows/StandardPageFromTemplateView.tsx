@@ -6,6 +6,7 @@ import {
   useListLoadOptions,
 } from "@asym/database/load-failure";
 import { readJsonBody } from "@asym/lib/http/fetch-result";
+import { Button } from "@asym/ui/components/shadcn/button";
 import {
   Field,
   FieldDescription,
@@ -15,6 +16,7 @@ import { Input } from "@asym/ui/components/shadcn/input";
 import { useConfig } from "@payloadcms/ui";
 import { useForm, useSelector } from "@tanstack/react-form";
 import { useQuery } from "@tanstack/react-query";
+import type { UseQueryResult } from "@tanstack/react-query";
 import { formatAdminURL } from "payload/shared";
 import { Suspense, useMemo, useState } from "react";
 import { z } from "zod";
@@ -76,17 +78,45 @@ const RETAINED_REFERENCE_NOTE = {
   project: "Couldn't refresh funds. The choices shown may be out of date.",
 } as const;
 
+type ChoiceQuery = Pick<UseQueryResult, "isFetching" | "refetch">;
+
+function RefreshChoices({
+  message,
+  label,
+  query,
+}: {
+  message: string;
+  label: string;
+  query: ChoiceQuery;
+}) {
+  return (
+    <div role="status" className="flex flex-wrap items-center gap-2">
+      <StudioFlowFieldNote tone="error">{message}</StudioFlowFieldNote>
+      <Button
+        type="button"
+        size="sm"
+        variant="outline"
+        disabled={query.isFetching}
+        focusableWhenDisabled
+        onClick={() => {
+          runDetached(query.refetch());
+        }}
+      >
+        {label}
+      </Button>
+    </div>
+  );
+}
+
 function referencePickerNote({
   family,
-  missionariesFailure,
-  fundsFailure,
+  failure,
+  query,
 }: {
-  family: "standard" | "missionary" | "project";
-  missionariesFailure: LoadFailurePair;
-  fundsFailure: LoadFailurePair;
+  family: "missionary" | "project";
+  failure: LoadFailurePair;
+  query: ChoiceQuery;
 }): React.ReactNode {
-  const failure = family === "missionary" ? missionariesFailure : fundsFailure;
-
   if (failure.blocking) {
     return (
       <StudioFlowFieldNote tone="error">
@@ -95,11 +125,13 @@ function referencePickerNote({
     );
   }
 
-  if (failure.retained && family !== "standard") {
+  if (failure.retained) {
     return (
-      <StudioFlowFieldNote tone="error">
-        {RETAINED_REFERENCE_NOTE[family]}
-      </StudioFlowFieldNote>
+      <RefreshChoices
+        message={RETAINED_REFERENCE_NOTE[family]}
+        label={family === "missionary" ? "Retry missionaries" : "Retry funds"}
+        query={query}
+      />
     );
   }
 
@@ -337,9 +369,11 @@ function StandardPageFromTemplateViewContent() {
     );
   } else if (sitesFailure.retained) {
     siteFieldNote = (
-      <StudioFlowFieldNote tone="error">
-        Couldn&apos;t refresh Sites. The choices shown may be out of date.
-      </StudioFlowFieldNote>
+      <RefreshChoices
+        message="Couldn't refresh Sites. The choices shown may be out of date."
+        label="Retry sites"
+        query={sites}
+      />
     );
   } else if (noSite) {
     siteFieldNote = <StudioFlowFieldNote>{NO_SITE_NOTE}</StudioFlowFieldNote>;
@@ -386,6 +420,7 @@ function StandardPageFromTemplateViewContent() {
         galleryHref="/web-studio/templates"
         error={fieldErrors.errors.template}
       />
+      {defaultSiteId ? siteFieldNote : null}
       {sites.isPending || defaultSiteId ? null : (
         <StudioSelectField
           id={FIELD_IDS.site}
@@ -513,8 +548,9 @@ function StandardPageFromTemplateViewContent() {
         >
           {referencePickerNote({
             family,
-            missionariesFailure,
-            fundsFailure,
+            failure:
+              family === "missionary" ? missionariesFailure : fundsFailure,
+            query: family === "missionary" ? missionaries : funds,
           })}
         </StudioSelectField>
       )}

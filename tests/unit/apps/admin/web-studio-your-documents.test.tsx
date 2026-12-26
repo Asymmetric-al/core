@@ -354,7 +354,7 @@ function setup({
     </QueryClientProvider>,
   );
 
-  return { fetchMock, stored: () => stored };
+  return { client, fetchMock, stored: () => stored };
 }
 
 test("lists pinned documents with Studio names and the lists' status words (D-18: WP6 part 2b retires the giving-pages collection; navigation keeps a Studio name)", async () => {
@@ -1026,5 +1026,23 @@ test("moves focus to Retry when the next page fails to load", async () => {
   const alert = await screen.findByRole("alert");
   expect(document.activeElement).toBe(
     within(alert).getByRole("button", { name: "Retry" }),
+  );
+});
+
+test("shows Retry when the last documents page was empty and a refresh fails", async () => {
+  const { client } = setup({ pinned: [], storedPins: [] });
+  await screen.findByText("No pinned documents");
+  fixture.serverFunction.mockRejectedValueOnce(new TypeError("Offline"));
+  await act(async () => {
+    await client.refetchQueries({
+      queryKey: ["web-studio", "dashboard-documents"],
+    });
+  });
+  const retry = await screen.findByRole("button", { name: "Retry" });
+  expect(screen.getByText("No pinned documents")).toBeTruthy();
+  expect(screen.getByText(/may be out of date/)).toBeTruthy();
+  fireEvent.click(retry);
+  await waitFor(() =>
+    expect(screen.queryByText(/may be out of date/)).toBeNull(),
   );
 });

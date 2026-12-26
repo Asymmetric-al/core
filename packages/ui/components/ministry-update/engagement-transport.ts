@@ -247,9 +247,15 @@ export const httpEngagementTransport: EngagementTransport = {
     });
 
     const body: unknown = await response.json().catch(() => null);
-    const rows = hasCommentList(body) ? body.comments : [];
 
-    return rows.map((row, index) =>
+    if (!hasCommentList(body)) {
+      throw new EngagementError("unavailable", "Comments could not be read.", {
+        cause: new TypeError("Expected a comment list."),
+        retryable: true,
+      });
+    }
+
+    return body.comments.map((row, index) =>
       toUpdateComment(isCommentRow(row) ? row : {}, index),
     );
   },

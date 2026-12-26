@@ -118,7 +118,7 @@ export function CommentsDialog({
   const comments = refused ? [] : (data ?? []);
 
   const commentsFailure = readLoadFailure(error, {
-    hasRows: comments.length > 0,
+    hasRows: data !== undefined && !refused,
   });
 
   if (!refused && commentsFailure.blocking !== null) {
@@ -158,7 +158,10 @@ export function CommentsDialog({
     mutationFn: (text: string) => transport.addComment(updateId, text),
     onMutate: async (text: string) => {
       await queryClient.cancelQueries({ queryKey });
-      const previous = queryClient.getQueryData<UpdateComment[]>(queryKey);
+
+      const thread = queryClient
+        .getQueryCache()
+        .find<UpdateComment[]>({ queryKey });
 
       const optimistic: UpdateComment = {
         id: `local-comment-${Date.now()}`,
@@ -172,16 +175,20 @@ export function CommentsDialog({
         },
       };
 
-      queryClient.setQueryData<UpdateComment[]>(queryKey, (rows = []) => [
-        ...rows,
-        optimistic,
-      ]);
+      if (thread?.state.data) {
+        thread.setState({ data: [...thread.state.data, optimistic] });
+      }
 
-      return { previous };
+      return { thread, optimistic };
     },
     onError: (_error, _text, context) => {
-      if (context?.previous) {
-        queryClient.setQueryData(queryKey, context.previous);
+      const thread = context?.thread;
+      const rows = thread?.state.data;
+
+      if (thread && rows && rows.includes(context.optimistic)) {
+        thread.setState({
+          data: rows.filter((row) => row !== context.optimistic),
+        });
       }
 
       toast.error("Couldn't add your comment. Please try again.");
@@ -273,7 +280,7 @@ export function CommentsDialog({
         </Button>
       </div>
     );
-  } else if (comments.length === 0) {
+  } else if (comments.length === 0 && !commentsFailure.retained) {
     commentsBody = (
       <p className="py-8 text-center text-sm text-muted-foreground">
         {canComment

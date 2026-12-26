@@ -198,6 +198,15 @@ test("stays usable on a transient 500 refresh failure over cached pins (no block
 
   expect(toggle.hasAttribute("disabled")).toBe(false);
   expect(toggle.getAttribute("aria-pressed")).toBe("true");
+  await screen.findByText(/pins may be out of date/i);
+  const before = fetchMock.mock.calls.length;
+  fetchMock.mockResolvedValueOnce(Response.json({ value: { items: [] } }));
+  fireEvent.click(screen.getByRole("button", { name: "Retry pins" }));
+  await waitFor(() =>
+    expect(toggle.getAttribute("aria-pressed")).toBe("false"),
+  );
+  expect(fetchMock).toHaveBeenCalledTimes(before + 1);
+  expect(screen.queryByText(/pins may be out of date/i)).toBeNull();
 });
 
 test("disables the toggle and shows the unavailable hint on a 403 refusal", async () => {

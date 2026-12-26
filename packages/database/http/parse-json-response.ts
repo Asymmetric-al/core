@@ -75,7 +75,7 @@ export async function parseJsonResponse<T>(
     payload === 0 ||
     payload === ""
   ) {
-    throw new Error("Request returned an empty response.");
+    throw new TypeError("Request returned an empty response.");
   }
 
   const parsed = schema.safeParse(payload);

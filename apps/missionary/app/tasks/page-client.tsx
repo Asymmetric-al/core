@@ -84,6 +84,7 @@ import {
 import { useState, useMemo, useCallback, useEffect } from "react";
 import * as React from "react";
 
+import { TaskRefreshNotice } from "../../components/task-refresh-notice";
 import { MissionaryTasksListBoneyardFixture } from "./boneyard-fixture";
 import { TasksStatsGrid } from "./tasks-stats";
 import type { TasksSummary } from "./tasks-stats";
@@ -1673,29 +1674,7 @@ export function TasksPageView({
                   clearFilters={clearFilters}
                 />
 
-                {source.refreshError && !loading && !error ? (
-                  <div
-                    role="status"
-                    className="flex flex-wrap items-center gap-3 rounded-md border border-dashed p-3 text-sm text-muted-foreground"
-                  >
-                    <AlertCircle
-                      aria-hidden="true"
-                      className="size-4 shrink-0 text-destructive"
-                    />
-                    <p className="flex-1">
-                      These are your last loaded tasks. They may be out of date.
-                    </p>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() => {
-                        refresh().catch(() => undefined);
-                      }}
-                    >
-                      Retry
-                    </Button>
-                  </div>
-                ) : null}
+                <TaskRefreshNotice source={source} />
 
                 <TasksContent
                   board={board}

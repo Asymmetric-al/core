@@ -587,6 +587,45 @@ describe("New page from a starter (D-18: WP6 part 2b replaces the page-templates
     client.clear();
   });
 
+  it.each([
+    ["standard", "sites", "Retry sites"],
+    ["missionary-giving", "admin-missionaries", "Retry missionaries"],
+    ["project", "admin-funds", "Retry funds"],
+  ])(
+    "can retry only the failed %s directory even with a single Site",
+    async (template, directory, label) => {
+      fixture.search = `template=${template}`;
+
+      const { client, fetchMock } = renderFlow(() =>
+        Response.json({ missionaries: [], funds: [] }),
+      );
+
+      const queryKey = ["web-studio", directory];
+      await waitFor(() =>
+        expect(client.getQueriesData({ queryKey })[0]?.[1]).toBeDefined(),
+      );
+      await waitFor(() => expect(client.isFetching()).toBe(0));
+      expect(screen.queryByRole("combobox", { name: "Site" })).toBeNull();
+      fetchMock.mockResolvedValueOnce(
+        Response.json({ error: "Offline" }, { status: 500 }),
+      );
+      await act(async () => {
+        await client.refetchQueries({ queryKey });
+      });
+      const retry = await screen.findByRole("button", { name: label });
+      const before = fetchMock.mock.calls.length;
+      expect(screen.getByText(/choices shown may be out of date/)).toBeTruthy();
+      fireEvent.click(retry);
+      await waitFor(() =>
+        expect(
+          screen.queryByText(/choices shown may be out of date/),
+        ).toBeNull(),
+      );
+      expect(fetchMock).toHaveBeenCalledTimes(before + 1);
+      client.clear();
+    },
+  );
+
   it("withdraws refused Sites and missionary directory data so a later 500 never restores them", async () => {
     fixture.search = "template=missionary-giving";
 

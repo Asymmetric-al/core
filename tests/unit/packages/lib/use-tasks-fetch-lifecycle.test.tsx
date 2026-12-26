@@ -71,6 +71,35 @@ describe("task fetch result lifecycle", () => {
     expect(result.current.tasks).toHaveLength(1);
   });
 
+  it("flags a stale count even when the task list is current and clears the notice on recovery", async () => {
+    const task = makeTask({ id: "t1", title: "Call Dawn" });
+    const server = serveTaskApi([task]);
+    const { result } = renderHook(() => useTasks(), { wrapper: QueryProvider });
+    await waitFor(() => expect(result.current.counts).toBeTypeOf("object"));
+    const counts = result.current.counts;
+    server.read = (path) =>
+      isTaskCountsRead(path, "GET")
+        ? Response.json({ error: "Counts unavailable" }, { status: 500 })
+        : taskViewAnswer(path, [task]);
+
+    await act(async () => {
+      await result.current.refresh();
+    });
+    await waitFor(() =>
+      expect(result.current.refreshError).toBe("Counts unavailable"),
+    );
+    expect(result.current.error).toBeNull();
+    expect(result.current.tasks).toHaveLength(1);
+    expect(result.current.counts).toEqual(counts);
+
+    server.read = undefined;
+    await act(async () => {
+      await result.current.refresh();
+    });
+    await waitFor(() => expect(result.current.refreshError).toBeNull());
+    expect(result.current.counts).toEqual(counts);
+  });
+
   it("clears the tasks and surfaces error on a 403 refusal", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     const task = makeTask({ id: "t1", title: "Call Dawn" });

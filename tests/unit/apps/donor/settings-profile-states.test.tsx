@@ -699,3 +699,31 @@ test("clears the editable form on a 403 refusal over cached settings and marks t
     ),
   ).toBeTruthy();
 });
+
+test("qualifies cached privacy settings and refreshes either tab without discarding a profile draft", async () => {
+  fixture.cached = true;
+  fixture.error = Object.assign(new Error("Server error"), { status: 500 });
+  fixture.refetch.mockResolvedValueOnce(Response.json({ portal: snapshot() }));
+  renderPage();
+  fireEvent.change(textbox("First name"), { target: { value: "Unsaved" } });
+  expect(
+    within(profilePanel()).getByText(/settings may be out of date/i),
+  ).toBeTruthy();
+  fireEvent.click(screen.getByRole("tab", { name: "Email & privacy" }));
+  expect(
+    within(emailPanel()).getByText(/settings may be out of date/i),
+  ).toBeTruthy();
+  expect(
+    within(emailPanel()).getByRole("switch", { name: /Show my name/ }),
+  ).toBeTruthy();
+  fireEvent.click(
+    within(emailPanel()).getByRole("button", { name: "Refresh settings" }),
+  );
+  await waitFor(() => expect(fixture.refetch).toHaveBeenCalledOnce());
+  await waitFor(() =>
+    expect(screen.queryByText(/settings may be out of date/i)).toBeNull(),
+  );
+  fireEvent.click(screen.getByRole("tab", { name: "Profile" }));
+  expect(textbox("First name").value).toBe("Unsaved");
+  expect(fixture.mutateAsync).not.toHaveBeenCalled();
+});
