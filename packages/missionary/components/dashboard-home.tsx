@@ -1,10 +1,13 @@
 "use client";
 
+import { retryClientAuthState } from "@asym/auth/client-session";
 import { TenantLink as Link } from "@asym/auth/tenant-navigation";
+import { useDocumentScope } from "@asym/database/document-scope";
 import {
   useMissionaryPortalSnapshot,
   usePendingFollowRequestCount,
 } from "@asym/database/hooks";
+import { readKeptLoad } from "@asym/database/load-failure";
 import { isWorkerRecordNotSetUpError } from "@asym/database/worker-record-state";
 import {
   useAuth,
@@ -12,6 +15,7 @@ import {
   useLocaleFormat,
   useTaskCounts,
 } from "@asym/lib/hooks";
+import { DataGridRefreshNotice } from "@asym/ui/components/data-grid-panel";
 import { PageHeader } from "@asym/ui/components/page-header";
 import { Button, buttonVariants } from "@asym/ui/components/shadcn/button";
 import {
@@ -43,8 +47,6 @@ import {
   WorkerRecordStatus,
 } from "./worker-record-not-set-up";
 
-import type { DonationMetrics } from "@asym/lib/hooks";
-
 const SHORT_DAY: Intl.DateTimeFormatOptions = {
   month: "short",
   day: "numeric",
@@ -55,6 +57,10 @@ interface DashboardHomeProps {
   /** Inserted directly under the page header. */
   belowHeaderSlot?: React.ReactNode;
 }
+
+type HomePortal = Pick<DashboardHomeProps, "belowHeaderSlot"> & {
+  portalQuery: ReturnType<typeof useMissionaryPortalSnapshot>;
+};
 
 function firstName(displayName: string | undefined) {
   return displayName?.trim().split(/\s+/)[0] ?? "";
@@ -107,6 +113,21 @@ function HomeFrame({
   );
 }
 
+function useHomeMetrics(
+  missionaryId: string,
+  sessionLoading: boolean,
+  retrySession?: () => Promise<void>,
+) {
+  const metrics = useDonationMetrics(missionaryId);
+
+  return {
+    ...metrics,
+    isLoading: missionaryId ? metrics.isLoading : sessionLoading,
+    failed: missionaryId ? Boolean(metrics.error) : !sessionLoading,
+    retry: missionaryId ? metrics.retry : retrySession,
+  };
+}
+
 function commitmentLineText({
   metrics,
   committedCents,
@@ -114,7 +135,7 @@ function commitmentLineText({
   commitmentsFailed,
   noCommitments,
 }: {
-  metrics: DonationMetrics;
+  metrics: ReturnType<typeof useHomeMetrics>;
   committedCents: number | null;
   committedCurrency: string | null;
   commitmentsFailed: boolean;
@@ -162,9 +183,13 @@ function GivingTrendCard(props: Parameters<typeof commitmentLineText>[0]) {
       </CardHeader>
       <CardContent>
         <LoadOrRetry
-          failed={Boolean(metrics.error)}
+          failed={metrics.failed}
           loading={metrics.isLoading}
-          message="We couldn’t load your giving chart."
+          message={
+            metrics.retry
+              ? "We couldn’t load your giving chart."
+              : "Your giving chart is unavailable in this account."
+          }
           onRetry={metrics.retry}
         >
           <GivingBreakdownChartContent
@@ -182,19 +207,21 @@ function GivingTrendCard(props: Parameters<typeof commitmentLineText>[0]) {
 
 function DashboardHomeContent({
   missionaryId,
+  sessionLoading = false,
+  retrySession,
+  portalQuery,
   belowHeaderSlot,
-}: {
+}: HomePortal & {
   /** Empty until the signed-in missionary is known. */
   missionaryId: string;
-  belowHeaderSlot?: React.ReactNode;
+  sessionLoading?: boolean;
+  retrySession?: () => Promise<void>;
 }) {
-  const portalQuery = useMissionaryPortalSnapshot();
   const followRequests = usePendingFollowRequestCount();
   const tasks = useTaskCounts();
-  const fetched = useDonationMetrics(missionaryId);
-  const metrics = missionaryId ? fetched : { ...fetched, isLoading: true };
+  const metrics = useHomeMetrics(missionaryId, sessionLoading, retrySession);
   const localeFormat = useLocaleFormat();
-  const snapshot = portalQuery.data;
+  const { data: snapshot, loadError, refreshError } = readKeptLoad(portalQuery);
   const name = firstName(snapshot?.profile?.displayName);
   const title = name ? `Welcome back, ${name}` : "Welcome back";
   const description = "Here’s what needs you and how your support is doing.";
@@ -210,13 +237,21 @@ function DashboardHomeContent({
     isWorkerRecordNotSetUpError(followRequests.error) ||
     tasks === "not_set_up";
 
+  const retryPortal = () => portalQuery.refetch({ cancelRefetch: false });
   const portalRetryButton = React.useRef<HTMLButtonElement>(null);
 
   const { failureView, ...portalRetry } = useLoadRetry({
     retryRef: portalRetryButton,
-    error: portalQuery.error,
+    error: loadError,
     loading: portalLoading,
-    onRetry: portalQuery.refetch,
+    onRetry: retryPortal,
+    landing: pageHeading,
+  });
+
+  const { failureView: refreshView, ...refreshRetry } = useLoadRetry({
+    error: refreshError,
+    loading: portalQuery.isFetching || portalQuery.isPaused,
+    onRetry: retryPortal,
     landing: pageHeading,
   });
 
@@ -323,6 +358,19 @@ function DashboardHomeContent({
     <HomeFrame title={title} description={description} notSetUp={false}>
       <div className="section-gap">
         {belowHeaderSlot}
+        {refreshError ? (
+          <div ref={refreshView}>
+            <DataGridRefreshNotice
+              className="px-0"
+              error={{
+                title: "We couldn’t refresh your home page.",
+                message: "The information shown here may be out of date.",
+                onRetry: refreshRetry.retry,
+                retryLabel: refreshRetry.retrying ? "Trying again…" : "Retry",
+              }}
+            />
+          </div>
+        ) : null}
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
           {/* On phones, urgent work is read before the totals. Wide screens
               place each card explicitly, so source order only sets reading
@@ -343,10 +391,10 @@ function DashboardHomeContent({
                 snapshot?.support?.monthlyPartnerCount ?? undefined
               }
               commitmentsFailed={commitmentsFailed}
-              onRetryCommitments={portalQuery.refetch}
+              onRetryCommitments={retryPortal}
               notIncluded={supportNotIncluded(snapshot?.support)}
               metricsLoading={metrics.isLoading}
-              metricsFailed={Boolean(metrics.error)}
+              metricsFailed={metrics.failed}
               onRetryMetrics={metrics.retry}
             />
           </div>
@@ -355,7 +403,7 @@ function DashboardHomeContent({
             <RecentGiftsCard
               gifts={recentGifts(snapshot)}
               failed={snapshot?.recentGifts === null}
-              onRetry={portalQuery.refetch}
+              onRetry={retryPortal}
               formatDay={formatDay}
             />
           </div>
@@ -372,7 +420,7 @@ function DashboardHomeContent({
         <LatestUpdatesCard
           updates={snapshot?.ministryUpdates ?? []}
           failed={snapshot?.ministryUpdates === null}
-          onRetry={portalQuery.refetch}
+          onRetry={retryPortal}
           formatDay={formatDay}
         />
       </div>
@@ -380,12 +428,33 @@ function DashboardHomeContent({
   );
 }
 
-function DashboardHomeWithAuth({ belowHeaderSlot }: DashboardHomeProps) {
-  const { profile, loading } = useAuth();
+function DashboardHomeWithAuth({ portalQuery, belowHeaderSlot }: HomePortal) {
+  const { user, profile, loading, readFailed } = useAuth();
+  const scope = useDocumentScope();
+  const portalProfileId = portalQuery.data?.profile?.id;
+
+  if (
+    !loading &&
+    !readFailed &&
+    (!user ||
+      (scope && scope.userId !== user.id) ||
+      (profile && profile.user_id !== user.id) ||
+      (profile && portalProfileId && profile.id !== portalProfileId))
+  ) {
+    return (
+      <>
+        <PageHeader title="Home" />
+        <p role="alert">Your home page is unavailable in this account.</p>
+      </>
+    );
+  }
 
   return (
     <DashboardHomeContent
+      portalQuery={portalQuery}
       missionaryId={loading ? "" : (profile?.id ?? "")}
+      sessionLoading={loading}
+      retrySession={readFailed ? retryClientAuthState : undefined}
       belowHeaderSlot={belowHeaderSlot}
     />
   );
@@ -395,14 +464,22 @@ export const DashboardHome: React.FC<DashboardHomeProps> = ({
   missionaryId,
   belowHeaderSlot,
 }) => {
+  const portalQuery = useMissionaryPortalSnapshot();
+
   if (missionaryId) {
     return (
       <DashboardHomeContent
+        portalQuery={portalQuery}
         missionaryId={missionaryId}
         belowHeaderSlot={belowHeaderSlot}
       />
     );
   }
 
-  return <DashboardHomeWithAuth belowHeaderSlot={belowHeaderSlot} />;
+  return (
+    <DashboardHomeWithAuth
+      portalQuery={portalQuery}
+      belowHeaderSlot={belowHeaderSlot}
+    />
+  );
 };
