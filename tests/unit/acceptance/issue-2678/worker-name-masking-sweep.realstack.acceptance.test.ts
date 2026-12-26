@@ -785,7 +785,7 @@ const NOT_CALLED = {
     "a report aggregate reached through staff_giving_report",
   "private.tenant_posted_lines_page(uuid,uuid,uuid,uuid,date,date,date,uuid,integer,integer)":
     "reached through the posted-line pages swept here",
-  "private.tenant_posted_lines_page_rows(uuid,uuid,uuid,uuid,date,date,date,uuid,integer,integer,boolean,jsonb)":
+  "private.tenant_posted_lines_page_rows(uuid,uuid,uuid,uuid,date,date,date,uuid,integer,integer,boolean)":
     "reached through the posted-line pages swept here",
   "private.recurring_donor_page(uuid,uuid,integer,uuid,boolean)":
     "reached through donor_recurring_commitments and donor_live_recurring_commitments, swept here",
