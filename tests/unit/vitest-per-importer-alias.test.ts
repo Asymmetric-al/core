@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -49,6 +50,31 @@ afterAll(() => {
 });
 
 describe("discoverAtAliasWorkspaces", () => {
+  it("discovers strict JSON aliases in a fresh process without loading the compiler", () => {
+    const fixtureRoot = makeFixtureRoot({
+      "apps/site": { compilerOptions: { paths: { "@/*": ["./src/*"] } } },
+    });
+
+    const result = execFileSync(
+      process.execPath,
+      [
+        "--input-type=module",
+        "--eval",
+        `
+          import { createRequire } from "node:module";
+          import { discoverAtAliasWorkspaces } from "./vitest.per-importer-alias.mts";
+          const require = createRequire(import.meta.url);
+          const aliases = discoverAtAliasWorkspaces(process.argv[1]);
+          console.log(aliases.length, Boolean(require.cache[require.resolve("typescript")]));
+        `,
+        fixtureRoot,
+      ],
+      { cwd: repoRoot, encoding: "utf-8" },
+    );
+
+    expect(result.trim()).toBe("1 false");
+  });
+
   it("discovers every repo workspace whose tsconfig maps @/*", () => {
     const roots = discoverAtAliasWorkspaces(repoRoot).map((workspace) =>
       path.relative(repoRoot, workspace.workspaceRoot).replaceAll("\\", "/"),

@@ -1,7 +1,8 @@
 import fs from "node:fs";
+import { createRequire } from "node:module";
 import path from "node:path";
 
-import ts from "typescript";
+import type ts from "typescript";
 import type { Plugin } from "vitest/config";
 import { z } from "zod";
 
@@ -36,34 +37,62 @@ const TsconfigAtAliasSchema = z.object({
     .optional(),
 });
 
-function diagnosticText(diagnostic: ts.Diagnostic): string {
-  return ts.flattenDiagnosticMessageText(diagnostic.messageText, " ");
+const loadFromRoot = createRequire(import.meta.url);
+
+function isConfigParser(
+  value: unknown,
+): value is Pick<
+  typeof ts,
+  "parseConfigFileTextToJson" | "flattenDiagnosticMessageText"
+> {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    "parseConfigFileTextToJson" in value &&
+    typeof value.parseConfigFileTextToJson === "function" &&
+    "flattenDiagnosticMessageText" in value &&
+    typeof value.flattenDiagnosticMessageText === "function"
+  );
 }
 
 function readAtAliasTarget(tsconfigPath: string): string | undefined {
   const tsconfigText = fs.readFileSync(tsconfigPath, "utf-8");
 
-  // Fast path only: workspaces without the alias never need parsing, which also
-  // keeps parse failures scoped to configs that actually declare `@/*`.
   if (!tsconfigText.includes("@/*")) {
     return undefined;
   }
 
-  // `tsconfig.json` is JSONC (comments and trailing commas are legal), so parse
-  // it the way `tsc` does rather than with `JSON.parse`. TypeScript asserts
-  // that the file name it is handed is already slash-normalized.
-  const result = ts.parseConfigFileTextToJson(
-    tsconfigPath.replaceAll("\\", "/"),
-    tsconfigText,
-  );
+  let config: unknown;
 
-  if (result.error) {
-    throw new Error(
-      `Cannot parse ${tsconfigPath} while discovering "@/*" path aliases for Vitest: ${diagnosticText(result.error)}`,
+  try {
+    config = JSON.parse(tsconfigText);
+  } catch {
+    const compiler: unknown = loadFromRoot("typescript");
+
+    if (!isConfigParser(compiler)) {
+      throw new TypeError("Expected the root TypeScript configuration parser");
+    }
+
+    const result = compiler.parseConfigFileTextToJson(
+      tsconfigPath.replaceAll("\\", "/"),
+      tsconfigText,
     );
+
+    if (result.error) {
+      const message = compiler.flattenDiagnosticMessageText(
+        result.error.messageText,
+        " ",
+      );
+
+      throw new Error(
+        `Cannot parse ${tsconfigPath} while discovering "@/*" path aliases for Vitest: ${message}`,
+      );
+    }
+
+    config = result.config;
   }
 
-  const parsed = TsconfigAtAliasSchema.safeParse(result.config);
+  const parsed = TsconfigAtAliasSchema.safeParse(config);
 
   if (!parsed.success) {
     return undefined;
