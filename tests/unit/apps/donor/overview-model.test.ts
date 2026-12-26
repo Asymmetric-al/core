@@ -467,20 +467,23 @@ describe("donor overview", () => {
 
       expect(
         noNextGiftNote(snapshot({ recurringGifts: [] }), [...others, failed]),
-      ).toBe("The first payment of one of your monthly gifts failed.");
+      ).toBe("The first payment of one of your recurring gifts failed.");
     });
 
-    it("names a failed first payment beside an older active gift", () => {
-      const older = snapshot({
-        recurringGifts: [recurring({ nextChargeAt: null })],
-      });
+    it.each(["monthly", "quarterly"])(
+      "names a failed first payment beside an older active %s gift",
+      (frequency) => {
+        const older = snapshot({
+          recurringGifts: [recurring({ frequency, nextChargeAt: null })],
+        });
 
-      const failed = monthly(null, null, "pending", {}, "payment_failed");
+        const failed = monthly(null, null, "pending", {}, "payment_failed");
 
-      expect(noNextGiftNote(older, [failed])).toBe(
-        "The first payment of one of your monthly gifts failed.",
-      );
-    });
+        expect(noNextGiftNote(older, [failed])).toBe(
+          "The first payment of one of your recurring gifts failed.",
+        );
+      },
+    );
 
     it("names the failed first payment of an only monthly gift", () => {
       const failed = monthly(null, null, "pending", {}, "payment_failed");

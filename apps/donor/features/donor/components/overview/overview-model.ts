@@ -370,7 +370,7 @@ export function noNextGiftNote(
     )
   ) {
     return olderGiving || continuing.length > 0
-      ? "The first payment of one of your monthly gifts failed."
+      ? "The first payment of one of your recurring gifts failed."
       : "The first payment of your monthly gift failed.";
   }
 
