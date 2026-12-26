@@ -271,6 +271,7 @@ export function AutomationActionRow({
             <SelectTrigger
               aria-label={`${row} status`}
               size="sm"
+              {...invalid}
               className="w-full"
             >
               <SelectValue />

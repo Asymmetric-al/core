@@ -1,6 +1,10 @@
 import type { EvePolicyConsultResult } from "../approval-budget/types";
 import type { EveAuditStore, EveVerifiedAuditIdentity } from "../audit/types";
-import type { EveGovernanceStore } from "../governance/types";
+import type { EveGovernanceEvaluation } from "../governance/kernel";
+import type {
+  EveGovernanceBlockReason,
+  EveGovernanceStore,
+} from "../governance/types";
 
 export const EVE_GITHUB_OPERATOR_OPERATIONS = [
   "create_issue",
@@ -91,6 +95,10 @@ export interface EveGithubOperatorResult {
   resourceUrl?: string;
 }
 
+export type EveGithubOperationOutcome =
+  | { performed: true; resourceId?: string; resourceUrl?: string }
+  | { performed: false; reason: EveGovernanceBlockReason };
+
 export interface EveGithubOperatorDependencies {
   auditStore: EveAuditStore;
   consultPolicy: (input: {
@@ -99,8 +107,8 @@ export interface EveGithubOperatorDependencies {
     targetKey: string;
   }) => Promise<EvePolicyConsultResult>;
   governanceStore: EveGovernanceStore;
-  performOperation: (input: EveGithubOperatorInput) => Promise<{
-    resourceId?: string;
-    resourceUrl?: string;
-  }>;
+  performOperation: (
+    input: EveGithubOperatorInput,
+    recheckGovernance: () => Promise<EveGovernanceEvaluation>,
+  ) => Promise<EveGithubOperationOutcome>;
 }

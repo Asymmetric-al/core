@@ -192,17 +192,10 @@ describe("admin/contribution-shared/row-inputs", () => {
         },
       ],
       effectiveByDonationId,
-      extraFundIds: ["fund-5", null],
       extraMissionaryIds: ["missionary-3", undefined],
     });
 
-    expect(fundIds.sort()).toEqual([
-      "fund-1",
-      "fund-2",
-      "fund-3",
-      "fund-4",
-      "fund-5",
-    ]);
+    expect(fundIds.sort()).toEqual(["fund-1", "fund-2", "fund-3", "fund-4"]);
     expect(missionaryIds.sort()).toEqual([
       "missionary-1",
       "missionary-2",

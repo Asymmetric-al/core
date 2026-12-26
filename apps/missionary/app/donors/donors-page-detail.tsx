@@ -3,7 +3,6 @@
 import { useMediaQuery } from "@asym/lib/hooks";
 import { formatGiftDay } from "@asym/lib/hooks/use-locale-format";
 import { motion, AnimatePresence } from "@asym/lib/motion";
-import { OFFLINE_GIFTS_NOT_SHOWN } from "@asym/lib/payments/payment-status-language";
 import { AddPartnerDialog } from "@asym/missionary/components/add-partner-dialog";
 import { expectedGivingLabel } from "@asym/missionary/components/add-partner-form-model";
 import { PausableDropdownMenu } from "@asym/missionary/components/paused-overlays";
@@ -15,9 +14,6 @@ import {
 import { Badge } from "@asym/ui/components/shadcn/badge";
 import { Button, buttonVariants } from "@asym/ui/components/shadcn/button";
 import { Card, CardContent } from "@asym/ui/components/shadcn/card";
-import { DataTableResponsive } from "@asym/ui/components/shadcn/data-table";
-import { flexRender } from "@asym/ui/components/shadcn/data-table/tanstack";
-import type { Row } from "@asym/ui/components/shadcn/data-table/tanstack";
 import {
   DropdownMenuContent,
   DropdownMenuGroup,
@@ -42,7 +38,7 @@ import {
   TabsTrigger,
 } from "@asym/ui/components/shadcn/tabs";
 import { cn } from "@asym/ui/lib/utils";
-import { format, formatDistanceToNow } from "date-fns";
+import { format } from "date-fns";
 import {
   Mail,
   Phone,
@@ -62,18 +58,16 @@ import * as React from "react";
 
 import { DonorTasks } from "./donor-tasks";
 import { getTagLabel, getTagVariant } from "./donors-model";
-import { createGivingHistoryColumns } from "./donors-page-columns";
-import { parseDisplayDate } from "./donors-page-dates";
+import { giftDayDistance, parseDisplayDate } from "./donors-page-dates";
 import { DonorsPageDetailContact } from "./donors-page-detail-contact";
+import { DonorsPageDetailGiving } from "./donors-page-detail-giving";
 import { DonorsPageDetailOverview } from "./donors-page-detail-overview";
 import { DonorsPageDetailRecurring } from "./donors-page-detail-recurring";
 import {
-  emptyGivingTitle,
   getDonorCallHref,
   getDonorCallUnavailableReason,
   getDonorEmailHref,
   getDonorEmailUnavailableReason,
-  getGivingHistoryRows,
   noGiftDateLabel,
 } from "./donors-page-model";
 import {
@@ -85,8 +79,6 @@ import {
   springTransition,
 } from "./donors-page-motion";
 import { useDonorsPageViewFields } from "./use-donors-page-view";
-
-import type { Activity } from "./donor-types";
 
 /** Matches the shared `scroll-fade-x` fade width (calc(var(--spacing) * 6)). */
 const TAB_REVEAL_INSET = 24;
@@ -115,37 +107,6 @@ function revealTabInRail(rail: HTMLElement, tab: HTMLElement) {
       rail.scrollLeft - (railBounds.left - tabBounds.left) - TAB_REVEAL_INSET,
     );
   }
-}
-
-const GIVING_HISTORY_LABELS = new Map<string, string>([
-  ["date", "Date"],
-  ["title", "Type"],
-  ["gift_type", "Method"],
-  ["amount", "Amount"],
-  ["status", "Status"],
-]);
-
-function GivingHistoryCard({ row }: { row: Row<Activity> }) {
-  return (
-    <article aria-label={`Gift: ${row.original.title}`}>
-      <Card>
-        <CardContent>
-          <dl className="flex flex-col gap-3">
-            {row.getAllCells().map((cell) => (
-              <div key={cell.id} className="grid grid-cols-3 gap-3">
-                <dt className="text-sm text-muted-foreground">
-                  {GIVING_HISTORY_LABELS.get(cell.column.id)}
-                </dt>
-                <dd className="col-span-2 min-w-0 text-sm whitespace-normal wrap-break-word">
-                  {flexRender(cell.column.columnDef.cell, cell.getContext())}
-                </dd>
-              </div>
-            ))}
-          </dl>
-        </CardContent>
-      </Card>
-    </article>
-  );
 }
 
 /**
@@ -492,9 +453,7 @@ function DonorDetailStats({
             formatGiftDay(selectedDonor.last_gift_date) ??
             noGiftDateLabel(selectedDonor),
           extra: selectedDonor.last_gift_date
-            ? formatDistanceToNow(selectedDonor.last_gift_date, {
-                addSuffix: true,
-              })
+            ? giftDayDistance(selectedDonor.last_gift_date)
             : null,
         },
         {
@@ -642,16 +601,6 @@ export function DonorsPageDetail() {
   const { noteComposer, editDialog } = view;
   const { refreshDonors } = view.actions;
 
-  const givingHistoryColumns = React.useMemo(
-    () => createGivingHistoryColumns(),
-    [],
-  );
-
-  const givingHistoryRows = React.useMemo(
-    () => getGivingHistoryRows(selectedDonor),
-    [selectedDonor],
-  );
-
   const callHref = selectedDonor ? getDonorCallHref(selectedDonor) : null;
   const isStacked = useMediaQuery("(max-width: 1023px)");
   const detailRef = React.useRef<HTMLDivElement | null>(null);
@@ -780,34 +729,7 @@ export function DonorsPageDetail() {
                     </TabsContent>
 
                     <TabsContent value="giving" className="mt-0">
-                      <p className="mb-3 text-sm text-muted-foreground">
-                        {OFFLINE_GIFTS_NOT_SHOWN}
-                      </p>
-                      <DataTableResponsive
-                        label="Giving history"
-                        columns={givingHistoryColumns}
-                        data={givingHistoryRows}
-                        mobileCardConfig={{
-                          renderCard: (row) => <GivingHistoryCard row={row} />,
-                        }}
-                        config={{
-                          mobileBreakpoint: 1280,
-                          enableRowSelection: false,
-                          enableColumnVisibility: false,
-                          enablePagination: true,
-                          enableFilters: false,
-                          enableSorting: true,
-                        }}
-                        emptyState={
-                          <Empty className="py-12">
-                            <EmptyHeader>
-                              <EmptyTitle>
-                                {emptyGivingTitle(selectedDonor)}
-                              </EmptyTitle>
-                            </EmptyHeader>
-                          </Empty>
-                        }
-                      />
+                      <DonorsPageDetailGiving donor={selectedDonor} />
                     </TabsContent>
                   </div>
                 </ScrollArea>

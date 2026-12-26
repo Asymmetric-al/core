@@ -8,7 +8,9 @@ import {
 import {
   eveModelPolicyAnswerSchema,
   eveModelPolicyReceiptSchema,
+  eveModelPolicyVersionsAnswerSchema,
 } from "@asym/api/eve/model-policy/answer";
+import { readKeptLoad, useListLoadOptions } from "@asym/database/load-failure";
 import { ownApiFetch } from "@asym/database/own-api";
 import { useLocaleFormat } from "@asym/lib/hooks/use-locale-format";
 import {
@@ -53,7 +55,12 @@ import {
   SelectValue,
 } from "@asym/ui/components/shadcn/select";
 import { Textarea } from "@asym/ui/components/shadcn/textarea";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  useInfiniteQuery,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import {
   Activity,
   AlertTriangle,
@@ -63,8 +70,9 @@ import {
   Network,
   ShieldCheck,
 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 
+import { runDetached } from "../../_lib/route-guards";
 import { EveUnavailableSections, useEveSectionReady } from "./section-states";
 
 import type { EveModelPolicyAnswer } from "@asym/api/eve/model-policy/answer";
@@ -133,7 +141,29 @@ function allowanceOf(mutation: EveModelPolicyMutation | undefined) {
 
 const MODEL_POLICY_QUERY_KEY = ["admin", "eve", "model-policy"] as const;
 
+const OLDER_MODEL_POLICIES_QUERY_KEY = [
+  ...MODEL_POLICY_QUERY_KEY,
+  "older",
+] as const;
+
 const MODEL_POLICY_PATH = "/api/admin/eve/model-policy";
+
+function loadOlderEveModelPolicies(beforeVersion: number) {
+  return readRoute(
+    () =>
+      ownApiFetch(`${MODEL_POLICY_PATH}?beforeVersion=${beforeVersion}`, {
+        credentials: "same-origin",
+        headers: { accept: "application/json" },
+      }),
+    eveModelPolicyVersionsAnswerSchema.refine(({ policies }) =>
+      policies.every(({ version }) => version < beforeVersion),
+    ),
+    {
+      refused: "Could not load older model-policy versions.",
+      unread: unreadAnswer("older model-policy versions"),
+    },
+  );
+}
 
 function loadEveModelPolicy(): Promise<EveModelPolicyResponse> {
   return readRoute(
@@ -287,7 +317,9 @@ function PolicyLifecycleRow({
   const actions = eveModelPolicyActions(policy);
   const canEvaluate = canManage && actions.canEvaluate;
   const canActivate = canManage && actions.canActivate;
-  const canRollback = canManage && actions.canRollback;
+
+  const canRollback =
+    canManage && actions.canRollback && policy.id === activePolicyId;
 
   return (
     <li className="space-y-3 py-4">
@@ -508,15 +540,19 @@ function EveModelPolicyActiveAlert({
   );
 }
 
-function withOlderActivePolicyLast({
+function withActivePolicy({
   activePolicy,
   policies,
 }: Pick<EveModelPolicyAdminView, "activePolicy" | "policies">) {
-  if (!activePolicy || policies.some(({ id }) => id === activePolicy.id)) {
+  if (!activePolicy) {
     return policies;
   }
 
-  return [...policies, activePolicy];
+  return policies.some(({ id }) => id === activePolicy.id)
+    ? policies.map((policy) =>
+        policy.id === activePolicy.id ? activePolicy : policy,
+      )
+    : [...policies, activePolicy];
 }
 
 function EveModelPolicyVersionList({
@@ -555,6 +591,96 @@ function EveModelPolicyVersionList({
         />
       ))}
     </ul>
+  );
+}
+
+function EveModelPolicyVersions({
+  data,
+  isPending,
+  onMutate,
+}: {
+  data: EveModelPolicyAdminView;
+  isPending: boolean;
+  onMutate: (mutation: EveModelPolicyMutation) => void;
+}) {
+  const [showOlder, setShowOlder] = useState(false);
+  const { nextBeforeVersion } = data;
+  const activePolicyId = data.activePolicy?.id;
+
+  const older = useInfiniteQuery({
+    queryKey: [...OLDER_MODEL_POLICIES_QUERY_KEY, nextBeforeVersion],
+    queryFn: ({ pageParam }) => loadOlderEveModelPolicies(pageParam),
+    initialPageParam: nextBeforeVersion ?? 0,
+    getNextPageParam: (page) => page.nextBeforeVersion,
+    enabled: (query) =>
+      nextBeforeVersion !== undefined &&
+      (showOlder || query.state.data !== undefined),
+    retry: false,
+  });
+
+  const olderPolicies =
+    older.data?.pages.flatMap((page) => page.policies) ?? [];
+
+  const rereadOutdated = useEffectEvent((activeId: string | undefined) => {
+    const outdated = olderPolicies.some(
+      ({ id, status }) => (status === "active") !== (id === activeId),
+    );
+
+    if (outdated) {
+      runDetached(older.refetch({ cancelRefetch: false }));
+    }
+  });
+
+  useEffect(() => rereadOutdated(activePolicyId), [activePolicyId]);
+
+  const policies = withActivePolicy({
+    activePolicy: data.activePolicy,
+    policies: [...data.policies, ...olderPolicies],
+  });
+
+  const canShowOlder =
+    nextBeforeVersion !== undefined &&
+    (!older.data || older.hasNextPage || older.isError);
+
+  const readOlder = () => {
+    if (!showOlder && !older.data) {
+      setShowOlder(true);
+    } else if (older.hasNextPage && !older.isRefetchError) {
+      runDetached(older.fetchNextPage());
+    } else {
+      runDetached(older.refetch());
+    }
+  };
+
+  return (
+    <>
+      <EveModelPolicyVersionList
+        activePolicyId={activePolicyId}
+        canManage={data.canManage}
+        isPending={isPending}
+        onMutate={onMutate}
+        policies={policies}
+      />
+      {older.isError ? (
+        <Alert variant="destructive" className="mt-2">
+          <AlertTriangle aria-hidden="true" className="size-4" />
+          <AlertTitle>Could not load older versions</AlertTitle>
+          <AlertDescription>{older.error.message}</AlertDescription>
+        </Alert>
+      ) : null}
+      {canShowOlder ? (
+        <Button
+          variant="outline"
+          size="sm"
+          className="mt-2"
+          disabled={older.isFetching}
+          focusableWhenDisabled
+          onClick={readOlder}
+        >
+          Show older versions
+        </Button>
+      ) : null}
+    </>
   );
 }
 
@@ -964,6 +1090,8 @@ function EveModelPolicyLoadedView({
   onOverrideUsdChange,
   onSubmitDraft,
   onSubmitOverride,
+  refreshErrorMessage,
+  onRefreshRetry,
   unconfirmed,
   unresolved,
 }: {
@@ -992,6 +1120,8 @@ function EveModelPolicyLoadedView({
   onOverrideUsdChange: (value: string) => void;
   onSubmitDraft: () => void;
   onSubmitOverride: (resend: string | null) => boolean;
+  refreshErrorMessage?: string;
+  onRefreshRetry: () => void;
 }) {
   return (
     <div className="space-y-6">
@@ -1017,6 +1147,24 @@ function EveModelPolicyLoadedView({
         </CardHeader>
         <CardContent>
           {unconfirmed}
+          {refreshErrorMessage ? (
+            <Alert role="status" className="mb-4">
+              <AlertTitle>Model policy may be out of date</AlertTitle>
+              <AlertDescription>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span>{refreshErrorMessage}</span>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={onRefreshRetry}
+                  >
+                    Retry
+                  </Button>
+                </div>
+              </AlertDescription>
+            </Alert>
+          ) : null}
           {mutation.error || draftError ? (
             <Alert variant="destructive" className="mb-4">
               <AlertTriangle aria-hidden="true" className="size-4" />
@@ -1033,12 +1181,10 @@ function EveModelPolicyLoadedView({
               (allowance) => allowance.policyId === data.activePolicy?.id,
             )}
           />
-          <EveModelPolicyVersionList
-            activePolicyId={data.activePolicy?.id}
-            canManage={data.canManage}
+          <EveModelPolicyVersions
+            data={data}
             isPending={mutation.isPending}
             onMutate={(nextMutation) => mutation.mutate(nextMutation)}
-            policies={withOlderActivePolicyLast(data)}
           />
         </CardContent>
       </Card>
@@ -1095,21 +1241,30 @@ export function EveModelPolicyPanel() {
   const [overrideReason, setOverrideReason] = useState("");
 
   const query = useQuery({
+    ...useListLoadOptions(MODEL_POLICY_QUERY_KEY, 0),
     queryKey: MODEL_POLICY_QUERY_KEY,
     queryFn: loadEveModelPolicy,
     staleTime: 15_000,
     refetchInterval: 15_000,
-    retry: false,
   });
 
+  const kept = readKeptLoad(query);
   const reread = useRereadAfterUnknown(MODEL_POLICY_QUERY_KEY, query);
   const unresolved = useUnresolvedGrants("model");
+
+  const rereadOlder = () =>
+    runDetached(
+      queryClient.invalidateQueries({
+        queryKey: OLDER_MODEL_POLICIES_QUERY_KEY,
+      }),
+    );
 
   const mutation = useMutation({
     mutationFn: mutateEveModelPolicy,
     onSuccess(data, variables) {
       setDraftError(undefined);
       queryClient.setQueryData(MODEL_POLICY_QUERY_KEY, data);
+      rereadOlder();
       const allowance = allowanceOf(variables);
 
       if (allowance) {
@@ -1118,6 +1273,7 @@ export function EveModelPolicyPanel() {
     },
     onError(error, variables) {
       reread.afterWriteError(error);
+      rereadOlder();
       const allowance = allowanceOf(variables);
 
       if (allowance && error instanceof RefusedWrite) {
@@ -1138,7 +1294,7 @@ export function EveModelPolicyPanel() {
     ? allowanceOf(mutation.variables)?.overrideId
     : undefined;
 
-  useEveSectionReady(query.isSuccess, MODEL_POLICY_SECTIONS);
+  useEveSectionReady(kept.data !== undefined, MODEL_POLICY_SECTIONS);
 
   if (query.isLoading) {
     return (
@@ -1159,12 +1315,12 @@ export function EveModelPolicyPanel() {
     />
   );
 
-  if (query.isError || !query.data) {
+  if (!kept.data) {
     return (
       <div className="space-y-6">
         {unconfirmed()}
         <EveModelPolicyLoadError
-          message={query.error?.message}
+          message={kept.loadError?.message ?? query.error?.message}
           onRetry={reread.readAgain}
         />
         <EveUnavailableSections
@@ -1176,7 +1332,7 @@ export function EveModelPolicyPanel() {
     );
   }
 
-  const data = query.data;
+  const data = kept.data;
 
   const submitDraft = () => {
     try {
@@ -1235,6 +1391,8 @@ export function EveModelPolicyPanel() {
         mutate: mutation.mutate,
       }}
       unconfirmed={unconfirmed(reread.readAgain)}
+      refreshErrorMessage={kept.refreshError?.message}
+      onRefreshRetry={reread.readAgain}
       overrideMinutes={overrideMinutes}
       overrideReason={overrideReason}
       overrideRequests={overrideRequests}

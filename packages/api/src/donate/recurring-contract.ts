@@ -403,6 +403,8 @@ export const StaffAdoption = z.discriminatedUnion("outcome", [
   }),
 ]);
 
+export const MONTHLY_SUPPORT_LIMIT = 100;
+
 export const MissionarySupportLine = z.object({
   donor_id: z.uuid().nullable(),
   amount_cents: cents,

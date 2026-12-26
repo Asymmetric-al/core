@@ -141,6 +141,14 @@ export const GHOST_DIFF_ALLOWLIST = new Map<string, GhostDifference[]>([
   ]),
   ...inBothSchemas("create_eve_admin_memory_entry", [takenAuditId]),
   ...inBothSchemas("delete_eve_admin_memory_entry", [takenAuditId]),
+  ...inBothSchemas("make_agent", [
+    {
+      argument: "p_agent_id",
+      answer: "refused 23505 an agent cannot be made with this id",
+      reason:
+        "The ID of a new agent is one the caller makes up, a UUID: a refusal tells nothing about a record they could have known",
+    },
+  ]),
   ...inBothSchemas("record_eve_governance_decision_for_session", [
     {
       argument: "p_record",
@@ -222,11 +230,13 @@ const UNREACHED_BY_REASON: [string, string[]][] = [
       "public.read_eve_governance_snapshot_for_session(uuid)",
       "public.read_eve_model_policy_by_id(uuid, uuid)",
       "public.read_eve_model_policy_catalog(uuid, integer)",
+      "public.read_eve_model_policy_versions(uuid, integer, integer)",
       "public.read_eve_retention_categories_for_session(uuid)",
       "tenant_guard.read_eve_approval_policy_catalog_for_session(uuid)",
       "tenant_guard.read_eve_governance_snapshot_for_session(uuid)",
       "tenant_guard.read_eve_model_policy_by_id(uuid, uuid)",
       "tenant_guard.read_eve_model_policy_catalog(uuid, integer)",
+      "tenant_guard.read_eve_model_policy_versions(uuid, integer, integer)",
       "tenant_guard.read_eve_retention_categories_for_session(uuid)",
     ],
   ],
@@ -326,6 +336,13 @@ const UNREACHED_BY_REASON: [string, string[]][] = [
     [
       "public.accept_membership_invitation(text, text)",
       "tenant_guard.accept_membership_invitation(text, text)",
+    ],
+  ],
+  [
+    "Finds no monthly gift proof: the seed holds none with the token it is sent",
+    [
+      "public.redeem_recurring_proof(uuid, text, text, bytea)",
+      "tenant_guard.redeem_recurring_proof(uuid, text, text, bytea)",
     ],
   ],
   [

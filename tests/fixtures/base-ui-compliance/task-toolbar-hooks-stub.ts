@@ -25,6 +25,21 @@ const task: Task = {
   updated_at: "2026-10-04T00:00:00Z",
 };
 
+function sameTitledPartnerTasks(): Task[] {
+  return [
+    ["anna", "Anna Reyes"],
+    ["ben", "Ben Ito"],
+  ].map(([key, name], index) => ({
+    ...task,
+    id: `task-thank-${key}`,
+    title: "Thank-you call",
+    task_type: "thank_you",
+    sort_key: 2 + index,
+    donor_id: `donor-${key}`,
+    donor: { id: `donor-${key}`, name },
+  }));
+}
+
 export type FixtureDeleteMode = "success" | "false" | "throw" | "deferred";
 
 interface TaskSnapshot {
@@ -36,7 +51,10 @@ interface TaskSnapshot {
 }
 
 let snapshot: TaskSnapshot = {
-  tasks: [task],
+  tasks:
+    new URLSearchParams(globalThis.location?.search).get("duplicates") === "1"
+      ? [task, ...sameTitledPartnerTasks()]
+      : [task],
   loading: false,
   deleteMode: "success",
   deletePending: false,

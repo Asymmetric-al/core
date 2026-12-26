@@ -1690,6 +1690,24 @@ test.describe("Missionary workspace keyboard and focus in the running app", () =
     );
   }
 
+  async function stubPartnerGifts(page: Page) {
+    await page.route(
+      (url) => url.pathname === "/api/missionary/donors/partner-avery/gifts",
+      (route) =>
+        json(route, {
+          gifts: [
+            {
+              gift_id: "00000000-0000-4000-8000-000000000001",
+              gift_date: "2027-01-15",
+              currency: "usd",
+              amount_cents: 12_550,
+              is_recurring: true,
+            },
+          ],
+        }),
+    );
+  }
+
   async function stubTasks(page: Page) {
     const patches: Captured[] = [];
     let tasks = TASKS;
@@ -2166,7 +2184,6 @@ test.describe("Missionary workspace keyboard and focus in the running app", () =
           donations: [
             {
               id: "gift-2",
-              donor_id: "partner-grace",
               created_at: date,
               amount: 271_607_226,
               currency: "USD",
@@ -2174,6 +2191,12 @@ test.describe("Missionary workspace keyboard and focus in the running app", () =
               donation_type: "one_time",
             },
           ],
+          lastYear: {
+            giftCount: 1,
+            medianGiftCents: 271_607_226,
+            priorPartners: 0,
+            retainedPartners: 0,
+          },
         }),
       );
       await open(page, MISSIONARY_APP, "/analytics");
@@ -2346,11 +2369,10 @@ test.describe("Missionary workspace keyboard and focus in the running app", () =
           contact.getByText("partner-avery@example.test"),
         ).toBeVisible();
         expect.soft(await overflow(contact)).toBeLessThanOrEqual(1);
+        await stubPartnerGifts(page);
         await tabs.getByRole("tab", { name: "Giving", exact: true }).tap();
         const giving = page.getByRole("tabpanel", { name: "Giving" });
-        await expect(
-          giving.getByText("No giving history available"),
-        ).toBeVisible();
+        await expect(giving.getByText("$125.50")).toBeVisible();
         expect.soft(await overflow(giving)).toBeLessThanOrEqual(1);
       });
     }
@@ -2702,8 +2724,10 @@ test.describe("Missionary workspace keyboard and focus in the running app", () =
       await expectOneTabStop(tabs.getByRole("tab"), "Tasks");
       await page.keyboard.press("End");
       await expect(tab("Giving")).toBeFocused();
+      await stubPartnerGifts(page);
       await page.keyboard.press("Enter");
       await expect(tab("Giving")).toHaveAttribute("aria-selected", "true");
+      await expect(page.getByText("$125.50")).toBeVisible();
       const partnerTag = page.getByText("Monthly Partner", { exact: true });
       await expect.poll(() => effectiveOpacity(partnerTag)).toBe(1);
       await snap(page, testInfo, `missionary-partner-tabs-${viewport.label}`);
@@ -2783,7 +2807,8 @@ test.describe("Missionary workspace keyboard and focus in the running app", () =
       const title = page.getByRole("textbox", { name: "Title" });
 
       const editor = page.getByRole("textbox", {
-        name: "Ministry post content",
+        name: "Update content",
+        exact: true,
       });
 
       await hydrated(page, chip("Update"));
@@ -3058,7 +3083,9 @@ test.describe("Missionary workspace keyboard and focus in the running app", () =
       await expect(
         page.getByRole("heading", { name: PUBLISHED_UPDATE.title }),
       ).toBeVisible();
-      expect([...publishedQueries]).toEqual(["status=published&scope=own"]);
+      expect([...publishedQueries]).toEqual([
+        "status=published&scope=own&limit=100&offset=0",
+      ]);
 
       // To the Drafts tab from the keyboard.
       await publishedTab.click();
@@ -3126,7 +3153,7 @@ test.describe("Missionary workspace keyboard and focus in the running app", () =
 
       for (const url of draftRequests) {
         expect(new URL(url).searchParams.toString()).toBe(
-          "status=draft&scope=own",
+          "status=draft&scope=own&limit=100&offset=0",
         );
       }
 

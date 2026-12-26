@@ -76,6 +76,7 @@ describe("missionary portal model", () => {
           avatar_url: null,
         },
       ],
+      giftHistoryComplete: true,
       monthlySupport: {
         current: {
           giver_count: 3,

@@ -588,8 +588,8 @@ function useEmailStudioTestDelivery({
       );
 
       await sendTemplateTestEmail(testToEmail, metadata, exportResult);
-      toast.success("Test email queued", {
-        description: `Test email queued for ${testToEmail}.`,
+      toast.success("Test email sent", {
+        description: `Resend accepted the message for ${testToEmail}.`,
       });
       setShowTestSendDialog(false);
       setTestToEmail("");
@@ -597,7 +597,7 @@ function useEmailStudioTestDelivery({
       setTestSendError(
         error instanceof Error
           ? error.message
-          : "Could not queue the test email.",
+          : "Could not send the test email.",
       );
 
       if (error instanceof Error) {
@@ -718,7 +718,7 @@ function useEmailStudioExportAndShortcuts({
   useShortcut(
     ui.isFullscreen ? EMAIL_STUDIO_SHORTCUTS.exitFullscreen : null,
     () => dispatch({ type: "set_fullscreen", fullscreen: false }),
-    { description: "Exit fullscreen" },
+    { description: "Exit full screen" },
   );
 
   return { handleCopyHtml, handleDownloadHtml };
@@ -823,6 +823,7 @@ export function EmailWorkspace({
       title={UNKNOWN_SAVE_TITLE}
       write={templatesReread.write}
       readFailed={templatesReread.readFailed}
+      readLabel="Reload email templates"
       onReadAgain={templatesReread.readAgain}
     />
   ) : null;
