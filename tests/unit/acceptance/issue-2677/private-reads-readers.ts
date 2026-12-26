@@ -322,6 +322,12 @@ export const FUNCTION_READS: FunctionRead[] = [
     new RegExp(String(GIFT_CENTS)),
   ),
   read("member_care_directory_rows", organization, ["care"], WORKER_PHOTO),
+  read(
+    "missionary_giving_summary",
+    "now() - interval '25 months', current_date",
+    ["worker"],
+    NOT_ZERO,
+  ),
   read("missionary_monthly_support", "", ["worker"], NOT_ZERO),
   read("missionary_named_partners", list("donorRecord"), ["worker"]),
   read("missionary_own_donor_activities", list("donorRecord"), ["worker"]),

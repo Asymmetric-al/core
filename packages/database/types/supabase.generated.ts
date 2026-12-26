@@ -21598,6 +21598,10 @@ export type Database = {
           isSetofReturn: true;
         };
       };
+      missionary_giving_summary: {
+        Args: { p_month: string | null; p_since: string | null };
+        Returns: Json;
+      };
       missionary_monthly_support: {
         Args: { p_donor_ids?: string[] | null };
         Returns: Json;
@@ -23087,6 +23091,14 @@ export type Database = {
       };
       read_eve_model_policy_catalog: {
         Args: { p_limit: number | null; p_tenant_id: string };
+        Returns: Json;
+      };
+      read_eve_model_policy_versions: {
+        Args: {
+          p_before_version: number | null;
+          p_limit: number | null;
+          p_tenant_id: string;
+        };
         Returns: Json;
       };
       read_eve_notification_worker_context: {
