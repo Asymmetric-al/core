@@ -2049,12 +2049,11 @@ export type Database = {
         Row: {
           actor_kind: string;
           actor_profile_id: string | null;
-          after_snapshot: Json | null;
-          before_snapshot: Json | null;
+          changed_fields: string[];
           created_at: string;
           id: string;
+          left_out: string[];
           operation: string;
-          reason: string | null;
           resource_id: string;
           resource_type: string;
           source_surface: string;
@@ -2064,12 +2063,11 @@ export type Database = {
         Insert: {
           actor_kind: string;
           actor_profile_id?: string | null;
-          after_snapshot?: Json | null;
-          before_snapshot?: Json | null;
+          changed_fields: string[];
           created_at?: string;
           id?: string;
+          left_out?: string[];
           operation: string;
-          reason?: string | null;
           resource_id: string;
           resource_type: string;
           source_surface: string;
@@ -2078,12 +2076,11 @@ export type Database = {
         Update: {
           actor_kind?: string;
           actor_profile_id?: string | null;
-          after_snapshot?: Json | null;
-          before_snapshot?: Json | null;
+          changed_fields?: string[];
           created_at?: string;
           id?: string;
+          left_out?: string[];
           operation?: string;
-          reason?: string | null;
           resource_id?: string;
           resource_type?: string;
           source_surface?: string;

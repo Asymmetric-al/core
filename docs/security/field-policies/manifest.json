@@ -14045,31 +14045,20 @@
         "public": "---",
         "export": "---"
       },
-      "reason": {
-        "type": "text",
-        "nullable": true,
-        "category": "care",
-        "semantic_category": "internal",
+      "changed_fields": {
+        "type": "text[]",
+        "nullable": false,
+        "category": "internal",
         "mission_control": "---",
         "donor": "---",
         "missionary": "---",
         "public": "---",
         "export": "---"
       },
-      "before_snapshot": {
-        "type": "jsonb",
-        "nullable": true,
-        "category": "contact",
-        "mission_control": "---",
-        "donor": "---",
-        "missionary": "---",
-        "public": "---",
-        "export": "---"
-      },
-      "after_snapshot": {
-        "type": "jsonb",
-        "nullable": true,
-        "category": "contact",
+      "left_out": {
+        "type": "text[]",
+        "nullable": false,
+        "category": "internal",
         "mission_control": "---",
         "donor": "---",
         "missionary": "---",

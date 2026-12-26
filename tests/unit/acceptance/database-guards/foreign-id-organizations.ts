@@ -611,12 +611,18 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
       status: "decision_pending",
     }),
     "public.crm_audit_events": ({ rows, staff: actor }) => ({
+      id: randomUUID(),
+      changed_fields: ["first_name"],
       actor_profile_id: actor.user,
       actor_kind: "human",
       operation: "person.create",
       resource_type: "party",
       resource_id: rows.get("public.parties")?.id,
       source_surface: "crm_record",
+    }),
+    "private.crm_audit_values": ({ rows, marker }) => ({
+      event_id: rows.get("public.crm_audit_events")?.id,
+      after_snapshot: JSON.stringify({ first_name: marker }),
     }),
     "public.crm_person_receipts": ({ rows }) => ({
       identity: `crm/${randomUUID()}`,

@@ -19,6 +19,7 @@ import { addPerson, mergeInto } from "../issue-2569/live-people";
 import {
   added,
   AUDIT,
+  AUDIT_VALUES,
   changeStored,
   claimedImport,
   createAsStaff,
@@ -161,13 +162,15 @@ describe.skipIf(!ADMIN_URL)("#620 a person who shares a mailbox", () => {
 
     const event = await valueOf(
       db,
-      `select to_jsonb(e) as value from ${AUDIT} e where resource_id = $1`,
-      [personId],
+      "select to_jsonb(e) as value from private.crm_audit_history($1, 'party', $2) e",
+      [world.A, personId],
     );
 
     expect(event).toMatchObject({
       operation: "person.create",
-      after_snapshot: { first_name: "Ana1", left_out: ["email"] },
+      changed_fields: ["first_name", "last_name"],
+      left_out: ["email"],
+      after_snapshot: { first_name: "Ana1", last_name: "Reyes" },
     });
     expect(JSON.stringify(event)).not.toContain("example.org");
   });
@@ -367,20 +370,42 @@ describe.skipIf(!ADMIN_URL)("#620 a person who shares a mailbox", () => {
     });
   });
 
-  it("adds nobody, and keeps no receipt, when the shared address can't be saved", async () => {
-    const mary = await known("Mary");
-    await decide(db, running, [mary]);
-    const before = await rowsNow();
-    await db.query("savepoint broken");
-    await db.query(
-      `alter table ${SHARED} add constraint broken check (email_normalized = 'x') not valid`,
-    );
-    await expect(
-      createImported(db, running, { separateFrom: [mary] }),
-    ).resolves.toMatchObject({ code: "23514" });
-    await db.query("rollback to savepoint broken");
-    await expect(rowsNow()).resolves.toEqual(before);
-  });
+  it.each([
+    [SHARED, "email_normalized = 'x'"],
+    [AUDIT_VALUES, "after_snapshot is null"],
+  ])(
+    "rolls back a failed %s insert and then adds the sharer once",
+    async (table, check) => {
+      const mary = await known("Mary");
+      await decide(db, running, [mary]);
+      const before = await rowsNow();
+      await db.query("savepoint broken");
+      await db.query(
+        `alter table ${table} add constraint broken check (${check}) not valid`,
+      );
+      await expect(
+        createImported(db, running, { separateFrom: [mary] }),
+      ).resolves.toMatchObject({ code: "23514" });
+      await db.query("rollback to savepoint broken");
+      await expect(rowsNow()).resolves.toEqual(before);
+      const asked = { separateFrom: [mary] };
+      const answer = sharerIn(await createImported(db, running, asked));
+      await release(mary);
+      await expect(createImported(db, running, asked)).resolves.toEqual({
+        data: { ...answer, repeated: true },
+      });
+      const after = await rowsNow();
+
+      for (const name of [
+        "crm_audit_events",
+        AUDIT_VALUES,
+        "crm_person_receipts",
+        "crm_shared_mailboxes",
+      ]) {
+        expect(after.get(name), name).toBe((before.get(name) ?? 0) + 1);
+      }
+    },
+  );
 
   it("is closed to every client role, and the guard may only read and add", async () => {
     await expect(
@@ -556,7 +581,7 @@ describe.skipIf(!ADMIN_URL)("#620 a shared mailbox and two connections", () => {
     const { rows } = await db.query(
       `select tgrelid::regclass::text as name, tgname as trigger from pg_trigger
         where tgrelid = any ($1::regclass[]) and tgenabled = 'A' and not tgisinternal`,
-      [[AUDIT, RECEIPTS, SHARED]],
+      [[AUDIT, AUDIT_VALUES, RECEIPTS, SHARED]],
     );
 
     const kept = z
