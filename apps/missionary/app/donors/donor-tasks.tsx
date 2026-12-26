@@ -249,18 +249,15 @@ function CompletedDonorTasks({
   return (
     <div className="space-y-2">
       <SectionHeading title="Completed" total={total} />
-      {completedTasks.map((task, index) => {
+      {completedTasks.map((task) => {
         const typeConfig =
           TASK_TYPE_CONFIG[task.task_type] ?? TASK_TYPE_CONFIG.to_do;
 
         const Icon = typeConfig.icon;
 
         return (
-          <motion.div
+          <div
             key={task.id}
-            initial={{ opacity: 0, y: 10 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ delay: index * 0.03 }}
             className="group flex items-start gap-3 rounded-xl border border-transparent bg-muted/50 p-4"
           >
             <div className="mt-0.5 press-feedback">
@@ -305,14 +302,9 @@ function CompletedDonorTasks({
                 <X className="size-4 text-muted-foreground" />
               </Button>
             </div>
-          </motion.div>
+          </div>
         );
       })}
-      {total !== null && total > completedTasks.length ? (
-        <p className="py-2 text-center text-xs text-muted-foreground">
-          + {total - completedTasks.length} more completed tasks
-        </p>
-      ) : null}
     </div>
   );
 }
@@ -337,6 +329,7 @@ export function DonorTasksView({
     counts,
     error,
     loadMore,
+    loadMoreCompleted,
     loading,
     notSetUp,
     completeTask,
@@ -605,6 +598,7 @@ export function DonorTasksView({
 
         {openTasks ? (
           <LoadMoreTasks
+            label="Active"
             paging={openTasks}
             onLoadMore={() => {
               loadMore().catch(() => undefined);
@@ -620,6 +614,17 @@ export function DonorTasksView({
             onComplete={triggerComplete}
             requestDelete={requestDelete}
             onRegisterCheckbox={handleRegisterCheckbox}
+          />
+        ) : null}
+
+        {completed ? (
+          <LoadMoreTasks
+            label="Completed"
+            paging={completed}
+            onLoadMore={() => {
+              loadMoreCompleted().catch(() => undefined);
+            }}
+            focusTask={focusCheckbox}
           />
         ) : null}
       </div>

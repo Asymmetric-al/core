@@ -776,13 +776,15 @@ function useTaskSource(
   );
 
   const loadMore = useCallback(
-    async (lane: TaskLane = "list"): Promise<void> => {
-      if (!request) {
+    async (lane: TaskLane = "list", view: "main" | "second" = "main") => {
+      const target = view === "second" ? alsoRequest : request;
+
+      if (!target) {
         return;
       }
 
       try {
-        await cache.loadMore(request, lane);
+        await cache.loadMore(target, lane);
       } catch (error) {
         console.error("Task page error:", error);
 
@@ -791,7 +793,7 @@ function useTaskSource(
         }
       }
     },
-    [cache, refuse, request],
+    [alsoRequest, cache, refuse, request],
   );
 
   const reading =
@@ -850,5 +852,6 @@ export function useDonorTasks({
     ...source,
     open: view?.lanes.list,
     completed: secondView?.lanes.list,
+    loadMoreCompleted: () => source.loadMore("list", "second"),
   };
 }
