@@ -760,7 +760,6 @@ export function DomainOnboardingSection({
                       </code>
                     </CardTitle>
                     <div className="flex flex-wrap gap-1.5">
-                      {domain.is_home ? <Badge>Home</Badge> : null}
                       {isWebsiteName(domain) ? null : (
                         <Badge variant="outline">Read-only</Badge>
                       )}

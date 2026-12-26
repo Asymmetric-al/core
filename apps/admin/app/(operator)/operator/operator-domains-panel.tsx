@@ -321,9 +321,6 @@ export function OperatorDomainsPanel() {
           <div className="flex flex-col gap-4">
             <div className="flex flex-wrap items-center gap-2 text-sm">
               <Badge variant="outline">Status: {state.tenant_status}</Badge>
-              <Badge variant="secondary">
-                Home: {state.home_primary_domain ?? "Not designated"}
-              </Badge>
             </div>
 
             {state.omitted_rows.domains + state.omitted_rows.attempts > 0 ? (
