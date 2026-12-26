@@ -19,6 +19,7 @@ export const PERSONAS = {
   manage: { level: "manage", permissions: [] },
   manageWithGifts: { level: "manage", permissions: ["record_contributions"] },
   prepareOnly: { level: null, permissions: ["imports.prepare"] },
+  runOnly: { level: null, permissions: ["imports.run"] },
   view: { level: "view", permissions: [] },
   noAccess: { level: null, permissions: [] },
   clearedReviewer: { level: "view", permissions: ["clearance"] },

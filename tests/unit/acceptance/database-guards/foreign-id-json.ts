@@ -393,6 +393,11 @@ const jsonArguments = {
     namesNoRow: "Template text and design, and other keys are refused",
     value: { name: "Sweep template" },
   },
+  "create_crm_person.values": {
+    namesNoRow:
+      "A list of contact fields and their texts, and other fields are refused",
+    value: [{ field: "first_name", value: "Sweep" }],
+  },
   "update_missionary_partner.patch": {
     namesNoRow: "Contact fields of the partner named by the ID argument",
     value: { phone: "555-0100" },

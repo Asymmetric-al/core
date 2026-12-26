@@ -10,6 +10,7 @@ import {
 } from "@asym/ui/components/shadcn/card";
 import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
 import { cn } from "@asym/ui/lib/utils";
+import { Filter } from "lucide-react";
 import * as React from "react";
 
 import { formatCurrency } from "./donors-model";
@@ -49,16 +50,24 @@ function StatCard({
       </CardHeader>
       <CardContent>
         <div className="@container/stat flex flex-col gap-1">
-          {loading ? (
-            <>
-              <span className="sr-only">Loading…</span>
-              <Skeleton className="h-7 w-12 sm:h-8" />
-            </>
-          ) : (
-            <p className="text-xl font-semibold tracking-tight tabular-nums wrap-anywhere text-foreground @max-[7rem]/stat:text-lg sm:text-2xl">
-              {value}
-            </p>
-          )}
+          <div className="flex items-center justify-between gap-2">
+            {loading ? (
+              <>
+                <span className="sr-only">Loading…</span>
+                <Skeleton className="h-7 w-12 sm:h-8" />
+              </>
+            ) : (
+              <p className="text-xl font-semibold tracking-tight tabular-nums wrap-anywhere text-foreground @max-[7rem]/stat:text-lg sm:text-2xl">
+                {value}
+              </p>
+            )}
+            {onClick ? (
+              <Filter
+                aria-hidden
+                className="size-4 shrink-0 text-muted-foreground"
+              />
+            ) : null}
+          </div>
           {reservedDetail ? (
             <div className="grid text-sm text-muted-foreground *:col-start-1 *:row-start-1">
               {(loading || reservedDetail !== detail) && (
