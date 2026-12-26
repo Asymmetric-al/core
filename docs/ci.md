@@ -893,7 +893,7 @@ The last character **before** `.realstack.acceptance.test.ts` splits issue 2681 
 
 | Job                 | Whole issue directories                                                                                  | Issue 2681 ending                 |
 | ------------------- | -------------------------------------------------------------------------------------------------------- | --------------------------------- |
-| `migrate-program-1` | 2676                                                                                                     | `a` through `e`                   |
+| `migrate-program-1` | 620, 2676                                                                                                | `a` through `e`                   |
 | `migrate-program-2` | 2670–2674, 2677, 2678                                                                                    | —                                 |
 | `migrate-program-3` | 2562, 2680                                                                                               | `f` through `r`                   |
 | `migrate-program-4` | 2675 and feature issues 669, 694, 1041, 1047, 1055, 1080, 1086, 1090, 1133, 2070, 2145, 2147, 3581, 3702 | —                                 |

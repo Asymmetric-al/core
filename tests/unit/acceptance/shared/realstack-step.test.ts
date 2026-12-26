@@ -586,7 +586,7 @@ describe("#2714's real-stack steps (AL-2671 stage 1)", () => {
   const MIGRATED = `\${{ env.DATABASE_URL }}`;
 
   it.each([
-    ["1", /\/issue-2676\/|\/issue-2681\/[^/]*[a-e]\.realstack\./],
+    ["1", /\/issue-(?:620|2676)\/|\/issue-2681\/[^/]*[a-e]\.realstack\./],
     ["2", /\/issue-267(?:[0-4]|7|8)\//],
     ["3", /\/issue-(?:2562|2680)\/|\/issue-2681\/[^/]*[f-r]\.realstack\./],
     [

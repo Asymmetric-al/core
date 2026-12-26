@@ -514,6 +514,7 @@ export default function ResendSettingsPage() {
           }
           write={reread.write}
           readFailed={reread.readFailed}
+          readLabel="Reload Resend status"
           onReadAgain={reread.readAgain}
         />
         {connection.status === "connected" ? (

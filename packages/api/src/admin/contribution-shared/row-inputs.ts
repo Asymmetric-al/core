@@ -184,7 +184,6 @@ export function collectSharedContributionLookupIds(input: {
   stagedGifts: SharedRowStagedGiftSource[];
   allocations: SharedRowAllocationSource[];
   effectiveByDonationId: Map<string, EffectiveContributionResult>;
-  extraFundIds?: (string | null | undefined)[];
   extraMissionaryIds?: (string | null | undefined)[];
 }): SharedContributionLookupIds {
   const effectiveResults = [...input.effectiveByDonationId.values()];
@@ -198,7 +197,6 @@ export function collectSharedContributionLookupIds(input: {
       (result) =>
         result.effectiveDesignationLines?.map((line) => line.fundId) ?? [],
     ),
-    ...(input.extraFundIds ?? []),
   ]);
 
   const missionaryIds = mergeUniqueIds([
@@ -465,7 +463,6 @@ export async function loadSharedContributionRowInputs(
       ids: string[],
     ) => Promise<Map<string, string | null>>;
     postedClient?: PostedContributionRowsSourceClient;
-    extraFundIds?: (string | null | undefined)[];
     extraMissionaryIds?: (string | null | undefined)[];
   },
 ): Promise<SharedContributionRowInputs> {
@@ -606,7 +603,6 @@ export async function loadSharedContributionRowInputs(
     stagedGifts: input.stagedGifts,
     allocations,
     effectiveByDonationId: state.effectiveByDonationId,
-    extraFundIds: input.extraFundIds,
     extraMissionaryIds: input.extraMissionaryIds,
   });
 

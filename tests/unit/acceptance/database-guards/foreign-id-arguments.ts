@@ -150,6 +150,7 @@ const NAMED_ROW = new Map<string, string | null>(
       "private.field_support_assignments",
     "read_offered_resources.after_id": "public.workspace_resources",
     "read_workspace_resources.after_id": "public.workspace_resources",
+    "create_crm_person.operation_id": null,
     "record_data_import_file.file_id": null,
     "read_data_imports.started_by":
       "public.imports_migration_imports:created_by",

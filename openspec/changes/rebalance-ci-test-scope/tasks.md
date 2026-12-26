@@ -282,8 +282,9 @@
       workflow. Compare Bash expansion with the previous assignments and disk.
       Five test files failed before the split and passed after it. All 513
       program files and all 545 real-database files had exactly one owner.
-      After #3924, recheck that shard 3 includes the imports list suite and
-      each of the 514 program files and 546 real-database files runs once.
+      After #3924 and #3930, verify the imports list suite on shard 3 and the
+      create person suite on shard 1. All 515 program files and all 547
+      real-database files have exactly one owner.
 - [ ] 16.7 After the merge, check the new jobs on a pull request and a merge
       group. Compare runner wait, test time, total usage and the last required
       result with the projection in §12.

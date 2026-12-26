@@ -640,8 +640,9 @@ before `.realstack` spreads the many `wp8` files across jobs. Each job still
 seeds a separate database and runs files serially. The gate checks every
 result in order and fails on anything other than success.
 
-After #3924 added the imports list suite, shard 3 kept issue 2562 and grew
-from 91 to 92 files. The projections above use the original timing sample.
+The imports list suite from #3924 brought shard 3 to 92 files. The create
+person suite from #3930 brought shard 1 to 75. Both layouts cover the same
+515 program files. The projections above use the original timing sample.
 
 Eight would save another 1:40 on program jobs but take six more of the 60
 shared slots across three groups. The last other smoke-gate prerequisite

@@ -4,7 +4,7 @@ export const PROGRAM_SHARDS = [
   {
     shard: "1",
     files:
-      "tests/unit/acceptance/issue-2676/*.realstack.acceptance.test.ts tests/unit/acceptance/issue-2681/*[a-e].realstack.acceptance.test.ts",
+      "tests/unit/acceptance/issue-620/*.realstack.acceptance.test.ts tests/unit/acceptance/issue-2676/*.realstack.acceptance.test.ts tests/unit/acceptance/issue-2681/*[a-e].realstack.acceptance.test.ts",
   },
   {
     shard: "2",

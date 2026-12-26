@@ -479,7 +479,7 @@ export function buildMissionaryDonorRows(input: {
     }
 
     const list = giftDatesByDonor.get(activity.donor_id) ?? [];
-    list.push(activity.date ?? activity.created_at);
+    list.push(activity.date?.slice(0, 10) ?? activity.created_at);
     giftDatesByDonor.set(activity.donor_id, list);
   }
 

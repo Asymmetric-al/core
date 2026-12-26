@@ -222,15 +222,19 @@ describe.each(zones)(
     });
 
     it.each([
-      ["a stored midnight", "2026-11-11T00:00:00+00:00"],
-      ["a plain day", "2026-11-11"],
+      ["2026-11-10T22:00:00.000Z", "2026-11-11T00:00:00+00:00", "today"],
+      ["2026-11-10T22:00:00.000Z", "2026-11-11", "today"],
+      ["2026-11-11T12:00:00.000Z", "2026-11-11T00:00:00+00:00", "today"],
+      ["2026-11-11T12:00:00.000Z", "2026-11-10T00:00:00+00:00", "1 day ago"],
+      ["2026-11-11T12:00:00.000Z", "2026-11-10", "1 day ago"],
+      ["2026-11-11T12:00:00.000Z", "2026-08-11", "3 months ago"],
     ])(
-      "says how long ago the last gift was from %s, and never puts it ahead",
-      async (_from, date) => {
-        vi.setSystemTime(new Date("2026-11-11T01:00:00.000Z"));
+      "says at %s how many days ago a gift of the day %s was, and never puts it ahead",
+      async (now, date, distance) => {
+        vi.setSystemTime(new Date(now));
         await openPartner({ last_gift_date: date });
 
-        expect(lastGiftCard().textContent).toContain("about 1 hour ago");
+        expect(lastGiftCard().lastElementChild?.textContent).toBe(distance);
       },
     );
 
