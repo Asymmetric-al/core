@@ -3672,8 +3672,29 @@ If this returns no row, recheck the organization and case before proceeding.
 An empty time means the gift will wait. Another comparison for the same
 PaymentIntent cannot supply a missing time. If an adopted case lacks the time,
 keep the gift on hold for finance review. Repeating the decision or changing
-the issuer's zone cannot add evidence. There is no supported command to add
-that evidence to a completed decision yet.
+the issuer's zone cannot add evidence.
+
+Since `20270357366100_al2671_adopted_gift_late_success.sql`, one thing can: the
+payment's own signed `payment_intent.succeeded`, when it arrives after the
+adoption. When the payment reducer accepts it, the gift takes its payment time
+and its date, and `audit_logs` gets one `adopted_gift_payment_time_recorded` row.
+The holds stay and nothing posts: an adopted gift always waits for finance.
+
+The gift stays undated when an open `payment_contradiction` case exists for that
+payment. It also stays undated when its success was applied before this migration.
+A redelivery answers `no_change`, and there is no command for either case.
+This read-only query lists the gifts whose success is stored but not used:
+
+```sql
+SELECT g.tenant_id, g.id AS staged_gift_id, o.event_id
+  FROM public.staged_gifts AS g
+  JOIN public.payment_observations AS o
+    ON o.tenant_id = g.tenant_id AND o.donation_id = g.donation_id
+   AND o.payment_object_id = g.stripe_payment_intent_id
+   AND o.effect_kind = 'succeeded'
+ WHERE g.intake_format = 'line_based' AND g.status = 'needs_review'
+   AND g.stripe_event_id IS NULL AND g.paid_at IS NULL AND g.gift_date IS NULL;
+```
 
 Both files set `lock_timeout` to `5s`. They add nullable columns with no default
 and create triggers on `public.legal_entities`, `public.staged_gifts`,
