@@ -35,7 +35,7 @@ export { ADMIN_URL, IN_MIGRATE_JOB } from "../issue-2674/harness";
 type Row = ReturnType<typeof readRow>;
 
 type Filter = {
-  op: "eq" | "neq" | "lte" | "ilike" | "is" | "in" | "notnull";
+  op: "eq" | "neq" | "gt" | "lte" | "ilike" | "is" | "in" | "notnull";
   col: string;
   val: unknown;
 };
@@ -88,7 +88,7 @@ function whereOf(filters: Filter[], values: unknown[], base?: string) {
       return `${col} = ANY($${values.length})`;
     }
 
-    const op = { eq: "=", neq: "<>", lte: "<=", ilike: "ILIKE" }[f.op];
+    const op = { eq: "=", neq: "<>", gt: ">", lte: "<=", ilike: "ILIKE" }[f.op];
 
     return `${col} ${op} $${values.length}`;
   });
@@ -397,6 +397,11 @@ export function serviceClient(url: string, session?: SessionContext) {
       }
       eq(col: string, val: unknown) {
         filters.push({ op: "eq", col, val });
+
+        return this;
+      }
+      gt(col: string, val: unknown) {
+        filters.push({ op: "gt", col, val });
 
         return this;
       }
