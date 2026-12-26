@@ -192,6 +192,16 @@ describe("FR-90: a decision on an update is announced, and focus stays on the pa
     await expect(
       screen.findByText("No updates in this list"),
     ).resolves.toBeTruthy();
+    expect(
+      screen.getByText(
+        "Only updates awaiting review appear here. See All posts for other updates.",
+      ),
+    ).toBeTruthy();
+    expect(
+      screen.queryByText(
+        "Ministry updates will appear here when they are posted.",
+      ),
+    ).toBeNull();
     await waitFor(() =>
       expect(document.activeElement).toBe(
         screen.getByRole("heading", { level: 1, name: "Moderation" }),

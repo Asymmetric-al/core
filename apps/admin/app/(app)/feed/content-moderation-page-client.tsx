@@ -289,12 +289,14 @@ function PostPager({ page }: { page: ModerationPostPage }) {
 function Posts({
   page,
   name,
+  emptyDescription,
   policies,
   policiesFailed,
   canSetPolicy,
 }: {
   page: ModerationPostPage;
   name: string;
+  emptyDescription: string;
   policies: Map<string, PublicationMode> | null;
   policiesFailed: boolean;
   canSetPolicy: boolean;
@@ -418,9 +420,7 @@ function Posts({
               {filtered ? "No updates match" : "No updates in this list"}
             </EmptyTitle>
             <EmptyDescription>
-              {filtered
-                ? "Try another search or filter."
-                : "Ministry updates will appear here when they are posted."}
+              {filtered ? "Try another search or filter." : emptyDescription}
             </EmptyDescription>
           </EmptyHeader>
         </Empty>
@@ -573,10 +573,15 @@ function ModerationQueuePage({
     reviewCountState = "unavailable";
   }
 
-  const postList = (page: ModerationPostPage, name: string) => (
+  const postList = (
+    page: ModerationPostPage,
+    name: string,
+    emptyDescription: string,
+  ) => (
     <Posts
       page={page}
       name={name}
+      emptyDescription={emptyDescription}
       policies={policyModes}
       policiesFailed={policies.isError}
       canSetPolicy={canSetPolicy}
@@ -692,7 +697,11 @@ function ModerationQueuePage({
                 <TabsTrigger value="profiles">Profiles</TabsTrigger>
               </TabsList>
               <TabsContent value="review">
-                {postList(reviewPage, "review queue")}
+                {postList(
+                  reviewPage,
+                  "review queue",
+                  "Only updates awaiting review appear here. See All posts for other updates.",
+                )}
               </TabsContent>
               <TabsContent value="profiles">
                 <ProfileReviewList
@@ -701,7 +710,11 @@ function ModerationQueuePage({
                 />
               </TabsContent>
               <TabsContent value="all">
-                {postList(allPage, "posts")}
+                {postList(
+                  allPage,
+                  "posts",
+                  "Ministry updates will appear here when they are posted.",
+                )}
               </TabsContent>
             </Tabs>
             {posts.isError && tab !== "all" ? (
