@@ -77,7 +77,7 @@ const MIGRATIONS = path.resolve(
   "../../../../supabase/migrations",
 );
 
-const MIGRATION = "20270357365535_al1144_support_sources.sql";
+const MIGRATION = "20270357365582_al1144_support_sources.sql";
 
 const insideOneTransaction = (file: string) =>
   readFileSync(path.join(MIGRATIONS, file), "utf-8")

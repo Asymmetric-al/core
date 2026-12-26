@@ -8,7 +8,7 @@
 | `public.read_field_support_sources(uuid, uuid, text, uuid, text, text, uuid)`       | INVOKER  | `postgres` (owner), `authenticated`     |
 | `public.set_field_support_source(uuid, uuid, uuid, jsonb, uuid, uuid)`              | INVOKER  | `postgres` (owner), `authenticated`     |
 
-Migration `20270357365535_al1144_support_sources.sql` adds two guarded human commands with their `public` wrappers, and one private function that says which support assignment a missionary or a fund counts for at one time. `read_field_support_sources` needs `field_accounts.view_assignments` and writes nothing. `set_field_support_source` needs `field_accounts.manage_assignments`. In one transaction it appends one row and one audit row for each of 1 to 200 missionaries and funds, or nothing at all.
+Migration `20270357365582_al1144_support_sources.sql` adds two guarded human commands with their `public` wrappers, and one private function that says which support assignment a missionary or a fund counts for at one time. `read_field_support_sources` needs `field_accounts.view_assignments` and writes nothing. `set_field_support_source` needs `field_accounts.manage_assignments`. In one transaction it appends one row and one audit row for each of 1 to 200 missionaries and funds, or nothing at all.
 
 Both answer only for the Legal Entities the caller's assignment holds. A missionary, fund, support assignment or entity of another organization, one that does not exist, one of an entity the assignment does not hold and the reserved fee-cover fund get the same answer. A protected worker, and a fund that names one, show the public name or "Name withheld", and a search does not find them by the stored name. The audit rows carry IDs only.
 

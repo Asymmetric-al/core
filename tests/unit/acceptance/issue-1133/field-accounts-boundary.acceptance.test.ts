@@ -29,7 +29,7 @@ const ACCEPTED_WORDS =
   /this support balance|No balance moves\. No closed history changes\./gu;
 
 const SOURCES_MIGRATION =
-  "supabase/migrations/20270357365535_al1144_support_sources.sql";
+  "supabase/migrations/20270357365582_al1144_support_sources.sql";
 
 const read = (file: string) => readFileSync(path.resolve(ROOT, file), "utf-8");
 
