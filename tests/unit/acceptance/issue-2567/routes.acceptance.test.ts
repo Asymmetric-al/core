@@ -150,4 +150,14 @@ test("#2567 the route counts before replacing, conceals values, returns a collea
   await expect(rows("needs_fixing")).resolves.toMatchObject({
     rows: [{ row: 2, repairs: [{ value: "a@b@org" }] }],
   });
+
+  s.take("imports.prepare");
+  await expect(rows("new")).resolves.toMatchObject({
+    cellsWithheld: true,
+    rows: [],
+  });
+  await expect(rows("needs_fixing")).resolves.toMatchObject({
+    cellsWithheld: true,
+    rows: [{ row: 2, cells: null }],
+  });
 });

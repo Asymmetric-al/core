@@ -200,7 +200,8 @@ SELECT s.*,
    AND m.import_id = s.import_id AND m.version = p.mapping_version
   LEFT JOIN LATERAL (
     SELECT pg_catalog.jsonb_agg(x.cell || pg_catalog.jsonb_build_object('value', coalesce(v.new_value, x.cell ->> 'value'))
-             ORDER BY x.col) FILTER (WHERE x.shown) AS visible,
+             ORDER BY x.col) FILTER (WHERE x.shown OR
+               (v.new_value <> '' AND v.new_value <> x.cell ->> 'value')) AS visible,
            pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object('column', x.col, 'value', coalesce(v.new_value, x.cell ->> 'value'))
              ORDER BY x.col) FILTER (WHERE s.planned = 'needs_fixing' AND x.problem
               AND m.columns -> (x.col - 1) ->> 'field' IS NOT NULL
@@ -211,9 +212,9 @@ SELECT s.*,
                         WHERE b.item ->> 'column' = f.cell ->> 'column'
                           AND b.item ->> 'code' NOT IN ('malformed_quote','shifted_row','number_for_word','extra_cell')) AS problem
           FROM pg_catalog.jsonb_array_elements(CASE WHEN s.planned = 'needs_fixing' OR s.content ? 'excluded'
-            THEN s.content -> 'cells' ELSE s.content -> 'effects' END) AS f(cell)
+            THEN coalesce(s.content -> 'cells', s.content -> 'effects') ELSE s.content -> 'effects' END) AS f(cell)
         UNION ALL
-        SELECT b.item, (b.item ->> 'column')::integer, false, true
+        SELECT b.item - 'code', (b.item ->> 'column')::integer, false, true
           FROM pg_catalog.jsonb_array_elements(s.content -> 'problems') AS b(item)
          WHERE b.item ->> 'code' = 'missing_value' AND b.item ? 'value'
            AND NOT EXISTS (SELECT FROM pg_catalog.jsonb_array_elements(s.content -> 'problems') AS q(item)

@@ -131,11 +131,10 @@ function lastEnd(grants: readonly AccessGrant[]): Date | null {
 export function createDataToolsAccess(
   ports: AccessPorts = MODULE_NOT_DELIVERED,
 ) {
-  const answer = async (
+  const liveGrants = async (
     subject: AccessSubject,
     identity: "member" | "asym",
-    permissions: readonly HeldPermission[],
-  ): Promise<AccessDecision> => {
+  ) => {
     let found: ModuleAnswer;
 
     try {
@@ -161,6 +160,21 @@ export function createDataToolsAccess(
         (endsAt === null || endsAt > now),
     );
 
+    return { live };
+  };
+
+  const answer = async (
+    subject: AccessSubject,
+    identity: "member" | "asym",
+    permissions: readonly HeldPermission[],
+  ): Promise<AccessDecision> => {
+    const found = await liveGrants(subject, identity);
+
+    if (!("live" in found)) {
+      return found;
+    }
+
+    const { live } = found;
     let endsAt: Date | null = null;
 
     for (const permission of permissions) {
@@ -187,6 +201,19 @@ export function createDataToolsAccess(
 
   return {
     decide,
+
+    async maySeeFileName(subject: AccessSubject): Promise<boolean> {
+      const found = await liveGrants(subject, "member");
+
+      return (
+        "live" in found &&
+        found.live.some(
+          ({ gives }) =>
+            "level" in gives &&
+            (gives.level === "manage" || gives.level === "admin"),
+        )
+      );
+    },
 
     async use(
       subject: AccessSubject,

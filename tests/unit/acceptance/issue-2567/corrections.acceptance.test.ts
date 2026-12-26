@@ -13,6 +13,7 @@ import {
 } from "../issue-2557/harness";
 import { memoryWorld } from "../issue-2557/memory-world";
 import { HEADER } from "../issue-2561/people";
+import { identifyingCells } from "./identifying-cells";
 import { remappingScenarios } from "./remapping-scenarios";
 
 const setup = async () => {
@@ -482,6 +483,8 @@ test("shortens a reader-sized problem cell, then restores it exactly with Undo",
     }),
   ).resolves.toMatchObject({ rows: [{ repairs: [{ value: seen }] }] });
 });
+
+identifyingCells(async () => await Promise.resolve(memoryWorld()));
 
 remappingScenarios(async () => await Promise.resolve(memoryWorld()));
 

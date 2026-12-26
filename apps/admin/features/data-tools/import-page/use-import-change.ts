@@ -3,7 +3,7 @@ import { PAGE_WORDS } from "@asym/api/admin/imports-migration/import-words";
 import { useMutation } from "@tanstack/react-query";
 import { useRef } from "react";
 
-import { changedAt, refusalOf } from "./import-api";
+import { changedAt, importScope, refusalOf } from "./import-api";
 import { isWithdrawn } from "./polling";
 
 import { isUnknownOutcome } from "@/features/mission-control/route-answer";
@@ -20,10 +20,12 @@ export const changeProblem = (error: Error | null): string =>
   isUnknownOutcome(error) ? PAGE_WORDS.notKnown : PAGE_WORDS.notDone;
 
 export function useImportChange<Answer extends SavedAnswer = SavedAnswer>({
+  importId,
   onSaved,
   onOutOfDate,
   onFailed,
 }: {
+  importId?: string;
   onSaved?: (saved: Answer) => Promise<void> | void;
   onOutOfDate?: () => Promise<void>;
   onFailed?: () => void;
@@ -31,6 +33,7 @@ export function useImportChange<Answer extends SavedAnswer = SavedAnswer>({
   const known = useRef<{ readonly same: string; readonly ids: string[] }>(null);
 
   return useMutation({
+    ...(importId && { mutationKey: importScope(importId) }),
     gcTime: 0,
     mutationFn: async ({ same, carryOut }: ImportChange<Answer>) => {
       if (known.current?.same !== same) {

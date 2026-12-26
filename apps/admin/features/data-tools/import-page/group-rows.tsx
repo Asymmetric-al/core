@@ -19,10 +19,10 @@ import {
   SelectValue,
 } from "@asym/ui/components/shadcn/select";
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { RefObject } from "react";
 
-import { readRows, rowsKey, importKey } from "./import-api";
+import { readRows, rowsKey, importKey, refusalOf } from "./import-api";
 import type { ReviewRow, RowGroup, RowsWanted } from "./import-api";
 import { ProblemGrid, useRowEdits } from "./problem-grid";
 import { Problem } from "./parts";
@@ -31,6 +31,7 @@ import { ReasonActions } from "./reason-actions";
 import type { ReviewAddress } from "./review-address";
 import { ReviewRowDetail } from "./review-row";
 import { RowList, useRowPages } from "./row-list";
+import type { CorrectionDraft } from "./correction-draft";
 import type { Decisions } from "./use-decisions";
 import { changeProblem } from "./use-import-change";
 
@@ -211,8 +212,9 @@ export function GroupRows({
   heading,
   counted,
   decisions,
+  correction,
   refresh,
-  readImportAgain,
+  onRowAccess,
 }: {
   view: ImportAnswer;
   group: RowGroup;
@@ -221,8 +223,9 @@ export function GroupRows({
   heading: RefObject<HTMLHeadingElement | null>;
   counted: boolean;
   decisions: Decisions;
+  correction: CorrectionDraft;
   refresh: () => Promise<void>;
-  readImportAgain: () => Promise<object>;
+  onRowAccess: (current: boolean) => void;
 }) {
   const section = useRef<HTMLElement>(null);
   const { typed, search, setTyped } = useSearch();
@@ -233,15 +236,34 @@ export function GroupRows({
   const filtered = Object.keys(filter).length > 0;
   const wanted = { planRevision: decisions.planRevision, group };
 
+  const restricted = (page: RowsAnswer) =>
+    page.hidden !== hidden ||
+    page.cellsWithheld === true ||
+    (!hidden && page.rows.some((row) => row.cells === null));
+
+  const readPage = async (
+    request: RowsWanted,
+    afterRow: number,
+    signal: AbortSignal,
+  ) => {
+    const page = await readRows(view.id, request, afterRow, signal);
+
+    if (!signal.aborted && restricted(page)) {
+      onRowAccess(false);
+    }
+
+    return page;
+  };
+
   const pages = useRowPages({
     queryKey: [...rowsKey(view.id, hidden), wanted, filter],
     read: async (afterRow, signal) =>
-      await readRows(view.id, { ...wanted, ...filter }, afterRow, signal),
+      await readPage({ ...wanted, ...filter }, afterRow, signal),
   });
 
   const whole = useQuery({
     queryKey: [...importKey(view.id, hidden), "reasons", wanted],
-    queryFn: async ({ signal }) => await readRows(view.id, wanted, 0, signal),
+    queryFn: async ({ signal }) => await readPage(wanted, 0, signal),
     enabled: group === "needs_decision" && filtered,
     retry: askAgain,
     gcTime: 0,
@@ -262,13 +284,23 @@ export function GroupRows({
     }
   }, [showEveryReason, withoutRows]);
 
-  const withdrawn = isWithdrawn(pages.error) || isWithdrawn(whole.error);
+  const withdrawn =
+    isWithdrawn(pages.error) ||
+    isWithdrawn(whole.error) ||
+    refusalOf(pages.error)?.code === "search_hidden" ||
+    pages.data?.pages.some(restricted) === true ||
+    (whole.data !== undefined && restricted(whole.data));
 
-  useEffect(() => {
-    if (withdrawn) {
-      runDetached(readImportAgain());
+  const current =
+    pages.isSuccess &&
+    !pages.isPlaceholderData &&
+    (group !== "needs_decision" || !filtered || whole.isSuccess);
+
+  useLayoutEffect(() => {
+    if (withdrawn || current) {
+      onRowAccess(!withdrawn);
     }
-  }, [readImportAgain, withdrawn]);
+  }, [current, onRowAccess, withdrawn]);
 
   const rows = withdrawn
     ? []
@@ -283,21 +315,18 @@ export function GroupRows({
     pages.data !== undefined && !pages.isPlaceholderData && !withdrawn;
 
   const editable =
-    !hidden &&
-    !view.confirmed &&
-    view.prepared !== null &&
-    !withdrawn &&
-    !pages.data?.pages.some(
-      (page) => page.hidden || page.rows.some((row) => row.cells === null),
-    );
+    !hidden && !view.confirmed && view.prepared !== null && !withdrawn;
 
-  const edits = useRowEdits(
+  const edits = useRowEdits({
     view,
     refresh,
-    counted && settled && !pages.isFetching && !pages.isError,
+    current: counted && settled && !pages.isFetching && !pages.isError,
     editable,
     rows,
-  );
+    correction,
+    group,
+    onRowAccess,
+  });
 
   const grid =
     editable &&
@@ -368,6 +397,10 @@ export function GroupRows({
 
     place?.focus();
   }, [group, heading, listed, move]);
+
+  if (withdrawn) {
+    return null;
+  }
 
   const collisionOf = ({ row }: ReviewRow) => {
     const collision = decisions.contested.get(row);

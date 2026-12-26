@@ -73,6 +73,7 @@ const columnRulesSchema = z.object({
 });
 
 const mappingSchema = z.object({
+  version: row.optional(),
   hasEdits: z.boolean().optional(),
   headerRow: row,
   separator: separatorSchema,
@@ -222,6 +223,7 @@ export type ProblemsAnswer = z.output<typeof problemsAnswer>;
 const notOpenSchema = z.object({ rows: count, label: z.string() });
 
 export const rowsAnswer = z.object({
+  cellsWithheld: z.literal(true).optional(),
   hidden: z.boolean(),
   rows: z.array(
     z.object({

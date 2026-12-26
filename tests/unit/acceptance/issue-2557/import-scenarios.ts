@@ -34,6 +34,7 @@ const PREPARE: readonly CommandName[] = [
   "confirmHeader",
   "confirmColumns",
   "buildPlan",
+  "editRows",
   "decideRow",
   "decideReason",
 ];
@@ -54,6 +55,7 @@ const requestOf = (
     confirmHeader: { ...edit, headerRow: 2, separator: "," },
     confirmColumns: { ...edit, columns: MATCHES },
     buildPlan: edit,
+    editRows: { ...edit, planRevision: 1, action: "exclude", row: 3 },
     decideRow: {
       operationId,
       importId,
@@ -139,7 +141,8 @@ export function describeImports(
       ).resolves.toMatchObject({
         status: { code: "checking_file", label: "Checking file" },
         prepared: {
-          fileName: "people of may.csv",
+          hasFile: true,
+          fileName: null,
           mapping: {
             confirmed: false,
             headerRow: 2,
@@ -248,7 +251,7 @@ export function describeImports(
 
       s.take("imports.run");
       await expect(s.queries.readImport(s.caller(), id)).resolves.toMatchObject(
-        { confirm: undefined, prepared: { fileName: "people of may.csv" } },
+        { confirm: undefined, prepared: { hasFile: true, fileName: null } },
       );
 
       s.take("imports.prepare");

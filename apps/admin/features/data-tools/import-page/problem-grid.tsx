@@ -13,11 +13,14 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@asym/ui/components/shadcn/select";
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useState } from "react";
 import { z } from "zod";
 
+import { UnsavedCorrection } from "./correction-draft";
+import type { CorrectionDraft } from "./correction-draft";
 import { changedAt, editRows, refusalOf } from "./import-api";
-import type { ReviewRow, RowEdit } from "./import-api";
+import type { ReviewRow, RowEdit, RowGroup } from "./import-api";
+import { isWithdrawn } from "./polling";
 import { Cells } from "./row-values";
 import { Notice, Problem, TryAgain } from "./parts";
 import { changeProblem, useImportChange } from "./use-import-change";
@@ -47,13 +50,25 @@ function savedWords(action: RowEdit["action"], count: number) {
   }
 }
 
-export function useRowEdits(
-  view: ImportAnswer,
-  refresh: () => Promise<void>,
-  current: boolean,
-  editable: boolean,
-  rows: readonly ReviewRow[],
-) {
+export function useRowEdits({
+  view,
+  refresh,
+  current,
+  editable,
+  rows,
+  correction,
+  group,
+  onRowAccess,
+}: {
+  view: ImportAnswer;
+  refresh: () => Promise<void>;
+  current: boolean;
+  editable: boolean;
+  rows: readonly ReviewRow[];
+  correction: CorrectionDraft;
+  group: RowGroup;
+  onRowAccess: (current: boolean) => void;
+}) {
   const announce = useStatusAnnouncer();
 
   const [done, setDone] = useState<{
@@ -69,12 +84,13 @@ export function useRowEdits(
     changed: number;
   }>();
 
-  const [draft, setDraft] = useState<{
-    request: Extract<RowEdit, { action: "fix" }>;
-    revision: number;
-  }>();
+  const { draft, dismiss, keep } = correction;
 
-  const change = useImportChange<Result>({ onOutOfDate: refresh });
+  const change = useImportChange<Result>({
+    importId: view.id,
+    onOutOfDate: refresh,
+  });
+
   const planRevision = view.plan?.revision ?? 0;
   const waiting = done !== undefined && done.revision > view.revision;
   const busy = change.isPending || !current || waiting || !editable;
@@ -86,14 +102,17 @@ export function useRowEdits(
     }
   }, [editable, isIdle, reset]);
 
-  if (!editable && (draft || preview || done)) {
-    setDraft(undefined);
+  if (!editable && (preview || done)) {
     setPreview(undefined);
     setDone(undefined);
   }
 
   const send = (request: RowEdit) => {
-    if (busy || (draft && request.action !== "fix")) {
+    if (
+      busy ||
+      (draft &&
+        (request.action !== "fix" || draft.planRevision !== planRevision))
+    ) {
       return;
     }
 
@@ -105,15 +124,32 @@ export function useRowEdits(
         carryOut: async (operationId) => {
           const id = operationId(0);
 
-          const result = await editRows(
-            {
-              importId: view.id,
-              operationId: id,
-              expectedRevision,
-            },
-            planRevision,
-            request,
-          );
+          let result: Result;
+
+          try {
+            result = await editRows(
+              {
+                importId: view.id,
+                operationId: id,
+                expectedRevision,
+              },
+              planRevision,
+              request,
+            );
+          } catch (error) {
+            if (error instanceof Error && isWithdrawn(error)) {
+              onRowAccess(false);
+            } else if (
+              request.action === "fix" &&
+              error instanceof Error &&
+              (changedAt(error) ||
+                refusalOf(error)?.code === "changed_elsewhere")
+            ) {
+              keep(request);
+            }
+
+            throw error;
+          }
 
           if (request.action === "replace" && request.preview) {
             setPreview({
@@ -131,7 +167,7 @@ export function useRowEdits(
             return result;
           }
 
-          setDraft(undefined);
+          dismiss();
 
           const undo =
             (request.action === "fix" || request.action === "replace") &&
@@ -149,16 +185,6 @@ export function useRowEdits(
         },
       },
       {
-        onError: (error) => {
-          if (
-            request.action === "fix" &&
-            (changedAt(error) || refusalOf(error)?.code === "changed_elsewhere")
-          ) {
-            setDraft({ request, revision: expectedRevision });
-          } else {
-            setDraft(undefined);
-          }
-        },
         onSuccess: async () => {
           if (!(request.action === "replace" && request.preview)) {
             await refresh();
@@ -171,14 +197,28 @@ export function useRowEdits(
   const time = changedAt(change.error);
 
   const winner =
-    draft && current && view.revision > draft.revision
+    draft && current
       ? rows
-          .find((row) => row.row === draft.request.row)
-          ?.repairs?.find((cell) => cell.column === draft.request.column)
+          .find((row) => row.row === draft.row)
+          ?.repairs?.find((cell) => cell.column === draft.column)
       : undefined;
 
-  const latest = winner?.value ?? undefined;
-  const hasWinner = latest !== undefined;
+  const withheld = winner?.value === null;
+
+  useLayoutEffect(() => {
+    if (withheld) {
+      dismiss();
+      reset();
+    }
+  }, [dismiss, reset, withheld]);
+
+  const latest =
+    draft &&
+    draft.planRevision === planRevision &&
+    view.revision > draft.revision
+      ? (winner?.value ?? undefined)
+      : undefined;
+
   const undo = done?.undo;
 
   const feedback = (
@@ -204,48 +244,33 @@ export function useRowEdits(
           <TryAgain query={{ refetch: refresh }} />
         </Problem>
       )}
-      {editable && draft ? (
-        <div className="flex flex-col gap-2 text-sm">
-          <p className="font-medium">
-            Your unsaved edit for row {draft.request.row}, column{" "}
-            {draft.request.column}
-          </p>
-          <dl className="grid gap-2 wrap-anywhere">
-            <div>
-              <dt>Your value</dt>
-              <dd className="whitespace-pre-wrap">
-                {draft.request.value || "Empty"}
-              </dd>
-            </div>
-            {hasWinner ? (
-              <div>
-                <dt>Saved value</dt>
-                <dd className="whitespace-pre-wrap">{latest || "Empty"}</dd>
-              </div>
-            ) : null}
-          </dl>
-          <div className="flex flex-wrap gap-2">
-            {hasWinner && latest !== draft.request.value ? (
-              <Button
-                type="button"
-                disabled={busy}
-                onClick={() => send({ ...draft.request, seen: latest })}
-              >
-                Save my value
-              </Button>
-            ) : null}
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => {
-                setDraft(undefined);
-                change.reset();
-              }}
-            >
-              Dismiss my edit
-            </Button>
-          </div>
-        </div>
+      {editable &&
+      !withheld &&
+      draft &&
+      draft.planRevision === planRevision &&
+      group === "needs_fixing" &&
+      view.plan?.needsFixing ? (
+        <UnsavedCorrection
+          draft={draft}
+          busy={busy}
+          latest={latest}
+          retry={
+            latest === undefined
+              ? undefined
+              : () =>
+                  send({
+                    action: "fix",
+                    row: draft.row,
+                    column: draft.column,
+                    seen: latest,
+                    value: draft.value,
+                  })
+          }
+          dismiss={() => {
+            dismiss();
+            change.reset();
+          }}
+        />
       ) : null}
       {editable && undo && done?.revision === view.revision ? (
         <Button

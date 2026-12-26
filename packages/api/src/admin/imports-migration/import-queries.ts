@@ -248,6 +248,7 @@ interface ReasonView {
 }
 
 export interface RowsView {
+  readonly seesCells: boolean;
   readonly outcome: "found";
   readonly rows: readonly RowView[];
   readonly nextAfterRow: number | undefined;
@@ -468,7 +469,7 @@ export function createImportQueries({
   registry,
   openReview = openImportReview,
 }: ImportCommandPorts = {}) {
-  const { decide } = createDataToolsAccess(access);
+  const { decide, maySeeFileName } = createDataToolsAccess(access);
 
   const holds = async (subject: AccessSubject, key: DataToolsKey) => {
     const { allowed } = await decide(subject, { key });
@@ -526,7 +527,7 @@ export function createImportQueries({
 
     return {
       hasFile: file !== undefined,
-      fileName: file?.name,
+      fileName: file && (await maySeeFileName(subject)) ? file.name : null,
       mapping:
         mapping === null
           ? undefined
@@ -859,6 +860,7 @@ export function createImportQueries({
 
       return {
         outcome: "found",
+        seesCells,
         rows: found.listed.map(({ row, sights }) =>
           rowView(
             row,

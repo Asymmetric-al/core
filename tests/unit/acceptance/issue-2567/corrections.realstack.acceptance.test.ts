@@ -26,6 +26,7 @@ import {
 } from "../issue-2557/harness";
 import { realWorld } from "../issue-2557/real-world";
 import { HEADER, knownPeople } from "../issue-2561/people";
+import { identifyingCells } from "./identifying-cells";
 import { remappingScenarios } from "./remapping-scenarios";
 
 const ADMIN_URL = process.env.TENANT_GUARD_IT_ADMIN_DATABASE_URL ?? "";
@@ -63,6 +64,7 @@ describe.skipIf(!ADMIN_URL)("#2567 guarded corrections", () => {
     await db.end();
   });
 
+  identifyingCells(async () => await realWorld(db));
   remappingScenarios(async () => await realWorld(db));
 
   const setup = async (file = FILE) => {

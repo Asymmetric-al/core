@@ -17,6 +17,7 @@ import type { RowGroup } from "./import-api";
 import { SubmitButton } from "./parts";
 import type { ReviewAddress } from "./review-address";
 import type { StepProps } from "./step-props";
+import type { CorrectionDraft } from "./correction-draft";
 import type { Decisions } from "./use-decisions";
 
 const IN_THE_WAY = [
@@ -93,8 +94,9 @@ export function ReviewStep({
   checkedAgain,
   counted,
   decisions,
+  correction,
   refresh,
-  readImportAgain,
+  onRowAccess,
   outOfDate,
   onCheck,
   onReplace,
@@ -105,8 +107,9 @@ export function ReviewStep({
   checkedAgain: boolean;
   counted: boolean;
   decisions: Decisions;
+  correction: CorrectionDraft;
   refresh: () => Promise<void>;
-  readImportAgain: () => Promise<object>;
+  onRowAccess: (current: boolean) => void;
   outOfDate: boolean;
   onCheck: () => void;
   onReplace: () => void;
@@ -210,8 +213,9 @@ export function ReviewStep({
           heading={heading}
           counted={counted}
           decisions={decisions}
+          correction={correction}
           refresh={refresh}
-          readImportAgain={readImportAgain}
+          onRowAccess={onRowAccess}
         />
       )}
     </div>

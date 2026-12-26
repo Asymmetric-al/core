@@ -75,6 +75,7 @@ export function useDecisions({
   const contested = collisions.at === shownNow ? collisions.rows : NONE;
 
   const change = useImportChange<DecidedAnswer>({
+    importId: view.id,
     onFailed: () => {
       runDetached(countAgain());
     },

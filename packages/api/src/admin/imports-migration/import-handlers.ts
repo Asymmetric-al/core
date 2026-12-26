@@ -479,6 +479,7 @@ export function createImportHandlers({
 
       return answerWith({
         hidden,
+        ...(!page.seesCells && { cellsWithheld: true as const }),
         rows: page.rows.map(shownRow(hidden)),
         nextAfterRow: page.nextAfterRow ?? null,
         notOpen: page.notOpen === undefined ? null : { ...page.notOpen },

@@ -8,15 +8,19 @@ import type { StoredHold } from "./harness";
 const text = z.string();
 const whole = z.number().int();
 
+const fileCells = z.array(
+  z.looseObject({
+    value: text,
+    column: whole.optional(),
+    field: text.nullable().optional(),
+  }),
+);
+
 const contentSchema = z.looseObject({
   ordinal: whole,
   disposition: text,
-  effects: z
-    .array(z.looseObject({ value: text, column: whole.optional() }))
-    .default([]),
-  cells: z
-    .array(z.looseObject({ value: text, column: whole.optional() }))
-    .default([]),
+  effects: fileCells.default([]),
+  cells: fileCells.optional(),
   problems: z
     .array(z.looseObject({ code: text, column: whole, field: text.nullable() }))
     .default([]),
@@ -262,7 +266,9 @@ export function decide(
 }
 
 const cellsOf = ({ planned, content }: StagedRow) =>
-  planned === "needs_fixing" ? content.cells : content.effects;
+  planned === "needs_fixing" || planned === "left_out"
+    ? (content.cells ?? content.effects)
+    : content.effects;
 
 const cellEdit = z.object({
   row: whole,
@@ -286,19 +292,31 @@ const visible = (staged: StagedRow, edits: readonly Edit[]) => {
   const fixable = staged.content.problems.flatMap((problem) => {
     const { column } = problem;
 
-    const value =
-      edits.findLast(
-        (edit) => edit.row === staged.content.ordinal && edit.column === column,
-      )?.value ??
-      cells.find((cell) => cell.column === column)?.value ??
-      problem.value;
+    const edit = edits.findLast(
+      (each) => each.row === staged.content.ordinal && each.column === column,
+    );
+
+    const cell = cells.find((each) => each.column === column);
+    const value = edit?.value ?? cell?.value ?? problem.value;
+
+    if (
+      !cell &&
+      problem.code === "missing_value" &&
+      problem.value !== undefined &&
+      edit?.value &&
+      edit.value !== problem.value
+    ) {
+      cells.push({ column, field: problem.field, value: edit.value });
+    }
 
     return text.safeParse(value).success
       ? [{ column, value: text.parse(value) }]
       : [];
   });
 
-  return { cells, fixable };
+  cells.sort((a, b) => (a.column ?? 0) - (b.column ?? 0));
+
+  return { cells, fixable: staged.planned === "needs_fixing" ? fixable : [] };
 };
 
 export function editRows(reviewed: Reviewed, plan: Plan, args: Arguments) {
@@ -412,7 +430,7 @@ export function rowsOf(
         (args.p_outcome === null ||
           outcomes.get(staged.content.ordinal)?.outcome === args.p_outcome) &&
         (search === undefined ||
-          cellsOf(staged).some(({ value }) =>
+          visible(staged, reviewed.edits).cells.some(({ value }) =>
             value.toLowerCase().includes(search),
           )),
     )

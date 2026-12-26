@@ -3,6 +3,7 @@
 import { cleanup, fireEvent, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { getQueryClient } from "../../../../packages/database/providers/query-client";
 import { REASON_WORDS } from "../../../../packages/api/src/admin/imports-migration/import-words";
 import {
   answer,
@@ -20,6 +21,7 @@ import {
   PREPARED,
   press,
   REASONS,
+  readAgain,
   refuse,
   reviewServer,
   rowNamed,
@@ -1025,7 +1027,7 @@ describe("#2567 corrections in Review", () => {
 });
 
 describe("#2567 correction recovery", () => {
-  const surname = (row: number, value: string) =>
+  const surname = (row: number, value: string | null) =>
     plainRow(row, "needs_fixing", {
       repairs: [
         { column: 2, code: "missing_value", label: "Last name", value },
@@ -1048,12 +1050,35 @@ describe("#2567 correction recovery", () => {
     fireEvent.keyDown(edit, { key: "Enter" });
   };
 
-  const conflict = async (page = pageOf([surname(4, "Reyes")])) => {
-    const view = importWith({ needs_fixing: 1, new: 2 });
+  const prepared = {
+    ...PREPARED,
+    mapping: {
+      fileId: "source-one",
+      version: 2,
+      headerRow: 1,
+      separator: "," as const,
+      confirmed: true,
+      columns: [
+        {
+          column: 2,
+          header: "Last name",
+          empty: false,
+          proposed: "last_name",
+          field: "last_name",
+        },
+      ],
+    },
+  };
+
+  const conflict = async (
+    page = pageOf([surname(4, "Reyes")]),
+    next?: ReturnType<typeof importWith>,
+  ) => {
+    const view = importWith({ needs_fixing: 1, new: 2 }, { prepared });
     server.shows(view);
     server.on("GET rows", () => answer(pageOf([surname(4, "Old")])));
     server.on("POST edits", () => {
-      server.shows({ ...view, revision: 8 });
+      server.shows(next ?? { ...view, revision: 8 });
       server.on("GET rows", () => answer(page));
 
       return Response.json(
@@ -1117,6 +1142,271 @@ describe("#2567 correction recovery", () => {
       expect(server.askedFor("POST edits")).toHaveLength(1);
     },
   );
+
+  it.each([
+    { hidden: false, empty: false },
+    { hidden: true, empty: false },
+    { hidden: false, empty: true },
+  ])(
+    "purges all pages and the local edit on a restricted next page (hidden $hidden, empty $empty), then loads only fresh cells",
+    async ({ hidden, empty }) => {
+      const first = Array.from({ length: 100 }, (_, index) =>
+        index === 2
+          ? {
+              ...surname(4, "Reyes"),
+              cells: [
+                { column: 1, label: "First name", value: "Amara" },
+                { column: 3, label: "Email", value: "row4@example.org" },
+              ],
+            }
+          : plainRow(index + 2, "needs_fixing"),
+      );
+
+      await conflict(pageOf(first, { nextAfterRow: 101 }));
+      expect(screen.getByText("Chen")).toBeDefined();
+      expect(screen.getByText("Amara")).toBeDefined();
+      expect(button("Leave out row 4")).toBeDefined();
+      const restricted = Promise.withResolvers<Response>();
+      server.on("GET", async () => await restricted.promise);
+      server.on("GET rows", () =>
+        answer(
+          empty
+            ? { ...pageOf([]), cellsWithheld: true }
+            : pageOf([plainRow(102, "needs_fixing", { cells: null })], {
+                hidden,
+              }),
+        ),
+      );
+      await press(button("Next rows"));
+
+      const cleared = () => {
+        expect(document.body.textContent).not.toMatch(
+          /Amara|row4@example.org|Reyes|Chen/u,
+        );
+        expect(screen.queryByRole("grid")).toBeNull();
+        expect(
+          screen.queryByRole("button", {
+            name: /Save my value|Leave out row 4|Dismiss my edit|Undo last fix/,
+          }),
+        ).toBeNull();
+        expect(screen.queryByRole("textbox", { name: SEARCH })).toBeNull();
+        const client = getQueryClient();
+        expect(
+          JSON.stringify(
+            client.getQueriesData({ queryKey: ["data-tools", "import"] }),
+          ),
+        ).not.toMatch(/Amara|row4@example.org|Reyes|Chen/u);
+        expect(
+          client
+            .getMutationCache()
+            .getAll()
+            .map((item) => item.state.variables),
+        ).not.toEqual(
+          expect.arrayContaining([
+            expect.objectContaining({ same: expect.stringContaining("Chen") }),
+          ]),
+        );
+      };
+
+      cleared();
+      restricted.resolve(
+        answer(
+          importWith(
+            { needs_fixing: 101 },
+            {
+              revision: 8,
+              hidden,
+              prepared: hidden ? prepared : null,
+            },
+          ),
+        ),
+      );
+      await pass();
+      cleared();
+      expect(server.askedFor("GET").length).toBeGreaterThan(2);
+
+      expect(server.askedFor("GET rows").at(-1)?.query.afterRow).toBe(
+        hidden ? "0" : "101",
+      );
+
+      server.shows(importWith({ needs_fixing: 1 }, { revision: 9, prepared }));
+      server.on("GET rows", () => answer(pageOf([surname(4, "Ortiz")])));
+      await readAgain();
+      expect(screen.getByRole("gridcell", { name: "Ortiz" })).toBeDefined();
+      expect(document.body.textContent).not.toMatch(/Amara|Reyes|Chen/u);
+      expect(server.askedFor("POST edits")).toHaveLength(1);
+    },
+  );
+
+  it.each([true, false])(
+    "retains the losing edit through a colleague's recheck (still running %s) without sending it to the next plan",
+    async (running) => {
+      const finished = importWith(
+        { new: 3 },
+        {
+          revision: 10,
+          prepared,
+          plan: { revision: 3, rows: 3, new: 3, needsFixing: 0 },
+        },
+      );
+
+      await conflict(
+        pageOf([]),
+        running ? { ...checking(true), revision: 9, prepared } : finished,
+      );
+      expect(screen.getByText("Chen")).toBeDefined();
+      expect(
+        screen.queryByRole("button", { name: "Save my value" }),
+      ).toBeNull();
+
+      if (running) {
+        server.shows(finished);
+        await pass(5000);
+      }
+
+      server.on("GET rows", () =>
+        answer(
+          pageOf([
+            plainRow(4, "new", {
+              cells: [{ column: 2, label: "Last name", value: "Reyes" }],
+            }),
+          ]),
+        ),
+      );
+      await press(link(/^New/));
+      expect(screen.getByText("Chen")).toBeDefined();
+      expect(screen.getByText("Reyes")).toBeDefined();
+      expect(
+        screen.queryByRole("button", { name: "Save my value" }),
+      ).toBeNull();
+      await press(button("Dismiss my edit"));
+      await readAgain();
+      expect(screen.queryByText("Chen")).toBeNull();
+      expect(server.askedFor("POST edits")).toHaveLength(1);
+    },
+  );
+
+  it.each(["file", "mapping", "access", "hidden"])(
+    "forgets a correction when %s changes, even if the old context returns",
+    async (change) => {
+      await conflict();
+      expect(screen.getByText("Chen")).toBeDefined();
+
+      const mapping = {
+        ...prepared.mapping,
+        fileId: change === "file" ? "replacement" : prepared.mapping.fileId,
+        version: change === "mapping" ? 9 : prepared.mapping.version,
+      };
+
+      server.shows(
+        importWith(
+          { needs_fixing: 1 },
+          {
+            hidden: change === "hidden",
+            revision: 9,
+            prepared: change === "access" ? null : { ...prepared, mapping },
+          },
+        ),
+      );
+
+      if (change === "hidden") {
+        server.on("GET rows", () =>
+          answer(
+            pageOf([plainRow(4, "needs_fixing", { cells: null })], {
+              hidden: true,
+            }),
+          ),
+        );
+      }
+
+      await readAgain();
+      expect(screen.queryByText("Chen")).toBeNull();
+      server.shows(importWith({ needs_fixing: 1 }, { revision: 10, prepared }));
+      server.on("GET rows", () => answer(pageOf([surname(4, "Reyes")])));
+      await readAgain();
+      expect(screen.queryByText("Chen")).toBeNull();
+      expect(
+        screen.queryByRole("button", { name: "Save my value" }),
+      ).toBeNull();
+      expect(server.askedFor("POST edits")).toHaveLength(1);
+    },
+  );
+
+  it("clears the draft immediately when retry loses access before the import reload answers", async () => {
+    await conflict();
+    const later = Promise.withResolvers<Response>();
+    server.on("POST edits", () => refuse("access_refused"));
+    server.on("GET", async () => await later.promise);
+    await press(button("Save my value"));
+    expect(document.body.textContent).not.toMatch(
+      /Chen|Reyes|row4@example.org/u,
+    );
+    expect(screen.queryByRole("grid")).toBeNull();
+    later.resolve(answer(importWith({ needs_fixing: 1 }, { prepared: null })));
+    await pass();
+    expect(screen.queryByText("Chen")).toBeNull();
+  });
+
+  it("removes cached import data and local edits when a direct import refresh refuses access", async () => {
+    await conflict();
+    server.on("GET", () => refuse("access_refused"));
+    await readAgain();
+    expect(screen.queryByText("Chen")).toBeNull();
+    expect(
+      JSON.stringify(
+        getQueryClient().getQueriesData({ queryKey: ["data-tools", "import"] }),
+      ),
+    ).not.toMatch(/people\.csv|Reyes|Chen/u);
+    server.shows(importWith({ needs_fixing: 1 }, { prepared }));
+    await press(button("Try again"));
+    expect(screen.queryByText("Chen")).toBeNull();
+    expect(screen.getByRole("gridcell", { name: "Reyes" })).toBeDefined();
+  });
+
+  it("discards a draft when the latest repair is withheld for that cell", async () => {
+    await conflict();
+    const row = surname(4, "Reyes");
+    server.on("GET rows", () => answer(pageOf([surname(4, null)])));
+    await readAgain();
+    expect(screen.queryByText("Chen")).toBeNull();
+    server.on("GET rows", () => answer(pageOf([row])));
+    await readAgain();
+    expect(screen.queryByText("Chen")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Save my value" })).toBeNull();
+  });
+
+  it("never retries on the same row number of another plan, including a late conflict", async () => {
+    const late = Promise.withResolvers<Response>();
+    server.shows(importWith({ needs_fixing: 1 }, { prepared }));
+    server.on("GET rows", () => answer(pageOf([surname(4, "Old")])));
+    server.on("POST edits", async () => await late.promise);
+    await openReview(server, "?group=needs_fixing");
+    enter();
+    await pass();
+    server.shows({ ...checking(true), revision: 9, prepared });
+    await readAgain();
+    server.shows(
+      importWith(
+        { needs_fixing: 1 },
+        {
+          revision: 10,
+          prepared,
+          plan: { revision: 3, rows: 1, new: 0, needsFixing: 1 },
+        },
+      ),
+    );
+    server.on("GET rows", () => answer(pageOf([surname(4, "Reyes")])));
+    late.resolve(refuse("changed_elsewhere"));
+    await pass();
+    await press(link(/^Needs fixing/));
+    expect(screen.getByRole("gridcell", { name: "Reyes" })).toBeDefined();
+    expect(screen.getByText("Chen")).toBeDefined();
+    expect(screen.queryByRole("button", { name: "Save my value" })).toBeNull();
+    expect(server.askedFor("POST edits")).toHaveLength(1);
+    server.on("GET rows", () => answer(pageOf([surname(4, null)])));
+    await readAgain();
+    expect(screen.queryByText("Chen")).toBeNull();
+  });
 
   it("requires explicit acknowledgement before saving a new mapping over fixes", async () => {
     const { mapping } = PREPARED;

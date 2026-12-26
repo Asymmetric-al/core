@@ -31,6 +31,7 @@ import { runWithImportPorts } from "../../../packages/api/src/admin/imports-migr
 import type { PersonRefusal } from "../../../packages/api/src/admin/imports-migration/import-owners";
 import { createPeopleImportJob } from "../../../packages/api/src/admin/imports-migration/people-import-job";
 import { deliver, drain } from "../../unit/acceptance/issue-2547/harness";
+import { dataToolsModule } from "../../unit/acceptance/issue-2548/data-tools-module";
 import { answerRpc, REGISTRY } from "../../unit/acceptance/issue-2552/harness";
 import {
   checkRows as checkAgain,
@@ -40,7 +41,7 @@ import {
   turnOn,
 } from "../../unit/acceptance/issue-2557/harness";
 import { cellWorld } from "../../unit/acceptance/issue-2559/harness";
-import { setScenario, signedInPerson } from "./data-tools";
+import { PERSONAS, setScenario, signedInPerson } from "./data-tools";
 import type { Persona } from "./data-tools";
 import { TENANTS } from "./tenant-address";
 
@@ -190,6 +191,17 @@ export async function serveImports(
 
   await turnOn(s.world);
 
+  const access = dataToolsModule({ ownerGroups: {}, now: new Date() });
+  const { level, permissions } = PERSONAS[persona];
+
+  if (level) {
+    access.grantLevel(PROFILE, level, { tenantId: TENANTS.demo });
+  }
+
+  for (const permission of permissions) {
+    access.grant(PROFILE, permission, { tenantId: TENANTS.demo });
+  }
+
   const box = s.planBox;
   const waiting: (() => Promise<boolean>)[] = [];
   const holding = { checks: false };
@@ -198,12 +210,13 @@ export async function serveImports(
 
   const job = createPeopleImportJob({
     owners: s.owners,
-    access: s.ports.access,
+    access: access.ports,
     registry: REGISTRY,
   });
 
   const ports = {
     ...s.ports,
+    access: access.ports,
     hidesValues: async (request: NextRequest) =>
       await Promise.resolve(request.cookies.has(HIDE_VALUES_COOKIE)),
     later: (task: () => Promise<boolean>) => {
