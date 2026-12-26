@@ -7,16 +7,18 @@
 -- platform, so while one organization had more due mail than a run takes,
 -- every other organization waited behind all of it.
 --
--- 1. rows and private.due_receipt_requests: each organization's due mails are
---    numbered by age. Every organization's first mail comes before any second
---    one, and mails with the same number come oldest first, as in
---    20270315010000 for posting and receipt files.
--- 2. private.due_receipt_reissues and private.due_receipt_targets look closer
---    at a mail before they list it, and may leave it for a later run. They
---    walk through the organizations in turn. A mail that is left hands its
---    turn to the next mail of its own organization. A reissue that is settled
---    without a mail (for staff, not eligible, uncertain) is that
---    organization's turn, as it counted toward the limit before. Reissues
+-- 1. rows: each organization's due mails are numbered by age. Every
+--    organization's first mail comes before any second one, and mails with the
+--    same number come oldest first, as in 20270315010000 for posting and
+--    receipt files.
+-- 2. private.due_receipt_requests, private.due_receipt_reissues and
+--    private.due_receipt_targets lock a mail before they list it, and the last
+--    two look closer at it. They walk through the organizations in turn, the
+--    one with the oldest due mail first. A mail that another session holds, or
+--    that is left for a later run, hands its turn to the next mail of its own
+--    organization. A request that has expired and a reissue that is settled
+--    without a mail (for staff, not eligible, uncertain) are that
+--    organization's turn, as they counted toward the limit before. Reissues
 --    already marked uncertain come after every other one of any organization,
 --    as before, and take turns among themselves. In one run the reissues look
 --    at no more than p_limit mails of one organization and p_limit of its
@@ -356,40 +358,106 @@ END $function$;
 
 CREATE OR REPLACE FUNCTION private.due_receipt_requests(p_limit integer)
  RETURNS jsonb
- LANGUAGE sql
+ LANGUAGE plpgsql
  SET search_path TO ''
 AS $function$
-  WITH numbered AS (
-    SELECT q.id,pg_catalog.row_number() OVER (PARTITION BY q.tenant_id ORDER BY q.dispatch_until,q.id) AS turn
-      FROM private.receipt_reissues q
-      JOIN public.workflow_dispatch_requests w ON (w.tenant_id,w.id)=(q.tenant_id,q.active_dispatch_id)
-     WHERE q.active_dispatch_id IS NOT NULL AND q.dispatch_until <= pg_catalog.clock_timestamp()
-       AND w.workflow_name='contributions/receipt-resend.requested' AND w.subject_type='staged_gift'
-       AND (w.status IN ('dispatched','dead_letter') OR w.created_at <= pg_catalog.clock_timestamp()-interval '23 hours')
-  ), due AS (
-    SELECT q.id,q.tenant_id,q.active_dispatch_id,w.subject_id,w.context,n.turn,q.dispatch_until,
-           (q.failure_count >= 3 OR w.status='dead_letter' OR w.created_at <= pg_catalog.clock_timestamp()-interval '23 hours') AS expired
-      FROM numbered n
-      JOIN private.receipt_reissues q ON q.id=n.id
-      JOIN public.workflow_dispatch_requests w ON (w.tenant_id,w.id)=(q.tenant_id,q.active_dispatch_id)
-     WHERE q.dispatch_until <= pg_catalog.clock_timestamp()
-     ORDER BY n.turn,q.dispatch_until,q.id LIMIT GREATEST(0,LEAST(p_limit,200)) FOR UPDATE OF q SKIP LOCKED
-  ), reserved AS (
-    UPDATE private.receipt_reissues q
-       SET failure_count=LEAST(4,q.failure_count+1),
-           active_dispatch_id=CASE WHEN NOT d.expired THEN d.active_dispatch_id END,
-           dispatch_until=CASE WHEN NOT d.expired THEN pg_catalog.clock_timestamp()+pg_catalog.make_interval(mins=>30*(1<<q.failure_count)) END,
-           dispatch_error=CASE WHEN d.expired THEN 'receipt_request_expired' END,
-           failed_dispatch_id=CASE WHEN d.expired THEN d.active_dispatch_id ELSE q.failed_dispatch_id END,
-           mail_disposition=CASE WHEN d.expired AND d.context->>'intent' IN ('primary','resolve')
-             AND q.mail_disposition IS NULL THEN 'review' ELSE q.mail_disposition END
-      FROM due d WHERE (q.tenant_id,q.id,q.active_dispatch_id)=(d.tenant_id,d.id,d.active_dispatch_id)
-    RETURNING q.tenant_id,d.subject_id,q.active_dispatch_id,d.turn,d.dispatch_until,d.id
-  )
-  SELECT COALESCE(pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
-    'tenant_id',tenant_id,'staged_gift_id',subject_id,'dispatch_id',active_dispatch_id
-  ) ORDER BY turn,dispatch_until,id),'[]'::jsonb) FROM reserved WHERE active_dispatch_id IS NOT NULL
-$function$;
+DECLARE
+  task record;
+  wanted integer := GREATEST(0, LEAST(p_limit, 200));
+  queue uuid[];
+  turns integer[];
+  place integer[];
+  last integer[];
+  settled integer := 0;
+  moved boolean;
+  due jsonb := '[]'::jsonb;
+BEGIN
+  IF wanted = 0 THEN
+    RETURN due;
+  END IF;
+  SELECT pg_catalog.array_agg(o.id ORDER BY o.oldest, o.tenant_id, o.turn),
+         pg_catalog.array_agg(o.turn ORDER BY o.oldest, o.tenant_id, o.turn)
+    INTO queue, turns
+    FROM (
+      SELECT q.id, q.tenant_id,
+             pg_catalog.min(q.dispatch_until) OVER (PARTITION BY q.tenant_id) AS oldest,
+             pg_catalog.row_number() OVER (
+               PARTITION BY q.tenant_id
+               ORDER BY q.dispatch_until, q.id
+             ) AS turn
+        FROM private.receipt_reissues q
+        JOIN public.workflow_dispatch_requests w ON (w.tenant_id, w.id) = (q.tenant_id, q.active_dispatch_id)
+       WHERE q.dispatch_until <= pg_catalog.clock_timestamp()
+         AND w.workflow_name = 'contributions/receipt-resend.requested'
+         AND w.subject_type = 'staged_gift'
+         AND (w.status IN ('dispatched', 'dead_letter')
+              OR w.created_at <= pg_catalog.clock_timestamp() - interval '23 hours')
+    ) o;
+  IF queue IS NULL THEN
+    RETURN due;
+  END IF;
+  place := ARRAY(
+    SELECT t.at::integer - 1
+      FROM pg_catalog.unnest(turns) WITH ORDINALITY AS t(turn, at)
+     WHERE t.turn = 1
+     ORDER BY t.at
+  );
+  last := place[2:] || pg_catalog.cardinality(queue);
+  <<rounds>>
+  LOOP
+    moved := false;
+    FOR org IN 1..pg_catalog.cardinality(place) LOOP
+      <<organization>>
+      WHILE place[org] < last[org] LOOP
+        place[org] := place[org] + 1;
+        SELECT q.id, q.tenant_id, q.active_dispatch_id, w.subject_id, w.context,
+               (q.failure_count >= 3 OR w.status = 'dead_letter'
+                OR w.created_at <= pg_catalog.clock_timestamp() - interval '23 hours') AS expired
+          INTO task
+          FROM private.receipt_reissues q
+          JOIN public.workflow_dispatch_requests w ON (w.tenant_id, w.id) = (q.tenant_id, q.active_dispatch_id)
+         WHERE q.id = queue[place[org]]
+           AND q.dispatch_until <= pg_catalog.clock_timestamp()
+           AND w.workflow_name = 'contributions/receipt-resend.requested'
+           AND w.subject_type = 'staged_gift'
+           AND (w.status IN ('dispatched', 'dead_letter')
+                OR w.created_at <= pg_catalog.clock_timestamp() - interval '23 hours')
+           FOR UPDATE OF q SKIP LOCKED;
+        CONTINUE organization WHEN NOT FOUND;
+        IF task.expired THEN
+          UPDATE private.receipt_reissues q
+             SET failure_count = LEAST(4, q.failure_count + 1),
+                 active_dispatch_id = NULL,
+                 dispatch_until = NULL,
+                 dispatch_error = 'receipt_request_expired',
+                 failed_dispatch_id = task.active_dispatch_id,
+                 mail_disposition = CASE
+                   WHEN task.context ->> 'intent' IN ('primary', 'resolve') AND q.mail_disposition IS NULL THEN 'review'
+                   ELSE q.mail_disposition
+                 END
+           WHERE q.id = task.id;
+        ELSE
+          UPDATE private.receipt_reissues q
+             SET failure_count = LEAST(4, q.failure_count + 1),
+                 dispatch_until = pg_catalog.clock_timestamp() + pg_catalog.make_interval(mins => 30 * (1 << q.failure_count)),
+                 dispatch_error = NULL
+           WHERE q.id = task.id;
+          due := due || pg_catalog.jsonb_build_object(
+            'tenant_id', task.tenant_id,
+            'staged_gift_id', task.subject_id,
+            'dispatch_id', task.active_dispatch_id
+          );
+        END IF;
+        moved := true;
+        settled := settled + 1;
+        EXIT rounds WHEN settled >= wanted;
+        EXIT organization;
+      END LOOP;
+    END LOOP;
+    EXIT rounds WHEN NOT moved;
+  END LOOP;
+  RETURN due;
+END $function$;
 
 CREATE OR REPLACE FUNCTION public.mail_delivery_sweep(p_limit integer, p_purpose text, p_source_kind text)
  RETURNS jsonb

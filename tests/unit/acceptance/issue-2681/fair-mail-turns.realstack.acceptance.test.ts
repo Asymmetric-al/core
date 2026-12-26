@@ -60,11 +60,24 @@ describe.skipIf(!ADMIN_URL)(
     const files = receiptFiles(db);
     const { receiptClient, verifyTransport } = receiptTransport();
     const service = { ...serviceClient(ADMIN_URL), storage: files.storage };
+    const tenants: string[] = [];
     const workers: string[] = [];
     let bulk: Side;
     let quiet: Side;
     let older: string[] = [];
     let newer: string[] = [];
+
+    async function committed(work: () => Promise<void>) {
+      await db.query("BEGIN");
+
+      try {
+        await work();
+        await db.query("COMMIT");
+      } catch (error) {
+        await db.query("ROLLBACK");
+        throw error;
+      }
+    }
 
     async function owed(side: Side, count: number, since: string) {
       await db.query("BEGIN");
@@ -93,22 +106,31 @@ describe.skipIf(!ADMIN_URL)(
     beforeAll(async () => {
       await db.connect();
       await holdMailPart(db);
-      await db.query("BEGIN");
-      const sides = await seedTwoTenants(db);
-      await db.query("COMMIT");
-      bulk = sides.A;
-      quiet = sides.B;
+      await committed(async () => {
+        ({ A: bulk, B: quiet } = await seedTwoTenants(db));
+      });
+      tenants.push(bulk.tenant, quiet.tenant);
       older = await owed(bulk, BULK, "2000-01-01T00:00:00Z");
       newer = await owed(quiet, QUIET, "2000-06-01T00:00:00Z");
     }, MAIL_PART_WAIT_MS);
 
     afterAll(async () => {
-      await removeTenantsAndLogins(db, {
-        tenants: [bulk.tenant, quiet.tenant],
-        users: [],
-      });
-      await releaseMailPart(db);
-      await db.end();
+      try {
+        await db.query("ROLLBACK");
+
+        const { rows } = await db.query<{ id: string }>(
+          "SELECT DISTINCT user_id AS id FROM authz.memberships WHERE tenant_id = ANY ($1::uuid[])",
+          [tenants],
+        );
+
+        await removeTenantsAndLogins(db, {
+          tenants,
+          users: rows.map((row) => row.id),
+        });
+        await releaseMailPart(db);
+      } finally {
+        await db.end();
+      }
     });
 
     async function setAsideOthers() {
@@ -128,7 +150,7 @@ describe.skipIf(!ADMIN_URL)(
       );
     }
 
-    async function sweep(limit = MAIL_PART_LIMIT) {
+    async function answerTo(limit: number) {
       await role(db, null);
       await db.query("SELECT set_config('app.current_tenant_id', '', true)");
       await role(db, "service_role");
@@ -142,7 +164,12 @@ describe.skipIf(!ADMIN_URL)(
       );
 
       await role(db, null);
-      const swept = sweepAnswer.parse(answer);
+
+      return sweepAnswer.parse(answer);
+    }
+
+    async function sweep(limit = MAIL_PART_LIMIT) {
+      const swept = await answerTo(limit);
 
       return Object.fromEntries(
         LISTS.map((list) => [
@@ -151,6 +178,15 @@ describe.skipIf(!ADMIN_URL)(
         ]),
       );
     }
+
+    const holdReceipt = (session: Client, gift: string | undefined) =>
+      session.query(
+        `SELECT q.id FROM private.receipt_reissues AS q
+           JOIN public.posted_gifts AS g ON g.tenant_id = q.tenant_id AND g.id = q.posted_gift_id
+          WHERE g.staged_gift_id = $1
+            FOR UPDATE OF q`,
+        [gift],
+      );
 
     const inTurns = (first: string[], second: string[], limit: number) =>
       Array.from({ length: BULK }, (_, turn) => [first[turn], second[turn]])
@@ -163,6 +199,30 @@ describe.skipIf(!ADMIN_URL)(
         db,
         "UPDATE private.receipt_reissues SET mail_disposition = 'opened' WHERE tenant_id = ANY ($1::uuid[])",
         [[bulk.tenant, quiet.tenant]],
+      );
+    }
+
+    async function askFor(gifts: string[]) {
+      await replica(
+        db,
+        `WITH asked AS (
+           INSERT INTO public.workflow_dispatch_requests (
+             id, tenant_id, product_area, workflow_name, subject_type, subject_id, idempotency_key, status
+           )
+           SELECT gen_random_uuid(), s.tenant_id, 'contributions', 'contributions/receipt-resend.requested',
+                  'staged_gift', s.id::text, 'receipt-resend/single/' || s.id, 'dispatched'
+             FROM public.staged_gifts AS s
+            WHERE s.id = ANY ($1::uuid[])
+           RETURNING id, tenant_id, subject_id
+         )
+         UPDATE private.receipt_reissues AS q
+            SET active_dispatch_id = a.id,
+                dispatch_until = now() - interval '20 hours' + make_interval(mins => o.n::integer)
+           FROM asked AS a
+           JOIN unnest($1::uuid[]) WITH ORDINALITY AS o(id, n) ON o.id::text = a.subject_id
+           JOIN public.posted_gifts AS g ON g.staged_gift_id = o.id
+          WHERE q.tenant_id = g.tenant_id AND q.posted_gift_id = g.id`,
+        [gifts],
       );
     }
 
@@ -284,13 +344,7 @@ describe.skipIf(!ADMIN_URL)(
 
       try {
         await other.query("BEGIN");
-        await other.query(
-          `SELECT q.id FROM private.receipt_reissues AS q
-             JOIN public.posted_gifts AS g ON g.tenant_id = q.tenant_id AND g.id = q.posted_gift_id
-            WHERE g.staged_gift_id = $1
-              FOR UPDATE OF q`,
-          [newer[0]],
-        );
+        await holdReceipt(other, newer[0]);
 
         await inTx(db, async () => {
           await setAsideOthers();
@@ -351,31 +405,66 @@ describe.skipIf(!ADMIN_URL)(
       inTx(db, async () => {
         await setAsideOthers();
         await noTargets();
-        await replica(
-          db,
-          `WITH asked AS (
-             INSERT INTO public.workflow_dispatch_requests (
-               id, tenant_id, product_area, workflow_name, subject_type, subject_id, idempotency_key, status
-             )
-             SELECT gen_random_uuid(), s.tenant_id, 'contributions', 'contributions/receipt-resend.requested',
-                    'staged_gift', s.id::text, 'receipt-resend/single/' || s.id, 'dispatched'
-               FROM public.staged_gifts AS s
-              WHERE s.id = ANY ($1::uuid[])
-             RETURNING id, tenant_id, subject_id
-           )
-           UPDATE private.receipt_reissues AS q
-              SET active_dispatch_id = a.id,
-                  dispatch_until = now() - interval '20 hours' + make_interval(mins => o.n::integer)
-             FROM asked AS a
-             JOIN unnest($1::uuid[]) WITH ORDINALITY AS o(id, n) ON o.id::text = a.subject_id
-             JOIN public.posted_gifts AS g ON g.staged_gift_id = o.id
-            WHERE q.tenant_id = g.tenant_id AND q.posted_gift_id = g.id`,
-          [[...older, ...newer]],
-        );
+        await askFor([...older, ...newer]);
 
         await expect(sweep()).resolves.toMatchObject({
           receipt_requests: inTurns(older, newer, MAIL_PART_LIMIT),
         });
+      }));
+
+    it("receipts that staff asked for: a request another session holds does not use up its organization's turn", async () => {
+      const other = new Client({ connectionString: ADMIN_URL });
+      await other.connect();
+
+      try {
+        await committed(() => askFor(inTurns(older, newer, 4)));
+        await other.query("BEGIN");
+        await holdReceipt(other, newer[0]);
+
+        await inTx(db, async () => {
+          await setAsideOthers();
+
+          await expect(sweep(2)).resolves.toMatchObject({
+            receipt_requests: [older[0], newer[1]],
+          });
+        });
+      } finally {
+        await other.end();
+        await committed(async () => {
+          await replica(
+            db,
+            "UPDATE private.receipt_reissues SET active_dispatch_id = NULL, dispatch_until = NULL WHERE tenant_id = ANY ($1::uuid[])",
+            [tenants],
+          );
+          await replica(
+            db,
+            "DELETE FROM public.workflow_dispatch_requests WHERE tenant_id = ANY ($1::uuid[])",
+            [tenants],
+          );
+        });
+      }
+    });
+
+    it("receipts that staff asked for: one that has expired is ended and is its organization's turn", () =>
+      inTx(db, async () => {
+        await setAsideOthers();
+        await noTargets();
+        await askFor([...older.slice(0, 2), ...newer.slice(0, 1)]);
+        await replica(
+          db,
+          "UPDATE public.workflow_dispatch_requests SET status = 'dead_letter' WHERE subject_id = $1",
+          [older[0]],
+        );
+
+        await expect(sweep(2)).resolves.toMatchObject({
+          receipt_requests: [newer[0]],
+        });
+        await expect(
+          db.query(
+            "SELECT tenant_id FROM private.receipt_reissues WHERE dispatch_error = 'receipt_request_expired' AND tenant_id = ANY ($1::uuid[])",
+            [tenants],
+          ),
+        ).resolves.toMatchObject({ rows: [{ tenant_id: bulk.tenant }] });
       }));
 
     it("receipts issued again after a worker is hidden: an organization with a few newer ones is listed from the second place although another has more older ones than a run takes", () =>
@@ -434,27 +523,15 @@ describe.skipIf(!ADMIN_URL)(
           return await service.rpc(name, args);
         }
 
-        const answer = await service.rpc(name, { ...args, p_limit: 200 });
+        expect(args).toMatchObject({ p_limit: places });
 
-        if (answer.error) {
-          return answer;
-        }
+        const data = await inTx(db, async () => {
+          await setAsideOthers();
 
-        const swept = sweepAnswer.parse(answer.data);
+          return await answerTo(places);
+        });
 
-        return {
-          error: null,
-          data: Object.fromEntries(
-            LISTS.map((list) => [
-              list,
-              swept[list]
-                .filter((due) =>
-                  [bulk.tenant, quiet.tenant].includes(due.tenant_id),
-                )
-                .slice(0, places),
-            ]),
-          ),
-        };
+        return { error: null, data };
       };
 
       const result = await runMailPart({
