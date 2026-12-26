@@ -45,7 +45,7 @@
 -- pg_catalog.pg_get_functiondef('private.due_receipt_targets(integer)'::regprocedure)
 -- LIKE '%queue uuid[]%'.
 --
--- Down: rollback_20270357423000_al2671_fair_mail_turns.sql, at any time.
+-- Down: rollback_20270357366500_al2671_fair_mail_turns.sql, at any time.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';

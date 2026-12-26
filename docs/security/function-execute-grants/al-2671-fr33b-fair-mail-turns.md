@@ -7,6 +7,6 @@
 | `private.due_receipt_requests(integer)`           | INVOKER  | `postgres` (owner)                 |
 | `private.due_receipt_targets(integer)`            | INVOKER  | `postgres` (owner)                 |
 
-Migration `20270357423000_al2671_fair_mail_turns.sql` replaces the four functions in place. The sweep and its three lists take the mails that are due one organization after another, oldest first within each, where they took the oldest of the whole platform. Which mails are due does not change, and no caller names an organization. Each function keeps its signature, owner, marks, search path and grants.
+Migration `20270357366500_al2671_fair_mail_turns.sql` replaces the four functions in place. The sweep and its three lists take the mails that are due one organization after another, oldest first within each, where they took the oldest of the whole platform. Which mails are due does not change, and no caller names an organization. Each function keeps its signature, owner, marks, search path and grants.
 
 The rollback restores the four functions exactly as they were.

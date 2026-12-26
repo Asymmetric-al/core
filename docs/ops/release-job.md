@@ -3848,9 +3848,9 @@ function must keep its `auto_post` rows coming from
 `public.auto_post_due_work`, or automatic posting goes back to taking the
 platform's oldest gifts first.
 
-### Turns for outgoing receipt mail (AL-2671 FR-33: `20270357423000`)
+### Turns for outgoing receipt mail (AL-2671 FR-33: `20270357366500`)
 
-`20270357423000_al2671_fair_mail_turns.sql` makes each run of the mail schedule
+`20270357366500_al2671_fair_mail_turns.sql` makes each run of the mail schedule
 take one due receipt mail from each organization before a second one from any,
 oldest first within an organization. It replaces four functions only, so it
 needs no backfill and takes no table lock. The release before it keeps working
@@ -3861,7 +3861,7 @@ than 25 organizations have due mail, a run reaches the 25 whose first due mail
 is oldest. An organization whose mail came later waits until some of those have
 caught up, which can take many runs when each of them has a large backlog.
 
-`rollback_20270357423000_al2671_fair_mail_turns.sql`, run as role `postgres`,
+`rollback_20270357366500_al2671_fair_mail_turns.sql`, run as role `postgres`,
 restores the four functions at any time. A later repair that replaces
 `public.mail_delivery_sweep` or one of its three lists must keep the turns, or
 one organization's bulk holds back everyone's mail again.

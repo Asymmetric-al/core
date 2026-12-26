@@ -1,4 +1,4 @@
--- Rollback of 20270357423000_al2671_fair_mail_turns.sql (AL-2671 FR-33).
+-- Rollback of 20270357366500_al2671_fair_mail_turns.sql (AL-2671 FR-33).
 -- The four functions return to the text they had before it, with owner, marks
 -- and grants as they were. No row changes: a mail stays due, listed or settled
 -- as it was. The mail schedule goes back to one platform-wide order. It can
