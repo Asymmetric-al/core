@@ -48,6 +48,7 @@ const RETENTION_SWEEP = "20270357365580_al2555_retention_sweep.sql";
 const LEGAL_HOLD = "20270357365581_al2555_legal_hold.sql";
 const MATCHING = "20270357366950_al2569_matching.sql";
 const ADD_ONLY = "20270357366960_al2568_add_only.sql";
+const LIST_OUTCOMES = "20270357366970_al2568_imports_list_outcomes.sql";
 const LOG = `public.${PHASE_30_TABLE_PREFIX}deletion_log`;
 
 const A = randomUUID();
@@ -1392,6 +1393,7 @@ describe.skipIf(!ADMIN_URL)("#2546 Phase 30 storage contract", () => {
 
     it("the rollback removes the contract, and the migration restores it", async () => {
       const before = await definition();
+      await db.query(batch(`rollback_${LIST_OUTCOMES}`));
       await db.query(batch(`rollback_${ADD_ONLY}`));
       await db.query(batch(`rollback_${MATCHING}`));
       await db.query(batch(`rollback_${LEGAL_HOLD}`));
@@ -1443,6 +1445,7 @@ describe.skipIf(!ADMIN_URL)("#2546 Phase 30 storage contract", () => {
       await db.query(batch(LEGAL_HOLD));
       await db.query(batch(MATCHING));
       await db.query(batch(ADD_ONLY));
+      await db.query(batch(LIST_OUTCOMES));
       await db.query("reset search_path");
       await expect(definition()).resolves.toEqual(before);
     }, 120_000);
