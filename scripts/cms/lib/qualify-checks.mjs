@@ -43,12 +43,14 @@ export function poolingPlan({ poolerUrl, directUrl }) {
 export function judgePoolingProbe(probe) {
   return Boolean(
     probe &&
-    Array.isArray(probe.written) &&
-    probe.written.length > 0 &&
+    probe.sharedServer === true &&
     Array.isArray(probe.errors) &&
     probe.errors.length === 0 &&
-    probe.written.includes(probe.stored) &&
-    probe.versions >= probe.written.length,
+    Array.isArray(probe.pages) &&
+    probe.pages.length > 0 &&
+    probe.pages.every(
+      (page) => page.stored === page.written && page.versions === 2,
+    ),
   );
 }
 
@@ -68,7 +70,7 @@ export function judgeLedgerKey(ledger) {
   );
 }
 
-export function summarizeQualification(results) {
+export function summarizeQualification(results, { allowSkips = true } = {}) {
   const passed = results.filter((result) => result.outcome === "PASS").length;
   const failed = results.filter((result) => result.outcome === "FAIL").length;
 
@@ -80,6 +82,7 @@ export function summarizeQualification(results) {
     passed,
     failed,
     skipped,
-    exitCode: failed === 0 && passed > 0 ? 0 : 1,
+    exitCode:
+      failed === 0 && passed > 0 && (allowSkips || skipped === 0) ? 0 : 1,
   };
 }

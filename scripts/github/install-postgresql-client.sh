@@ -2,6 +2,7 @@
 set -euo pipefail
 
 export LC_ALL=C
+extra_packages=("$@")
 
 source "$(dirname "${BASH_SOURCE[0]}")/apt-own-processes.sh"
 
@@ -99,7 +100,7 @@ bounded_apt_install() {
     return 124
   fi
   if apt_run_recorded sudo timeout --kill-after=10s "${attempt_timeout}s" \
-    apt-get install -y postgresql-client >"$install_stdout" 2>"$install_stderr"; then
+    apt-get install -y postgresql-client "${extra_packages[@]}" >"$install_stdout" 2>"$install_stderr"; then
     cat "$install_stdout"
     cat "$install_stderr" >&2
     last_install_status=0

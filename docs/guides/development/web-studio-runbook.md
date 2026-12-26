@@ -113,6 +113,13 @@ statement it sends, checks Local API access defaults and version-read access,
 and confirms that a start with push on, or against a missing database, fails
 and changes nothing. It drops the database unless `--keep` is given.
 
+The pooling check saves eight pages at once through a transaction-mode pooler.
+Without a pooler the run stays on direct Postgres and reports that check as
+SKIPPED. Add `--transaction-pooler` to run it as CI does: the script starts its
+own PgBouncer on a free loopback port and stops it after the check, and any
+skipped check then fails the run. It needs `pgbouncer` on the `PATH`. To test
+another pooler on this machine, set `PAYLOAD_QUALIFICATION_POOLER_URL` instead.
+
 1. Verify the actual database/project and its migration status. On a hosted
    database, that is the release job's `preflight`, the first step of every
    release: its ledger check reads Payload's ledger over the verified

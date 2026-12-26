@@ -811,47 +811,52 @@ export async function runPoolingProbe() {
     tenantId,
   });
 
-  const page = await service.serviceCreate(payload, {
-    collection: "pages",
-    data: {
-      tenant: tenantId,
-      site: site.id,
-      title: "Pooling",
-      slug: "pooling",
-    },
-    draft: true,
-  });
+  const pages = [];
 
-  const written = Array.from({ length: 8 }, (_, index) => `Pooling ${index}`);
+  for (let index = 0; index < 8; index += 1) {
+    const page = await service.serviceCreate(payload, {
+      collection: "pages",
+      data: {
+        tenant: tenantId,
+        site: site.id,
+        title: "Pooling",
+        slug: `pooling-${index}`,
+      },
+      draft: true,
+    });
+
+    pages.push({ id: page.id, written: `Pooling ${index}` });
+  }
 
   const settled = await Promise.allSettled(
-    written.map((title) =>
+    pages.map(({ id, written }) =>
       service.serviceUpdate(payload, {
         collection: "pages",
-        id: page.id,
-        data: { title },
+        id,
+        data: { title: written },
         draft: true,
       }),
     ),
   );
 
-  const [stored] = await service.serviceFind(payload, {
+  const stored = await service.serviceFind(payload, {
     collection: "pages",
-    where: { id: { equals: page.id } },
+    where: { id: { in: pages.map(({ id }) => id) } },
     draft: true,
   });
 
   await payload.destroy();
 
   return {
-    pageId: page.id,
-    written,
-    errors: settled.flatMap((result) =>
-      result.status === "rejected"
-        ? [String(result.reason?.message ?? result.reason).slice(0, 300)]
+    pages: pages.map((page) => ({
+      ...page,
+      stored: stored.find(({ id }) => id === page.id)?.title ?? null,
+    })),
+    errors: settled.flatMap(({ status, reason }) =>
+      status === "rejected"
+        ? [String(reason?.cause?.message ?? reason).slice(0, 300)]
         : [],
     ),
-    stored: stored?.title ?? null,
   };
 }
 

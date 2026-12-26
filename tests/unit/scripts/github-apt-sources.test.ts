@@ -217,6 +217,25 @@ describeLinux(
       },
     );
 
+    test("installs the packages named on the command line with the client, on the retry too", () => {
+      const { status, calls } = aptFixture(runnerImageAptFiles).run({
+        script: "install-postgresql-client.sh",
+        packages: ["pgbouncer"],
+        installStatuses: [100, 0],
+      });
+
+      expect({
+        status,
+        installs: calls.filter((call) => call.startsWith("apt-get install")),
+      }).toEqual({
+        status: 0,
+        installs: [
+          "apt-get install -y postgresql-client pgbouncer",
+          "apt-get install -y postgresql-client pgbouncer",
+        ],
+      });
+    });
+
     test.each(installCases)(
       "%s also installs through a direct Azure mirror in legacy sources.list when official archive is unreachable",
       (script) => {

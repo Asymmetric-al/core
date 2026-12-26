@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   judgeLedgerKey,
@@ -7,6 +7,7 @@ import {
   poolingPlan,
   summarizeQualification,
 } from "../../../scripts/cms/lib/qualify-checks.mjs";
+import { startTransactionPooler } from "../../../scripts/cms/lib/transaction-pooler.mjs";
 
 const DIRECT = "postgresql://cms_runtime:pw@127.0.0.1:25760/qualify_x";
 
@@ -64,25 +65,46 @@ describe("cms:qualify's pooling check (plan 6.7 and 9.3; WP6 rest, pull request 
     });
   });
 
-  it("answers PASS only when every concurrent autosave succeeded and the stored draft is one of them", () => {
-    const written = ["a", "b", "c"];
-    expect(
-      judgePoolingProbe({ written, errors: [], stored: "b", versions: 3 }),
-    ).toBe(true);
-    expect(
-      judgePoolingProbe({
-        written,
-        errors: ['prepared statement "s1" already exists'],
-        stored: "b",
-        versions: 3,
-      }),
-    ).toBe(false);
-    expect(
-      judgePoolingProbe({ written, errors: [], stored: "z", versions: 3 }),
-    ).toBe(false);
-    expect(
-      judgePoolingProbe({ written: [], errors: [], stored: null, versions: 0 }),
-    ).toBe(false);
+  const saved = (title: string) => ({
+    written: title,
+    stored: title,
+    versions: 2,
+  });
+
+  const probe = {
+    pages: [saved("a"), saved("b")],
+    errors: [],
+    sharedServer: true,
+  };
+
+  it("answers PASS when every concurrent autosave succeeded and every page holds its own save", () => {
+    expect(judgePoolingProbe(probe)).toBe(true);
+  });
+
+  it.each([
+    [
+      "a save was refused",
+      { errors: ['prepared statement "s1" already exists'] },
+    ],
+    [
+      "a page holds another page's save",
+      { pages: [saved("a"), { ...saved("b"), stored: "a" }] },
+    ],
+    [
+      "a save left no version",
+      { pages: [saved("a"), { ...saved("b"), versions: 1 }] },
+    ],
+    ["nothing was saved", { pages: [] }],
+    [
+      "two open clients never shared a server connection: session mode, or no pooler (FR-66a)",
+      { sharedServer: false },
+    ],
+    ["nobody looked for a shared connection", { sharedServer: undefined }],
+  ])("answers FAIL when %s", (_label, change) => {
+    expect(judgePoolingProbe({ ...probe, ...change })).toBe(false);
+  });
+
+  it("answers FAIL when the probe gave no result", () => {
     expect(judgePoolingProbe(null)).toBe(false);
   });
 
@@ -102,6 +124,35 @@ describe("cms:qualify's pooling check (plan 6.7 and 9.3; WP6 rest, pull request 
         { name: "b", outcome: "FAIL" },
       ]).exitCode,
     ).toBe(1);
+  });
+
+  it("fails a run that allows no skip when a check was SKIPPED, however many passed (FR-66a)", () => {
+    const passed = { name: "a", outcome: "PASS" };
+    const skipped = { name: "pooling", outcome: "SKIPPED" };
+
+    expect(
+      summarizeQualification([passed, passed, skipped], { allowSkips: false }),
+    ).toEqual({ passed: 2, failed: 0, skipped: 1, exitCode: 1 });
+    expect(
+      summarizeQualification([passed, passed], { allowSkips: false }).exitCode,
+    ).toBe(0);
+  });
+});
+
+describe("cms:qualify's own transaction-mode pooler (FR-66a)", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it("says PgBouncer could not start when it is not installed", async () => {
+    vi.stubEnv("PATH", "/nonexistent");
+
+    await expect(
+      startTransactionPooler({
+        server: new URL(DIRECT),
+        login: { role: "cms_runtime", password: "pw" },
+      }),
+    ).rejects.toThrow(/PgBouncer did not start: .*ENOENT/);
   });
 });
 

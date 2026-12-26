@@ -3959,10 +3959,10 @@ describe.each([
   {
     name: "Qualify the pinned Payload release (cms:qualify)",
     jobId: "migrate-release",
-    position: 13,
+    position: 14,
     keys: ["PAYLOAD_QUALIFICATION_ADMIN_URL"],
-    run: "bun run cms:qualify -- --database=payload_qualification",
-    narrower: "bun run cms:qualify -- --database=payload_qualification --keep",
+    run: "bun run cms:qualify -- --database=payload_qualification --transaction-pooler",
+    narrower: "bun run cms:qualify -- --database=payload_qualification",
   },
 ])(
   "AL-2674: the migrate '$name' step",

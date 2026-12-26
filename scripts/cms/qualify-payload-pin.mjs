@@ -55,6 +55,7 @@ import {
   poolingPlan,
   summarizeQualification,
 } from "./lib/qualify-checks.mjs";
+import { startTransactionPooler } from "./lib/transaction-pooler.mjs";
 import { invokedDirectly } from "../lib/invoked-directly.mjs";
 
 const RESULT_PREFIX = "PAYLOAD_QUALIFICATION_RESULT ";
@@ -62,11 +63,18 @@ const DATABASE_NAME = /^[a-z][a-z0-9_]{0,62}$/;
 const PUSH_PROBE_COLUMN = { table: "pages", column: "summary" };
 
 function parseArgs(argv) {
-  const options = { keep: false, database: null, report: null };
+  const options = {
+    keep: false,
+    database: null,
+    report: null,
+    transactionPooler: false,
+  };
 
   for (const arg of argv) {
     if (arg === "--keep") {
       options.keep = true;
+    } else if (arg === "--transaction-pooler") {
+      options.transactionPooler = true;
     } else if (arg.startsWith("--database=")) {
       options.database = arg.slice(11);
     } else if (arg.startsWith("--report=")) {
@@ -141,7 +149,8 @@ const results = [];
 function record(name, pass, detail = {}) {
   const outcome = pass ? "PASS" : "FAIL";
   results.push({ name, pass: Boolean(pass), outcome, detail });
-  process.stdout.write(`${outcome}  ${name}\n`);
+  const reason = !pass && detail.reason ? ` (${detail.reason})` : "";
+  process.stdout.write(`${outcome}  ${name}${reason}\n`);
 }
 
 function skip(name, reason) {
@@ -483,11 +492,33 @@ async function constraintProblems(admin, expected) {
 }
 
 const POOLING_CHECK =
-  "Pooling mode: eight concurrent draft saves of one page through the pooler, every one answered and the stored draft one of them (plan 9.3: session mode until this passes)";
+  "Pooling mode: eight concurrent draft saves, each of its own page, through a transaction-mode pooler, every one answered and every page holding its own save (plan 9.3: session mode until this passes)";
 
-async function poolingCheck({ admin, runtimeLogin, database }) {
+async function openClientsShareServer(url) {
+  const clients = [0, 1].map(() => new Client({ connectionString: url }));
+  const servers = clients.map(() => new Set());
+
+  try {
+    for (const client of clients) {
+      await client.connect();
+    }
+
+    for (let round = 0; round < 10; round += 1) {
+      for (const [index, client] of clients.entries()) {
+        const { rows } = await client.query("SELECT pg_backend_pid() AS pid");
+        servers[index].add(rows[0].pid);
+      }
+    }
+  } finally {
+    await Promise.allSettled(clients.map((client) => client.end()));
+  }
+
+  return !servers[0].isDisjointFrom(servers[1]);
+}
+
+async function probePooler({ admin, runtimeLogin, database, poolerUrl }) {
   const plan = poolingPlan({
-    poolerUrl: process.env.PAYLOAD_QUALIFICATION_POOLER_URL,
+    poolerUrl,
     directUrl: adminServerUrl().toString(),
   });
 
@@ -510,6 +541,8 @@ async function poolingCheck({ admin, runtimeLogin, database }) {
   pooled.password = runtimeLogin.password;
   pooled.pathname = `/${database}`;
 
+  const sharedServer = await openClientsShareServer(pooled.toString());
+
   const probe = await runtimeMode("pooling-probe", {
     NODE_ENV: "development",
     PAYLOAD_DATABASE_URI: pooled.toString(),
@@ -519,22 +552,48 @@ async function poolingCheck({ admin, runtimeLogin, database }) {
     NEXT_PUBLIC_SUPABASE_ANON_KEY: "example-anon-key",
   });
 
-  const versions = probe.result?.pageId
-    ? Number(
-        (
-          await admin.query(
-            "SELECT count(*)::int AS n FROM cms._pages_v WHERE parent_id = $1",
-            [probe.result.pageId],
-          )
-        ).rows[0].n,
-      )
-    : 0;
+  const versions = await admin.query(
+    "SELECT parent_id AS id, count(*)::int AS n FROM cms._pages_v WHERE parent_id = ANY($1) GROUP BY parent_id",
+    [(probe.result?.pages ?? []).map(({ id }) => id)],
+  );
 
-  const outcome = probe.result ? { ...probe.result, versions } : null;
+  const outcome = probe.result
+    ? {
+        ...probe.result,
+        pages: probe.result.pages.map((page) => ({
+          ...page,
+          versions: versions.rows.find(({ id }) => id === page.id)?.n ?? 0,
+        })),
+        sharedServer,
+      }
+    : null;
+
   record(POOLING_CHECK, judgePoolingProbe(outcome), {
     probe: outcome,
-    tail: outcome ? undefined : tail(probe.run.output, 30),
+    reason: outcome ? JSON.stringify(outcome) : tail(probe.run.output, 30),
   });
+}
+
+async function poolingCheck({ admin, server, runtimeLogin, options }) {
+  let pooler = null;
+
+  try {
+    if (options.transactionPooler) {
+      pooler = await startTransactionPooler({ server, login: runtimeLogin });
+      process.stdout.write(`${pooler.version} started in transaction mode\n`);
+    }
+
+    await probePooler({
+      admin,
+      runtimeLogin,
+      database: options.database,
+      poolerUrl: pooler?.url ?? process.env.PAYLOAD_QUALIFICATION_POOLER_URL,
+    });
+  } catch (error) {
+    record(POOLING_CHECK, false, { reason: error.message });
+  } finally {
+    await pooler?.stop();
+  }
 }
 
 async function baselineChecks({ admin, ownerUrl, runtimeUrl }) {
@@ -1137,7 +1196,7 @@ export async function main(argv = process.argv.slice(2)) {
 
     try {
       await baselineChecks({ admin, ownerUrl, runtimeUrl });
-      await poolingCheck({ admin, runtimeLogin, database: options.database });
+      await poolingCheck({ admin, server, runtimeLogin, options });
     } finally {
       rmSync(qualificationConfig.dir, { recursive: true, force: true });
       qualificationConfig = null;
@@ -1281,7 +1340,10 @@ export async function main(argv = process.argv.slice(2)) {
     );
   }
 
-  const summary = summarizeQualification(results);
+  const summary = summarizeQualification(results, {
+    allowSkips: !options.transactionPooler,
+  });
+
   process.stdout.write(
     `\n${summary.passed} passed, ${summary.failed} failed, ${summary.skipped} skipped\n`,
   );
