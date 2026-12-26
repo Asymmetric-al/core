@@ -394,6 +394,7 @@ describe("edit hook commands", () => {
         path.join(ROOT, "node_modules", "oxfmt", "bin", "oxfmt"),
         "--no-error-on-unmatched-pattern",
         "--disable-nested-config",
+        "--threads=1",
         "--write",
         ...edits.map((entry) => entry.file),
       ],
@@ -423,6 +424,25 @@ describe("edit hook commands", () => {
         command.args.filter((arg: string) => arg.startsWith("--fix")),
       ).toEqual([]);
     }
+  });
+
+  it("sizes the formatter by writable files, leaving larger batches uncapped", () => {
+    const edits = Array.from({ length: 5 }, (_, index) =>
+      edit(`scripts/${index}.ts`),
+    );
+
+    const options = { root: ROOT, edits, node, tools };
+    const [all] = buildCommands(options);
+    expect(all?.args.some((arg: string) => arg.startsWith("--threads"))).toBe(
+      false,
+    );
+
+    const [subset] = buildCommands({
+      ...options,
+      formatFiles: edits.slice(0, 4).map(({ file }) => file),
+    });
+
+    expect(subset?.args).toContain("--threads=1");
   });
 
   it("formats files outside the lint scope without linting them", () => {
