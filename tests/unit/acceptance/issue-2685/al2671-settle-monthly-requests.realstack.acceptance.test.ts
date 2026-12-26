@@ -337,45 +337,45 @@ describe.skipIf(!ADMIN_URL)(
       ],
     ];
 
+    async function duePause() {
+      const { gift, op } = await pausedGift(db, {
+        dueIn: 2,
+        resumesOn: dayFrom(5),
+      });
+
+      await daysPass(db, gift, 7);
+
+      return { gift, op };
+    }
+
+    async function dueRestart() {
+      const { gift, op } = await duePause();
+      await look(db, op);
+
+      const restart = await lastOp(db, gift, "resume_collection");
+
+      return { gift, op, restart };
+    }
+
+    async function setControl(gift: Gift, state: "managed" | "quarantined") {
+      await rowsOf(
+        db,
+        "UPDATE public.recurring_cohorts SET ctrl_state=$3 WHERE tenant_id=$1 AND id=$2",
+        [gift.side.tenant, gift.cohort, state],
+      );
+    }
+
+    const quarantinedSummary = (gift: Gift) =>
+      `This monthly gift is quarantined. Core cannot restart it automatically. Review the gift and check the subscription with the payment provider. Commitment ${gift.group}.`;
+
+    const ordinarySummary = (gift: Gift) =>
+      `A paused monthly gift could not start again. Check the card and the subscription with the payment provider. Commitment ${gift.group}.`;
+
     describe("the monthly tasks no screen showed", () => {
-      async function duePause() {
-        const { gift, op } = await pausedGift(db, {
-          dueIn: 2,
-          resumesOn: dayFrom(5),
-        });
-
-        await daysPass(db, gift, 7);
-
-        return { gift, op };
-      }
-
-      async function dueRestart() {
-        const { gift, op } = await duePause();
-        await look(db, op);
-
-        const restart = await lastOp(db, gift, "resume_collection");
-
-        return { gift, op, restart };
-      }
-
-      async function quarantine(gift: Gift) {
-        await rowsOf(
-          db,
-          "UPDATE public.recurring_cohorts SET ctrl_state='quarantined' WHERE tenant_id=$1 AND id=$2",
-          [gift.side.tenant, gift.cohort],
-        );
-      }
-
-      const quarantinedSummary = (gift: Gift) =>
-        `This monthly gift is quarantined. Core cannot restart it automatically. Review the gift and check the subscription with the payment provider. Commitment ${gift.group}.`;
-
-      const ordinarySummary = (gift: Gift) =>
-        `A paused monthly gift could not start again. Check the card and the subscription with the payment provider. Commitment ${gift.group}.`;
-
       it("shows the quarantine that blocked an automatic restart only to staff who can correct this gift", () =>
         inTx(db, async () => {
           const { gift, restart } = await dueRestart();
-          await quarantine(gift);
+          await setControl(gift, "quarantined");
           await expect(claim(db, restart)).resolves.toMatchObject({
             outcome: "refused",
           });
@@ -450,7 +450,7 @@ describe.skipIf(!ADMIN_URL)(
         inTx(db, async () => {
           await rollBackQuarantinedRestart();
           const { gift, op } = await duePause();
-          await quarantine(gift);
+          await setControl(gift, "quarantined");
           await look(db, op);
           await expect(
             rowsOf(
@@ -485,7 +485,7 @@ describe.skipIf(!ADMIN_URL)(
       it("updates an open follow-up as quarantine starts and ends before the next automatic check", () =>
         inTx(db, async () => {
           const { gift, restart } = await dueRestart();
-          await quarantine(gift);
+          await setControl(gift, "quarantined");
           await expect(claim(db, restart)).resolves.toMatchObject({
             outcome: "refused",
           });
@@ -494,11 +494,7 @@ describe.skipIf(!ADMIN_URL)(
           const blocked = await openItem(who);
           expect(blocked.summary).toBe(quarantinedSummary(gift));
 
-          await rowsOf(
-            db,
-            "UPDATE public.recurring_cohorts SET ctrl_state='managed' WHERE tenant_id=$1 AND id=$2",
-            [gift.side.tenant, gift.cohort],
-          );
+          await setControl(gift, "managed");
           const cleared = await openItem(who);
           expect(cleared).toMatchObject({
             id: blocked.id,
@@ -509,19 +505,15 @@ describe.skipIf(!ADMIN_URL)(
             close(db, who, blocked, "dismissed"),
           ).resolves.toMatchObject(NOT_CURRENT);
 
-          await quarantine(gift);
+          await setControl(gift, "quarantined");
           const current = await openItem(who);
           expect(current.summary).toBe(quarantinedSummary(gift));
           await expect(
             close(db, who, cleared, "dismissed"),
           ).resolves.toMatchObject(NOT_CURRENT);
           outcomeOf(await close(db, who, current, "dismissed"));
-          await rowsOf(
-            db,
-            "UPDATE public.recurring_cohorts SET ctrl_state='managed' WHERE tenant_id=$1 AND id=$2",
-            [gift.side.tenant, gift.cohort],
-          );
-          await quarantine(gift);
+          await setControl(gift, "managed");
+          await setControl(gift, "quarantined");
           await expect(readAttention(db, who)).resolves.toEqual([]);
         }));
 
@@ -538,7 +530,7 @@ describe.skipIf(!ADMIN_URL)(
           const first = await openItem(who);
           expect(first.summary).toBe(ordinarySummary(gift));
 
-          await quarantine(gift);
+          await setControl(gift, "quarantined");
           await look(db, op);
           await expect(
             rowsOf(
@@ -1568,6 +1560,45 @@ describe.skipIf(!ADMIN_URL)(
 
           return { gift, who, second, op, item: await openItem(who) };
         });
+
+      it("includes a restart follow-up still being written when the migration begins", async () => {
+        const { gift, op, who } = await committed(async () => {
+          const due = await duePause();
+          await setControl(due.gift, "quarantined");
+
+          return { ...due, who: await finance(due.gift) };
+        });
+
+        const result = await race(
+          async (writer) => {
+            await look(writer, op);
+            await rowsOf(
+              writer,
+              `UPDATE public.mission_control_attention_items SET summary=$2
+                 WHERE tenant_id=$1 AND issue_type='recurring_resume_blocked'`,
+              [gift.side.tenant, ordinarySummary(gift)],
+            );
+
+            return await openItem(who);
+          },
+          async (migrator) => {
+            await migrator.query("SAVEPOINT refresh_restart");
+            await migrator.query(
+              migrationBody(`supabase/migrations/${QUARANTINED_RESTART}`),
+            );
+            const items = await readAttention(migrator, who);
+            await migrator.query("ROLLBACK TO SAVEPOINT refresh_restart");
+
+            return items;
+          },
+        );
+
+        expect(result.won.summary).toBe(ordinarySummary(gift));
+        expect(result.followed).toMatchObject([
+          { id: result.won.id, summary: quarantinedSummary(gift) },
+        ]);
+        expect(result.waited).toBe(true);
+      });
 
       it("takes the first of two answers and tells the second person", async () => {
         const { gift, who, second, item } = await prepared();

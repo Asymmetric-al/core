@@ -216,6 +216,10 @@ AFTER UPDATE OF ctrl_state ON public.recurring_cohorts
 FOR EACH ROW WHEN ((OLD.ctrl_state = 'quarantined') IS DISTINCT FROM (NEW.ctrl_state = 'quarantined'))
 EXECUTE FUNCTION private.monthly_task_attention_changed();
 
+-- Let writers using the previous projection finish before the backfill
+-- takes its snapshot. New links use the new projection after commit.
+LOCK TABLE public.mission_control_task_links IN SHARE MODE;
+
 -- Refresh only open items tied to the current held pause. Changed summaries
 -- get a new last_seen_at, so an answer to earlier guidance cannot close them.
 DO $refresh$
