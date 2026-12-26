@@ -521,6 +521,7 @@ export function describeSheets(
       "00000",
       "[&lt;=99999]00000;00000-0000",
       "[&lt;10000]00000;0",
+      "[>=10000]0;[>1.5]00000;00000",
     ];
 
     it.each(formats)("stops a padded ID without a peer in %s", async (code) => {

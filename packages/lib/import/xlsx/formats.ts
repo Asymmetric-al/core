@@ -52,14 +52,13 @@ const CONDITION = /\[[<>=]/u;
 type Comparison = (value: number, limit: number) => boolean;
 
 interface WidthRule {
-  readonly compare: Comparison;
+  readonly compare: Comparison | undefined;
   readonly limit: number;
   readonly width: number;
 }
 
 interface ConditionalWidth {
   readonly rules: readonly WidthRule[];
-  readonly minimum: number;
   readonly fallback: number;
 }
 
@@ -190,17 +189,17 @@ function minimumDigits(section: string): number {
 }
 
 function selectedWidth(widths: ConditionalWidth, value: number) {
-  if (!Number.isSafeInteger(value)) {
-    return widths.minimum;
-  }
+  let possible = Number.POSITIVE_INFINITY;
 
   for (const rule of widths.rules) {
-    if (rule.compare(value, rule.limit)) {
-      return rule.width;
+    if (!rule.compare || !Number.isSafeInteger(value)) {
+      possible = Math.min(possible, rule.width);
+    } else if (rule.compare(value, rule.limit)) {
+      return Math.min(possible, rule.width);
     }
   }
 
-  return widths.fallback;
+  return Math.min(possible, widths.fallback);
 }
 
 export function hasLeadingPadding(
@@ -242,29 +241,30 @@ function integerPadding(pattern: string, sections: readonly string[]) {
   const widths = sections.slice(0, 3).map(minimumDigits);
   const rules: WidthRule[] = [];
 
-  const minimum = CONDITION.test(numeric.at(-1) ?? "")
-    ? 0
-    : Math.min(...widths);
-
   for (const [index, part] of numeric.entries()) {
+    if (!CONDITION.test(part)) {
+      const fallback = CONDITION.test(numeric.at(-1) ?? "")
+        ? 0
+        : Math.min(...widths.slice(index));
+
+      return { rules, fallback };
+    }
+
     const [, operator = "", bound] =
       /\[([<>=]{1,2})([+-]?\d+)\]/u.exec(part) ?? [];
 
-    const compare = COMPARISONS.get(operator);
     const limit = Number(bound);
-    const width = widths[index] ?? 0;
 
-    if (!compare || !Number.isSafeInteger(limit)) {
-      const fallback =
-        index === numeric.length - 1 && !CONDITION.test(part) ? width : minimum;
-
-      return { rules, minimum, fallback };
-    }
-
-    rules.push({ compare, limit, width });
+    rules.push({
+      compare: Number.isSafeInteger(limit)
+        ? COMPARISONS.get(operator)
+        : undefined,
+      limit,
+      width: widths[index] ?? 0,
+    });
   }
 
-  return { rules, minimum, fallback: minimum };
+  return { rules, fallback: 0 };
 }
 
 function numberStyleOf(code: string): Omit<CellStyle, "date"> {

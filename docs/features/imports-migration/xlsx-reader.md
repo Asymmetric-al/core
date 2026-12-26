@@ -116,7 +116,9 @@ covers nonnegative whole numbers. A condition comparing safe integers selects
 the width for that value. For example, `[<=99999]00000;00000-0000` requires five
 digits through 99999 and nine above it. The reader detects lost zeros on
 `1234` and `100000`, but accepts `12345`. When a comparison is uncertain,
-only padding required by every numeric section, including the fallback, counts.
+the reader checks every section that could still apply. For example, `1234`
+cannot reach the first section of `[>=10000]0;[>1.5]00000;00000`. Both
+remaining sections require five digits, so the reader reports the lost zero.
 Percentages, fractions, scaling, scientific formats, formulas and text cells are
 excluded. The shared cell rules refuse an ID with detected padding and warn
 about a postal code. The reader counts the list of comparisons and each rule
