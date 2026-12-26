@@ -81,12 +81,12 @@ export const LARGE_TABLES = Object.freeze({
     "one row per notification queued for a donor in every tenant",
   "public.email_send_logs":
     "one row per email the platform sends, with its delivery status",
-  "private.mail_frozen_messages":
-    "one row per newsletter copy and Support reply the platform sends, kept after its text is cleared",
   "public.audit_logs":
     "one row per audited action in every tenant, kept for the audit trail",
   "public.email_events":
     "one row per delivery event the mail provider reports, several per email sent",
+  "private.mail_frozen_messages":
+    "one row per newsletter copy and Support reply the platform sends, kept after its text is cleared",
   "public.stripe_connect_events":
     "every Stripe Connect webhook event with its payload, stored before it is processed",
   "public.staged_gift_audit_events":
