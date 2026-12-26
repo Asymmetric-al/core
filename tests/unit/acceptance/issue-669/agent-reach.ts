@@ -99,6 +99,8 @@ const WRITTEN =
 
 const OPENING = "tenant_guard.begin_agent_command(";
 
+const COUNTING = "tenant_guard.take_agent_request(";
+
 const plain = (text: unknown) =>
   readText(text).replaceAll('"', "").toLowerCase();
 
@@ -329,7 +331,9 @@ export async function agentEntries(db: pg.Client) {
   return (await readFunctions(db))
     .filter(
       ({ place, body }) =>
-        place.startsWith(OPENING) || /\bbegin_agent_command\b/i.test(body),
+        place.startsWith(OPENING) ||
+        place.startsWith(COUNTING) ||
+        /\bbegin_agent_command\b/i.test(body),
     )
     .map(({ place }) => place)
     .toSorted();

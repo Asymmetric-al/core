@@ -308,13 +308,40 @@ export const reviewedAgentOpening = Object.freeze({
   }),
 });
 
-export const AGENT_TOKEN_READERS = Object.freeze([]);
+const agentRequestLimits = Object.freeze({
+  statement_timeout: "5s",
+  lock_timeout: "2s",
+});
+
+/** @type {Readonly<Record<string, Readonly<{ statement_timeout?: string; lock_timeout?: string; because?: string }>>>} */
+export const AGENT_TOKEN_READERS = Object.freeze({
+  "public.agent_read_accounting_report(p_access_digest bytea, p_address text, p_first_month date, p_last_month date)":
+    agentRequestLimits,
+  "public.agent_read_accounting_report_gaps(p_access_digest bytea, p_address text, p_last_month date)":
+    agentRequestLimits,
+  "public.take_agent_request(p_access_digest bytea, p_address text)":
+    agentRequestLimits,
+  "tenant_guard.take_agent_request(p_tenant_id uuid, p_access_digest bytea, p_address text)":
+    Object.freeze({
+      because:
+        "its one caller, public.take_agent_request, carries the limits, and a limit of the statement counts from the outermost call",
+    }),
+});
 
 export const AGENT_ENTRIES_WITHOUT_ENTITY = Object.freeze({});
 
 const NAMES_AGENT_OPENING = /\bbegin_agent_command\b/i;
 
 const NAMES_AGENT_TOKENS = /\bagent_tokens\b/i;
+
+const keepsItsLimits = (limits, settings) =>
+  limits.because === undefined
+    ? ["statement_timeout", "lock_timeout"].every(
+        (name) =>
+          /^[1-9]\d*(?:ms|s)$/.test(limits[name] ?? "") &&
+          settings.includes(`${name}=${limits[name]}`),
+      )
+    : limits.because.trim() !== "";
 
 const AGENT_ENTRY_OPENING =
   /^\s*PERFORM\s+tenant_guard\.enter\s*\(\s*([a-z_][\w$]*)\s*\)\s*;\s*([a-z_][\w$]*)\s*:=\s*tenant_guard\.begin_agent_command\s*\(\s*\1\s*,\s*[a-z_][\w$]*\s*,\s*[a-z_][\w$]*\s*,\s*'([a-z][a-z0-9_.]+)'\s*\)\s*;/i;
@@ -378,7 +405,7 @@ const isAgentEntry = (command, frame, outerBlockHasHandler, withoutEntity) => {
 };
 
 export function agentOpeningExceptions(
-  { commands, wrappers, tokenReaders },
+  { commands, wrappers, tokenReaders, tokenRelations = [] },
   {
     reviewed = reviewedAgentOpening,
     readers = AGENT_TOKEN_READERS,
@@ -451,22 +478,42 @@ export function agentOpeningExceptions(
     }
   }
 
+  for (const { relation, body } of tokenRelations) {
+    if (names({ body }, NAMES_AGENT_TOKENS)) {
+      failures.push({
+        code: "AGENT_TOKEN_RELATION",
+        relation,
+        detail:
+          "a view or a rule names authz.agent_tokens: only the functions in AGENT_TOKEN_READERS read a token",
+      });
+    }
+  }
+
   for (const reader of tokenReaders) {
-    if (
-      !readers.includes(reader.function) &&
-      names(reader, NAMES_AGENT_TOKENS)
-    ) {
+    if (!names(reader, NAMES_AGENT_TOKENS)) {
+      continue;
+    }
+
+    if (!Object.hasOwn(readers, reader.function)) {
       failures.push({
         code: "AGENT_TOKEN_READER",
         function: reader.function,
         detail:
           "service_role may run it and it names authz.agent_tokens: only the functions in AGENT_TOKEN_READERS find a request's organization by its token",
       });
+    } else if (!keepsItsLimits(readers[reader.function], reader.settings)) {
+      failures.push({
+        code: "AGENT_TOKEN_READER_LIMIT",
+        function: reader.function,
+        detail:
+          "its statement_timeout and lock_timeout are not the ones AGENT_TOKEN_READERS says, or the list gives neither limits nor a reason",
+      });
     }
   }
 
-  for (const reader of readers) {
+  for (const reader of Object.keys(readers)) {
     if (
+      tokenReaders.length > 0 &&
       !tokenReaders.some(
         (row) => row.function === reader && names(row, NAMES_AGENT_TOKENS),
       )

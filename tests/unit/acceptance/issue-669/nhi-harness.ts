@@ -75,13 +75,31 @@ export const queueAuditBackward = () =>
 
 const AGENT_PROOF = "20270357364650_al2898_begin_agent_command.sql";
 
+const AGENT_READS = "20270357364651_al2898_agent_reads.sql";
+
+export const agentReadsForward = () =>
+  transactionBody(readFileSync(`supabase/migrations/${AGENT_READS}`, "utf-8"));
+
+export const agentReadsBackward = () =>
+  transactionBody(
+    readFileSync(`supabase/migrations/rollback_${AGENT_READS}`, "utf-8"),
+  );
+
 export const agentProofForward = () =>
-  transactionBody(readFileSync(`supabase/migrations/${AGENT_PROOF}`, "utf-8"));
+  [
+    transactionBody(
+      readFileSync(`supabase/migrations/${AGENT_PROOF}`, "utf-8"),
+    ),
+    agentReadsForward(),
+  ].join("\n");
 
 export const agentProofBackward = () =>
-  transactionBody(
-    readFileSync(`supabase/migrations/rollback_${AGENT_PROOF}`, "utf-8"),
-  );
+  [
+    agentReadsBackward(),
+    transactionBody(
+      readFileSync(`supabase/migrations/rollback_${AGENT_PROOF}`, "utf-8"),
+    ),
+  ].join("\n");
 
 export async function offerToAgents(
   db: pg.Client,

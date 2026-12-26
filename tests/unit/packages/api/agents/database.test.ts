@@ -1,0 +1,342 @@
+import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { inspect } from "node:util";
+
+import type { JsonObject } from "@asym/database/types";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import {
+  AgentReadsUnavailableError,
+  readReportForAgent,
+  readReportGapsForAgent,
+} from "../../../../../packages/api/src/agents/database";
+import { readRow } from "../../../acceptance/issue-2681/postgres-result";
+import { ENTITY, RECORDED } from "../command-registry/accounting-answers";
+
+const ENVIRONMENT = vi.hoisted(() => {
+  const values = {
+    NEXT_PUBLIC_SUPABASE_URL: "https://example.supabase.co",
+    SUPABASE_SERVICE_ROLE_KEY: "fixture-agents-key",
+  };
+
+  for (const [name, value] of Object.entries(values)) {
+    vi.stubEnv(name, value);
+  }
+
+  return Object.keys(values);
+});
+
+const TOKEN = "a-token-that-nobody-may-find-in-a-log";
+
+const DIGEST = createHash("sha256").update(TOKEN).digest("hex");
+
+const REQUEST = { token: TOKEN, address: "a.example" };
+
+const MONTH = "2026-11-01";
+
+type Reply = { status?: number; body: unknown } | Error;
+
+const says = (body: unknown): Reply => ({ body });
+
+const ADMITTED = says({ outcome: "admitted" });
+
+const refusal = (reason: string) => says({ outcome: "agent_refused", reason });
+
+const fails = (code: string): Reply => ({
+  status: 500,
+  body: {
+    code,
+    message: `failed with ${TOKEN}`,
+    details: `\\x${DIGEST}`,
+    hint: TOKEN,
+  },
+});
+
+const calls: [name: string, args: unknown][] = [];
+
+const replies = new Map<string, Reply>();
+
+const REPORT = "accounting.report.read";
+
+const GAPS = "accounting.report_gaps.read";
+
+type Read = {
+  name: typeof REPORT | typeof GAPS;
+  rpc: string;
+  asked: JsonObject;
+  read: (
+    ...asked: Parameters<typeof readReportForAgent>
+  ) => Promise<{ outcome: string }>;
+  tooLong: string;
+};
+
+const READS: readonly Read[] = [
+  {
+    name: REPORT,
+    rpc: "agent_read_accounting_report",
+    asked: {},
+    read: readReportForAgent,
+    tooLong: "This report took too long to read. Ask for fewer months.",
+  },
+  {
+    name: GAPS,
+    rpc: "agent_read_accounting_report_gaps",
+    asked: { lastMonth: MONTH },
+    read: readReportGapsForAgent,
+    tooLong: "This list took too long to read. A person can open it in Core.",
+  },
+];
+
+const answers = (admission: Reply, read: Reply = says(null)) => {
+  replies.set("take_agent_request", admission);
+
+  for (const { rpc } of READS) {
+    replies.set(rpc, read);
+  }
+};
+
+const named = () => calls.map(([name]) => name);
+
+async function thrownBy<Answer>(work: () => Promise<Answer>) {
+  try {
+    await work();
+  } catch (error) {
+    if (error instanceof Error) {
+      return error;
+    }
+  }
+
+  throw new Error("no error was thrown");
+}
+
+const everythingIn = (error: Error) =>
+  [
+    String(error),
+    error.stack,
+    JSON.stringify(error),
+    inspect(error, { depth: Infinity, showHidden: true }),
+  ].join("\n");
+
+describe("AL-2898: the server's reads for an agent", () => {
+  const written: unknown[] = [];
+
+  beforeEach(() => {
+    calls.splice(0);
+    written.splice(0);
+    replies.clear();
+
+    for (const method of ["log", "info", "warn", "error", "debug"] as const) {
+      vi.spyOn(console, method).mockImplementation((...line) => {
+        written.push(line);
+      });
+    }
+
+    vi.stubGlobal("fetch", async (url: string | URL, init?: RequestInit) => {
+      const name = String(url).split("/rpc/")[1] ?? "";
+      calls.push([name, await new Request(url, init).json()]);
+      const reply = replies.get(name) ?? new Error(`unexpected ${name}`);
+
+      if (reply instanceof Error) {
+        throw reply;
+      }
+
+      return Response.json(reply.body, { status: reply.status ?? 200 });
+    });
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it("sends the token's digest and the address, to the limit first and then to the read", async () => {
+    answers(ADMITTED, refusal("right"));
+    await readReportForAgent(REQUEST, { firstMonth: "2026-10-01" });
+    await readReportGapsForAgent(REQUEST, { lastMonth: MONTH });
+
+    const caller = { p_access_digest: `\\x${DIGEST}`, p_address: "a.example" };
+
+    expect(calls).toEqual([
+      ["take_agent_request", caller],
+      [
+        "agent_read_accounting_report",
+        { ...caller, p_first_month: "2026-10-01", p_last_month: null },
+      ],
+      ["take_agent_request", caller],
+      ["agent_read_accounting_report_gaps", { ...caller, p_last_month: MONTH }],
+    ]);
+  });
+
+  it.each(
+    RECORDED.filter(
+      ({ handler, database }) =>
+        handler !== "accounting.month.change" && database.error === null,
+    ),
+  )(
+    "answers $handler, $outcome, as a person's page is answered",
+    async ({ handler, database, status, body }) => {
+      answers(ADMITTED, says(database.data));
+
+      const answer = await (handler === REPORT
+        ? readReportForAgent(REQUEST, {})
+        : readReportGapsForAgent(REQUEST, { lastMonth: MONTH }));
+
+      const page = readRow(JSON.parse(body));
+
+      const expected = new Map<number, unknown>([
+        [200, { outcome: "answered", answer: page }],
+        [404, { outcome: page.code }],
+      ]);
+
+      expect(answer).toEqual(
+        expected.get(status) ?? { outcome: "refused", reason: page.code },
+      );
+    },
+  );
+
+  describe.each(READS)("$name", ({ name, rpc, asked, read, tooLong }) => {
+    it.each(["credential", "right", "busy"])(
+      "passes the refusal %s on",
+      async (reason) => {
+        answers(ADMITTED, refusal(reason));
+        await expect(read(REQUEST, asked)).resolves.toEqual({
+          outcome: reason,
+        });
+      },
+    );
+
+    it("does not read when the limit says no", async () => {
+      answers(says({ outcome: "wait", retry_after_seconds: 17 }));
+      await expect(read(REQUEST, asked)).resolves.toEqual({
+        outcome: "wait",
+        retryAfterSeconds: 17,
+      });
+      answers(refusal("credential"));
+      await expect(read(REQUEST, asked)).resolves.toEqual({
+        outcome: "credential",
+      });
+      expect(named()).toEqual(["take_agent_request", "take_agent_request"]);
+    });
+
+    it("is busy when a lock was not free in time, for the count and for the read", async () => {
+      const busy = { outcome: "busy" };
+      answers(fails("55P03"));
+      await expect(read(REQUEST, asked)).resolves.toEqual(busy);
+      answers(fails("57014"));
+      await expect(read(REQUEST, asked)).resolves.toEqual(busy);
+      expect(named()).toEqual(["take_agent_request", "take_agent_request"]);
+      answers(ADMITTED, fails("55P03"));
+      await expect(read(REQUEST, asked)).resolves.toEqual(busy);
+    });
+
+    it("says which read took too long, and what helps", async () => {
+      answers(ADMITTED, fails("57014"));
+      await expect(read(REQUEST, asked)).resolves.toEqual({
+        outcome: "too_long",
+        read: name,
+        message: tooLong,
+      });
+    });
+
+    it.each([
+      ["the legal entity", { ...asked, legalEntityId: ENTITY }],
+      ["an empty legal entity", { ...asked, legalEntityId: undefined }],
+      ["a field it doesn't know", { ...asked, tenantId: ENTITY }],
+      ["a month that is none", { ...asked, lastMonth: "November" }],
+      ["no object", "2026-11-01"],
+      ["nothing", null],
+    ])("refuses input that names %s, before any call", async (_what, given) => {
+      answers(ADMITTED);
+      await expect(read(REQUEST, given)).resolves.toEqual({
+        outcome: "invalid_input",
+      });
+      expect(calls).toEqual([]);
+    });
+
+    it("throws one error that holds neither the token nor its digest", async () => {
+      const lost = new Error(`lost ${TOKEN} \\x${DIGEST}`);
+
+      const failures: [Reply, Reply, string | null][] = [
+        [lost, says(null), null],
+        [fails("42501"), says(null), "42501"],
+        [fails(`42501 ${TOKEN}`), says(null), null],
+        [says({ outcome: TOKEN }), says(null), null],
+        [says({ outcome: "wait" }), says(null), null],
+        [says(null), says(null), null],
+        [ADMITTED, lost, null],
+        [ADMITTED, fails("42501"), "42501"],
+        [ADMITTED, fails("PGRST202"), "PGRST202"],
+        [ADMITTED, fails("42P01"), "42P01"],
+        [ADMITTED, fails(DIGEST), null],
+        [ADMITTED, fails(""), null],
+        [ADMITTED, says(null), null],
+        [ADMITTED, says({ outcome: "found", said: TOKEN }), null],
+        [ADMITTED, says({ outcome: "agent_refused", reason: TOKEN }), null],
+      ];
+
+      for (const [admission, answer, code] of failures) {
+        answers(admission, answer);
+        const error = await thrownBy(() => read(REQUEST, asked));
+        expect(error).toBeInstanceOf(AgentReadsUnavailableError);
+        expect(error).toMatchObject({ code });
+        expect(error).not.toHaveProperty("cause");
+        expect(everythingIn(error)).not.toContain(TOKEN);
+        expect(everythingIn(error)).not.toContain(DIGEST);
+      }
+
+      expect(named()).toContain(rpc);
+      expect(inspect(written, { depth: Infinity })).not.toContain(TOKEN);
+      expect(inspect(written, { depth: Infinity })).not.toContain(DIGEST);
+    });
+  });
+
+  it("starts nothing when it is imported, and without a key fails with the same error", async () => {
+    for (const name of ENVIRONMENT) {
+      vi.stubEnv(name, undefined);
+    }
+
+    vi.resetModules();
+
+    const timers = [
+      vi.spyOn(globalThis, "setTimeout"),
+      vi.spyOn(globalThis, "setInterval"),
+    ];
+
+    const fresh =
+      await import("../../../../../packages/api/src/agents/database");
+
+    expect(calls).toEqual([]);
+    expect(written).toEqual([]);
+    expect(timers.map(({ mock }) => mock.calls.length)).toEqual([0, 0]);
+
+    const error = await thrownBy(() => fresh.readReportForAgent(REQUEST, {}));
+    expect(error).toBeInstanceOf(fresh.AgentReadsUnavailableError);
+    expect(everythingIn(error)).not.toContain(TOKEN);
+    expect(calls).toEqual([]);
+  });
+
+  it("is imported by nothing, and no package exports it", () => {
+    const found = execFileSync(
+      "git",
+      [
+        "grep",
+        "--untracked",
+        "-lE",
+        'agents/database|from "\\./database"|(readReport|readReportGaps)ForAgent',
+        "--",
+        "apps",
+        "packages",
+        "scripts",
+      ],
+      { encoding: "utf-8" },
+    )
+      .trim()
+      .split("\n")
+      .filter((file) => !file.startsWith("packages/database/"));
+
+    expect(found).toEqual([
+      "packages/api/src/agents/database.ts",
+      "scripts/verify/service-role-client-gate.mjs",
+    ]);
+  });
+});

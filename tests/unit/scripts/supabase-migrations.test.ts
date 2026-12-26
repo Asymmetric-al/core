@@ -474,6 +474,7 @@ function runVerifier(
     ],
     wrappers: [],
     agent_token_readers: [],
+    agent_token_relations: [],
     grants: [],
     service_role_grants: [],
     service_role_schemas: [],

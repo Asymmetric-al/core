@@ -363,12 +363,15 @@ describe.skipIf(!ADMIN_URL)(
         );
       }));
 
-    it("is asked by the opening of an agent's entry alone", async () => {
+    it("is asked by the opening of an agent's entry and by the count of its requests alone", async () => {
       const { rows } = await db.query(
-        "SELECT oid::regprocedure::text AS caller FROM pg_proc WHERE prosrc ~ 'name_agent_for_audit' OR (prosrc ~ 'app\\.agent_' AND proname NOT IN ('name_agent_for_audit', 'fill_audit_agent'))",
+        "SELECT oid::regprocedure::text AS caller FROM pg_proc WHERE prosrc ~ 'name_agent_for_audit' OR (prosrc ~ 'app\\.agent_' AND proname NOT IN ('name_agent_for_audit', 'fill_audit_agent')) ORDER BY proname",
       );
 
-      expect(readRows(rows)).toEqual([{ caller: BEGIN_AGENT_COMMAND }]);
+      expect(readRows(rows).map(({ caller }) => caller)).toEqual([
+        BEGIN_AGENT_COMMAND,
+        "tenant_guard.take_agent_request(uuid,bytea,text)",
+      ]);
     });
   },
 );

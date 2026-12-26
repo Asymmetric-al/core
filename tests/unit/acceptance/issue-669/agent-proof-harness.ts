@@ -11,6 +11,12 @@ import { newTenant, one } from "./nhi-harness";
 export const BEGIN_AGENT_COMMAND =
   "tenant_guard.begin_agent_command(uuid,bytea,text,text)";
 
+export const AGENT_ENTRIES = [
+  "tenant_guard.agent_read_accounting_report(uuid,bytea,text,date,date)",
+  "tenant_guard.agent_read_accounting_report_gaps(uuid,bytea,text,date)",
+  "tenant_guard.take_agent_request(uuid,bytea,text)",
+];
+
 const BEGIN = "SELECT * FROM tenant_guard.begin_agent_command($1, $2, $3, $4)";
 
 export type ConnectionValues = {

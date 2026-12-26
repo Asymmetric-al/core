@@ -28,6 +28,7 @@ import {
 import {
   BEGIN_AGENT_COMMAND,
   addRow,
+  AGENT_ENTRIES,
   begin,
   books,
   claimName,
@@ -1248,8 +1249,11 @@ describe.skipIf(!ADMIN_URL)(
         const before = await objects();
         const named = new Set(before.map(({ name }) => name));
         expect(
-          after.map(({ name }) => name).filter((name) => !named.has(name)),
-        ).toEqual(NEW_FUNCTIONS.toSorted());
+          after
+            .map(({ name }) => readText(name))
+            .filter((name) => !named.has(name))
+            .toSorted(),
+        ).toEqual([...NEW_FUNCTIONS, ...AGENT_ENTRIES].toSorted());
         await expect(
           one(
             db,

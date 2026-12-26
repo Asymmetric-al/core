@@ -988,12 +988,21 @@ select jsonb_build_object(
   'agent_token_readers', coalesce((
     select jsonb_agg(jsonb_build_object(
       'function', ${SIGNATURE},
+      'settings', to_jsonb(coalesce(p.proconfig, '{}'::text[])),
       'body', ${BODY}) order by n.nspname, p.proname, p.oid)
     from pg_proc p
     join pg_namespace n on n.oid = p.pronamespace
     where p.prokind in ('f', 'p')
       and has_function_privilege('service_role', p.oid, 'EXECUTE')
       and ${BODY} ~* 'agent_tokens'), '[]'::jsonb),
+  'agent_token_relations', coalesce((
+    select jsonb_agg(jsonb_build_object(
+      'relation', n.nspname || '.' || c.relname,
+      'body', pg_get_ruledef(r.oid)) order by n.nspname, c.relname, r.rulename)
+    from pg_rewrite r
+    join pg_class c on c.oid = r.ev_class
+    join pg_namespace n on n.oid = c.relnamespace
+    where pg_get_ruledef(r.oid) ~* 'agent_tokens'), '[]'::jsonb),
   'anchor_functions', coalesce((
     select jsonb_agg(jsonb_build_object(
       'function', ${SIGNATURE},
@@ -2975,6 +2984,7 @@ export function evaluateTenantRlsCatalog(
         commands,
         wrappers: snapshot.wrappers ?? [],
         tokenReaders: snapshot.agent_token_readers ?? [],
+        tokenRelations: snapshot.agent_token_relations ?? [],
       },
       { stripComments, entryStatement, outerBlockHasHandler },
     ).failures,
@@ -4354,6 +4364,7 @@ function assertSnapshotFields(snapshot) {
     "commands",
     "wrappers",
     "agent_token_readers",
+    "agent_token_relations",
     "grants",
     "service_role_grants",
     "service_role_schemas",
@@ -4452,8 +4463,18 @@ function assertSnapshotFields(snapshot) {
   }
 
   for (const r of snapshot.agent_token_readers) {
-    if (![r?.function, r?.body].every(isText)) {
+    if (
+      ![r?.function, r?.body].every(isText) ||
+      !Array.isArray(r.settings) ||
+      !r.settings.every(isText)
+    ) {
       throw incomplete("agent token reader", r);
+    }
+  }
+
+  for (const r of snapshot.agent_token_relations) {
+    if (![r?.relation, r?.body].every(isText)) {
+      throw incomplete("agent token relation", r);
     }
   }
 

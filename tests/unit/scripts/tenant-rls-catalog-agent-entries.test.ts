@@ -107,7 +107,8 @@ const run = (
   {
     wrappers = [],
     readers = [],
-  }: { wrappers?: object[]; readers?: object[] } = {},
+    relations = [],
+  }: { wrappers?: object[]; readers?: object[]; relations?: object[] } = {},
 ) =>
   evaluateTenantRlsCatalog(
     {
@@ -116,6 +117,7 @@ const run = (
       commands,
       wrappers,
       agent_token_readers: readers,
+      agent_token_relations: relations,
       grants: [],
       policies: [],
       published: [],
@@ -128,8 +130,8 @@ const run = (
     [],
     { entries: [], reviewed: {} },
   ).failures.map(
-    (failure: { code: string; function?: string }) =>
-      `${failure.code} ${failure.function}`,
+    (failure: { code: string; function?: string; relation?: string }) =>
+      `${failure.code} ${failure.function ?? failure.relation}`,
   );
 
 describe("AL-2898: only an agent's entry opens with tenant_guard.begin_agent_command", () => {
@@ -393,35 +395,97 @@ describe("AL-2898: only an agent's entry opens with tenant_guard.begin_agent_com
 });
 
 describe("AL-2898: service_role finds a token through the listed functions only", () => {
-  const judge = (readers: readonly string[], tokenReaders: object[]) =>
+  const LIMITS = { statement_timeout: "5s", lock_timeout: "2s" };
+
+  const reader = {
+    function: READER,
+    settings: ['search_path=""', "statement_timeout=5s", "lock_timeout=2s"],
+    body: READER_BODY,
+  };
+
+  const judge = (readers: typeof AGENT_TOKEN_READERS, tokenReaders: object[]) =>
     agentOpeningExceptions(
       { commands: [], wrappers: [], tokenReaders },
       {
-        readers: [...readers],
+        readers,
         entryStatement: () => null,
         outerBlockHasHandler: () => false,
       },
     ).failures.map(({ code }: { code: string }) => code);
 
-  const reader = { function: READER, body: READER_BODY };
+  const LIMITED_BY_WRAPPER: unknown = expect.stringContaining(
+    "public.take_agent_request",
+  );
 
-  it("lists nobody yet", () => {
-    expect(AGENT_TOKEN_READERS).toEqual([]);
+  it("lists the two reads, the limit, and nobody else", () => {
+    expect(AGENT_TOKEN_READERS).toEqual({
+      "public.agent_read_accounting_report(p_access_digest bytea, p_address text, p_first_month date, p_last_month date)":
+        LIMITS,
+      "public.agent_read_accounting_report_gaps(p_access_digest bytea, p_address text, p_last_month date)":
+        LIMITS,
+      "public.take_agent_request(p_access_digest bytea, p_address text)":
+        LIMITS,
+      "tenant_guard.take_agent_request(p_tenant_id uuid, p_access_digest bytea, p_address text)":
+        { because: LIMITED_BY_WRAPPER },
+    });
   });
 
-  it("fails a reader that is not in the list, and not one that only mentions the table in a comment", () => {
-    expect(run([], { readers: [reader] })).toEqual([
+  it("fails a further reader, and not one that only mentions the table in a comment", () => {
+    expect(run([], { readers: [reader] })).toContain(
       `AGENT_TOKEN_READER ${READER}`,
-    ]);
+    );
     expect(
       run([], {
         readers: [{ ...reader, body: "/* authz.agent_tokens */ SELECT 1" }],
       }),
-    ).toEqual([]);
+    ).not.toContain(`AGENT_TOKEN_READER ${READER}`);
   });
 
   it("passes a listed reader, and fails a list entry that reads no token", () => {
-    expect(judge([READER], [reader])).toEqual([]);
-    expect(judge([READER], [])).toEqual(["AGENT_TOKEN_READER_STALE"]);
+    expect(judge({ [READER]: LIMITS }, [reader])).toEqual([]);
+    expect(
+      judge({ [READER]: LIMITS }, [{ ...reader, body: "SELECT 1" }]),
+    ).toEqual(["AGENT_TOKEN_READER_STALE"]);
+  });
+
+  it.each([
+    ["has no limits", ['search_path=""']],
+    ["may run without an end", ['search_path=""', "lock_timeout=2s"]],
+    ["may wait without an end", ['search_path=""', "statement_timeout=5s"]],
+    ["may run for longer", ["statement_timeout=50s", "lock_timeout=2s"]],
+    ["may wait for longer", ["statement_timeout=5s", "lock_timeout=20s"]],
+    ["says 0, which is no limit", ["statement_timeout=0", "lock_timeout=2s"]],
+  ])("fails a listed reader that %s", (_name, settings) => {
+    expect(judge({ [READER]: LIMITS }, [{ ...reader, settings }])).toEqual([
+      "AGENT_TOKEN_READER_LIMIT",
+    ]);
+  });
+
+  it("lets a reader go without limits only for a written reason, and never lets the list leave one out", () => {
+    const free = { ...reader, settings: ['search_path=""'] };
+
+    expect(judge({ [READER]: { because: "a clean-up" } }, [free])).toEqual([]);
+
+    for (const limits of [
+      { because: " " },
+      {},
+      { statement_timeout: "5s" },
+      { lock_timeout: "2s" },
+    ]) {
+      expect(judge({ [READER]: limits }, [reader])).toEqual([
+        "AGENT_TOKEN_READER_LIMIT",
+      ]);
+    }
+  });
+
+  it("fails a view or a rule that names the table", () => {
+    expect(
+      run([], {
+        relations: [
+          { relation: "public.tokens_seen", body: READER_BODY },
+          { relation: "public.other", body: "SELECT 'agent_tokenizer'" },
+        ],
+      }),
+    ).toEqual(["AGENT_TOKEN_RELATION public.tokens_seen"]);
   });
 });

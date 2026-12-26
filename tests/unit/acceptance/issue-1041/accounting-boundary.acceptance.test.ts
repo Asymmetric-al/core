@@ -8,6 +8,8 @@ const ROOT = path.resolve(import.meta.dirname, "../../../..");
 
 const SERVICE = "packages/api/src/admin/accounting/service.ts";
 
+const AGENTS_READS = "packages/api/src/agents/database.ts";
+
 const BANK_SERVICES = [
   "packages/api/src/admin/accounting/bank-service.ts",
   "packages/api/src/admin/accounting/bank-statement-service.ts",
@@ -44,12 +46,13 @@ function filesNamingTheDatabase() {
 }
 
 describe("AL-1041: one way in to Accounting", () => {
-  it("names the accounting tables and commands in the services alone, besides the kind of its file, the cause named after a policy and the generated types", () => {
+  it("names the accounting tables and commands in the services and the agents' reads alone, besides the kind of its file, the cause named after a policy and the generated types", () => {
     expect(filesNamingTheDatabase()).toStrictEqual([
       ...BANK_SERVICES,
       CORRECTION_CAUSES,
       CORRECTIONS_SERVICE,
       SERVICE,
+      AGENTS_READS,
       "packages/api/src/files/kinds.ts",
       "packages/database/types/supabase.generated.ts",
     ]);
