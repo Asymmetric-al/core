@@ -28,6 +28,7 @@ import {
 } from "../request-context";
 import { macroActionSchema } from "../schemas";
 import { SUPPORT_CONVERSATION_WINDOW_LIMIT } from "./types";
+import { readWindowAssignments } from "./window-labels";
 
 import type {
   AddPrivateNoteInput,
@@ -53,6 +54,7 @@ import type {
   ToggleConversationLabelInput,
   UnsnoozeConversationInput,
 } from "./types";
+import type { AssignmentPage, LabelAssignment } from "./window-labels";
 import type { RequestSessionClient } from "../../../shared/request-session-client";
 import type {
   SupportAssignee,
@@ -529,12 +531,25 @@ function toNotificationPreferences(
   };
 }
 
-async function tenantSnapshot(): Promise<TenantSnapshot> {
+function tenantDirectories(options?: {
+  onLabelPage: (received: number) => void;
+  signal: AbortSignal;
+}) {
   const { scope, supabase } = tenantScope();
 
-  const [labelRows, agentRows, teamRows] = await Promise.all([
-    readEveryRow(
-      (from, to) =>
+  const request = <T extends { abortSignal: (signal: AbortSignal) => T }>(
+    query: T,
+  ) => {
+    options?.signal.throwIfAborted();
+
+    return options ? query.abortSignal(options.signal) : query;
+  };
+
+  return {
+    labels: readEveryRow((from, to) => {
+      options?.onLabelPage(from);
+
+      return request(
         supabase
           .from("support_labels")
           .select("*")
@@ -542,30 +557,44 @@ async function tenantSnapshot(): Promise<TenantSnapshot> {
           .order("created_at", { ascending: true })
           .order("id", { ascending: true })
           .range(from, to),
-      "support_labels.select",
-    ),
-    readEveryRow(
+      );
+    }, "support_labels.select"),
+    agents: readEveryRow(
       (from, to) =>
-        supabase
-          .from("support_agents")
-          .select("*")
-          .eq("tenant_id", scope)
-          .order("created_at", { ascending: true })
-          .order("id", { ascending: true })
-          .range(from, to),
+        request(
+          supabase
+            .from("support_agents")
+            .select("*")
+            .eq("tenant_id", scope)
+            .order("created_at", { ascending: true })
+            .order("id", { ascending: true })
+            .range(from, to),
+        ),
       "support_agents.select",
     ),
-    readEveryRow(
+    teams: readEveryRow(
       (from, to) =>
-        supabase
-          .from("support_teams")
-          .select("*")
-          .eq("tenant_id", scope)
-          .order("created_at", { ascending: true })
-          .order("id", { ascending: true })
-          .range(from, to),
+        request(
+          supabase
+            .from("support_teams")
+            .select("*")
+            .eq("tenant_id", scope)
+            .order("created_at", { ascending: true })
+            .order("id", { ascending: true })
+            .range(from, to),
+        ),
       "support_teams.select",
     ),
+  };
+}
+
+async function tenantSnapshot(
+  directories = tenantDirectories(),
+): Promise<TenantSnapshot> {
+  const [labelRows, agentRows, teamRows] = await Promise.all([
+    directories.labels,
+    directories.agents,
+    directories.teams,
   ]);
 
   return {
@@ -597,7 +626,7 @@ function readConversationLabelJoins(conversationId?: string) {
 }
 
 function groupConversationLabels(
-  joins: readonly Tables<"support_conversation_labels">[],
+  joins: readonly LabelAssignment[],
   labelMap: ReadonlyMap<string, SupportLabel>,
 ) {
   const byConversation = new Map<string, SupportLabel[]>();
@@ -1008,6 +1037,100 @@ async function updateConversationById(
   );
 }
 
+async function truncatedWindowData(rows: readonly { id: string }[]) {
+  const { scope, supabase } = tenantScope();
+  const controller = new AbortController();
+
+  const read = async (page: AssignmentPage) => {
+    controller.signal.throwIfAborted();
+
+    const { from, to, ids, count, probe, since } = page;
+    const table = supabase.from("support_conversation_labels");
+
+    const selection =
+      ids || count || probe
+        ? table.select(
+            "conversation_id,label_id",
+            count ? { count: "exact" } : undefined,
+          )
+        : table.select("created_at,conversation_id,label_id");
+
+    let query = selection.eq("tenant_id", scope);
+
+    if (ids) {
+      query = query.in("conversation_id", ids);
+    }
+
+    if (since) {
+      query = query.gte("created_at", since);
+    }
+
+    if (!probe) {
+      query = query.order("created_at");
+    }
+
+    const result = await query
+      .order("conversation_id")
+      .order("label_id")
+      .range(from, to)
+      .abortSignal(controller.signal);
+
+    assertDb(result.error, "support_conversation_labels.select");
+
+    return { data: result.data ?? [], count: result.count };
+  };
+
+  let labelsRead = 0;
+  let onLabelPage: ((received: number) => void) | undefined;
+
+  const directories = tenantDirectories({
+    signal: controller.signal,
+    onLabelPage(received) {
+      labelsRead = received;
+      onLabelPage?.(received);
+    },
+  });
+
+  const labelsAllowBatches = async (fits: (count: number) => boolean) => {
+    if (!fits(labelsRead)) {
+      return false;
+    }
+
+    const overBudget = new Promise<false>((resolve) => {
+      onLabelPage = (received) => {
+        if (!fits(received)) {
+          resolve(false);
+        }
+      };
+    });
+
+    try {
+      return await Promise.race([
+        overBudget,
+        directories.labels.then((labels) => fits(labels.length)),
+      ]);
+    } finally {
+      onLabelPage = undefined;
+    }
+  };
+
+  try {
+    const [snapshot, assignments] = await Promise.all([
+      tenantSnapshot(directories),
+      readWindowAssignments(rows, read, labelsAllowBatches),
+    ]);
+
+    return [
+      snapshot,
+      groupConversationLabels(assignments, snapshot.labels),
+    ] as const;
+  } catch (error) {
+    controller.abort();
+
+    throw error;
+  }
+}
+
 export const supabaseSupportHubAdapter: SupportHubAdapter = {
   conversations: {
     count: countConversations,
@@ -1086,10 +1209,9 @@ export const supabaseSupportHubAdapter: SupportHubAdapter = {
         );
       }
 
-      const [snapshot, labelsById] = await Promise.all([
-        tenantSnapshot(),
-        conversationLabelsById(),
-      ]);
+      const [snapshot, labelsById] = truncated
+        ? await truncatedWindowData(rows)
+        : await Promise.all([tenantSnapshot(), conversationLabelsById()]);
 
       const conversations = rows.map((row) =>
         toConversation(row, snapshot, labelsById.get(row.id) ?? []),
