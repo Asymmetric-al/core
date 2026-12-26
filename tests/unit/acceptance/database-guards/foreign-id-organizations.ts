@@ -1145,6 +1145,31 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
       from_address: `${marker.toLowerCase()}-from@example.test`,
     }),
     "public.support_teams": ({ marker }) => ({ initials: marker.slice(0, 2) }),
+    "private.processor_payouts": ({ rows, marker, cents }) => ({
+      settlement_account_id: rows.get("private.settlement_accounts")?.id,
+      payout_id: `po_${marker}`,
+      revision: 1,
+      amount: cents,
+      currency: "usd",
+      status: "paid",
+      evidence_sha256: hexDigest(),
+    }),
+    "private.settlement_accounts": ({ side }) => ({
+      legal_entity_id: side.entity,
+      provider_account_id: side.account,
+      livemode: false,
+    }),
+    "private.settlement_components": ({ rows, marker, cents }) => ({
+      settlement_account_id: rows.get("private.settlement_accounts")?.id,
+      component_id: `txn_${marker}`,
+      revision: 1,
+      amount: cents,
+      fee: 0,
+      net: cents,
+      currency: "usd",
+      fee_parts: "[]",
+      evidence_sha256: hexDigest(),
+    }),
   }),
 );
 

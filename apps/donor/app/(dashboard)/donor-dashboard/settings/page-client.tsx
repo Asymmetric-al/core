@@ -1003,7 +1003,7 @@ function SecurityTab() {
       className="space-y-6"
     >
       <SettingsCard
-        title="Sign-in e-mail"
+        title="Sign-in email"
         description="Enter your current password to move your sign-in to another address."
       >
         <ChangeEmailForm />
