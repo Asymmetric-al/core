@@ -22,6 +22,18 @@ import type { RequestSessionClient } from "../shared/request-session-client";
 
 const NO_STORE = { "Cache-Control": "private, no-store" };
 
+function readCreateKey(request: Request): string | null {
+  const sent = request.headers.get("idempotency-key");
+
+  if (sent === null) {
+    return crypto.randomUUID();
+  }
+
+  const parsed = z.guid().safeParse(sent.trim());
+
+  return parsed.success ? parsed.data.toLowerCase() : null;
+}
+
 const feedPostAuthorRowSchema = z.object({
   post_id: z.string(),
   author_id: z.string().nullable().optional().default(null),
@@ -153,17 +165,25 @@ export const POST = withOperation(
       );
     }
 
+    const createKey = readCreateKey(request);
+
+    if (createKey === null) {
+      return NextResponse.json(
+        { error: "Idempotency-Key must be a UUID." },
+        { status: 400 },
+      );
+    }
+
     const result = await createMissionaryPost({
       supabase: sessionClient,
       auth: ctx,
+      createKey,
       input: parsed.data,
     });
 
     if (!result.ok) {
       return NextResponse.json(
-        result.code
-          ? { error: result.error, code: result.code }
-          : { error: result.error },
+        { error: result.error, code: result.code, id: result.id },
         { status: result.status },
       );
     }

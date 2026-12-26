@@ -155,7 +155,10 @@ export function ReportFilters({
                   setState({ businessHoursOnly: value })
                 }
               />
-              <span className="text-xs font-medium text-muted-foreground">
+              <span
+                aria-hidden="true"
+                className="text-xs font-medium text-muted-foreground"
+              >
                 {state.businessHoursOnly ? "On" : "Off"}
               </span>
             </div>
