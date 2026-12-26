@@ -17,7 +17,7 @@ const { readText, expectSameInParts } = recordedReader();
 
 afterEach(expectSameInParts);
 
-const staff = importProfiles.current("staff-import");
+const staff = importProfiles.exact("staff-import", "1");
 
 const TWO_GB = 2_000_000_000;
 
@@ -75,6 +75,7 @@ describe("#2551 staff-import version 1", () => {
 
   it("is registered beside the bank statement's profile, and holds no fields", () => {
     expect(importProfiles.versions.map(({ id }) => id)).toEqual([
+      "staff-import",
       "staff-import",
       "bank-statement",
     ]);
@@ -298,7 +299,7 @@ describe("#2551 asking for a profile", () => {
     expect(() => importProfiles.exact(id, "1")).toThrow(TypeError);
   });
 
-  it.each(["", "0", "2", "latest"])("has no version %j", (version) => {
+  it.each(["", "0", "3", "latest"])("has no version %j", (version) => {
     expect(() => importProfiles.exact("staff-import", version)).toThrow(
       new TypeError("This import profile version is not registered"),
     );

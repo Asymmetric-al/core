@@ -5,14 +5,13 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { z } from "zod";
 
 import {
-  FILE_HEADERS,
   fileStartAnswer,
   importAnswer,
   kindsAnswer,
   outcomesAnswer,
   problemsAnswer,
-  REQUEST_FILE_BYTES,
   savedAnswer,
+  uploadAnswer,
 } from "../../../../packages/api/src/admin/imports-migration/import-answers";
 import { runWithImportPorts } from "../../../../packages/api/src/admin/imports-migration/import-bindings";
 import type { ImportHandlerPorts } from "../../../../packages/api/src/admin/imports-migration/import-handlers";
@@ -25,7 +24,8 @@ import {
 } from "../../../../packages/api/tests/unit/offline-supabase";
 import {
   GET as readColumnsStart,
-  POST as sendFile,
+  POST as startFile,
+  PUT as nextPart,
 } from "../../../../apps/admin/app/api/admin/data-tools/imports/[importId]/file/route";
 import { POST as sendHeaderRow } from "../../../../apps/admin/app/api/admin/data-tools/imports/[importId]/header-row/route";
 import { POST as sendColumns } from "../../../../apps/admin/app/api/admin/data-tools/imports/[importId]/columns/route";
@@ -39,7 +39,7 @@ import { GET as readKinds } from "../../../../apps/admin/app/api/admin/data-tool
 import { recordedTelemetry, refusalBody } from "../issue-2545/harness";
 import { answerRpc } from "../issue-2552/harness";
 import { drain } from "../issue-2547/harness";
-import { bodyOf, FILE, MATCHES, stage, start, turnOn } from "./harness";
+import { FILE, MATCHES, stage, start, turnOn } from "./harness";
 import type { Stage } from "./harness";
 import { memoryWorld } from "./memory-world";
 
@@ -73,56 +73,33 @@ const post = (path: string, body: unknown) =>
     body: JSON.stringify(body),
   });
 
-const streamOf = (parts: AsyncIterable<Uint8Array>) => {
-  const source = parts[Symbol.asyncIterator]();
-
-  return new ReadableStream<Uint8Array>({
-    async pull(controller) {
-      const next = await source.next();
-
-      if (next.done === true) {
-        controller.close();
-      } else {
-        controller.enqueue(next.value);
-      }
-    },
-  });
-};
-
 const upload = (
   id: string,
   {
     revision = 1,
     name = FILE_NAME,
     size = Buffer.byteLength(FILE),
-    type = "application/octet-stream",
-    body = bodyOf(FILE),
     operationId = randomUUID(),
   }: {
     revision?: number;
     name?: string;
     size?: number;
-    type?: string;
-    body?: AsyncIterable<Uint8Array>;
     operationId?: string;
   } = {},
 ) =>
-  new NextRequest(
-    at(
-      `imports/${id}/file?operationId=${operationId}&expectedRevision=${revision}`,
-    ),
-    {
-      method: "POST",
-      headers: {
-        ...callerHeaders(),
-        "content-type": type,
-        [FILE_HEADERS.name]: encodeURIComponent(name),
-        [FILE_HEADERS.size]: `${size}`,
-      },
-      body: streamOf(body),
-      duplex: "half",
-    },
-  );
+  post(`imports/${id}/file`, {
+    operationId,
+    expectedRevision: revision,
+    fileName: name,
+    sizeBytes: size,
+  });
+
+const askNext = (id: string, uploadId: string) =>
+  new NextRequest(at(`imports/${id}/file`), {
+    method: "PUT",
+    headers: { ...callerHeaders(), "content-type": "application/json" },
+    body: JSON.stringify({ uploadId }),
+  });
 
 async function answered<Schema extends z.ZodType>(
   route: Route,
@@ -183,10 +160,12 @@ describe("#2557 import routes", () => {
     );
   });
 
-  const checkEnds = async () => {
-    dispatch.mockImplementation(async (job) => await s.planBox.dispatcher(job));
+  const jobEnds = async (job: Stage["planJob"]) => {
+    dispatch.mockImplementation(
+      async (event) => await s.planBox.dispatcher(event),
+    );
     await Promise.all(later.splice(0).map(async (task) => await task()));
-    await drain(s.world.work, s.planJob, s.planBox);
+    await drain(s.world.work, job, s.planBox);
     dispatch
       .mockReset()
       .mockResolvedValue({ dispatched: true, eventIds: [], error: null });
@@ -202,14 +181,42 @@ describe("#2557 import routes", () => {
       savedAnswer,
     );
 
+  const sent = async (id: string, content = FILE) => {
+    const { uploadId } = await answered(
+      startFile,
+      upload(id, { size: Buffer.byteLength(content) }),
+      uploadAnswer,
+    );
+
+    const { nextPart: place } = await answered(
+      nextPart,
+      askNext(id, uploadId),
+      uploadAnswer,
+    );
+
+    await expect(
+      s.put(place?.address ?? "", Buffer.from(content)),
+    ).resolves.toBe(200);
+
+    const finished = await answered(
+      nextPart,
+      askNext(id, uploadId),
+      uploadAnswer,
+    );
+
+    await jobEnds(s.fileJob);
+
+    return finished;
+  };
+
   const mapped = async () => {
     const { importId: id } = await started();
-    const sent = await answered(sendFile, upload(id), savedAnswer);
+    const file = await sent(id);
 
     const { revision } = await answered(
       sendHeaderRow,
       post(`imports/${id}/header-row`, {
-        ...edit(sent.revision),
+        ...edit(file.revision),
         headerRow: 2,
         separator: ",",
       }),
@@ -233,7 +240,7 @@ describe("#2557 import routes", () => {
       post(`imports/${id}/plan`, edit(columns.revision)),
       savedAnswer,
     );
-    await checkEnds();
+    await jobEnds(s.planJob);
 
     return id;
   };
@@ -300,7 +307,7 @@ describe("#2557 import routes", () => {
       check: { state: "running" },
       plan: null,
     });
-    await checkEnds();
+    await jobEnds(s.planJob);
 
     await expect(view(id)).resolves.toMatchObject({
       status: { code: "ready_to_review", label: "Ready to review" },
@@ -351,8 +358,8 @@ describe("#2557 import routes", () => {
 
     expect(again).toEqual(first);
     await Promise.all(later.map(async (task) => await task()));
-    const sent = new Set(dispatch.mock.calls.map(([job]) => job.dedupeId));
-    expect(sent.size).toBe(1);
+    const jobs = new Set(dispatch.mock.calls.map(([job]) => job.dedupeId));
+    expect(jobs.size).toBe(1);
   });
 
   it("answers an unknown import, another ministry's and a broken address with the same 404", async () => {
@@ -362,7 +369,8 @@ describe("#2557 import routes", () => {
     const routes = (id: string): [string, Route, NextRequest][] => [
       ["import", readImport, get(`imports/${id}`)],
       ["file", readColumnsStart, get(`imports/${id}/file`)],
-      ["upload", sendFile, upload(id)],
+      ["upload", startFile, upload(id)],
+      ["part", nextPart, askNext(id, randomUUID())],
       [
         "header row",
         sendHeaderRow,
@@ -441,16 +449,12 @@ describe("#2557 import routes", () => {
     const { importId: id } = await started();
     const file = "Ana,Reyes,ana@example.org\nBo,Okoro,\n";
 
-    const sent = await answered(
-      sendFile,
-      upload(id, { body: bodyOf(file), size: file.length }),
-      savedAnswer,
-    );
+    const { revision } = await sent(id, file);
 
     await answered(
       sendHeaderRow,
       post(`imports/${id}/header-row`, {
-        ...edit(sent.revision),
+        ...edit(revision),
         headerRow: 1,
         separator: ",",
       }),
@@ -474,57 +478,17 @@ describe("#2557 import routes", () => {
     });
   });
 
-  it("hands each part of a file on before the next one has arrived", async () => {
-    const { importId: id } = await started();
-    const seen: string[] = [];
-    const { custody } = s.owners;
-
-    held = {
-      ...live(),
-      owners: {
-        ...s.owners,
-        custody: {
-          ...custody,
-          store: async (file) => {
-            const body = async function* body() {
-              for await (const part of file.body) {
-                seen.push("stored");
-                yield part;
-              }
-            };
-
-            return await custody.store({ ...file, body: body() });
-          },
-        },
-      },
-    };
-
-    const parts = async function* parts() {
-      for (const part of [FILE.slice(0, 50), FILE.slice(50)]) {
-        await new Promise((resolve) => {
-          setTimeout(resolve, 5);
-        });
-        seen.push("sent");
-        yield new TextEncoder().encode(part);
-      }
-    };
-
-    await answered(sendFile, upload(id, { body: parts() }), savedAnswer);
-    expect(seen).toEqual(["sent", "stored", "sent", "stored"]);
-  });
-
   it.each([
-    ["too large", { size: REQUEST_FILE_BYTES + 1 }, 413, "file_too_large"],
+    ["too large", { size: 3_000_000_000 }, 413, "file_too_large"],
     ["a workbook", { name: "people.xlsx" }, 415, "file_type_not_readable"],
     ["another type", { name: "people.pdf" }, 415, "file_type_not_readable"],
     ["without its size", { size: Number.NaN }, 400, "request_refused"],
-    ["cut short", { size: 5000 }, 422, "file_incomplete"],
     ["changed meanwhile", { revision: 7 }, 409, "changed_elsewhere"],
   ])("refuses a file that is %s", async (_, changes, status, code) => {
     const { importId: id } = await started();
 
     await expect(
-      refusedWith(sendFile, upload(id, changes)),
+      refusedWith(startFile, upload(id, changes)),
     ).resolves.toMatchObject({ status, body: { code } });
     await expect(view(id)).resolves.toMatchObject({
       revision: 1,
@@ -532,20 +496,28 @@ describe("#2557 import routes", () => {
     });
   });
 
-  it("takes the bytes of a file at the upload only", async () => {
+  it("takes the bytes of a file nowhere", async () => {
     const { importId: id } = await started();
-    const bytes = upload(id);
 
-    const response = await ask(
-      sendHeaderRow,
-      new NextRequest(at(`imports/${id}/header-row`), {
-        method: "POST",
-        headers: bytes.headers,
-        body: "{}",
-      }),
-    );
+    for (const [route, step, method] of [
+      [startFile, "file", "POST"],
+      [nextPart, "file", "PUT"],
+      [sendHeaderRow, "header-row", "POST"],
+    ] as const) {
+      const response = await ask(
+        route,
+        new NextRequest(at(`imports/${id}/${step}`), {
+          method,
+          headers: {
+            ...callerHeaders(),
+            "content-type": "application/octet-stream",
+          },
+          body: FILE,
+        }),
+      );
 
-    expect(response.status).toBe(415);
+      expect(response.status, step).toBe(415);
+    }
   });
 
   it("answers what a person may not do with a safe code, and says nothing else", async () => {
@@ -610,17 +582,23 @@ describe("#2557 import routes", () => {
       owners: {
         ...s.owners,
         peopleFields: broken,
-        custody: { ...s.owners.custody, store: broken, verdict: broken },
+        custody: { ...s.owners.custody, place: broken, verdict: broken },
       },
     };
 
-    const { revision } = await started();
+    const fresh = await started();
+
+    const { uploadId } = await answered(
+      startFile,
+      upload(fresh.importId, { revision: fresh.revision }),
+      uploadAnswer,
+    );
 
     const answers = await Promise.all(
       [
-        ask(sendFile, upload(id, { revision: 5 })),
+        ask(nextPart, askNext(fresh.importId, uploadId)),
         ask(readColumnsStart, get(`imports/${id}/file`)),
-        ask(checkRows, post(`imports/${id}/plan`, edit(revision))),
+        ask(checkRows, post(`imports/${id}/plan`, edit(fresh.revision))),
         ask(confirmImport, confirmation(id)),
       ].map(async (response) => {
         const { status } = await response;

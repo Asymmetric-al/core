@@ -22,6 +22,8 @@ import type {
 
 export const IMPORT_TEXT_PARSER_VERSION = "1";
 
+const FIRST_ROWS = 10;
+
 const SEPARATORS = [",", ";", "\t"] as const;
 
 const UNBOUNDED_SAMPLE = {
@@ -113,35 +115,44 @@ export async function readFirstRows(
   source: Pick<ImportTextPartsSource, "parts">,
   { separator, encoding }: Omit<ImportTextOptions, "headerRow">,
   profile: ImportTargetProfile,
+  lastRow = Number.POSITIVE_INFINITY,
 ): Promise<ImportTextResult<readonly ImportTextRow[]>> {
-  const blocks = blocksInParts(source.parts);
-  const first = await blocks.next();
-
-  await blocks.return();
-
-  if (first.done === true) {
-    return { ok: true, value: [] };
-  }
-
-  const decoded = createDecoder(encoding)(first.value);
-
-  if (decoded === null) {
-    return { ok: false, code: "encoding_unknown" };
-  }
-
+  const { bounds } = resolveProfile(profile);
+  const readRecords = createRecordReader(separator, bounds);
+  const decode = createDecoder(encoding);
   const rows: ImportTextRow[] = [];
+  let unread = bounds.maxRowBytes ?? 0;
 
-  for (const record of createRecordReader(
-    separator,
-    resolveProfile(profile).bounds,
-  )(decoded.content, first.value.last)) {
-    if (!record.ok) {
-      return record;
+  for await (const block of blocksInParts(source.parts)) {
+    const decoded = decode(block);
+
+    if (decoded === null) {
+      return { ok: false, code: "encoding_unknown" };
     }
 
-    if (!record.value.cells.every((cell) => isBlank(cell))) {
-      rows.push(record.value);
+    for (const record of readRecords(decoded.content, block.last)) {
+      if (!record.ok) {
+        return record;
+      }
+
+      if (!record.value.cells.every((cell) => isBlank(cell))) {
+        rows.push(record.value);
+      }
+
+      if (rows.length === FIRST_ROWS || record.value.ordinal >= lastRow) {
+        return { ok: true, value: rows };
+      }
     }
+
+    if (block.last || (unread <= 0 && rows.length > 0)) {
+      return { ok: true, value: rows };
+    }
+
+    if (unread <= 0) {
+      return { ok: false, code: "row_exceeded" };
+    }
+
+    unread -= decoded.content.length;
   }
 
   return { ok: true, value: rows };
@@ -177,6 +188,23 @@ export function* readRowsInOrder(
     }
   }
 }
+
+export const headedColumns = (
+  names: readonly string[],
+  above: readonly (readonly string[])[],
+  isFilled: (column: number) => boolean,
+): ImportTextSummary["columns"] =>
+  refusedColumns(names, above).map((refused, index) => {
+    const header = names[index] ?? "";
+    const ordinal = index + 1;
+    const empty = !isFilled(ordinal);
+
+    const isRefused =
+      refused !== undefined &&
+      !(refused.because === "around" && isBlank(header) && empty);
+
+    return { ordinal, header, empty, ...(isRefused && { refused }) };
+  });
 
 type CollectedRows = Omit<
   ImportTextSummary,
@@ -261,14 +289,6 @@ export function createRowCollector<Row extends ImportTextRow>(
           ? Array.from({ length: widest }, () => "")
           : header.cells;
 
-      const refused = refusedColumns(names, above).map((column, index) =>
-        column?.because === "around" &&
-        isBlank(names[index] ?? "") &&
-        !filled.has(index)
-          ? undefined
-          : column,
-      );
-
       return {
         ok: true,
         value: {
@@ -277,12 +297,9 @@ export function createRowCollector<Row extends ImportTextRow>(
           sourceDigest,
           headerRow,
           target,
-          columns: names.map((cell, index) => ({
-            ordinal: index + 1,
-            header: cell,
-            empty: !filled.has(index),
-            ...(refused[index] && { refused: refused[index] }),
-          })),
+          columns: headedColumns(names, above, (column) =>
+            filled.has(column - 1),
+          ),
           rowCount,
         },
       };

@@ -7,7 +7,7 @@ import type { Prepared } from "./step-props";
 
 export type Mapping = NonNullable<Prepared["mapping"]>;
 
-export type Place = "choose" | "row" | "columns" | "review" | "results";
+export type Place = "choose" | "file" | "columns" | "review" | "results";
 
 export interface ColumnDraft {
   readonly used: ReadonlyMap<number, boolean>;
@@ -27,6 +27,7 @@ interface KeptDraft extends ColumnDraft {
 export interface RowDraft {
   readonly headerRow: number | undefined;
   readonly separator: Mapping["separator"] | null;
+  readonly tried: Mapping["separator"] | null;
 }
 
 const fitOf = ({ fileId, headerRow, separator }: Mapping) =>
@@ -89,12 +90,15 @@ function furthestPlace(
     return "review";
   }
 
-  if (prepared?.mapping) {
+  if (prepared?.mapping && isReady(prepared)) {
     return "columns";
   }
 
-  return prepared?.file ? "row" : "choose";
+  return prepared?.file ? "file" : "choose";
 }
+
+export const isReady = ({ file }: Prepared) =>
+  file?.state === "read" && file.letters === null;
 
 export const checkOf = ({ check, plan, prepared }: ImportAnswer) =>
   plan === null && prepared?.mapping?.confirmed === true ? check : null;
@@ -102,6 +106,7 @@ export const checkOf = ({ check, plan, prepared }: ImportAnswer) =>
 interface At {
   readonly place: Place;
   readonly revision: number;
+  readonly picked?: boolean;
 }
 
 function placeOf(
@@ -117,9 +122,14 @@ function placeOf(
 
   const movesOn = at.revision < savedIn && savedIn <= view.revision;
 
+  const { prepared } = view;
+
+  const hasColumns =
+    prepared !== null && Boolean(prepared.mapping) && isReady(prepared);
+
   const stays =
     at.revision === view.revision ||
-    (at.place === "columns" && !movesOn && Boolean(view.prepared?.mapping));
+    (at.place === "columns" && !movesOn && hasColumns);
 
   return stays ? at.place : furthest;
 }
@@ -166,8 +176,9 @@ export function useKeptStep(view: ImportAnswer | undefined) {
 
   return {
     place,
+    isPicked: at?.picked === true && at.revision === revision,
     pick: (next: Place) => {
-      setAt({ place: next, revision });
+      setAt({ place: next, revision, picked: true });
     },
     ownSave: (after: number) => {
       setSavedIn(after);

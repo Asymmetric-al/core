@@ -7,9 +7,9 @@ import {
   FILE_WORDS,
   PAGE_WORDS,
   rowName,
+  rowsToAdd,
   valuesIn,
 } from "@asym/api/admin/imports-migration/import-words";
-import { Button } from "@asym/ui/components/shadcn/button";
 import {
   FieldDescription,
   FieldError,
@@ -18,21 +18,21 @@ import {
 } from "@asym/ui/components/shadcn/field";
 import { RadioGroup } from "@asym/ui/components/shadcn/radio-group";
 import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { useId, useRef, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { useEffect, useId, useRef, useState } from "react";
 
-import { IdReport } from "./id-report";
 import {
   confirmHeaderRow,
   importKey,
   isOutage,
+  readFileAgain,
   readFileStart,
   refusalOf,
 } from "./import-api";
 import type { RowDraft } from "./kept-step";
-import { Choice, Problem, SubmitButton, TryAgain } from "./parts";
+import { Choice, Notice, Problem, SubmitButton, TryAgain } from "./parts";
 import { askAgain } from "./polling";
-import type { PreparedStepProps } from "./step-props";
+import type { PreparedFile, PreparedStepProps } from "./step-props";
 
 const CHECK_AGAIN_MS = 3000;
 
@@ -55,21 +55,28 @@ export function HeaderRow({
   prepared,
   busy,
   change,
+  file,
   kept,
   onKeep,
-  onReplace,
 }: PreparedStepProps & {
+  file: PreparedFile;
   kept: RowDraft | undefined;
   onKeep: (row: RowDraft) => void;
-  onReplace: () => void;
 }) {
   const id = useId();
+  const root = useRef<HTMLDivElement>(null);
   const rows = useRef<HTMLDivElement>(null);
-  const { file, mapping } = prepared;
+  const asked = useRef(false);
+  const { mapping } = prepared;
+
+  const [tried, setTried] = useState<Separator | null>(
+    kept?.tried ?? file.separator,
+  );
 
   const { separator: chosen, headerRow } = kept ?? {
-    separator: mapping?.separator ?? null,
-    headerRow: mapping?.headerRow,
+    separator: file.separator,
+    headerRow:
+      mapping?.separator === file.separator ? mapping?.headerRow : undefined,
   };
 
   const [missing, setMissing] = useState(false);
@@ -78,58 +85,108 @@ export function HeaderRow({
     queryKey: [
       ...importKey(view.id, view.hidden),
       "file",
+      file.id,
       view.revision,
       chosen,
     ],
     queryFn: async ({ signal }) => await readFileStart(view.id, chosen, signal),
-    placeholderData: keepPreviousData,
     gcTime: 0,
     retry: askAgain,
     refetchInterval: ({ state }) =>
       isBeingChecked(state.error) ? CHECK_AGAIN_MS : false,
   });
 
+  const { isPending, status } = start;
+
+  useEffect(() => {
+    if (status !== "pending" && asked.current) {
+      asked.current = false;
+
+      if (document.activeElement === document.body) {
+        root.current?.closest("section")?.querySelector("h3")?.focus();
+      }
+    }
+  }, [status]);
+
+  if (tried === null && chosen === null && start.data?.separator) {
+    setTried(start.data.separator);
+  }
+
   const separator = chosen ?? start.data?.separator ?? null;
   const beingChecked = isBeingChecked(start.error);
   const found = start.isError ? undefined : start.data?.rows;
+  const known = file.state === "stopped" ? tried : file.separator;
+  const isOther = separator !== null && separator !== known;
+  const hasRows = found !== undefined && found.length > 0;
+  const isUnread = refusalOf(start.error)?.code === "file_over_limits";
+  const isTold = isUnread && (isOther || file.state === "stopped");
+
+  const canChoose =
+    chosen !== null ||
+    found !== undefined ||
+    (!isPending && (isUnread || file.otherSeparator));
+
+  const loading = isPending ? (
+    <div role="status" aria-label={PAGE_WORDS.loading}>
+      <Skeleton className="h-40 w-full" />
+    </div>
+  ) : null;
+
+  const headerAt = found?.findIndex(({ row }) => row === headerRow) ?? -1;
 
   return (
-    <div className="flex max-w-2xl flex-col gap-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="min-w-0 text-sm wrap-anywhere">
-          <span className="font-medium">{FILE_WORDS.yourFile}</span>{" "}
-          <span className="text-muted-foreground">
-            {file?.name ?? FILE_WORDS.hiddenName}
-          </span>
-        </p>
-        <Button type="button" variant="outline" size="sm" onClick={onReplace}>
-          {FILE_WORDS.replace}
-        </Button>
-      </div>
-      <IdReport report={prepared.idReport ?? []} />
-      {start.isPending ? (
-        <div role="status" aria-label={PAGE_WORDS.loading}>
-          <Skeleton className="h-40 w-full" />
-        </div>
-      ) : null}
+    <div ref={root} className="flex max-w-2xl flex-col gap-6">
+      {canChoose ? null : loading}
       {beingChecked ? (
         <p role="status" className="text-sm">
           {FILE_WORDS.checking}
         </p>
       ) : (
-        <Problem error={start.error} otherwise={PAGE_WORDS.notLoaded}>
+        <Problem
+          error={isTold ? null : start.error}
+          otherwise={PAGE_WORDS.notLoaded}
+        >
           {start.error !== null && isOutage(start.error) ? (
-            <TryAgain query={start} />
+            <TryAgain
+              query={{
+                refetch: async () => {
+                  asked.current = true;
+                  await start.refetch();
+                },
+              }}
+            />
           ) : null}
         </Problem>
       )}
-      {beingChecked || (found === undefined && chosen === null) ? null : (
+      {beingChecked || !canChoose ? null : (
         <form
           className="flex flex-col gap-6"
           onSubmit={(event) => {
             event.preventDefault();
 
-            if (busy || start.isPlaceholderData) {
+            if (busy || isPending) {
+              return;
+            }
+
+            if (isOther) {
+              if (!hasRows) {
+                return;
+              }
+
+              change({
+                same: `separator/${view.revision}/${file.id}/${separator}`,
+                carryOut: async (operationId) =>
+                  await readFileAgain(
+                    {
+                      importId: view.id,
+                      operationId: operationId(0),
+                      expectedRevision: view.revision,
+                    },
+                    file.id,
+                    separator,
+                  ),
+              });
+
               return;
             }
 
@@ -161,16 +218,20 @@ export function HeaderRow({
             <FieldLegend id={`${id}-separator`} variant="label">
               {FILE_WORDS.separator}
             </FieldLegend>
-            {separator === null ? (
-              <FieldDescription>{FILE_WORDS.separatorUnknown}</FieldDescription>
-            ) : null}
+            <FieldDescription id={`${id}-separator-note`}>
+              {separator === null
+                ? FILE_WORDS.separatorUnknown
+                : FILE_WORDS.separatorNote}
+            </FieldDescription>
             <RadioGroup
               aria-labelledby={`${id}-separator`}
+              aria-describedby={`${id}-separator-note`}
               value={separator}
               onValueChange={(value: string) => {
                 onKeep({
                   separator: separatorSchema.parse(value),
                   headerRow: undefined,
+                  tried,
                 });
               }}
             >
@@ -183,6 +244,13 @@ export function HeaderRow({
               </div>
             </RadioGroup>
           </FieldSet>
+          {loading}
+          {isUnread && chosen !== null && isOther ? (
+            <Notice
+              title={FILE_WORDS.separatorWrong}
+              nextStep={FILE_WORDS.separatorWrongNextStep}
+            />
+          ) : null}
           {found?.length === 0 && separator !== null ? (
             <div role="status" className="text-sm">
               <p className="font-medium">{FILE_WORDS.noRows}</p>
@@ -191,7 +259,27 @@ export function HeaderRow({
               </p>
             </div>
           ) : null}
-          {found === undefined || found.length === 0 ? null : (
+          {isOther && hasRows ? (
+            <>
+              <section
+                aria-label={FILE_WORDS.firstRows}
+                className="flex flex-col gap-2 text-sm"
+              >
+                <h4 className="font-medium">{FILE_WORDS.firstRows}</h4>
+                <ul className="flex flex-col gap-1 text-muted-foreground">
+                  {found.map((each) => (
+                    <li key={each.row} className="line-clamp-2 wrap-anywhere">
+                      {startOf(each)}
+                    </li>
+                  ))}
+                </ul>
+              </section>
+              <SubmitButton busy={busy}>
+                {FILE_WORDS.otherSeparator}
+              </SubmitButton>
+            </>
+          ) : null}
+          {isOther || !hasRows || file.state === "stopped" ? null : (
             <>
               <FieldSet className="gap-3">
                 <FieldLegend id={`${id}-rows`} variant="label">
@@ -208,7 +296,11 @@ export function HeaderRow({
                   }
                   value={headerRow === undefined ? null : `${headerRow}`}
                   onValueChange={(value: string) => {
-                    onKeep({ separator: chosen, headerRow: Number(value) });
+                    onKeep({
+                      separator: chosen,
+                      headerRow: Number(value),
+                      tried,
+                    });
                     setMissing(false);
                   }}
                 >
@@ -230,6 +322,11 @@ export function HeaderRow({
                   </FieldError>
                 ) : null}
               </FieldSet>
+              {file.summary === null || headerAt === -1 ? null : (
+                <p className="text-sm">
+                  {rowsToAdd(file.summary.rows - headerAt - 1)}
+                </p>
+              )}
               <SubmitButton busy={busy}>{FILE_WORDS.takeRow}</SubmitButton>
             </>
           )}

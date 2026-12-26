@@ -26,6 +26,7 @@ import type {
   SavedAnswer,
 } from "../../../../packages/api/src/admin/imports-migration/import-answers";
 import { OUTCOMES } from "../../../../packages/api/src/admin/imports-migration/outcome-codes";
+import { readFile } from "./file-fixture";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
@@ -109,7 +110,7 @@ const importAt = (
   confirm: null,
   notice: null,
   prepared: {
-    file: { name: "people.csv" },
+    file: readFile(),
     fields: [
       { key: "notes", label: "Notes", required: false, address: false },
       { key: "born", label: "Birthday", required: false, address: false },

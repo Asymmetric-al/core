@@ -28,6 +28,11 @@ export const STATUS_WORDS: Readonly<Record<ImportStatus, string>> = {
   needs_attention: "Needs attention",
 };
 
+export const SIGNED_OUT = {
+  happened: "You're signed out.",
+  nextStep: "Sign in again.",
+} as const;
+
 export const IMPORT_WORDS = {
   sameName: "Same name",
   needsFixing: "Needs fixing",
@@ -274,6 +279,8 @@ export const STEP_WORDS = {
   finished: "Finished",
   needsFixing: "Needs fixing",
   notYet: "Not yet",
+  fileFirst: "First we need to read your file.",
+  lettersFirst: "First confirm the letters in your file.",
   rowFirst: "First confirm the row that names your columns.",
   columnsFirst: "First confirm your columns.",
   started: "This import has started.",
@@ -289,10 +296,25 @@ export const FILE_WORDS = {
   remove: "Remove",
   chosen: "File chosen",
   removed: "File removed",
-  use: "Use this file",
-  sending: "Sending your file…",
-  tooLarge: "This file is larger than we can take here.",
-  notReadable: "We can't read this type of file. Save it as CSV.",
+  cancel: "Cancel",
+  cancelled: "We stopped sending your file.",
+  sending: "Sending your file",
+  continue: "Continue sending",
+  stayHere: "Stay on this step until your file has arrived.",
+  connectionLost:
+    "We lost the connection. Sending goes on by itself when it's back.",
+  cantSendNow:
+    "We can't send right now. Sending goes on by itself as soon as it can.",
+  goesOn: "Sending goes on.",
+  arrived: "Your file has arrived.",
+  notSent: "We couldn't send your file for a while. Continue in a few minutes.",
+  notSentOffline:
+    "We lost the connection for too long. Continue when you're online again.",
+  sendAgain: "Send it again from the start",
+  notReadAnyMore: "We can't read this file any more. Choose it again.",
+  oneFile: "We take one CSV, TSV or text file at a time.",
+  notReadable:
+    "We can't read this type of file. Choose a CSV, TSV or text file.",
   yourFile: "Your file",
   hiddenName: "File name hidden",
   checking: "We're checking your file. This page will show it soon.",
@@ -301,14 +323,109 @@ export const FILE_WORDS = {
   chooseRow: "Choose the row that names your columns.",
   separator: "What separates the values?",
   separatorUnknown: "We couldn't tell what separates the values in this file.",
+  separatorNote:
+    "We read the whole file again when you choose another separator.",
+  otherSeparator: "Read the file with this separator",
+  separatorWrong: "We can't read this file with this separator.",
+  separatorWrongNextStep: "Choose another separator.",
+  firstRows: "First rows",
   comma: "Comma",
   semicolon: "Semicolon",
   tab: "Tab",
   takeRow: "Use this row",
   noRows: "This file has no rows to add.",
   noRowsNextStep: "Choose another file.",
+  readAgain: "Read the file again",
+  wasRead: "We have read your file.",
+  found: "What we found in your file",
+  rows: "Rows",
+  columns: "Columns",
+  sheet: "Sheet",
+  text: "Letters",
+  letters: "Do these letters look right?",
+  lettersNote:
+    "This file doesn't say how its letters are stored. These are some of the values we weren't sure about.",
+  lettersWrong:
+    "If they look wrong, save the file again as CSV UTF-8. Then choose it here.",
+  lettersHidden:
+    "You can't check letters while values are hidden. Switch Hide values off to see them.",
+  lettersRight: "Yes, they look right",
   idsToRepair: "IDs that need fixing",
 } as const;
+
+export const SENDING_STOPPED = {
+  happened: "This import changed, so we stopped sending your file.",
+  nextStep: "Look at what is here now before you choose a file again.",
+} as const;
+
+export const ARRIVED_BEFORE_CANCEL = {
+  happened: "Your file had already arrived when you stopped it.",
+  nextStep: "Choose another file if you don't want to use this one.",
+} as const;
+
+export const SECOND_STOPPED = {
+  happened:
+    "Your first file had already arrived, so we stopped sending the second one.",
+  nextStep: ARRIVED_BEFORE_CANCEL.nextStep,
+} as const;
+
+export const FILE_STATE_WORDS = {
+  waiting: {
+    happened: "This file is waiting for the File safety check.",
+    nextStep: "You can leave this page.",
+  },
+  reading: {
+    happened: "We're reading your file.",
+    nextStep: "You can leave this page.",
+  },
+  asleep: {
+    happened: "We stopped before we had read your whole file.",
+    nextStep: "Read the file again.",
+  },
+  notChecked: {
+    happened: "We stopped before the File safety check was finished.",
+    nextStep: "Read the file again.",
+  },
+  tooMuch: {
+    happened:
+      "This file has too many rows or columns, or one value or row is too long.",
+    nextStep:
+      "Choose another separator, or look for a quotation mark that never closes.",
+  },
+} as const;
+
+export const FILE_STOPPED_WORDS = {
+  file_being_checked: {
+    happened: "The File safety check looked at this file again.",
+    nextStep: "Read the file again.",
+  },
+  authority_lost: {
+    happened:
+      "The person who asked us to read this file no longer has permission.",
+    nextStep: "Read the file again.",
+  },
+  changed_elsewhere: {
+    happened: "Something changed while we read your file.",
+    nextStep: "Read the file again.",
+  },
+  not_switched_on: {
+    happened: "People import was switched off before we had read your file.",
+    nextStep: "Ask Asym about switching this on.",
+  },
+  unexpected_failure: {
+    happened: "We couldn't read your file because of a problem on our side.",
+    nextStep: "Read the file again.",
+  },
+} as const;
+
+export const ENCODING_WORDS = {
+  "utf-8": "Unicode (UTF-8)",
+  "utf-16le": "Unicode (UTF-16)",
+  "utf-16be": "Unicode (UTF-16)",
+  "windows-1252": "Western European (Windows-1252)",
+} as const;
+
+export const ONE_SHEET = "This type of file has one sheet.";
 
 export const COLUMN_WORDS = {
   confirm: "Confirm your columns",
@@ -429,6 +546,7 @@ export const PAGE_WORDS = {
   tryAgain: "Try again",
   notKnown: "We didn't get an answer. Try again: nothing happens twice.",
   notDone: "We couldn't do this.",
+  saved: "Your change is saved. This page will show what comes next.",
   beingPrepared: "Someone in your ministry is preparing this import.",
 } as const;
 
@@ -645,8 +763,21 @@ export const valuesIn = (count: number): string =>
 
 export const columnName = (column: number): string => `Column ${whole(column)}`;
 
-export const sizeLimit = (bytes: number): string =>
-  `Up to ${whole(bytes / 1_000_000)} MB`;
+const UNITS = [
+  [1_000_000_000, "GB"],
+  [1_000_000, "MB"],
+] as const;
+
+const fileSize = (bytes: number): string => {
+  const [unit, name] = UNITS.find(([least]) => bytes >= least) ?? [1000, "KB"];
+
+  return `${(bytes / unit).toLocaleString("en-US", { maximumFractionDigits: 1 })} ${name}`;
+};
+
+export const sizeLimit = (bytes: number): string => `Up to ${fileSize(bytes)}`;
+
+export const sentOf = (received: number, total: number): string =>
+  `${fileSize(received)} of ${fileSize(total)} sent.`;
 
 export const rowsFinished = (done: number, rows: number): string =>
   `${whole(done)} of ${whole(rows)} ${rows === 1 ? "row" : "rows"} finished`;
@@ -665,6 +796,9 @@ export const notOpenRows = (group: ReviewGroup, count: number): string => {
 
 const rowsIn = (count: number): string =>
   `${whole(count)} ${count === 1 ? "row" : "rows"}`;
+
+export const rowsToAdd = (count: number): string =>
+  `${rowsIn(count)} to add below this row.`;
 
 export const rowsShown = (count: number, more: boolean): string => {
   const shown = count === 0 ? "No rows shown." : `${rowsIn(count)} shown.`;

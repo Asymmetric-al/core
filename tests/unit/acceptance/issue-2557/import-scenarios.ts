@@ -7,13 +7,14 @@ import { createImportQueries } from "../../../../packages/api/src/admin/imports-
 import type { OutcomeCode } from "../../../../packages/api/src/admin/imports-migration/outcome-codes";
 import { change } from "../issue-2552/harness";
 import {
-  bodyOf,
   checkRows,
   confirmHeader,
   FILE,
   MATCHES,
   PEOPLE_FIELDS,
+  readSentFile,
   saved,
+  sendFile,
   stage,
   start,
   target,
@@ -30,7 +31,11 @@ type CommandName = keyof Stage["commands"];
 
 const PREPARE: readonly CommandName[] = [
   "start",
-  "recordUpload",
+  "startUpload",
+  "nextPart",
+  "cancelUpload",
+  "readAgain",
+  "confirmLetters",
   "confirmHeader",
   "confirmColumns",
   "buildPlan",
@@ -47,10 +52,15 @@ const requestOf = (
 ) => {
   const operationId = randomUUID();
   const edit = { operationId, importId, expectedRevision };
+  const file = { importId, uploadId: randomUUID() };
 
   const requests = {
     start: { operationId, kind: "people_import" },
-    recordUpload: { ...edit, fileName: "a.csv", fileType: "csv", sizeBytes: 8 },
+    startUpload: { ...edit, fileName: "a.csv", fileType: "csv", sizeBytes: 8 },
+    nextPart: file,
+    cancelUpload: file,
+    readAgain: { ...edit, uploadId: file.uploadId },
+    confirmLetters: file,
     confirmHeader: { ...edit, headerRow: 2, separator: "," },
     confirmColumns: { ...edit, columns: MATCHES },
     buildPlan: edit,
@@ -80,10 +90,7 @@ const run = async (
   { commands, caller }: Stage,
   name: CommandName,
   request: ReturnType<typeof requestOf>,
-) =>
-  name === "recordUpload"
-    ? await commands.recordUpload(caller(), request, bodyOf(FILE))
-    : await commands[name](caller(), request);
+) => await commands[name](caller(), request);
 
 export function describeImports(
   title: string,
@@ -366,11 +373,12 @@ export function describeImports(
         ["xlsx", 10, "file_type_not_readable"],
       ] as const) {
         await expect(
-          s.commands.recordUpload(
-            s.caller(),
-            { ...target(draft), fileName: "a", fileType, sizeBytes },
-            bodyOf(FILE),
-          ),
+          s.commands.startUpload(s.caller(), {
+            ...target(draft),
+            fileName: "a",
+            fileType,
+            sizeBytes,
+          }),
         ).resolves.toEqual(refused(code));
       }
 
@@ -534,59 +542,6 @@ export function describeImports(
       await expect(world.recorded()).resolves.toEqual(before);
     });
 
-    it.each([
-      ["less", FILE.slice(0, 40)],
-      ["more", `${FILE}\nDi,Marsh,,40,`],
-    ])(
-      "records no file that arrived with %s than it holds",
-      async (_, sent) => {
-        const s = stage(world);
-        const draft = await start(s);
-        const before = await world.recorded();
-
-        await expect(
-          s.commands.recordUpload(
-            s.caller(),
-            {
-              ...target(draft),
-              fileName: "a.csv",
-              fileType: "csv",
-              sizeBytes: Buffer.byteLength(FILE),
-            },
-            bodyOf(sent),
-          ),
-        ).resolves.toEqual({ outcome: "refused", code: "file_incomplete" });
-        await expect(world.recorded()).resolves.toEqual(before);
-      },
-    );
-
-    it("records no file that is larger than it was said to be", async () => {
-      const s = stage(world);
-      const mapped = await toColumns(s);
-      const { custody } = s.owners;
-
-      const commands = createImportCommands({
-        ...s.ports,
-        owners: {
-          ...s.owners,
-          custody: {
-            ...custody,
-            store: async (file) => ({
-              ...(await custody.store(file)),
-              sizeBytes: 3_000_000_000,
-            }),
-          },
-        },
-      });
-
-      const before = await world.recorded();
-
-      await expect(upload({ ...s, commands }, mapped)).resolves.toEqual(
-        refused("file_too_large"),
-      );
-      await expect(world.recorded()).resolves.toEqual(before);
-    });
-
     it("returns the same import for a repeated request of each step", async () => {
       const s = stage(world);
       const { commands, caller } = s;
@@ -598,20 +553,16 @@ export function describeImports(
         import: draft,
       });
 
-      const file = {
-        ...target(draft),
-        fileName: "a.csv",
-        fileType: "csv",
-        sizeBytes: Buffer.byteLength(FILE),
-      };
+      const file = target(draft);
+      const sent = await sendFile(s, file, FILE);
+      const uploaded = saved(sent);
 
-      const uploaded = saved(
-        await commands.recordUpload(caller(), file, bodyOf(FILE)),
-      );
-
-      await expect(
-        commands.recordUpload(caller(), file, bodyOf(FILE)),
-      ).resolves.toEqual({ outcome: "existing", import: uploaded });
+      await expect(sendFile(s, file, FILE)).resolves.toMatchObject({
+        outcome: "existing",
+        import: uploaded,
+        job: undefined,
+      });
+      await readSentFile(s, sent);
 
       const header = { ...target(uploaded), headerRow: 2, separator: "," };
       const mapped = saved(await commands.confirmHeader(caller(), header));

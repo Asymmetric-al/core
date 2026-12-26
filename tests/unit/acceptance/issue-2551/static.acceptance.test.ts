@@ -135,7 +135,8 @@ describe("#2551 reader code", () => {
     [phase30, "export const limit = 16_384;"],
     [phase30, "export const limit = 50 * 1_000_000;"],
     [phase30, "export const limit = 10_000;"],
-    [phase30, "export const limit = 10 * 1_048_576;"],
+    [phase30, "export const limit = 1024 * 1024;"],
+    [phase30, "export const limit = 5 * 2_097_152;"],
   ])("refuses a limit written in %s: %s", (file, line) => {
     expect(limitProblems(withLine(file, line), everyVersion)).toEqual([
       expect.stringContaining(`${file}: states the profile limit`),
@@ -242,6 +243,7 @@ ${body}`;
     ['const loose = { "maxSlots": 9e9 };', "sets maxSlots"],
     ['const loose = { ["maxCellBytes"]: 9e9 };', "sets maxCellBytes"],
     ["const loose = { maxColumns: 1_000_000 };", "sets maxColumns"],
+    ["const loose = { maxRowBytes: 9e9 };", "sets maxRowBytes"],
     ["createImportProfiles([loose]);", "makes its own list of profiles"],
   ])("refuses a caller that goes past the check: %s", (body, problem) => {
     for (const file of [phase30, outside]) {
