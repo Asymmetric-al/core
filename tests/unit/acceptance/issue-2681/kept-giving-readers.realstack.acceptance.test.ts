@@ -1502,6 +1502,10 @@ describe.skipIf(!ADMIN_URL)(
 
     it("reads the trend and the summary as a signed-in staff member without one posted line, within a buffer bound that does not move when both organizations' histories grow tenfold", () =>
       inTx(db, async () => {
+        await db.query(
+          "REINDEX INDEX public.donations_tenant_legacy_processing_idx",
+        );
+
         const f = await build();
         const finance = must(f.roles.at(-1));
         const booksB = await usd(f.B);
