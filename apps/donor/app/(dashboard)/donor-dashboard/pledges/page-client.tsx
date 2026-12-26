@@ -464,7 +464,7 @@ export default function DonorPledgesPage() {
             disabled={snapshot.isFetching}
             focusableWhenDisabled
             onClick={() => {
-              void snapshot.refetch();
+              snapshot.refetch().catch(() => undefined);
             }}
           >
             Retry

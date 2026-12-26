@@ -9,7 +9,13 @@ async function rejectionOf<T>(promise: Promise<T>): Promise<Error> {
   try {
     await promise;
   } catch (error) {
-    return error as Error;
+    if (error instanceof Error) {
+      return error;
+    }
+
+    throw new Error(`Expected Error rejection, got ${String(error)}`, {
+      cause: error,
+    });
   }
 
   throw new Error("Expected promise to reject");

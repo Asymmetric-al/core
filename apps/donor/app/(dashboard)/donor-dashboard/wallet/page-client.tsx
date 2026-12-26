@@ -412,7 +412,7 @@ export default function WalletPage() {
             disabled={wallet.isFetching}
             focusableWhenDisabled
             onClick={() => {
-              void wallet.refetch();
+              wallet.refetch().catch(() => undefined);
             }}
           >
             Retry

@@ -766,7 +766,7 @@ export function DonorDashboardView({ feedQuery }: { feedQuery: Updates }) {
               message="These are your last loaded totals. They may be out of date."
               busy={portalQuery.isFetching}
               onRetry={() => {
-                void portalQuery.refetch();
+                portalQuery.refetch().catch(() => undefined);
               }}
             />
           ) : null}
@@ -852,7 +852,7 @@ export function DonorDashboardView({ feedQuery }: { feedQuery: Updates }) {
           message="These are the last loaded updates. They may be out of date."
           busy={feedQuery.isLoading}
           onRetry={() => {
-            void feedQuery.refetch();
+            feedQuery.refetch().catch(() => undefined);
           }}
         />
       ) : null}
