@@ -56,6 +56,8 @@ const ADMIN_URL = process.env.TENANT_GUARD_IT_ADMIN_DATABASE_URL ?? "";
 const LEFT_OUT = "public.imports_migration_left_out_fields";
 const MAPPINGS = "public.imports_migration_mapping_versions";
 const PLANS = "public.imports_migration_plan_revisions";
+const IMMUTABLE = "23514";
+const STILL_USED = "23503";
 
 const FILE = fileOf("Ana,Reyes,ana@example.org,D-1", "Ben,Okoro,,D-2");
 
@@ -269,7 +271,7 @@ describe.skipIf(!ADMIN_URL)("#2560 rights on a real database", () => {
       await expect(
         refusedWith(async () => await db.query(statement)),
         statement,
-      ).resolves.not.toBe("accepted");
+      ).resolves.toBe(IMMUTABLE);
     }
 
     for (const role of ["anon", "authenticated", "service_role"]) {
@@ -422,16 +424,22 @@ describe.skipIf(!ADMIN_URL)("#2560 rights on a real database", () => {
         { revision: 1, mapping_version: chosen?.version },
       ]);
 
-      for (const statement of [
-        `update ${MAPPINGS} set columns = '[]' where import_id = '${id}'`,
-        `delete from ${MAPPINGS} where import_id = '${id}'`,
-        `update ${PLANS} set mapping_version = mapping_version - 1 where import_id = '${id}'`,
-        `delete from ${PLANS} where import_id = '${id}'`,
-      ]) {
+      for (const [statement, code] of [
+        [
+          `update ${MAPPINGS} set columns = '[]' where import_id = '${id}'`,
+          IMMUTABLE,
+        ],
+        [`delete from ${MAPPINGS} where import_id = '${id}'`, STILL_USED],
+        [
+          `update ${PLANS} set mapping_version = mapping_version - 1 where import_id = '${id}'`,
+          IMMUTABLE,
+        ],
+        [`delete from ${PLANS} where import_id = '${id}'`, STILL_USED],
+      ] as const) {
         await expect(
           refusedWith(async () => await db.query(statement)),
           statement,
-        ).resolves.not.toBe("accepted");
+        ).resolves.toBe(code);
       }
     });
 
