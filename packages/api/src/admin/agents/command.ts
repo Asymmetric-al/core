@@ -22,6 +22,7 @@ interface DatabaseError {
 
 const REFUSAL_OF_CODE = new Map<string, AgentRefusalCode>([
   ["P0002", "AGENT_NOT_FOUND"],
+  ["40001", "AGENT_CHANGED"],
   ["55P03", "AGENT_BUSY"],
   ["57014", "AGENT_BUSY"],
   ["40P01", "AGENT_BUSY"],

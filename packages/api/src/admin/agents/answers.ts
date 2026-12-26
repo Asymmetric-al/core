@@ -1,10 +1,54 @@
 import { z } from "zod";
 
+export const agentSchema = z.object({
+  id: z.uuid(),
+  name: z.string(),
+  isActive: z.boolean(),
+  isOwn: z.boolean(),
+  ownerName: z.string().nullable(),
+  rights: z.array(
+    z.object({
+      capability: z.string(),
+      isOffered: z.boolean(),
+      isHeldByOwner: z.boolean(),
+    }),
+  ),
+  expiresAt: z.string().nullable(),
+  updatedAt: z.string(),
+  stoppedAt: z.string().nullable(),
+  stopCause: z.string().nullable(),
+});
+
+export type Agent = z.infer<typeof agentSchema>;
+
+export const agentsSchema = z.object({
+  canConnect: z.boolean(),
+  agents: z.array(agentSchema),
+  next: z.string().nullable(),
+});
+
+export type Agents = z.infer<typeof agentsSchema>;
+
+export const agentSavedSchema = z.object({
+  agentId: z.uuid(),
+  changed: z.boolean(),
+});
+
+export type AgentSaved = z.infer<typeof agentSavedSchema>;
+
+export const agentStoppedSchema = z.object({ changed: z.boolean() });
+
+export type AgentStopped = z.infer<typeof agentStoppedSchema>;
+
 export const connectionRequestSchema = z.object({
   requestId: z.uuid(),
   isOpen: z.boolean(),
   expiresAt: z.string(),
-  program: z.object({ host: z.string(), name: z.string().nullable() }),
+  program: z.object({
+    clientId: z.string(),
+    host: z.string(),
+    name: z.string().nullable(),
+  }),
   goesTo: z.discriminatedUnion("kind", [
     z.object({ kind: z.literal("website"), host: z.string() }),
     z.object({ kind: z.literal("this_computer") }),
@@ -17,7 +61,7 @@ export const connectionRequestSchema = z.object({
 export type ConnectionRequest = z.infer<typeof connectionRequestSchema>;
 
 export const connectionDecisionSchema = z.object({
-  location: z.string().nullable(),
+  location: z.url({ protocol: /^https?$/u }).nullable(),
 });
 
 export type ConnectionDecision = z.infer<typeof connectionDecisionSchema>;
