@@ -138,7 +138,7 @@ describe("Transfer to Member Care & Seal", () => {
     expect(dialog.textContent).toContain("with its internal notes");
     expect(dialog.textContent).toContain("Nobody in Support can read it");
     expect(dialog.textContent).toContain("you can’t undo this");
-    expect(dialog.textContent).toContain("Later replies go to Member Care too");
+    expect(dialog.textContent).toContain("Replies to it go to Member Care too");
     fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
     expect(screen.getByText(SECRET)).toBeTruthy();

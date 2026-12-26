@@ -99,7 +99,12 @@ guarded functions are in `20270357421000_al2899_support_handover.sql`;
 - **Never guess the worker:** the carer chooses the worker when they start a
   case. A conversation that is not about a worker stays as it is and can be
   closed.
-- **Later answers** by email go into the sealed record. They open nothing in
-  Support.
+- **Later answers** by email go into the sealed record. So does a mail without
+  reply headers from the same sender with the same subject, while the
+  conversation is open and Support has no other open conversation like it. Once
+  it is closed, such a mail starts an ordinary conversation in Support.
+- **Closing** is refused while a new reply waits to be read.
+- **Support replies** that Support only stored are marked: nothing shows that
+  they reached the sender.
 - **Files** are not carried over: Core keeps only their names and sizes. The
   conversation page says so.

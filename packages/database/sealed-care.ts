@@ -249,6 +249,7 @@ const intakeMessageSchema = z.object({
   html: z.string().nullable(),
   posted_at: moment,
   arrived_after: z.boolean(),
+  was_sent: z.boolean().nullable(),
   file_count: z.int().nonnegative().nullable(),
   file_names: z.array(z.string()),
 });

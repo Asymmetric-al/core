@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 
 import { Client, DatabaseError } from "pg";
+import type { QueryResult } from "pg";
 import {
   afterAll,
   assert,
@@ -591,6 +592,7 @@ describe.skipIf(!ADMIN_URL)(
               text: `${SECRET} first`,
               html: null,
               arrived_after: false,
+              was_sent: null,
               file_count: 2,
               file_names: [],
             },
@@ -599,12 +601,14 @@ describe.skipIf(!ADMIN_URL)(
               kind: "reply",
               author_name: "Ada Agent",
               text: "Quokka reply",
+              was_sent: false,
               file_count: 1,
               file_names: ["Quokka plan.pdf"],
             },
             {
               message_no: 3,
               kind: "note",
+              was_sent: null,
               text: "",
               html: "<p>Quokka note</p>",
               file_count: 0,
@@ -1055,6 +1059,69 @@ describe.skipIf(!ADMIN_URL)(
         ]);
       }));
 
+    it.each([
+      { state: "sent", was_sent: true },
+      { state: "delivered", was_sent: true },
+      { state: "failed", was_sent: false },
+      { state: "stored", was_sent: false },
+    ])("tells whether a reply left Support: $state", ({ state, was_sent }) =>
+      tx(async (tenant) => {
+        await receiver("CARER");
+        const { conversation } = await seedConversation(db, tenant);
+        await db.query(
+          "update public.support_messages set delivery_state = $3 where tenant_id = $1 and id = $2 || '-reply'",
+          [tenant, conversation, state],
+        );
+        await transfer(conversation);
+        await expect(messages(await onlyIntake())).resolves.toMatchObject([
+          { kind: "received", was_sent: null },
+          { kind: "reply", was_sent },
+          { kind: "note", was_sent: null },
+        ]);
+      }),
+    );
+
+    it("says nothing about files while Support had not looked for them", () =>
+      tx(async (tenant) => {
+        await receiver("CARER");
+        const { conversation, inbound } = await seedConversation(db, tenant);
+        await db.query(
+          `update public.email_inbound_messages
+              set attachment_retrieval_status = 'none', attachments_retrieved_at = null, attachment_count = 0
+            where id = $1`,
+          [inbound],
+        );
+        await transfer(conversation);
+        await expect(messages(await onlyIntake())).resolves.toMatchObject([
+          { message_no: 1, file_count: null },
+          { message_no: 2, file_count: 1 },
+          { message_no: 3, file_count: 0 },
+        ]);
+      }));
+
+    it("keeps a new reply marked until its page is read, and refuses to close before that", () =>
+      tx(async (tenant) => {
+        const { intake } = await handedOver(tenant);
+        await deliver(db, tenant, { answers: OUR_REPLY });
+        await ok("CARER", "sealed_care_intake", [intake, 4]);
+        await expect(intakes("CARER")).resolves.toMatchObject({
+          items: [{ id: intake, new_reply: true }],
+        });
+        await expect(
+          call("CARER", "set_sealed_care_intake_closed", [intake, true]),
+        ).resolves.toMatchObject({
+          code: "55000",
+          hint: "SEALED_CARE_INTAKE_NEW_REPLY",
+        });
+        await expect(intakes("CARER")).resolves.toMatchObject({
+          items: [{ id: intake, new_reply: true, closed_at: null }],
+        });
+        await ok("CARER", "sealed_care_intake", [intake, null]);
+        await expect(
+          ok("CARER", "set_sealed_care_intake_closed", [intake, true]),
+        ).resolves.toEqual({ changed: true });
+      }));
+
     it.each<{ name: string; mail: Mail }>([
       { name: "answers our reply", mail: { answers: OUR_REPLY, subject: "?" } },
       {
@@ -1166,6 +1233,35 @@ describe.skipIf(!ADMIN_URL)(
         });
 
         expect(answer.conversation).toBe(other.conversation);
+      }));
+
+    it("leaves mail without reply headers to a conversation Support still has open with that subject", () =>
+      tx(async (tenant) => {
+        const { conversation: kept } = await deliver(db, tenant, {
+          messageId: "<kept@field.example.test>",
+        });
+
+        await receiver("CARER");
+
+        const { conversation } = await seedConversation(db, tenant, {
+          subject: "Another matter",
+        });
+
+        await db.query(
+          "update public.support_conversations set subject = $3 where tenant_id = $1 and id = $2",
+          [tenant, conversation, SUBJECT],
+        );
+        await transfer(conversation);
+        const intake = await onlyIntake();
+        const plain = await deliver(db, tenant);
+        expect(plain.conversation).toBe(kept);
+        await expect(messages(intake)).resolves.toHaveLength(3);
+        await db.query(
+          "update public.support_conversations set status = 'resolved' where tenant_id = $1 and id = $2",
+          [tenant, kept],
+        );
+        await deliver(db, tenant);
+        await expect(messages(intake)).resolves.toHaveLength(4);
       }));
 
     it("takes along a reply that still waited for its inbox when the conversation was handed over", () =>
@@ -1403,6 +1499,7 @@ describe.skipIf(!ADMIN_URL)(
     async function whileHeld<Held>(
       hold: () => Promise<Held>,
       ask: () => Promise<Answer>,
+      meanwhile?: () => Promise<QueryResult>,
     ) {
       await db.query("begin");
       await other.query("begin");
@@ -1425,6 +1522,7 @@ describe.skipIf(!ADMIN_URL)(
             { timeout: 20_000 },
           )
           .toBe(true);
+        await meanwhile?.();
         await db.query("commit");
         const answer = await asked;
         await other.query("commit");
@@ -1603,6 +1701,31 @@ describe.skipIf(!ADMIN_URL)(
         });
       },
     );
+
+    it("holds nothing that a second try at a message's files needs while it waits for that message", async () => {
+      const { conversation, inbound } = await conversationOf();
+
+      const answer = await whileHeld(
+        () =>
+          db.query(
+            "select 1 from public.email_inbound_messages where id = $1 for update",
+            [inbound],
+          ),
+        () => give(other, conversation, "AGENT"),
+        () =>
+          db.query(
+            "select 1 from public.support_conversations where id = $1 for key share nowait",
+            [conversation],
+          ),
+      );
+
+      expect(answer).toMatchObject({ code: null, r: TRANSFERRED });
+      await expect(left(conversation)).resolves.toEqual({
+        in_support: 0,
+        intakes: 1,
+        sealed: 3,
+      });
+    });
 
     it("refuses when the last receiving carer is taken off while it runs", async () => {
       const { conversation } = await conversationOf();

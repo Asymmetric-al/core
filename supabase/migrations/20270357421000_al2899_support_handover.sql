@@ -25,8 +25,9 @@
 --    sealed case from it, it belongs to the participants of that case.
 --    Without a receiving carer nothing can be handed over, and an intake that
 --    already waits shows everybody with Member Care access a number, no more.
--- 5. Lock order: the tenant, memberships, the handover lock, the conversation,
---    received mail, the intake, then the worker and the case as before.
+-- 5. Lock order: the tenant, memberships, the handover lock, the received mail
+--    of the conversation, the conversation, other received mail, the intake,
+--    then the worker and the case as before.
 --
 -- Down: rollback_20270357421000_al2899_support_handover.sql, which refuses
 -- while a receiving carer, an intake or withdrawn mail is on record.
@@ -670,13 +671,21 @@ AS $$
               AND s.email_headers ? 'messageId'
               AND s.email_headers ->> 'messageId' = ANY (p_answers)
          )
+         AND NOT EXISTS (
+           SELECT 1
+             FROM public.support_conversations AS other
+            WHERE other.tenant_id = p_tenant_id
+              AND other.id <> i.conversation_id
+              AND other.status <> 'resolved'
+              AND tenant_guard.mail_thread_key(other.external_contact_email, other.subject) = p_thread_key
+         )
     ) AS found
    ORDER BY found.named DESC, found.transferred_at DESC, found.id
    LIMIT 1;
 $$;
 
 COMMENT ON FUNCTION tenant_guard.sealed_care_intake_of_mail(UUID, TEXT[], TEXT) IS
-  'The intake a received message belongs to: it answers a sealed message, or it comes from the same sender with the same subject while the intake or its case is open and answers no message Support still holds (AL-2899).';
+  'The intake a received message belongs to: it answers a sealed message, or it comes from the same sender with the same subject while the intake or its case is open, answers no message Support still holds and continues no other open conversation there (AL-2899).';
 ALTER FUNCTION tenant_guard.sealed_care_intake_of_mail(UUID, TEXT[], TEXT) OWNER TO postgres;
 REVOKE ALL ON FUNCTION tenant_guard.sealed_care_intake_of_mail(UUID, TEXT[], TEXT)
   FROM PUBLIC, anon, authenticated, service_role;
@@ -841,6 +850,20 @@ BEGIN
     RETURN pg_catalog.jsonb_build_object('transferred', TRUE);
   END IF;
 
+  PERFORM 1
+     FROM public.email_inbound_messages AS i
+    WHERE i.tenant_id = v_ctx.tenant_id
+      AND (
+        i.conversation_id = p_conversation_id
+        OR i.id IN (
+          SELECT m.inbound_email_id
+            FROM public.support_messages AS m
+           WHERE m.tenant_id = v_ctx.tenant_id AND m.conversation_id = p_conversation_id
+        )
+      )
+    ORDER BY i.id
+      FOR UPDATE;
+
   SELECT c.* INTO v_conversation
     FROM public.support_conversations AS c
    WHERE c.tenant_id = v_ctx.tenant_id
@@ -911,7 +934,9 @@ BEGIN
            ) = 1 THEN i.id
          END,
          CASE
-           WHEN i.id IS NULL OR i.attachment_retrieval_status = 'none' THEN files.held
+           WHEN i.id IS NULL
+             OR (i.attachment_retrieval_status = 'none' AND i.attachments_retrieved_at IS NOT NULL)
+           THEN files.held
            WHEN i.attachment_retrieval_status = 'available' THEN GREATEST(files.held, i.attachment_count)
          END,
          files.names,
@@ -1317,7 +1342,8 @@ BEGIN
          SET reply_waiting_since = NULL
        WHERE i.tenant_id = v_ctx.tenant_id
          AND i.id = p_intake_id
-         AND i.reply_waiting_since IS NOT NULL;
+         AND i.reply_waiting_since IS NOT NULL
+         AND p_before_no IS NULL;
     END IF;
 
     v_logged := v_opening;
@@ -1334,6 +1360,10 @@ BEGIN
              'html', page.body_html,
              'posted_at', page.posted_at,
              'arrived_after', page.arrived_after,
+             'was_sent', CASE
+               WHEN page.kind = 'reply'
+               THEN page.original #>> '{message,delivery_state}' IN ('sent', 'delivered')
+             END,
              'file_count', page.file_count,
              'file_names', page.file_names
            ) ORDER BY page.message_no
@@ -1444,10 +1474,20 @@ BEGIN
       USING ERRCODE = '55000', HINT = 'SEALED_CARE_INTAKE_LINKED';
   END IF;
 
+  IF p_closed AND EXISTS (
+    SELECT 1
+      FROM private.sealed_care_intakes AS i
+     WHERE i.tenant_id = v_ctx.tenant_id
+       AND i.id = p_intake_id
+       AND i.reply_waiting_since IS NOT NULL
+  ) THEN
+    RAISE EXCEPTION 'A new reply waits to be read'
+      USING ERRCODE = '55000', HINT = 'SEALED_CARE_INTAKE_NEW_REPLY';
+  END IF;
+
   UPDATE private.sealed_care_intakes AS i
      SET closed_at = CASE WHEN p_closed THEN pg_catalog.clock_timestamp() END,
-         closed_by = CASE WHEN p_closed THEN v_ctx.actor_id END,
-         reply_waiting_since = NULL
+         closed_by = CASE WHEN p_closed THEN v_ctx.actor_id END
    WHERE i.tenant_id = v_ctx.tenant_id
      AND i.id = p_intake_id
      AND (i.closed_at IS NOT NULL) <> p_closed;
@@ -1466,7 +1506,7 @@ END;
 $$;
 
 COMMENT ON FUNCTION tenant_guard.set_sealed_care_intake_closed(UUID, UUID, BOOLEAN) IS
-  'Human command (AL-2899): a receiving carer closes a handed over conversation that needs no case, or opens it again. A new reply opens it by itself.';
+  'Human command (AL-2899): a receiving carer closes a handed over conversation that needs no case, or opens it again. It refuses to close one while a new reply waits to be read. A new reply opens it by itself.';
 REVOKE ALL ON FUNCTION tenant_guard.set_sealed_care_intake_closed(UUID, UUID, BOOLEAN)
   FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION tenant_guard.set_sealed_care_intake_closed(UUID, UUID, BOOLEAN) TO authenticated;

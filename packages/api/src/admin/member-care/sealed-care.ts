@@ -98,6 +98,13 @@ const REFUSALS = new Map<string, Refusal>([
     },
   ],
   [
+    "SEALED_CARE_INTAKE_NEW_REPLY",
+    {
+      status: 409,
+      error: "A new reply came. Read it before you close the conversation.",
+    },
+  ],
+  [
     "SEALED_CARE_REQUEST_REUSED",
     {
       status: 409,

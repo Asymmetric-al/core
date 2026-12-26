@@ -84,7 +84,7 @@ function TransferDialog({
               </p>
               <p>
                 It leaves Support right away. Nobody in Support can read it any
-                more, you included, and you can’t undo this. Later replies go to
+                more, you included, and you can’t undo this. Replies to it go to
                 Member Care too. The sender is not told.
               </p>
             </div>

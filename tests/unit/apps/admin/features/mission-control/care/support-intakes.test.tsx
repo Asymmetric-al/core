@@ -69,6 +69,7 @@ const message: SealedCareIntake["messages"][number] = {
   html: null,
   posted_at: AT,
   arrived_after: false,
+  was_sent: null,
   file_count: 0,
   file_names: [],
 };
@@ -345,6 +346,57 @@ describe("one conversation from Support", () => {
     expect(people.textContent).toContain("Cam Carer (you)");
     expect(people.textContent).toContain("Rae Receiver");
     expect(people.textContent).toContain("administrators included");
+  });
+
+  it("marks only a reply that has no record of being sent", async () => {
+    const reply = { ...message, kind: "reply" as const, author_name: "Ada" };
+    answer(`GET ${API}/intakes/${INTAKE}`, {
+      ...intake,
+      messages: [
+        message,
+        { ...reply, id: id("b3"), message_no: 3, was_sent: true },
+        { ...reply, id: id("b4"), message_no: 4, was_sent: false },
+      ],
+    });
+    show(<SealedIntakeView intakeId={INTAKE} />);
+
+    const region = await screen.findByRole("region", { name: "Messages" });
+
+    const unsent = within(region)
+      .getAllByRole("listitem")
+      .map((item) =>
+        item.textContent.includes("Nothing shows that this reply"),
+      );
+
+    expect(unsent).toEqual([false, false, true]);
+  });
+
+  it("asks to read a new reply before the conversation is closed", async () => {
+    show(<SealedIntakeView intakeId={INTAKE} />);
+    await screen.findByText(SECRET);
+    answer(
+      `PATCH ${API}/intakes/${INTAKE}`,
+      { error: "A new reply came. Read it before you close the conversation." },
+      409,
+    );
+    answer(`GET ${API}/intakes/${INTAKE}`, {
+      ...intake,
+      messages: [
+        message,
+        { ...message, id: id("b3"), message_no: 3, text: "One more thing." },
+      ],
+    });
+    press("Close conversation");
+    await screen.findByText("One more thing.");
+    expect(toast.getToasts()).toMatchObject([
+      {
+        type: "error",
+        title: "A new reply came. Read it before you close the conversation.",
+      },
+    ]);
+    expect(
+      screen.getByRole("button", { name: "Close conversation" }),
+    ).toBeTruthy();
   });
 
   it("starts a sealed case about the worker the carer chose, and only then", async () => {

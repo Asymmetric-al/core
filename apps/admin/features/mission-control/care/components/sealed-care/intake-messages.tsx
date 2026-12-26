@@ -62,6 +62,12 @@ function IntakeMessage({ message }: { message: SealedCareIntakeMessage }) {
       ) : (
         <p className="whitespace-pre-line wrap-anywhere">{text}</p>
       )}
+      {message.was_sent === false ? (
+        <p className="text-muted-foreground">
+          Nothing shows that this reply reached the sender. Support stored it,
+          but there is no record that it was sent by email.
+        </p>
+      ) : null}
       {files === null ? null : (
         <p className="text-muted-foreground wrap-anywhere">{files}</p>
       )}
