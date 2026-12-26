@@ -118,6 +118,24 @@ describe.skipIf(!ADMIN_URL)(
       ).toEqual(["POLICY_SUPER_ADMIN_BRANCH donors"]);
     });
 
+    it("follows a quoted search-path call only for the policy whose caller names that schema", () => {
+      expect(
+        named(
+          gate(`create schema "Acc, ""3934";
+            create function "Acc, ""3934"."acc[3934]"() returns boolean language sql as $f$
+              select exists (select 1 from public.profiles p where p.role = 'super_admin')
+            $f$;
+            create function private."acc[3934]"() returns boolean language sql as $f$ select true $f$;
+            create function private.acc3934_flagged() returns boolean language sql set search_path = public, "Acc, ""3934"
+              as $f$ select "acc[3934]" /* call */ () $f$;
+            create function private.acc3934_clean() returns boolean language sql set search_path = private
+              as $f$ select "acc[3934]"() $f$;
+            create policy acc3934 on public.donors for select to authenticated using (${TENANT} and (select private.acc3934_flagged()));
+            create policy acc3934 on public.funds for select to authenticated using (${TENANT} and (select private.acc3934_clean()));`),
+        ),
+      ).toEqual(["POLICY_SUPER_ADMIN_BRANCH donors"]);
+    });
+
     it("fails a write policy that calls the staff-read helper, and a staff-wide read on the bare staff check", () => {
       expect(
         named(

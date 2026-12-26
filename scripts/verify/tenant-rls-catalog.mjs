@@ -463,16 +463,9 @@ const CALL_MATCH = `qn.nspname not in ('pg_catalog', 'information_schema')
 const UNQUALIFIED_CALL_PATTERN = `${CALL_BODY}
                       ~* ('(^|[^a-z0-9_$."])"?' || ${NAME_AS_WRITTEN("q.proname")} || '"?${CALL_GAP}\\(')`;
 
-const ON_RP_SEARCH_PATH = `exists (
-        select 1
-          from unnest(coalesce(rp.proconfig, array[]::text[])) cfg
-          cross join lateral regexp_matches(substr(cfg, 13), '"((?:[^"]|"")*)"|([^,[:space:]"]+)', 'g') sp
-         where cfg like 'search_path=%'
-           and coalesce(replace(sp[1], '""', '"'), lower(sp[2])) = qn.nspname)`;
-
 const UNQUALIFIED_CALL_MATCH = `qn.nspname not in ('pg_catalog', 'information_schema')
         and qn.nspname not like 'pg\\_%'
-        and ${ON_RP_SEARCH_PATH}
+        and qn.nspname = any (rp.search_schemas)
         and case when q.proname ~ ${PLAIN_NAME}
                  then case when ${CALL_BODY} !~* q.proname
                            then false
@@ -519,9 +512,9 @@ const STAFF_SESSION_LEAF_OID = `to_regprocedure('private.staff_session_is_curren
 
 export const STAFF_SESSION_REACH_SQL = `coalesce((
     with recursive procs as materialized (
-      select b.oid, b.body, lower(b.body) as lbody
+      select b.*, lower(b.body) as lbody, lower(b.proname) as lname
       from (
-        select p.oid, ${BODY} as body
+        select p.oid, n.nspname, p.proname, ${BODY} as body
         from pg_proc p join pg_namespace n on n.oid = p.pronamespace
         where n.nspname not in ('pg_catalog', 'information_schema') and n.nspname not like 'pg\\_%'
       ) b
@@ -531,34 +524,37 @@ export const STAFF_SESSION_REACH_SQL = `coalesce((
       union
       select c.oid
       from up u
-      join pg_proc q on q.oid = u.oid
-      join pg_namespace qn on qn.oid = q.pronamespace
+      join procs q on q.oid = u.oid
       join procs c on c.oid <> q.oid
-      where strpos(c.lbody, lower(q.proname)) > 0
-        and c.body ~* ('(^|[^a-z0-9_$."])"?' || qn.nspname || '"?${CALL_GAP}\\.${CALL_GAP}"?' || q.proname || '"?${CALL_GAP}\\(')
-    )
-    select jsonb_agg(jsonb_build_object(
-      'function', ${SIGNATURE},
-      'leaf', p.oid = ${STAFF_SESSION_LEAF_OID},
-      'volatility', p.provolatile,
-      'parallel', p.proparallel,
-      'calls', c.calls) order by n.nspname, p.proname, p.oid)
-    from up u
-    join pg_proc p on p.oid = u.oid
-    join pg_namespace n on n.oid = p.pronamespace
-    cross join lateral (
-      select coalesce(jsonb_agg(distinct jsonb_build_object(
+      where strpos(c.lbody, q.lname) > 0
+        and c.body ~* ('(^|[^a-z0-9_$."])"?' || q.nspname || '"?${CALL_GAP}\\.${CALL_GAP}"?' || q.proname || '"?${CALL_GAP}\\(')
+    ),
+    caller_marks as (
+      select p.oid, jsonb_agg(distinct jsonb_build_object(
           'function', format('%I.%I(%s)', qn.nspname, q.proname, pg_get_function_identity_arguments(q.oid)),
           'volatility', q.provolatile,
-          'parallel', q.proparallel)), '[]'::jsonb) as calls
-      from regexp_matches(
+          'parallel', q.proparallel)) as calls
+      from up u
+      join pg_proc p on p.oid = u.oid
+      cross join lateral regexp_matches(
              regexp_replace(${BODY}, '/\\*.*?\\*/|--[^\\n]*', ' ', 'g'),
              '(?:"?([a-z_][a-z0-9_$]*)"?\\s*\\.\\s*)?"?([a-z_][a-z0-9_$]*)"?\\s*\\((\\s*\\))?', 'gi') m
       join pg_proc q on lower(q.proname) = lower(m[2])
         and case when m[3] is null then q.pronargs > 0 else q.pronargs = q.pronargdefaults end
       join pg_namespace qn on qn.oid = q.pronamespace and qn.nspname = coalesce(lower(m[1]), 'pg_catalog')
       where q.oid <> p.oid and (q.provolatile <> 'i' or q.proparallel <> 's')
-    ) c), '[]'::jsonb)`;
+      group by p.oid
+    )
+    select jsonb_agg(jsonb_build_object(
+      'function', ${SIGNATURE},
+      'leaf', p.oid = ${STAFF_SESSION_LEAF_OID},
+      'volatility', p.provolatile,
+      'parallel', p.proparallel,
+      'calls', coalesce(c.calls, '[]'::jsonb)) order by n.nspname, p.proname, p.oid)
+    from up u
+    join pg_proc p on p.oid = u.oid
+    join pg_namespace n on n.oid = p.pronamespace
+    left join caller_marks c on c.oid = p.oid), '[]'::jsonb)`;
 
 const API_ROLES = `unnest(array['authenticated', 'anon']) g(r)`;
 
@@ -725,7 +721,16 @@ export const DIRECT_READS_SQL = `select jsonb_build_object(
   'policies', ${SIGNED_IN_POLICIES_SQL}) as snapshot`;
 
 export const TENANT_RLS_CATALOG_SQL = `-- tenant-rls-catalog-gate:v1
-with recursive policy_fn_reach(root_oid, oid) as (
+with recursive policy_callers as materialized (
+  select p.oid, p.prosrc,
+         array(
+           select coalesce(replace(sp[1], '""', '"'), lower(sp[2]))
+           from unnest(coalesce(p.proconfig, array[]::text[])) cfg
+           cross join lateral regexp_matches(substr(cfg, 13), '"((?:[^"]|"")*)"|([^,[:space:]"]+)', 'g') sp
+           where cfg like 'search_path=%') as search_schemas
+  from pg_proc p
+),
+policy_fn_reach(root_oid, oid) as (
   select distinct d.refobjid, d.refobjid
   from pg_depend d
   where d.classid = 'pg_policy'::regclass
@@ -733,7 +738,7 @@ with recursive policy_fn_reach(root_oid, oid) as (
   union
   select r.root_oid, q.oid
   from policy_fn_reach r
-  join pg_proc rp on rp.oid = r.oid
+  join policy_callers rp on rp.oid = r.oid
   join pg_proc q on q.oid <> rp.oid
   join pg_namespace qn on qn.oid = q.pronamespace
   where (${CALL_MATCH}) or (${UNQUALIFIED_CALL_MATCH})
