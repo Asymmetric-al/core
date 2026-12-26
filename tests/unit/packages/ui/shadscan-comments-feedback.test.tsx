@@ -398,3 +398,63 @@ test("clears the loaded comments and shows the full error view when a background
   ).toBeNull();
   expect(screen.getByRole("button", { name: "Try again" })).not.toBeNull();
 });
+
+test("keeps refused comments hidden when a retry hits a transient 500 error until a reread succeeds", async () => {
+  const { attempts, listComments } = deferredComments();
+
+  renderComments({ listComments, addComment: vi.fn(), setReaction: vi.fn() });
+  await waitFor(() => expect(attempts).toHaveLength(1));
+  const firstAttempt = attempts[0];
+  assert.isDefined(firstAttempt);
+  await act(async () => firstAttempt.resolve([comment]));
+  await screen.findByText("Praying for you");
+
+  const client = clients[0];
+  assert.isDefined(client);
+  const refetch = client.refetchQueries();
+  await waitFor(() => expect(attempts).toHaveLength(2));
+  const secondAttempt = attempts[1];
+  assert.isDefined(secondAttempt);
+  const notFound = Object.assign(new Error("Not found"), { status: 404 });
+  await act(async () => secondAttempt.reject(notFound));
+  await refetch;
+
+  expect((await screen.findByRole("alert")).textContent).toContain(
+    "Couldn't load comments",
+  );
+  expect(screen.queryByText("Praying for you")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+  await waitFor(() => expect(attempts).toHaveLength(3));
+  const thirdAttempt = attempts[2];
+  assert.isDefined(thirdAttempt);
+  const transient = Object.assign(new Error("Server error"), { status: 500 });
+  await act(async () => thirdAttempt.reject(transient));
+
+  await waitFor(() => {
+    expect(
+      screen
+        .getByRole("button", { name: "Try again" })
+        .hasAttribute("disabled"),
+    ).toBe(false);
+  });
+  expect(screen.getByRole("alert").textContent).toContain(
+    "Couldn't load comments",
+  );
+  expect(screen.queryByText("Praying for you")).toBeNull();
+  expect(
+    screen.queryByText(
+      "These are the last loaded comments. They may be out of date.",
+    ),
+  ).toBeNull();
+
+  fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+  await waitFor(() => expect(attempts).toHaveLength(4));
+  const fourthAttempt = attempts[3];
+  assert.isDefined(fourthAttempt);
+  await act(async () =>
+    fourthAttempt.resolve([
+      { ...comment, id: "comment-2", content: "Restored reply" },
+    ]),
+  );
+  await screen.findByText("Restored reply");
+});

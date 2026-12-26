@@ -2,7 +2,12 @@
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { getQueryClient, QueryProvider } from "@asym/database/providers";
-import { useTasks } from "@asym/lib/hooks/use-tasks";
+import { useDonorTasks, useTasks } from "@asym/lib/hooks/use-tasks";
+import {
+  isTaskCountsRead,
+  taskCountsAnswer,
+  taskViewAnswer,
+} from "../../apps/missionary/task-server";
 import { makeTask, serveTaskApi } from "./task-api-server";
 
 afterEach(() => {
@@ -85,5 +90,42 @@ describe("task fetch result lifecycle", () => {
 
     await waitFor(() => expect(result.current.error).not.toBeNull());
     expect(result.current.refreshError ?? null).toBeNull();
+  });
+
+  it("keeps a first-load 500 on completed donor tasks blocking even when open tasks loaded", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+
+    const task = makeTask({
+      id: "t-open",
+      title: "Call Dawn",
+      donor_id: "donor-1",
+    });
+
+    const server = serveTaskApi([task]);
+
+    server.read = (path) => {
+      if (isTaskCountsRead(path, "GET")) {
+        return taskCountsAnswer(path, [task]);
+      }
+
+      if (path.includes("view=completed")) {
+        return Response.json(
+          { error: "Completed view failed" },
+          { status: 500 },
+        );
+      }
+
+      return taskViewAnswer(path, [task]);
+    };
+
+    const { result } = renderHook(() => useDonorTasks({ donorId: "donor-1" }), {
+      wrapper: QueryProvider,
+    });
+
+    await waitFor(() =>
+      expect(result.current.error).toBe("Completed view failed"),
+    );
+    expect(result.current.refreshError ?? null).toBeNull();
+    expect(result.current.open?.tasks).toHaveLength(1);
   });
 });

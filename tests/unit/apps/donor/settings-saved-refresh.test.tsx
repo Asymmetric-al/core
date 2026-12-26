@@ -437,8 +437,8 @@ describe("donor settings committed save when portal refresh fails", () => {
       ),
     );
 
-    transport.getStatus = 500;
-    transport.getBody = { error: "Later failure" };
+    transport.getStatus = 422;
+    transport.getBody = { error: "Later refusal" };
 
     await queryClient.refetchQueries({ queryKey: ["donor", "portal"] });
     await waitFor(() =>

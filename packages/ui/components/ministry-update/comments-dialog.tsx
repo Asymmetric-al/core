@@ -1,6 +1,9 @@
 "use client";
 
-import { readLoadFailure } from "@asym/database/load-failure";
+import {
+  readLoadFailure,
+  useListLoadOptions,
+} from "@asym/database/load-failure";
 import { custodyImageSource } from "@asym/database/media-address";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { formatDistanceToNow } from "date-fns";
@@ -92,22 +95,35 @@ export function CommentsDialog({
   const queryClient = useQueryClient();
   const queryKey = commentsQueryKey(updateId);
 
-  const {
-    data: comments = [],
-    error,
-    isLoading,
-    isFetching,
-    refetch,
-  } = useQuery({
+  const [refused, setRefused] = React.useState(false);
+  const [forUpdate, setForUpdate] = React.useState(updateId);
+
+  if (forUpdate !== updateId) {
+    setForUpdate(updateId);
+    setRefused(false);
+  }
+
+  const { data, error, isLoading, isFetching, isSuccess, refetch } = useQuery({
+    ...useListLoadOptions(queryKey),
     queryKey,
     queryFn: ({ signal }) => transport.listComments(updateId, signal),
     enabled: open,
     staleTime: 30_000,
   });
 
+  if (refused && isSuccess) {
+    setRefused(false);
+  }
+
+  const comments = refused ? [] : (data ?? []);
+
   const commentsFailure = readLoadFailure(error, {
     hasRows: comments.length > 0,
   });
+
+  if (!refused && commentsFailure.blocking !== null) {
+    setRefused(true);
+  }
 
   const isError = commentsFailure.blocking !== null;
 

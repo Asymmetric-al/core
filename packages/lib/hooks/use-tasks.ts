@@ -809,9 +809,19 @@ function useTaskSource(
 
   const loading = authLoading || (reading && !refusalStands);
 
-  const failureSignal = readLoadFailure(failure ?? null, {
-    hasRows: main.data !== undefined || second.data !== undefined,
+  const mainFailure = readLoadFailure(main.error ?? null, {
+    hasRows: main.data !== undefined,
   });
+
+  const secondFailure =
+    also === null
+      ? { blocking: null, retained: null }
+      : readLoadFailure(second.error ?? null, {
+          hasRows: second.data !== undefined,
+        });
+
+  const blockingFailure = mainFailure.blocking ?? secondFailure.blocking;
+  const retainedFailure = mainFailure.retained ?? secondFailure.retained;
 
   return {
     view: main.data,
@@ -819,8 +829,9 @@ function useTaskSource(
     changing: main.isPlaceholderData,
     counts,
     loading,
-    error: loading ? null : (failureSignal.blocking?.message ?? null),
-    refreshError: loading ? null : (failureSignal.retained?.message ?? null),
+    error: loading ? null : (blockingFailure?.message ?? null),
+    refreshError:
+      loading || blockingFailure ? null : (retainedFailure?.message ?? null),
     notSetUp: refusalStands,
     unavailable: !authLoading && !signedIn,
     sessionPending: authLoading,
