@@ -149,7 +149,9 @@ export async function loadStaffAccounts(
     });
 
     if (!response.ok) {
-      throw new Error("Could not load members.");
+      throw Object.assign(new Error("Could not load members."), {
+        status: response.status,
+      });
     }
 
     const parsed = directoryUsersAnswerSchema.safeParse(
@@ -157,7 +159,7 @@ export async function loadStaffAccounts(
     );
 
     if (!parsed.success) {
-      throw new Error("Could not load members.");
+      throw new Error("Could not load members.", { cause: parsed.error });
     }
 
     const { users } = parsed.data;
@@ -187,7 +189,9 @@ export async function loadPendingInvitations(
   });
 
   if (!response.ok) {
-    throw new Error("Could not load invitations.");
+    throw Object.assign(new Error("Could not load invitations."), {
+      status: response.status,
+    });
   }
 
   const parsed = membershipInvitationListSchema.safeParse(
@@ -195,7 +199,7 @@ export async function loadPendingInvitations(
   );
 
   if (!parsed.success) {
-    throw new Error("Could not load invitations.");
+    throw new Error("Could not load invitations.", { cause: parsed.error });
   }
 
   return parsed.data.invitations;

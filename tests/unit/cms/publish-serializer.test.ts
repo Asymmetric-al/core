@@ -1287,3 +1287,60 @@ describe("AL-3339 ISM-03b: a page never publishes without the button an editor w
     ]);
   });
 });
+
+describe("AL-3339 ISM-03c: Open in a new tab publishes true only for a web address", () => {
+  const navItems = (
+    items: {
+      label: string;
+      page?: string;
+      href?: string;
+      openInNewTab: boolean;
+    }[],
+  ) =>
+    serializeNavigationForPublish(
+      { label: "Main", items },
+      new Map([[PAGE_ABOUT, "/about-us"]]),
+    ).body.items;
+
+  it("publishes openInNewTab true for an external https item with the box ticked", () => {
+    expect(
+      navItems([
+        {
+          label: "Partner",
+          href: "https://partner.example/",
+          openInNewTab: true,
+        },
+      ]),
+    ).toEqual([
+      {
+        label: "Partner",
+        href: "https://partner.example/",
+        openInNewTab: true,
+      },
+    ]);
+  });
+
+  it("publishes openInNewTab false for an internal page item even when the box is ticked", () => {
+    expect(
+      navItems([{ label: "About", page: PAGE_ABOUT, openInNewTab: true }]),
+    ).toEqual([{ label: "About", href: "/about-us", openInNewTab: false }]);
+  });
+
+  it("publishes openInNewTab false for an external https item without the box ticked", () => {
+    expect(
+      navItems([
+        {
+          label: "Partner",
+          href: "https://partner.example/",
+          openInNewTab: false,
+        },
+      ]),
+    ).toEqual([
+      {
+        label: "Partner",
+        href: "https://partner.example/",
+        openInNewTab: false,
+      },
+    ]);
+  });
+});
