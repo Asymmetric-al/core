@@ -95,6 +95,8 @@ export const LARGE_TABLES = Object.freeze({
     "one receipt record per online donation, with a frozen snapshot of the gift",
   "public.account_links":
     "one row per sign-in account linked to a person in a tenant, added at every account claim",
+  "private.crm_duplicate_filings":
+    "one row per person an import added beside somebody it might be, kept so a second try gets the same answer",
   "private.import_bindings":
     "one row per imported gift and per imported person, kept so an import can run again",
   "private.donor_giving":

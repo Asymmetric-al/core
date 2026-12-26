@@ -430,6 +430,7 @@ export const FUNCTION_READS: FunctionRead[] = [
   ),
   read("run_local_giving_reconciliation", "", STAFF, /"intakes":\s*[1-9]/),
   read("search_crm_donors", `${organization}, 'Reveal'`, STAFF),
+  read("search_donor_ids", `${organization}, 'Reveal', 10`, STAFF, ANY_ROW),
   read("staff_contribution_agreement", id("pledge"), STAFF),
   read("staff_contribution_list", "", STAFF),
   read("staff_contributions_summary", "", STAFF),
@@ -572,6 +573,8 @@ export const NO_MONEY_OR_MEDIA_ANSWER = {
     "what the check of an import's file found below one row that may name its columns, for the person who prepares the import, never a gift or an image",
   read_field_accounts_doorway:
     "a legal entity's name and that its Field Accounts have not started",
+  read_field_support_sources:
+    "which missionaries and funds count for a legal entity's support assignments, a protected worker by public name only, never a gift or an amount",
   site_pages_withdrawn_for_safety:
     "the published pages a worker restriction took down, by document",
   staff_home_counts: "how many donors, workers and funds the caller may read",
@@ -696,6 +699,8 @@ export const CHANGES_SOMETHING = {
   save_ministry_update: "saves an update",
   set_assignment_legal_entity:
     "sets which legal entities a staff member may act in",
+  set_field_support_source:
+    "sets which support assignment a missionary or a fund counts for",
   set_contribution_approval_policy: "sets who approves corrections",
   set_deductibility_default:
     "sets what donors receive when a fund says nothing",
