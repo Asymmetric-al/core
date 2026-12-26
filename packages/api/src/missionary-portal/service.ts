@@ -482,24 +482,32 @@ async function projectOwnRecord(
   };
 }
 
+export function getMissionaryPortalSnapshot(
+  input: PortalOwner & { omitTaskCards?: false },
+): Promise<MissionaryPortalSnapshot>;
+export function getMissionaryPortalSnapshot(
+  input: PortalOwner & { omitTaskCards: boolean },
+): Promise<Omit<MissionaryPortalSnapshot, "tasks">>;
 export async function getMissionaryPortalSnapshot(
-  input: PortalOwner,
-): Promise<MissionaryPortalSnapshot> {
+  input: PortalOwner & { omitTaskCards?: boolean },
+) {
   const { profile, missionary } = await resolveMissionaryPortalContext(input);
 
   const [giving, openTasks, posts, monthlySupport, ownRecord] =
     await Promise.all([
       readPart("gifts", readGiving(input)),
-      readPart(
-        "tasks",
-        readTaskPage(input.sessionClient, { view: "open", limit: 100 }),
-      ),
+      input.omitTaskCards
+        ? undefined
+        : readPart(
+            "tasks",
+            readTaskPage(input.sessionClient, { view: "open", limit: 100 }),
+          ),
       readPart("updates", readUpdates(input, missionary.id)),
       readPart("monthly-support", readMonthlySupport(input.sessionClient)),
       readPart("own-record", projectOwnRecord(input, missionary)),
     ]);
 
-  const snapshot = buildMissionaryPortalSnapshot({
+  const { tasks: _tasks, ...snapshot } = buildMissionaryPortalSnapshot({
     profile,
     missionary: ownRecord ?? withoutOwnFields(missionary),
     donations: giving?.donations ?? null,
@@ -512,7 +520,7 @@ export async function getMissionaryPortalSnapshot(
   return {
     ...snapshot,
     publicPage: ownRecord && snapshot.publicPage,
-    tasks: openTasks && openTasks.tasks,
+    ...(openTasks !== undefined && { tasks: openTasks && openTasks.tasks }),
   };
 }
 

@@ -261,6 +261,7 @@ export async function fetchMissionaryPortalSnapshot(): Promise<MissionaryPortalS
     credentials: "same-origin",
     headers: {
       Accept: "application/json",
+      "x-asym-omit-task-cards": "1",
     },
     method: "GET",
   });
