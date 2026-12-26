@@ -246,10 +246,10 @@ BEGIN
              'email', d.email,
              'phone', d.phone,
              'address', (
-               SELECT coalesce(pg_catalog.jsonb_object_agg(part.key, d.address -> part.key), '{}'::jsonb)
+               SELECT coalesce(pg_catalog.jsonb_object_agg(part.key, d.address ->> part.key), '{}'::jsonb)
                  FROM pg_catalog.unnest(
                         ARRAY['street', 'street2', 'city', 'state', 'zip', 'country']) AS part (key)
-                WHERE pg_catalog.jsonb_typeof(d.address -> part.key) = 'string'
+                WHERE pg_catalog.jsonb_typeof(d.address -> part.key) IN ('string', 'number')
                   AND private.normalize_safety_text(d.address ->> part.key) IS NOT NULL),
              'do_not_contact', d.do_not_contact)), '[]'::jsonb)
       FROM (SELECT DISTINCT given.id FROM pg_catalog.unnest(p_party_ids) AS given (id)) AS asked

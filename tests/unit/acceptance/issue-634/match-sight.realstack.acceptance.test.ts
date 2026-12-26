@@ -253,6 +253,7 @@ describe.skipIf(!ADMIN_URL)("#634 who may see a match", () => {
         { name: null, type: "organization", organization: "Hope Trust" },
         { name: "", organization: "Hope Trust" },
         { name: "   " },
+        { name: "   ", organization: "Hope Trust" },
         { name: "John and Mary Smith" },
         { name: "Smith, John" },
         { name: "Sensitive Person", level: "sensitive" },
@@ -287,7 +288,8 @@ describe.skipIf(!ADMIN_URL)("#634 who may see a match", () => {
         },
         { sight: "seen", label: "Hope Trust", now: wholeName("Hope Trust") },
         { sight: "seen", label: "Hope Trust", now: wholeName("Hope Trust") },
-        { sight: "seen", label: "   ", now: [] },
+        { sight: "seen", label: "Unnamed donor", now: [] },
+        { sight: "seen", label: "Hope Trust", now: wholeName("Hope Trust") },
         {
           sight: "seen",
           label: "John and Mary Smith",
@@ -302,7 +304,7 @@ describe.skipIf(!ADMIN_URL)("#634 who may see a match", () => {
       ]);
     });
 
-    it("shows the parts of the address that hold text", async () => {
+    it("shows the parts of the address that hold text or a number", async () => {
       const ids = await addPeople(db, world.A, [
         {
           name: null,
@@ -323,10 +325,11 @@ describe.skipIf(!ADMIN_URL)("#634 who may see a match", () => {
             street2: " \u200B\u00A0",
             city: null,
             state: ["NY"],
-            zip: 501,
+            zip: true,
             country: { code: "US" },
           },
         },
+        { name: null, address: { street: 12, zip: 501 } },
         { name: null, address: {} },
         { name: null, address: null },
       ]);
@@ -344,7 +347,16 @@ describe.skipIf(!ADMIN_URL)("#634 who may see a match", () => {
             { field: "address_country", value: "US" },
           ],
         },
-        ...times(3, () => ({
+        { sight: "seen", label: "Unnamed donor", now: [] },
+        {
+          sight: "seen",
+          label: "Unnamed donor",
+          now: [
+            { field: "address_street", value: "12" },
+            { field: "address_zip", value: "501" },
+          ],
+        },
+        ...times(2, () => ({
           sight: "seen",
           label: "Unnamed donor",
           now: [],

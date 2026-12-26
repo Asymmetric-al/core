@@ -52,7 +52,8 @@ const answerOf = <Answer>(
 };
 
 const seenAs = (person: SeenPerson): RecordSight => {
-  const name = person.name || person.organization || "";
+  const name =
+    [person.name, person.organization].find((text) => text?.trim()) ?? "";
 
   const now: readonly PersonValue[] = [
     { field: "first_name", value: name },
