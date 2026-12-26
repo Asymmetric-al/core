@@ -32,6 +32,7 @@ import { openCleanFile, readFileStart } from "./import-files";
 import type { FileStart } from "./import-files";
 import {
   blockingFields,
+  isAdditionWithheld,
   lockedAmong,
   visibleFits,
   visibleWrites,
@@ -93,12 +94,14 @@ import {
   restrictionsNotSaved,
   rowNotWritten,
   rowsNotWritten,
+  SOURCE_CONFLICT_WORDS,
   startWords,
   STATUS_WORDS,
   WAITING_WORDS,
   waitingAfter,
   wasNotWritten,
   willNotBeWritten,
+  WITHHELD_ROW_WORDS,
 } from "./import-words";
 import type { ProtectedColumn } from "./import-words";
 import { OUTCOMES } from "./outcome-codes";
@@ -842,6 +845,8 @@ function rowView(
   locked: ReadonlySet<string>,
 ): RowView {
   const { decision, decision_id: decisionId } = row;
+  const withheld = isAdditionWithheld(row, fitting);
+  const comparesMatch = decision !== "add_as_new" && decision !== "leave_out";
   const reason = seesMatch(row, sights) ? row.reason_code : null;
   const offers = reason !== null && mayDecide;
   const people = reason === null ? 0 : (fitting.get(row.row) ?? 0);
@@ -861,13 +866,17 @@ function rowView(
           ...new Set(blocked.map((key) => fields.get(key)?.label ?? key)),
         ]);
 
-  const notices = [
-    ...(without === undefined ? [] : [without]),
-    ...(isRestricted(row, sights) ? [ADDITION_WORDS.doNotContact] : []),
-    ...(COUNTED_IN_HOUSEHOLD.has(row.group) && isAlone(row, fields, locked)
-      ? [ADDITION_WORDS.householdAlone]
-      : []),
-  ];
+  const notices = withheld
+    ? [WITHHELD_ROW_WORDS]
+    : [
+        ...(without === undefined ? [] : [without]),
+        ...(comparesMatch && isRestricted(row, sights)
+          ? [ADDITION_WORDS.doNotContact]
+          : []),
+        ...(COUNTED_IN_HOUSEHOLD.has(row.group) && isAlone(row, fields, locked)
+          ? [ADDITION_WORDS.householdAlone]
+          : []),
+      ];
 
   const notice = notices.length === 0 ? undefined : notices.join(" ");
 
@@ -889,17 +898,23 @@ function rowView(
         })
       : [],
     reason:
-      reason === null ? undefined : { code: reason, ...REASON_WORDS[reason] },
+      reason === null || withheld
+        ? undefined
+        : { code: reason, ...REASON_WORDS[reason] },
     address:
-      reason !== null && isOtherReason(reason) && row.address_from_service
+      !withheld &&
+      reason !== null &&
+      isOtherReason(reason) &&
+      row.address_from_service
         ? REASON_WORDS.address_from_service
         : undefined,
     notice: row.group === "held" ? HELD_ROW_WORDS : notice,
     match: matchOf(row, sights),
     fits: people > 1 ? peopleFit(people) : undefined,
-    changes: seesCells
-      ? changesOf(row, sights, fields, locked, blocked.length > 0)
-      : undefined,
+    changes:
+      seesCells && comparesMatch
+        ? changesOf(row, sights, fields, locked, blocked.length > 0)
+        : undefined,
     decision:
       reason !== null && decision !== null && decisionId !== null
         ? { id: decisionId, ...offered(decision) }
@@ -1193,6 +1208,7 @@ export function createImportQueries({
     { import: record, people }: FoundImport,
     locked: readonly PeopleField[],
     fields: readonly PeopleField[],
+    prepares: boolean,
   ): Promise<
     Pick<ImportView, "cannotConfirm" | "confirm" | "confirmNote"> | Refused
   > => {
@@ -1227,27 +1243,44 @@ export function createImportQueries({
       return { ...nothing, cannotConfirm: { happened, nextStep } };
     }
 
+    let writable = { ...people, not_writable: 0 };
+
+    if (
+      locked.length > 0 &&
+      (visible.outcome === "all" || people.source_conflict)
+    ) {
+      const counted = await createImportRecords(
+        client,
+        subject.tenantId,
+      ).countWritable(
+        id,
+        locked.map(({ key }) => key),
+      );
+
+      if (counted.outcome === "refused") {
+        return counted;
+      }
+
+      writable = counted.people;
+    }
+
+    if (writable.source_conflict) {
+      const { reason: happened, nextStep } = OUTCOMES.rows_need_fixing;
+
+      return {
+        ...nothing,
+        cannotConfirm:
+          prepares && visible.outcome === "all"
+            ? SOURCE_CONFLICT_WORDS
+            : { happened, nextStep },
+      };
+    }
+
     if (visible.outcome === "some") {
       return { ...nothing, confirm: IMPORT_WORDS.writeAccessible };
     }
 
-    if (locked.length === 0) {
-      return { ...nothing, confirm: confirmWords(people) };
-    }
-
-    const counted = await createImportRecords(
-      client,
-      subject.tenantId,
-    ).countWritable(
-      id,
-      locked.map(({ key }) => key),
-    );
-
-    if (counted.outcome === "refused") {
-      return counted;
-    }
-
-    const { new: added, updates, not_writable: left } = counted.people;
+    const { new: added, updates, not_writable: left } = writable;
 
     return added + updates === 0
       ? {
@@ -1256,7 +1289,7 @@ export function createImportQueries({
         }
       : {
           ...nothing,
-          confirm: confirmWords(counted.people),
+          confirm: confirmWords(writable),
           confirmNote: left === 0 ? undefined : rowsNotWritten(left),
         };
   };
@@ -1542,7 +1575,7 @@ export function createImportQueries({
 
       const start =
         mayRun?.allowed === true && left.cannotConfirm === undefined
-          ? await startOf(caller, found, locked, fields)
+          ? await startOf(caller, found, locked, fields, prepares)
           : undefined;
 
       if (start !== undefined && "outcome" in start) {

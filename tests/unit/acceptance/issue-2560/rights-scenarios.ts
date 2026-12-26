@@ -23,7 +23,7 @@ import {
   turnOn,
 } from "../issue-2557/harness";
 import type { Stage, World } from "../issue-2557/harness";
-import { csv, FIELDS, knownPeople } from "../issue-2568/known-people";
+import { csv, FIELDS, idOf, knownPeople } from "../issue-2568/known-people";
 
 import {
   boundSources,
@@ -262,15 +262,9 @@ export function describeRights(
         });
       });
 
-      const withDirectory = () => {
+      const withBindings = () => {
         const bindings = boundSources();
         s = stage(world, undefined, bindings);
-        s.offer(SOURCE_FIELDS);
-
-        const review = async (...lines: string[]) =>
-          await toReview(s, fileOf(...lines), 1, COLUMNS, {
-            name: "SiteStacker",
-          });
 
         const importPeople = async (id: string, omitted: string[] = []) => {
           const confirmed = await confirm(id, omitted);
@@ -291,6 +285,18 @@ export function describeRights(
             s.planBox,
           );
         };
+
+        return { bindings, importPeople };
+      };
+
+      const withDirectory = () => {
+        const { bindings, importPeople } = withBindings();
+        s.offer(SOURCE_FIELDS);
+
+        const review = async (...lines: string[]) =>
+          await toReview(s, fileOf(...lines), 1, COLUMNS, {
+            name: "SiteStacker",
+          });
 
         const decideNew = async (importId: string, row: number) =>
           saved(
@@ -341,17 +347,45 @@ export function describeRights(
 
           const ben = "Ben,Okoro,ben@example.org,";
 
+          s.offer([
+            ...SOURCE_FIELDS,
+            ...FIELDS.filter(({ key }) => key === "no_mail"),
+          ]);
+
           const { id } = mixed
-            ? await review(
-                "Ana,Reyes,ana@example.org,D-1",
-                `${ben}D-2`,
-                "Cy,Lind,cy@example.org,",
+            ? await toReview(
+                s,
+                [
+                  "First name,Last Name,Email,Donor ID,No mail",
+                  "Ana,Reyes,ana@example.org,D-1,no",
+                  `${ben}D-2,yes`,
+                  "Cy,Lind,cy@example.org,,no",
+                ].join("\n"),
+                1,
+                [...COLUMNS, { column: 5, field: "no_mail" }],
+                { name: "SiteStacker" },
               )
             : await review(ben);
+
+          if (mixed) {
+            await expect(rowsIn(id, "needs_decision")).resolves.toMatchObject([
+              { changes: [{ label: "No mail", result: "yes" }] },
+            ]);
+          }
 
           await decideNew(id, mixed ? 3 : 2);
           const before = await view(id);
           expect(before.confirm).toBe(mixed ? "Add 3 people" : "Add 1 person");
+
+          const selected = (await rowsIn(id, "new")).find(
+            ({ row }) => row === (mixed ? 3 : 2),
+          );
+
+          expect.soft(selected).toMatchObject({
+            decision: { choice: "add_as_new" },
+            notice: undefined,
+            changes: undefined,
+          });
           await s.handToColleague();
           const colleague = s.caller().subject.personId;
           const { sight } = s.answers;
@@ -376,9 +410,15 @@ export function describeRights(
           if (hidden === "only") {
             expect(rows).toEqual([]);
           } else {
-            expect(
-              rows.find(({ row }) => row === (mixed ? 3 : 2))?.match?.record,
-            ).toBe(`Person ${first}`);
+            const shown = rows.find(({ row }) => row === (mixed ? 3 : 2));
+            expect.soft(shown).toMatchObject({
+              decision: { choice: "add_as_new" },
+              match: { record: `Person ${first}` },
+              reason: undefined,
+              notice:
+                "This row won't be written. Ask someone else to review it.",
+              changes: undefined,
+            });
           }
 
           expect(rows.every(({ fits }) => fits === undefined)).toBe(true);
@@ -441,6 +481,203 @@ export function describeRights(
               ? [3, "not_added", "changed_since_check"]
               : [3, "added", null],
           ]);
+        },
+      );
+
+      const withSourceRows = async (rows: readonly Row[]) => {
+        const { bindings, importPeople } = withBindings();
+        people = knownPeople(s);
+        const ana = people.know("Ana");
+        people.know("Bea");
+        s.answers.find = ({ values }) => {
+          const name = values.find(
+            ({ field }) => field === "first_name",
+          )?.value;
+
+          if (name === "Ann") {
+            return {
+              found: "one_person",
+              record: { id: ana, revision: "r1", firstName: "differs" },
+            };
+          }
+
+          return name !== undefined && people.knows(name)
+            ? {
+                found: "one_person",
+                record: { id: idOf(name), revision: "r1", firstName: "agrees" },
+              }
+            : { found: "nobody" };
+        };
+
+        const { id } = await plan(rows, { source: { name: "SiteStacker" } });
+
+        return { ana, bindings, id, importPeople };
+      };
+
+      const cy = { first_name: "Cy", donor: "D-1", no_mail: "no" };
+      const restrictAna = { first_name: "Ana", donor: "D-1", no_mail: "yes" };
+
+      it("uses the decision instead of the earlier match to resolve a source ID conflict", async () => {
+        const { id, importPeople, bindings } = await withSourceRows([
+          { first_name: "Ann", donor: "D-1", no_contact: "yes" },
+          restrictAna,
+        ]);
+
+        const decide = async (choice: string, seenDecision: number | null) =>
+          saved(
+            await s.commands.decideRow(s.caller(), {
+              importId: id,
+              planRevision: 1,
+              operationId: randomUUID(),
+              row: 2,
+              choice,
+              seenDecision,
+            }),
+          );
+
+        const added = await decide("add_as_new", null);
+        await expect(view(id)).resolves.toMatchObject({
+          confirm: undefined,
+          cannotConfirm: {
+            happened: "The same source ID is used for different people.",
+          },
+        });
+        await expect(rowsIn(id, "new")).resolves.toMatchObject([
+          { changes: undefined, decision: { choice: "add_as_new" } },
+        ]);
+        const left = await decide("leave_out", added.revision);
+        await expect(rowsIn(id, "left_out")).resolves.toMatchObject([
+          { changes: undefined, decision: { choice: "leave_out" } },
+        ]);
+        await expect(view(id)).resolves.toMatchObject({
+          confirm: "Update 1 person",
+        });
+        await decide("use_match", left.revision);
+        await expect(rowsIn(id, "fill_in")).resolves.toMatchObject([
+          {
+            decision: { choice: "use_match" },
+            changes: [{ label: "No contact", result: "yes" }],
+          },
+          { changes: [{ label: "No mail", result: "yes" }] },
+        ]);
+        await expect(view(id)).resolves.toMatchObject({
+          confirm: "Update 1 person",
+        });
+        await importPeople(id);
+        expect(bindings.saved()).toHaveLength(1);
+      });
+
+      it.each([true, false])(
+        "requires review before one source ID can add and update different people (new first %s)",
+        async (newFirst) => {
+          const { id, bindings, ana, importPeople } = await withSourceRows(
+            newFirst ? [cy, restrictAna] : [restrictAna, cy],
+          );
+
+          const requests = await world.work.requests();
+          const reviewed = await view(id);
+          expect.soft(reviewed).toMatchObject({
+            plan: { new: 1, updates: 1, rows: 2 },
+            confirm: undefined,
+            cannotConfirm: {
+              happened: "The same source ID is used for different people.",
+              nextStep:
+                "Check the IDs in your file and correct the rows before starting this import.",
+            },
+          });
+          expect(JSON.stringify([reviewed.cannotConfirm])).not.toContain("D-1");
+          expect.soft(await confirm(id)).toEqual({
+            outcome: "refused",
+            code: "rows_need_fixing",
+          });
+          expect.soft((await view(id)).confirmed).toBe(false);
+          expect.soft(await world.work.requests()).toEqual(requests);
+          expect(bindings.saved()).toEqual([]);
+          await s.handToColleague();
+          s.answers.mayEdit = locking("donor");
+          await expect(view(id)).resolves.toMatchObject({
+            groups: reviewed.groups,
+            confirm: "Add 1 person and update 1",
+            cannotConfirm: undefined,
+          });
+          await importPeople(id, ["donor"]);
+          expect(bindings.saved()).toEqual([]);
+          expect([...s.crm.personOf(ana).restrictions]).toEqual(["no_mail"]);
+          expect(s.asked).toHaveLength(1);
+        },
+      );
+
+      it("withholds the cause of a source ID conflict when the update isn't visible", async () => {
+        const { id, ana } = await withSourceRows([cy, restrictAna]);
+        await s.handToColleague();
+        people.hide("Ana");
+        const reviewed = await view(id);
+        expect.soft(reviewed).toMatchObject({
+          confirm: undefined,
+          cannotConfirm: {
+            happened: "Some rows need fixing before this can start.",
+          },
+        });
+        expect(JSON.stringify([reviewed.cannotConfirm])).not.toMatch(
+          /D-1|source ID|Ana|match/u,
+        );
+        expect(JSON.stringify(reviewed)).not.toContain(ana);
+        await expect(rowsIn(id, "fill_in")).resolves.toEqual([]);
+        await expect(confirm(id)).resolves.toEqual({
+          outcome: "refused",
+          code: "rows_need_fixing",
+        });
+      });
+
+      it("ignores a blocked update when checking a retained source ID", async () => {
+        const { id, bindings, importPeople } = await withSourceRows([
+          cy,
+          restrictAna,
+        ]);
+
+        s.answers.mayEdit = locking("no_mail");
+        await expect(view(id)).resolves.toMatchObject({
+          confirm: "Add 1 person",
+          cannotConfirm: undefined,
+        });
+        await importPeople(id, ["no_mail"]);
+        expect(bindings.saved().map(({ sourceId }) => sourceId)).toEqual([
+          "D-1",
+        ]);
+        await expect(stored(id)).resolves.toMatchObject([
+          [2, "added", null],
+          [3, "not_filled_in", "restriction_not_saved"],
+        ]);
+      });
+
+      it.each(["Ana", "Bea"])(
+        "distinguishes repeated updates to one person from conflicting targets (Ana and %s)",
+        async (name) => {
+          const { id, importPeople, bindings } = await withSourceRows([
+            restrictAna,
+            { first_name: name, donor: "D-1", no_contact: "yes" },
+          ]);
+
+          if (name === "Ana") {
+            await expect(view(id)).resolves.toMatchObject({
+              confirm: "Update 1 person",
+            });
+            await importPeople(id);
+            expect(bindings.saved()).toHaveLength(1);
+
+            return;
+          }
+
+          await expect(view(id)).resolves.toMatchObject({
+            confirm: undefined,
+            cannotConfirm: {
+              happened: "The same source ID is used for different people.",
+            },
+          });
+          await expect(confirm(id)).resolves.toEqual({
+            outcome: "refused",
+            code: "rows_need_fixing",
+          });
         },
       );
 

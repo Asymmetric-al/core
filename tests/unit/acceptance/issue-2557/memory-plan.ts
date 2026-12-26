@@ -330,6 +330,24 @@ export function peopleIn(
     }
   }
 
+  const updates = rows.filter(writesToMatch);
+  const targets = new Map<string, string | null>();
+
+  for (const { source_id: source, record_id: target } of updates) {
+    if (!bindsSource || source === null) {
+      continue;
+    }
+
+    if (
+      keysBySource.has(source) ||
+      (targets.has(source) && targets.get(source) !== target)
+    ) {
+      return { new: 0, updates: 0, source_conflict: true };
+    }
+
+    targets.set(source, target);
+  }
+
   const sources = [...keysBySource.values()];
 
   const uncertain = sources.some(
@@ -342,11 +360,7 @@ export function peopleIn(
         [...keys].some((key) => firstByKey.get(key) !== null),
       ).length + [...firstByKey.values()].filter((id) => id === null).length,
     ...(uncertain && { uncertain: true }),
-    updates: new Set(
-      rows.flatMap((staged) =>
-        writesToMatch(staged) ? [staged.record_id] : [],
-      ),
-    ).size,
+    updates: new Set(updates.map(({ record_id: id }) => id)).size,
   };
 }
 

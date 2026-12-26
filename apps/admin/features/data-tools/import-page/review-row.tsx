@@ -76,9 +76,6 @@ function DecideRow({
 
   return (
     <>
-      {decision === null ? null : (
-        <p className="font-medium">{decisionMade(decision.label)}</p>
-      )}
       {others.length === 0 ? null : (
         <div
           role="group"
@@ -156,8 +153,19 @@ export function ReviewRowDetail({
   current: boolean;
   decisions: Decisions;
 }) {
-  const { cells, problems, reason, address, notice, match, fits, changes } =
-    row;
+  const {
+    cells,
+    problems,
+    reason,
+    address,
+    notice,
+    match,
+    fits,
+    changes,
+    decision,
+  } = row;
+
+  const showChanges = decision === null || decision.choice === "use_match";
 
   return (
     <div className="@container flex min-w-0 flex-col gap-3">
@@ -170,12 +178,17 @@ export function ReviewRowDetail({
           <span className="text-muted-foreground">{nextStep}</span>
         </p>
       ))}
+      {decision === null ? null : (
+        <p className="font-medium">{decisionMade(decision.label)}</p>
+      )}
       {notice === undefined ? null : <p>{notice}</p>}
       {[reason, address].map((why) =>
         why === null || why === undefined ? null : (
           <p key={why.happened}>
-            {why.happened}{" "}
-            <span className="text-muted-foreground">{why.nextStep}</span>
+            {why.happened}
+            {decision === null ? (
+              <span className="text-muted-foreground"> {why.nextStep}</span>
+            ) : null}
           </p>
         ),
       )}
@@ -194,7 +207,7 @@ export function ReviewRowDetail({
           </Side>
         )}
       </div>
-      {changes === null ? null : (
+      {changes === null || !showChanges ? null : (
         <Side
           title={
             row.group === "needs_decision"

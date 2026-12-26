@@ -21,7 +21,9 @@
 --    and email. A later row with the same pair needs a distinct ID on both rows. When two
 --    pairs share an ID and one also has a row without an ID, the job decides which adds
 --    succeed in file order. Don't promise a count then. The original content key still
---    proves the whole row for carrying a decision through another check.
+--    proves the whole row for carrying a decision through another check. A retained ID
+--    cannot both create and update a person or update two different people. Confirm
+--    checks that again under the import lock before recording any omissions or work.
 --
 -- Lock order: as in AL-2259. The dispatch request, its lease, the organization, the assignment,
 -- the import.
@@ -218,17 +220,25 @@ AS $$
     WINDOW pairs AS (PARTITION BY coalesce(d.name_and_email, pg_catalog.to_jsonb(d.row_number)))
   )
   SELECT pg_catalog.jsonb_build_object(
-    'new', (SELECT pg_catalog.count(DISTINCT a.file_source_id) FILTER (WHERE a.first_source_id IS NOT NULL)
-                 + pg_catalog.count(DISTINCT a.person_key) FILTER (WHERE a.first_source_id IS NULL)
-              FROM additions AS a),
-    'updates', (SELECT pg_catalog.count(DISTINCT d.record_id) FROM planned AS d WHERE d.planned <> 'new'),
     'not_writable', (SELECT pg_catalog.count(*) FROM every_row AS e WHERE NOT e.is_writable))
     || CASE WHEN EXISTS (
-         SELECT FROM additions AS a
-          WHERE a.file_source_id IS NOT NULL
-          GROUP BY a.file_source_id
-         HAVING pg_catalog.bool_or(a.has_unbound) AND pg_catalog.count(DISTINCT a.person_key) > 1)
-       THEN '{"uncertain":true}'::jsonb ELSE '{}'::jsonb END;
+         SELECT FROM planned AS d
+          WHERE d.file_source_id IS NOT NULL
+          GROUP BY d.file_source_id
+         HAVING pg_catalog.count(DISTINCT CASE WHEN d.planned = 'new' THEN 'new' ELSE d.record_id::text END) > 1)
+       THEN '{"source_conflict":true,"new":0,"updates":0}'::jsonb
+       ELSE pg_catalog.jsonb_build_object(
+         'new', (SELECT pg_catalog.count(DISTINCT a.file_source_id) FILTER (WHERE a.first_source_id IS NOT NULL)
+                      + pg_catalog.count(DISTINCT a.person_key) FILTER (WHERE a.first_source_id IS NULL)
+                   FROM additions AS a),
+         'updates', (SELECT pg_catalog.count(DISTINCT d.record_id) FROM planned AS d WHERE d.planned <> 'new'))
+         || CASE WHEN EXISTS (
+              SELECT FROM additions AS a
+               WHERE a.file_source_id IS NOT NULL
+               GROUP BY a.file_source_id
+              HAVING pg_catalog.bool_or(a.has_unbound) AND pg_catalog.count(DISTINCT a.person_key) > 1)
+            THEN '{"uncertain":true}'::jsonb ELSE '{}'::jsonb END
+       END;
 $$;
 
 COMMENT ON FUNCTION tenant_guard.count_writable_import_people(public.imports_migration_imports, text[]) IS
@@ -291,6 +301,7 @@ DECLARE
   v_request_id uuid;
   v_waits boolean;
   v_left_out text[];
+  v_writable jsonb;
 BEGIN
   v_ctx := tenant_guard.begin_human_command(p_tenant_id, 'imports.commit');
   PERFORM tenant_guard.lock_live_assignment(v_ctx, 'imports.commit');
@@ -421,8 +432,14 @@ BEGIN
   END IF;
 
   IF pg_catalog.cardinality(v_left_out) > 0
-     AND tenant_guard.count_writable_import_people(v_import, v_left_out) @> '{"new": 0, "updates": 0}'::jsonb THEN
-    RETURN pg_catalog.jsonb_build_object('outcome', 'nothing_editable');
+     OR (v_import.source_namespace_id IS NOT NULL AND v_import.update_count > 0) THEN
+    v_writable := tenant_guard.count_writable_import_people(v_import, v_left_out);
+    IF v_writable ? 'source_conflict' THEN
+      RETURN pg_catalog.jsonb_build_object('outcome', 'needs_fixing');
+    END IF;
+    IF v_writable @> '{"new": 0, "updates": 0}'::jsonb THEN
+      RETURN pg_catalog.jsonb_build_object('outcome', 'nothing_editable');
+    END IF;
   END IF;
 
   UPDATE public.imports_migration_imports AS i

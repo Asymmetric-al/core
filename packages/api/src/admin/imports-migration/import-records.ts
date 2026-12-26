@@ -283,6 +283,7 @@ const peopleSchema = z.object({
   new: count,
   updates: count,
   uncertain: z.boolean().optional(),
+  source_conflict: z.boolean().optional(),
 });
 
 const foundSchema = z.object({

@@ -166,6 +166,15 @@ export const GROUP_WORDS: Readonly<Record<ReviewGroup, string>> = {
 export const HELD_ROW_WORDS =
   "Held for review: someone who can see the matching records will review these rows. Nothing has changed for them.";
 
+export const WITHHELD_ROW_WORDS =
+  "This row won't be written. Ask someone else to review it.";
+
+export const SOURCE_CONFLICT_WORDS = {
+  happened: "The same source ID is used for different people.",
+  nextStep:
+    "Check the IDs in your file and correct the rows before starting this import.",
+} as const;
+
 export const REASON_WORDS: Readonly<
   Record<MatchReason, { readonly happened: string; readonly nextStep: string }>
 > = {

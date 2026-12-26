@@ -200,6 +200,11 @@ export async function visibleFits(
   );
 }
 
+export const isAdditionWithheld = (
+  { decision, row }: ReviewRow,
+  fitting: ReadonlyMap<number, number>,
+) => decision === "add_as_new" && !fitting.has(row);
+
 export async function visibleWrites(
   review: Review,
   owners: Sight,
@@ -277,10 +282,7 @@ export async function visibleWrites(
       }
 
       for (const row of page.rows) {
-        if (
-          !seesMatch(row, page.sights) ||
-          (row.decision === "add_as_new" && !fits.has(row.row))
-        ) {
+        if (!seesMatch(row, page.sights) || isAdditionWithheld(row, fits)) {
           hidden = true;
         } else if (
           proposesWrite(row) &&

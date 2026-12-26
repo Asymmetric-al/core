@@ -517,6 +517,11 @@ for (const width of [1280, 320]) {
     expect([page.url(), ...addresses].join("\n")).not.toMatch(/taken7/iu);
     expect(addresses.some((address) => address.includes("/rows?"))).toBe(true);
     await expect(heading(page, "Row 7")).toBeVisible();
+    await expect(
+      page.getByText("Decision: Add as a new person", { exact: true }),
+    ).toBeVisible();
+    await expect(heading(page, "Changes")).toHaveCount(0);
+    await expect(page.getByText("result@asym.example.org")).toHaveCount(0);
     await check(page);
     await tabTo(page, button(page, "Add 3 people and update 2"));
     await page.keyboard.press("Enter");
@@ -544,6 +549,81 @@ for (const width of [1280, 320]) {
     expect(imports().failures).toEqual([]);
   });
 }
+
+function peopleWithTwoMatchesForBen() {
+  const people = peopleInAsym(imports());
+  people.know("Ana");
+  const first = people.know("Benedict");
+  const second = people.know("Bennet");
+  const { answers } = imports();
+  const { match } = answers;
+  answers.match = (person) =>
+    person.row === 3
+      ? {
+          match: "uncertain",
+          reason: "uncertain_match",
+          record: { id: first, revision: "r1" },
+          fitted: [first, second],
+        }
+      : (match?.(person) ?? { match: "none" });
+
+  return people;
+}
+
+test("reviews a repeated source ID and a decided New row on a phone", async ({
+  page,
+}) => {
+  test.setTimeout(360_000);
+  await page.setViewportSize({ width: 320, height: 800 });
+  const people = peopleWithTwoMatchesForBen();
+  await startImport(page);
+  await giveFile(
+    page,
+    "people.csv",
+    addressFile([
+      { first_name: "Ana", donor: "D-1", no_mail: "yes" },
+      { first_name: "Ben", donor: "D-1", no_mail: "yes" },
+      { first_name: "Cy", donor: "", no_mail: "no" },
+    ]).file,
+  );
+  await chooseColumns(page);
+  await page
+    .getByRole("textbox", { name: "Name of the system" })
+    .fill("SiteStacker");
+  await button(page, "Check the rows").click();
+  await page.getByRole("link", { name: /^Needs your decision/ }).click();
+  await expect(heading(page, "If you use the person in Asym")).toBeVisible();
+  await button(page, "Add as a new person").click();
+  await expect(
+    page.getByText("The same source ID is used for different people."),
+  ).toBeVisible();
+  await expect(button(page, "Add 2 people and update 1")).toHaveCount(0);
+  await page.getByRole("link", { name: /^New/ }).click();
+
+  const decision = page.getByText("Decision: Add as a new person", {
+    exact: true,
+  });
+
+  await expect(decision).toBeVisible();
+  await expect(heading(page, "Changes")).toHaveCount(0);
+  await expect(page.getByText("2 people in Asym fit this row.")).toBeVisible();
+  await check(page);
+
+  imports().answers.mayEdit = (field) => field !== "donor";
+  people.hide("Bennet");
+  await page.reload();
+  await expect(decision).toBeVisible();
+  await expect(
+    page.getByText("This row won't be written. Ask someone else to review it."),
+  ).toBeVisible();
+  await expect(page.getByText(/fit this row/)).toHaveCount(0);
+  await expect(heading(page, "Changes")).toHaveCount(0);
+  await expect(
+    button(page, "Add or update people you can access"),
+  ).toBeVisible();
+  await check(page);
+  expect(imports().failures).toEqual([]);
+});
 
 test("reviews with values hidden, beside a person nobody may open, and after a colleague's new check", async ({
   page,

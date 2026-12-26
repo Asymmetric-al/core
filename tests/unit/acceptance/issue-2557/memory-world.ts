@@ -681,10 +681,17 @@ export function memoryWorld(
 
     const planned = stored.plans.get(row.plan_revision ?? 0);
 
+    const checkBindings =
+      row.source_namespace_id !== null && (row.update_count ?? 0) > 0;
+
     const writable =
-      planned === undefined || leftOut.size === 0
+      planned === undefined || (leftOut.size === 0 && !checkBindings)
         ? undefined
         : writableIn(planned, [...leftOut.keys()]);
+
+    if (writable?.source_conflict) {
+      return { outcome: "needs_fixing" };
+    }
 
     if (writable !== undefined && writable.new + writable.updates === 0) {
       return { outcome: "nothing_editable" };
