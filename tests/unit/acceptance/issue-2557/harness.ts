@@ -404,12 +404,16 @@ export function ownerDoubles(bound?: OwnerPorts) {
           return known;
         }
 
-        const answer = answers.file?.(person) ?? {
-          outcome: "filed",
-          duplicateId: randomUUID(),
-          kind: "possible_duplicate",
-          otherId: person.matchedId ?? randomUUID(),
-        };
+        const answer =
+          answers.file?.(person) ??
+          (person.matchedId === undefined
+            ? { outcome: "nothing_to_file" }
+            : {
+                outcome: "filed",
+                duplicateId: randomUUID(),
+                kind: "possible_duplicate",
+                otherId: person.matchedId,
+              });
 
         duplicates.set(person.identity, answer);
 

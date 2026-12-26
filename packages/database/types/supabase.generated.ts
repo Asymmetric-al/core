@@ -19693,6 +19693,12 @@ export type Database = {
       };
       check_posted_gifts_contract: {
         Args: { p_legal_entity_id: string | null };
+      check_crm_people: {
+        Args: {
+          p_expected_tenant_id: string;
+          p_import_id: string | null;
+          p_rows: Json | null;
+        };
         Returns: Json;
       };
       check_staff_session: {
@@ -21373,6 +21379,15 @@ export type Database = {
           post_id: string;
         }[];
       };
+      file_crm_duplicates: {
+        Args: {
+          p_acting_profile_id: string | null;
+          p_expected_tenant_id: string;
+          p_import_id: string | null;
+          p_rows: Json | null;
+        };
+        Returns: Json;
+      };
       finalize_contribution_refund_attempt_locked: {
         Args: {
           p_expected_updated_at: string | null;
@@ -21404,6 +21419,14 @@ export type Database = {
       };
       finalize_eve_replay_artifact_expiry: {
         Args: { p_artifact_id: string | null };
+        Returns: Json;
+      };
+      find_crm_people: {
+        Args: {
+          p_expected_tenant_id: string;
+          p_import_id: string | null;
+          p_rows: Json | null;
+        };
         Returns: Json;
       };
       finish_address_change: {
@@ -23718,6 +23741,18 @@ export type Database = {
       };
       read_contribution_change_approvals: {
         Args: { p_by_donation: boolean | null; p_gift_id: string | null };
+        Returns: Json;
+      };
+      read_crm_duplicate_donors: {
+        Args: {
+          p_duplicate_ids: string[] | null;
+          p_expected_tenant_id: string;
+          p_viewer_profile_id: string | null;
+        };
+        Returns: Json;
+      };
+      read_crm_person_revisions: {
+        Args: { p_expected_tenant_id: string; p_record_ids: string[] | null };
         Returns: Json;
       };
       read_data_import: {
