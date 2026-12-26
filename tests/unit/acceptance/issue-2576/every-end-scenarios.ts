@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { createImportCommands } from "../../../../packages/api/src/admin/imports-migration/import-commands";
 import { createPeopleImportJob } from "../../../../packages/api/src/admin/imports-migration/people-import-job";
@@ -803,6 +803,48 @@ export function describeEveryEnd(
           status: "failed",
           reason: "repeated_failure",
         });
+      });
+
+      it("puts no value of the file and no error text into its events, requests and logs", async () => {
+        const logs = (["info", "warn", "error"] as const).map((level) =>
+          vi.spyOn(console, level).mockReturnValue(),
+        );
+
+        try {
+          const all = setting();
+          const id = await confirmFile(all, SMALL);
+          const sent = [...all.box.events];
+          await failLast(all, failingAt("record_import_outcomes"));
+          sent.push(...all.box.events);
+          await drainAll(all);
+
+          const next = await confirmFile(all, SMALL);
+          sent.push(...all.box.events);
+          await expect(
+            run(all, firstEvent(all), failingAt("complete_workflow_chunk")),
+          ).rejects.toThrow();
+          await press(all, next, "stop");
+          sent.push(...all.box.events);
+          await drainAll(all);
+
+          const requests = [
+            ...(await requestsOf(id)),
+            ...(await requestsOf(next)),
+          ].map(({ context }) => context);
+
+          const logged = logs.flatMap(({ mock }) => mock.calls);
+          const said = JSON.stringify({ sent, requests, logged });
+
+          expect(sent.length).toBeGreaterThan(2);
+          expect(requests.length).toBeGreaterThan(2);
+          expect(logged.length).toBeGreaterThan(0);
+          expect(said).toContain(id);
+          expect(said).not.toMatch(/New\d|Known\d|Northside|worker died/u);
+        } finally {
+          for (const spy of logs) {
+            spy.mockRestore();
+          }
+        }
       });
 
       it("keeps the ministry's place while it is stopping, and frees it with its end", async () => {

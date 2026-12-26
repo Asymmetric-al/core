@@ -286,7 +286,7 @@ describe.skipIf(!ADMIN_URL)("#2555 the runs of the sweep", () => {
       "status = 'stopping', importing_stopped = 'stopped_by_person', finished_at = null, written_count = new_count - 1, confirmed_at = confirmed_at - interval '400 days', started_at = started_at - interval '400 days'",
     );
     await sweeps.sweep();
-    await expect(answersOf(db, id)).resolves.toEqual(["in_use"]);
+    await expect(answersOf(db, id)).resolves.toEqual([]);
     await expect(staged()).resolves.toBe(3);
 
     await becomes(

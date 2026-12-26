@@ -1141,7 +1141,7 @@ export function memoryWorld(
     if (name === "give_up_import") {
       if (RUNNING.has(row.status) && !(await isBeingWritten(row.id))) {
         await workflows.setRequest(call.id, {
-          status: "dead_letter",
+          status: call.status === "dead_letter" ? call.status : "dispatched",
           lease_expires_at: null,
         });
         await giveUp(stored);

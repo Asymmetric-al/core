@@ -37,6 +37,8 @@ import { describeEveryEnd } from "./every-end-scenarios";
 
 const ADMIN_URL = process.env.TENANT_GUARD_IT_ADMIN_DATABASE_URL ?? "";
 const IMPORTS = "public.imports_migration_imports";
+const ROWS = "public.imports_migration_staged_rows";
+const LEASES = "public.workflow_chunk_leases";
 const FILE_ROWS = [3, 4, 6];
 
 const answered = (outcome: string) => ({ data: { outcome } });
@@ -482,6 +484,76 @@ describe.skipIf(!ADMIN_URL)("#2576 every end on a real database", () => {
         answered("ended"),
       );
     });
+  });
+
+  it("cancels, stops and shows an import of 100,000 rows without reading through them", async () => {
+    const { world, member, one } = await running();
+    const { read } = await claimed(world, one);
+
+    await db.query("begin");
+    await db.query(
+      `insert into ${ROWS}
+       select (jsonb_populate_record(s, jsonb_build_object(
+                'row_number', 10 + n, 'position', 10 + n,
+                'content', s.content || jsonb_build_object('ordinal', 10 + n)))).*
+         from ${ROWS} s, generate_series(1, 100000) n
+        where s.import_id = $1 and s.row_number = $2`,
+      [one, FILE_ROWS[0]],
+    );
+    await db.query(`analyze ${ROWS}`);
+
+    const rowsRead = async () => {
+      const { rows } = await db.query(
+        `select (seq_tup_read + idx_tup_fetch)::int as n
+           from pg_stat_xact_user_tables where relid = $1::regclass`,
+        [ROWS],
+      );
+
+      return z.object({ n: z.number() }).parse(rows[0]).n;
+    };
+
+    const costOf = async (step: Step) => {
+      const before = await rowsRead();
+      const answer = await step(db);
+
+      return { answer, rows: (await rowsRead()) - before };
+    };
+
+    const view: Step = async (client) =>
+      await callAs(client, member, "read_data_import", {
+        p_tenant_id: member.tenant,
+        p_import_id: one,
+      });
+
+    await db.query("savepoint before_cancel");
+
+    const canceled = await costOf(press(member, one, "cancel"));
+
+    expect(canceled.answer).toMatchObject(recorded("stopped"));
+    await db.query("rollback to savepoint before_cancel");
+    await expect(read(db)).resolves.toMatchObject(answered("found"));
+    await db.query(
+      `update ${IMPORTS} set handed_out_to = 60000 where id = $1`,
+      [one],
+    );
+    await db.query(
+      `update ${LEASES} set lease_expires_at = clock_timestamp() where subject_id = $1`,
+      [one],
+    );
+
+    const stopped = await costOf(press(member, one, "stop"));
+    const shown = await costOf(view);
+
+    expect(stopped.answer).toMatchObject(recorded("stopping"));
+    expect(shown.answer).toMatchObject({
+      data: { import: { status: "stopping" } },
+    });
+
+    expect(stopped.rows).toBeGreaterThan(0);
+
+    for (const { rows } of [canceled, stopped, shown]) {
+      expect(rows).toBeLessThanOrEqual(100);
+    }
   });
 
   it("says for whom an import ran, and holds the name of a restricted person back", async () => {

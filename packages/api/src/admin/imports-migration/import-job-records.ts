@@ -316,9 +316,9 @@ export async function readImportProfile(
   anchor: Anchor,
 ): Promise<{ readonly id: string; readonly version: string } | undefined> {
   const { data, error } = await askJob(client, anchor);
-  const profile = profileSchema.safeParse(data).data;
+  const rules = profileSchema.safeParse(data).data;
 
-  if (profile === undefined || error !== null) {
+  if (rules === undefined || error !== null) {
     const answer = answeredOrEnded(jobSchema, { data, error }, anchor.tenantId);
 
     if (isUnavailable(answer)) {
@@ -328,11 +328,11 @@ export async function readImportProfile(
     throw new Error("unexpected_failure");
   }
 
-  if (profile.tenant_id !== anchor.tenantId.toLowerCase()) {
+  if (rules.tenant_id !== anchor.tenantId.toLowerCase()) {
     throw new Error("unexpected_failure");
   }
 
-  return { id: profile.profile_id, version: profile.profile_version };
+  return { id: rules.profile_id, version: rules.profile_version };
 }
 
 export async function readImportJob(

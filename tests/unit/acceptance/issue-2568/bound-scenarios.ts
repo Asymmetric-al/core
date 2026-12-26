@@ -620,7 +620,7 @@ export function describeBound(
           s.answers.sight = (recordId) =>
             recordId === idOf(name)
               ? { sight: "hidden" }
-              : { sight: "seen", label: "Somebody" };
+              : { sight: "seen", label: "Somebody", now: [] };
 
           await expect(run(id)).resolves.toMatchObject([
             { outcome: "stopped", reason: "authority_lost" },

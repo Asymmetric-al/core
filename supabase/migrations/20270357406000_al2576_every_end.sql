@@ -1901,15 +1901,14 @@ BEGIN
     RETURN pg_catalog.jsonb_build_object('outcome', 'unchanged', 'tenant_id', p_tenant_id);
   END IF;
 
-  -- A request that was sent directly is still pending, and the scan would send it again.
-  UPDATE public.workflow_dispatch_requests AS r
-     SET status = 'dead_letter',
-         dead_letter_at = pg_catalog.clock_timestamp(),
-         last_error_code = 'workflow_chunk_abandoned',
-         lease_expires_at = NULL
-   WHERE r.id = p_dispatch_request_id
-     AND r.tenant_id = p_tenant_id
-     AND r.status <> 'dead_letter';
+  -- A request that was sent directly is still pending, and the scan would send it again. The
+  -- worker has it, so it was sent. Its chunk is stopped by the function every job stops with.
+  IF v_request.status IN ('pending', 'failed') THEN
+    PERFORM tenant_guard.record_workflow_dispatch_outcome(
+      p_tenant_id, p_dispatch_request_id, true, v_request.event_ids, NULL, NULL, NULL);
+  END IF;
+
+  PERFORM tenant_guard.claim_workflow_chunk(p_tenant_id, p_dispatch_request_id, NULL, p_stop => true);
 
   PERFORM tenant_guard.give_up_running_import(v_import);
 
