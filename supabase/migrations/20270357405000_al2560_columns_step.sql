@@ -644,7 +644,8 @@ BEGIN
     'required_fields', v_content -> 'requiredFields',
     'rows', (
       SELECT coalesce(pg_catalog.jsonb_agg(
-               s.content - 'cells' - 'restrictions' || pg_catalog.jsonb_build_object(
+               pg_catalog.jsonb_build_object(
+                 'ordinal', s.row_number,
                  'planned', s.planned,
                  'effects', (
                    SELECT coalesce(pg_catalog.jsonb_agg(e.item ORDER BY e.place), '[]'::jsonb)

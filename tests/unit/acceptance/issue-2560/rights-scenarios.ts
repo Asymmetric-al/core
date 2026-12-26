@@ -19,10 +19,20 @@ import {
   stage,
   target,
   toColumns,
+  toReview,
   turnOn,
 } from "../issue-2557/harness";
 import type { Stage, World } from "../issue-2557/harness";
 import { csv, FIELDS, knownPeople } from "../issue-2568/known-people";
+
+import {
+  boundSources,
+  COLUMNS,
+  directory,
+  FIELDS as SOURCE_FIELDS,
+  fileOf,
+  SOURCE_FIELD,
+} from "../issue-2569/people";
 
 type Row = Readonly<Record<string, string>>;
 
@@ -175,6 +185,45 @@ export function describeRights(
       { first_name: "Ben", employer: "Southside", tag: "" },
     ];
 
+    it.each(["at Confirm", "before writing"])(
+      "withholds warning values from the raw piece when Employer is lost %s",
+      async (when) => {
+        const { id } = await plan([
+          { first_name: "Ana", employer: "87342.0", tag: "Choir" },
+        ]);
+
+        const immediately = when === "at Confirm";
+
+        if (immediately) {
+          s.answers.mayEdit = locking("employer");
+        }
+
+        const chunks: string[] = [];
+        await run(id, immediately ? ["employer"] : [], undefined, {
+          ...world.work,
+          rpc: async (name, args) => {
+            const reply = await world.work.rpc(name, args);
+
+            if (name === "read_import_chunk") {
+              chunks.push(JSON.stringify(reply));
+              s.answers.mayEdit = locking("employer");
+            }
+
+            return reply;
+          },
+        });
+
+        if (!immediately) {
+          expect(chunks[0]).toContain("87342.0");
+          expect(chunks.length).toBeGreaterThan(1);
+        }
+
+        expect(chunks.at(-1)).toContain("Choir");
+        expect(chunks.at(-1)).not.toMatch(/87342|"warnings"|"cells"/u);
+        expect(written()).toEqual([["first_name", "tag"]]);
+      },
+    );
+
     describe("somebody else who confirms", () => {
       it("sees each field they can't edit before Confirm, and its values are never written", async () => {
         const { id } = await plan(TWO);
@@ -210,6 +259,156 @@ export function describeRights(
           ],
         });
       });
+
+      it.each([true, false])(
+        "counts people by the IDs still usable at Confirm (locked %s)",
+        async (locked) => {
+          const bindings = boundSources();
+          s = stage(world, undefined, bindings);
+          s.offer(SOURCE_FIELDS);
+          directory(s);
+
+          const { id } = await toReview(
+            s,
+            fileOf(
+              "John,Smith,office@example.org,1001",
+              "John,Smith,office@example.org,1002",
+            ),
+            1,
+            COLUMNS,
+            { name: "SiteStacker" },
+          );
+
+          const { groups } = await view(id);
+          await s.handToColleague();
+          const omitted = locked ? [SOURCE_FIELD] : [];
+          s.answers.mayEdit = locking(...omitted);
+          const reviewed = await view(id);
+          expect.soft(reviewed).toMatchObject({
+            plan: { rows: 2, new: 2 },
+            groups,
+            confirm: locked ? "Add 1 person" : "Add 2 people",
+          });
+          const confirmed = await confirm(id, omitted);
+
+          if (confirmed.outcome === "refused" || confirmed.job === undefined) {
+            throw new Error("Confirm gave no job");
+          }
+
+          await sendJob(confirmed.job, s.planBox.dispatcher);
+          await drain(
+            world.work,
+            createPeopleImportJob({
+              owners: s.owners,
+              sources: bindings.sources,
+              access: s.ports.access,
+              registry: REGISTRY,
+            }),
+            s.planBox,
+          );
+          expect(new Set(s.people.values()).size).toBe(locked ? 1 : 2);
+          expect(bindings.saved()).toHaveLength(locked ? 0 : 2);
+        },
+      );
+
+      it.each([
+        [true, true],
+        [false, true],
+        [true, false],
+        [false, false],
+      ])(
+        "reveals no hidden change after handoff (already tagged %s, another row %s)",
+        async (tagged, another) => {
+          people.know(
+            "Ana",
+            tagged ? { employer: "", tag: "Choir" } : { employer: "" },
+          );
+
+          const { id } = await plan([
+            { first_name: "Ana", employer: "Northside", tag: "Choir" },
+            ...(another ? [{ first_name: "Ben" }] : []),
+          ]);
+
+          const { groups } = await view(id);
+          await s.handToColleague();
+          people.hide("Ana");
+          s.answers.mayEdit = locking("employer");
+          const reviewed = await view(id);
+          expect.soft(reviewed).toMatchObject({
+            groups,
+            plan: { rows: another ? 2 : 1, new: another ? 1 : 0, updates: 1 },
+            notWritten: [{ field: "employer", happened: EMPLOYER }],
+            confirm: another
+              ? "Add or update people you can access"
+              : undefined,
+            confirmNote: undefined,
+            cannotConfirm: another
+              ? undefined
+              : { happened: "There are no rows you can write." },
+          });
+          await expect(rowsIn(id, "fill_in")).resolves.toEqual([]);
+          const result = await confirm(id, ["employer"]);
+
+          if (another) {
+            expect(result).toMatchObject({ started: true });
+            await run(id, ["employer"]);
+            expect(written()).toEqual([["first_name"]]);
+            expect(s.crm.asked).toEqual([]);
+          } else {
+            expect(result).toEqual({
+              outcome: "refused",
+              code: "no_writable_rows",
+            });
+            await expect(view(id)).resolves.toMatchObject({ confirmed: false });
+          }
+        },
+      );
+
+      it.each([true, false])(
+        "does not promise a lone household after omitting Person 2 (another row %s)",
+        async (another) => {
+          people.know("Ana");
+
+          const { id } = await plan([
+            { first_name: "Ana", household: "H1", second: "Bo" },
+            ...(another ? [{ first_name: "Ben" }] : []),
+          ]);
+
+          const { groups } = await view(id);
+          s.answers.mayEdit = locking("second");
+          expect.soft(await view(id)).toMatchObject({
+            groups,
+            plan: { updates: 1, rows: another ? 2 : 1 },
+            confirm: another ? "Add 1 person" : undefined,
+            confirmNote: another
+              ? "1 row won't be written, because you can't edit a field it needs."
+              : undefined,
+          });
+          const [row] = await rowsIn(id, "fill_in");
+          expect
+            .soft(row?.notice)
+            .toContain("This row won't be written: you can't edit Person 2.");
+          expect
+            .soft(row?.changes?.map(({ result, now }) => result === now))
+            .toEqual([true, true]);
+
+          if (!another) {
+            await expect(confirm(id, ["second"])).resolves.toMatchObject({
+              outcome: "refused",
+              code: "nothing_editable",
+            });
+
+            return;
+          }
+
+          await run(id, ["second"]);
+          expect(s.crm.asked).toEqual([]);
+          await expect(stored(id)).resolves.toEqual([
+            [2, "not_filled_in", "fields_not_editable"],
+            [3, "added", null],
+          ]);
+        },
+      );
 
       it("confirms nothing the page didn't show", async () => {
         const { id } = await plan(TWO);
@@ -568,6 +767,72 @@ export function describeRights(
         });
       });
 
+      it.each([
+        [false, false],
+        [true, false],
+        [false, true],
+        [true, true],
+      ])(
+        "recovers the owner answer after omission (reply lost %s, partial %s)",
+        async (lost, partial) => {
+          const ana = people.know("Ana", { employer: "" });
+
+          const { id } = await plan([
+            {
+              first_name: "Ana",
+              employer: "Northside",
+              tag: "Choir",
+              ...(partial && { email: "occupied@example.org" }),
+            },
+          ]);
+
+          const confirmed = await confirm(id);
+
+          if (confirmed.outcome === "refused" || confirmed.job === undefined) {
+            throw new Error("Confirm gave no job");
+          }
+
+          await sendJob(confirmed.job, s.planBox.dispatcher);
+          s.answers.mayEdit = locking("employer");
+
+          if (partial) {
+            s.crm.emails.set("occupied@example.org", randomUUID());
+          }
+
+          if (lost) {
+            s.crm.hooks.after = () => {
+              throw new Error("The answer got lost");
+            };
+
+            await expect(goOn()).rejects.toThrow(/./u);
+            s.crm.hooks.after = undefined;
+            await doAgain();
+          } else {
+            await goOn();
+          }
+
+          expect(s.crm.asked).toHaveLength(1);
+          expect(s.crm.asked[0]).toMatchObject({
+            request: { record: { id: ana } },
+          });
+          expect(s.crm.personOf(ana).details).toMatchObject([
+            { field: "tag", values: ["Choir"] },
+          ]);
+          await expect(view(id)).resolves.toMatchObject({
+            notWritten: [
+              {
+                field: "employer",
+                happened:
+                  "Not written from row 2 on: Employer. The person who confirmed this import can't edit it any more.",
+              },
+            ],
+          });
+          await expect(stored(id)).resolves.toEqual([
+            [2, "filled_in", partial ? "email_taken" : null],
+          ]);
+        },
+      );
+
       it("finds what was filled in when the answer got lost, and fills it in once", async () => {
         const ana = people.know("Ana", { employer: "" });
 
@@ -729,6 +994,14 @@ export function describeRights(
       ]);
 
       s.answers.mayEdit = locking("no_mail");
+      const [ben] = await rowsIn(id, "fill_in");
+      expect(ben?.notice).toBe(
+        "This row won't be written: you can't edit No mail.",
+      );
+      expect(ben?.changes?.find(({ label }) => label === "Tag")).toMatchObject({
+        result: ben?.changes?.find(({ label }) => label === "Tag")?.now,
+        note: undefined,
+      });
       await run(id, ["no_mail"]);
 
       await expect(stored(id)).resolves.toEqual([

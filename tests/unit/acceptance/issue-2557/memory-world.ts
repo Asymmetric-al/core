@@ -1215,10 +1215,8 @@ export function memoryWorld(
                 return [];
               }
 
-              const { cells: _, restrictions: __, ...content } = staged.content;
-
               const handed = {
-                ...content,
+                ordinal: staged.content.ordinal,
                 ...strippedRow(plan.content, stored.leftOut, staged.content),
                 planned: staged.planned,
                 household_rows: householdRows(plan, staged),

@@ -45,6 +45,8 @@ import {
 import {
   checked,
   columnsStage,
+  DATE_FILE,
+  OMIT_DATE,
   confirmWith,
   named,
   OTHER_COLUMNS,
@@ -459,6 +461,23 @@ describe.skipIf(!ADMIN_URL)("#2560 rights on a real database", () => {
 
       return z.array(z.json()).parse(rows);
     };
+
+    it("removes nested date samples only from the new mapping", async () => {
+      const s = await columnsStage(await makeWorld());
+      const record = await named(s, DATE_FILE);
+      const earlier = await versionsOf(record.id);
+      expect(JSON.stringify(earlier)).toContain("03/04/2019");
+      await expect(confirmWith(s, record, OMIT_DATE)).resolves.toMatchObject({
+        outcome: "recorded",
+      });
+      const versions = await versionsOf(record.id);
+      expect(versions.slice(0, -1)).toEqual(earlier);
+      const stored = versions.at(-1)?.columns[2];
+      expect(stored).toMatchObject({
+        found: { dates: { readable: 1, differs: true, differing: null } },
+      });
+      expect(JSON.stringify(stored)).not.toContain("03/04/2019");
+    });
 
     it("never changes, and keeps what the person chose and why a column was left out", async () => {
       const s = await columnsStage(await makeWorld());

@@ -104,3 +104,12 @@ export const checked = async (
       saved(await confirmWith(world, await named(world, content), columns)),
     ),
   );
+
+export const OMIT_DATE = [
+  { column: 1, field: "first_name" },
+  { column: 2, field: "last_name" },
+  { column: 3, ...LEAVE_OUT },
+];
+
+export const DATE_FILE =
+  "First name,Last name,Date of birth\nAna,Reyes,03/04/2019";

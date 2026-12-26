@@ -5,6 +5,8 @@ import type { PeopleField } from "../../../../packages/api/src/admin/imports-mig
 import { saved, target } from "../issue-2557/harness";
 import {
   columnsStage,
+  DATE_FILE,
+  OMIT_DATE,
   confirmWith,
   labelsOf,
   LEAVE_OUT,
@@ -444,6 +446,23 @@ describe("columns after they were confirmed or read again", () => {
     await expect(examples()).resolves.toEqual([3, 3, 3, 3, 3, 1, 0]);
     saved(await confirmWith(world, record));
     await expect(examples()).resolves.toEqual([3, 3, 3, 3, 0, 0, 0]);
+  });
+
+  it("keeps date counts but no date examples on reread after omission", async () => {
+    const world = await columnsStage();
+    const record = await named(world, DATE_FILE);
+
+    const date = async () =>
+      (await preparedOf(world, record.id)).columns[2]?.dates;
+
+    expect(JSON.stringify(await date())).toContain("03/04/2019");
+    saved(await confirmWith(world, record, OMIT_DATE));
+    const reread = await date();
+    expect(reread).toMatchObject({ readable: 1, differs: true });
+    expect(reread?.choices.map(({ cell, reads }) => [cell, reads])).toEqual([
+      [null, null],
+      [null, null],
+    ]);
   });
 
   it("takes no decision about columns that were read again meanwhile", async () => {

@@ -3,6 +3,7 @@ import {
   createColumnReader,
   dateProposal,
   holdsIdentifier,
+  withoutExamples,
 } from "@asym/lib/import/cells";
 import type { ColumnWait } from "@asym/lib/import/cells";
 
@@ -97,7 +98,10 @@ function decidedColumn(
   const { rules: _, chosen: __, reason: ___, ...rest } = column;
 
   if (field === null || kind === undefined) {
-    const { examples: ____, ...leftOut } = rest;
+    const { examples: ____, found, ...other } = rest;
+
+    const leftOut =
+      found === undefined ? other : { ...other, found: withoutExamples(found) };
 
     return reason === undefined || column.refused !== undefined
       ? { ...leftOut, field }
