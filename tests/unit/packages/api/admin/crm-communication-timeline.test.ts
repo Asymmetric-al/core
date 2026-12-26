@@ -34,6 +34,7 @@ type Answers = {
   activities?: JsonObject[];
   donations?: JsonObject[];
   readerFails?: boolean;
+  policyFails?: boolean;
   donorId?: string;
 };
 
@@ -43,6 +44,7 @@ function open({
   activities = [],
   donations = [],
   readerFails = false,
+  policyFails = false,
   donorId = DONOR,
 }: Answers) {
   const asked: JsonObject[] = [];
@@ -81,7 +83,12 @@ function open({
       }
 
       case "field_policies": {
-        return Response.json(policies);
+        return policyFails
+          ? Response.json(
+              { code: "57014", message: "canceled" },
+              { status: 500 },
+            )
+          : Response.json(policies);
       }
 
       case "donor_merge_candidates": {
@@ -269,6 +276,18 @@ describe("AL-561: recorded messages on the CRM person's timeline", () => {
     await expect(
       open({ readerFails: true, donorId: "nobody" }).detail,
     ).rejects.toMatchObject({ status: 404 });
+  });
+
+  it("still answers not found when the person is gone and the message policy times out", async () => {
+    await expect(
+      open({ policyFails: true, donorId: "nobody" }).detail,
+    ).rejects.toMatchObject({ status: 404 });
+  });
+
+  it("propagates a message policy timeout for an existing person", async () => {
+    await expect(
+      open({ policyFails: true, messages: [mail()] }).detail,
+    ).rejects.toMatchObject({ name: "FieldPolicyReadError" });
   });
 
   it.each([

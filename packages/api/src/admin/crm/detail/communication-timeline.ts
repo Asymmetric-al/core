@@ -90,19 +90,23 @@ export async function loadCrmCommunications(input: {
   sessionClient: RequestSessionClient;
   donorId: string;
 }) {
-  const [policies, answer] = await Promise.all([
-    loadFieldPolicies({
-      sessionClient: input.sessionClient,
-      surface: "mission_control",
-      recordType: "communication_timeline_staff",
-    }),
-    input.sessionClient.rpc("staff_person_communications", {
-      p_donor_id: input.donorId,
-      p_limit: COMMUNICATION_LIMIT + 1,
-    }),
-  ]);
+  try {
+    const [policies, answer] = await Promise.all([
+      loadFieldPolicies({
+        sessionClient: input.sessionClient,
+        surface: "mission_control",
+        recordType: "communication_timeline_staff",
+      }),
+      input.sessionClient.rpc("staff_person_communications", {
+        p_donor_id: input.donorId,
+        p_limit: COMMUNICATION_LIMIT + 1,
+      }),
+    ]);
 
-  return { policies, answer };
+    return { policies, answer };
+  } catch (error) {
+    return { failure: error };
+  }
 }
 
 export function buildCrmCommunicationTimeline(input: {
@@ -110,7 +114,12 @@ export function buildCrmCommunicationTimeline(input: {
   assignment: PortalAssignment;
   donorId: string;
 }) {
-  const { data, error } = input.loaded.answer;
+  if ("failure" in input.loaded) {
+    throw input.loaded.failure;
+  }
+
+  const { answer, policies } = input.loaded;
+  const { data, error } = answer;
 
   if (error) {
     throw toApiHttpError(error, READ_FAILED);
@@ -124,7 +133,7 @@ export function buildCrmCommunicationTimeline(input: {
           surface: "mission_control",
           recordType: "communication_timeline_staff",
           purpose: "crm.person.communications",
-          policies: input.loaded.policies,
+          policies,
           assignment: input.assignment,
           readableFields: READABLE_FIELDS,
           recordId: input.donorId,
