@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from "node:util";
 import type { SessionRpc } from "./admin/staff-clients";
-import type { Database } from "@asym/database/types";
+import type { Database, JsonObject } from "@asym/database/types";
 import { createServerClient } from "@supabase/ssr";
 import { AuthClient, SupabaseClient } from "@supabase/supabase-js";
 import { NextRequest } from "next/server";
@@ -806,7 +806,7 @@ test.each([
       review_state,
     });
 
-    const tables = strictTableClient({
+    const tables = strictTableClient<JsonObject>({
       posts: [
         { ...post("a", "flagged"), visibility: "public" },
         post("b", "flagged"),
