@@ -30,13 +30,19 @@ async function run(db: Client, sample: SampleOrganization) {
   const { kit, ours, finance, neighbour, neighbourFinance } = sample;
   const receipts = receiptWorker(db, sample);
   const imports = importOffice(db);
-  const small: Work = { side: ours, staff: finance, size: 1 };
+  const small: Work = { side: ours, staff: finance, size: 2 };
   const large: Work = { side: neighbour, staff: neighbourFinance, size: 12 };
 
-  const ourPlace = (turns: unknown[]) =>
+  const ourPlaces = (turns: unknown[]) =>
     turns
       .filter((tenant) => tenant === ours.tenant || tenant === neighbour.tenant)
-      .indexOf(ours.tenant) + 1;
+      .flatMap((tenant, index) => (tenant === ours.tenant ? [index + 1] : []));
+
+  const fileSeenBy = async (who: Staff, id = "") =>
+    await imports
+      .read(who, id)
+      .then(({ state, actual }) => ({ state, added: actual?.created }))
+      .catch(String);
 
   async function importing(work: Work[]) {
     const uploads: { id: string; staff: Staff; tenant: string }[] = [];
@@ -75,7 +81,7 @@ async function run(db: Client, sample: SampleOrganization) {
 
     return {
       uploads,
-      place: ourPlace(
+      places: ourPlaces(
         written.map((batch) => uploads.find(({ id }) => id === batch)?.tenant),
       ),
     };
@@ -117,7 +123,7 @@ async function run(db: Client, sample: SampleOrganization) {
       accountReader: noProvider,
     });
 
-    return ourPlace(turns);
+    return ourPlaces(turns);
   }
 
   async function printing() {
@@ -129,7 +135,7 @@ async function run(db: Client, sample: SampleOrganization) {
     const already = receipts.printed.length;
     await receipts.work();
 
-    return ourPlace(
+    return ourPlaces(
       receipts.printed.slice(already).map(({ tenantId }) => tenantId),
     );
   }
@@ -146,20 +152,24 @@ async function run(db: Client, sample: SampleOrganization) {
   }
 
   await giving([small]);
+  const first = await importing([small]);
 
   const alone = {
-    import: (await importing([small])).place,
+    imports: first.places,
+    file: await fileSeenBy(finance, first.uploads[0]?.id),
     posting: await posting(),
-    receipt: await printing(),
+    receipts: await printing(),
   };
 
   await giving([large, small]);
   const both = await importing([large, small]);
+  const [theirFile, ourFile] = both.uploads;
 
   const besideTheNeighbour = {
-    import: both.place,
+    imports: both.places,
+    file: await fileSeenBy(finance, ourFile?.id),
     posting: await posting(),
-    receipt: await printing(),
+    receipts: await printing(),
   };
 
   async function seenOfTheNeighbour(who: Staff) {
@@ -176,14 +186,7 @@ async function run(db: Client, sample: SampleOrganization) {
       ),
     );
 
-    const [upload] = both.uploads;
-
-    const file = await imports
-      .read(who, upload?.id ?? "")
-      .then(({ state, actual }) => ({ state, added: actual?.created }))
-      .catch(String);
-
-    return { ...facts, file };
+    return { ...facts, file: await fileSeenBy(who, theirFile?.id) };
   }
 
   return {
@@ -194,11 +197,28 @@ async function run(db: Client, sample: SampleOrganization) {
   };
 }
 
+const OUR_FILE = { state: "committed", added: 10 };
+
+const ALONE = {
+  imports: [1, 2],
+  file: OUR_FILE,
+  posting: [1, 2],
+  receipts: [1, 2],
+};
+
+const EVERY_OTHER_TURN = {
+  imports: [2, 4],
+  file: OUR_FILE,
+  posting: [2, 4],
+  receipts: [2, 4],
+};
+
 tellStory({
-  title: "a busy neighbour",
+  title:
+    "a busy neighbour imports, posts and prints a great deal, and we still get every other turn",
   expected: {
-    alone: { import: 1, posting: 1, receipt: 1 },
-    besideTheNeighbour: { import: 2, posting: 2, receipt: 2 },
+    alone: ALONE,
+    besideTheNeighbour: EVERY_OTHER_TURN,
     theNeighbourSeesOfItself: {
       donors: 13,
       gifts: 72,
@@ -224,7 +244,7 @@ tellStory({
     end $$`);
   },
   expectedWithFault: {
-    alone: { import: 1, posting: 1, receipt: 1 },
-    besideTheNeighbour: { import: 2, posting: 13, receipt: 2 },
+    alone: ALONE,
+    besideTheNeighbour: { ...EVERY_OTHER_TURN, posting: [13, 14] },
   },
 });

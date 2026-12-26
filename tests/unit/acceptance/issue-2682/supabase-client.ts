@@ -140,6 +140,10 @@ export function supabaseOver(ask: Ask, files?: typeof fetch) {
 
     const [target = "", name] = pathname.slice(DATA.length).split("/");
 
+    if (!name && !["GET", "HEAD"].includes(init?.method ?? "GET")) {
+      throw new Error(`Unexpected write to a table: ${target}`);
+    }
+
     const { sql, values } = name
       ? await functionCalled(inTurn, name, init)
       : rowsAskedFor(target, searchParams);

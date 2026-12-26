@@ -30,9 +30,10 @@ export function importOffice(db: Client) {
   const worker: WorkerImports = {
     ...database,
     apply_import_chunk: async (args) => {
+      const answer = await database.apply_import_chunk(args);
       written.push(args.p_batch_id);
 
-      return await database.apply_import_chunk(args);
+      return answer;
     },
   };
 

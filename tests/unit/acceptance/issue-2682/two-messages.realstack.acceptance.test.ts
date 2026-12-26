@@ -27,6 +27,11 @@ const HELP = "help@inbox.example.test";
 const JOHN = "john@example.test";
 const RUTH = "ruth@example.test";
 
+const everyAddressIn = (mail: Omit<SendEmailOptions, "attachments">) =>
+  [...new Set(JSON.stringify(mail).match(/[\w.+-]+@[\w.-]+/gu))].filter(
+    (address) => address !== SENDER.fromEmail,
+  );
+
 async function run(db: Client, sample: SampleOrganization) {
   const { kit, ours, finance, secondFinance } = sample;
   const receipts = receiptWorker(db, sample);
@@ -35,7 +40,8 @@ async function run(db: Client, sample: SampleOrganization) {
   const deps = {
     ...buildMailDependencies(
       receipts.client,
-      async () => await Promise.resolve(SENDER),
+      async (tenantId) =>
+        await Promise.resolve(tenantId === ours.tenant ? SENDER : null),
     ),
     sendEmail: async (_key: string, mail: SendEmailOptions) => {
       sent.push(mail);
@@ -51,8 +57,8 @@ async function run(db: Client, sample: SampleOrganization) {
 
     return sent
       .slice(already)
-      .map(({ to, attachments = [] }) => [
-        [to].flat().map(({ email }) => email),
+      .map(({ attachments = [], ...mail }) => [
+        everyAddressIn(mail),
         attachments.map(({ content }) =>
           readPrintedLines(Buffer.from(content).toString()),
         ),
