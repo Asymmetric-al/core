@@ -10,7 +10,35 @@
 @plugin "@tailwindcss/typography";
 @import "tw-animate-css";
 @import "@react-email/editor/themes/default.css";
-@import "../components/staff-idle-limit.css";
+
+body:has([data-staff-session-concealed])
+  > :not(.staff-session-status-portal, [data-staff-session-status]) {
+  display: none !important;
+  transition: none !important;
+}
+
+:root:has([data-staff-session-concealed])::view-transition {
+  display: none !important;
+}
+
+body:has([data-staff-session-concealed])
+  .staff-session-status-portal
+  [data-slot="alert-dialog-overlay"] {
+  background-color: var(--background);
+}
+
+body:has([data-staff-session-concealed])
+  .staff-session-status-portal
+  :is([data-slot="alert-dialog-overlay"], [data-slot="alert-dialog-content"]) {
+  animation: none;
+}
+
+@media print {
+  body:has([data-staff-session-ended])
+    > :not(.staff-session-status-portal, [data-staff-session-status]) {
+    display: none !important;
+  }
+}
 
 @custom-variant dark (&:is(.dark *));
 
