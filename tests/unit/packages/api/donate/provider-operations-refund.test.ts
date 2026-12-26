@@ -274,6 +274,113 @@ describe("reading a connected payment's refunds", () => {
     expect(fake.requests()).toHaveLength(1);
   });
 
+  const change = {
+    id: "txn_left",
+    object: "balance_transaction",
+    created: 1_767_441_600,
+    amount: -7000,
+  };
+
+  it.each([
+    [
+      "in full",
+      change,
+      {
+        balance_transaction: "txn_left",
+        balance_transaction_created: 1_767_441_600,
+      },
+    ],
+    ["by its ID", "txn_left", { balance_transaction: "txn_left" }],
+    ["as none yet", null, { balance_transaction: null }],
+  ])(
+    "asks when the money left and reports the change of the balance that came %s",
+    async (_name, balance_transaction, reported) => {
+      const { operation_id, attempt, provider_account, livemode } = claim;
+      const fake = createStripeProviderFake();
+      fake.script(
+        answer({
+          status: 200,
+          body: { ...page, data: [{ ...record, balance_transaction }] },
+        }),
+      );
+
+      const rpc = vi.fn(async (name: string) => ({
+        data:
+          name === "claim_provider_operation"
+            ? {
+                outcome: "refund_read",
+                operation_id,
+                attempt,
+                provider_account,
+                payment_intent: pi,
+                livemode,
+              }
+            : { outcome: "linked" },
+        error: null,
+      }));
+
+      await runProviderOperation({
+        rpc,
+        adapter: createStripePaymentAdapter({
+          secretKey: "sk_test_provider_fake",
+          transport: fake.transport,
+        }),
+        operationId: operation,
+        budgetMs: 45_000,
+      });
+
+      const asked = new URL(
+        fake.requests()[0]?.path ?? "",
+        "https://api.stripe.com",
+      );
+
+      expect([...asked.searchParams]).toEqual([
+        ["payment_intent", pi],
+        ["limit", "100"],
+        ["expand[0]", "data.balance_transaction"],
+      ]);
+      expect(rpc).toHaveBeenLastCalledWith("record_provider_operation_result", {
+        p_operation_id: operation,
+        p_attempt: attempt,
+        p_result: {
+          result: "refund_read",
+          account,
+          payment_intent: pi,
+          complete: true,
+          refunds: [{ ...record, ...reported }],
+        },
+      });
+    },
+  );
+
+  it.each([
+    { created: 0 },
+    { created: "soon" },
+    { id: 7 },
+    { object: "refund" },
+  ])("rejects a change of the balance it can't read: %j", async (broken) => {
+    const fake = createStripeProviderFake();
+    fake.script(
+      answer({
+        status: 200,
+        body: {
+          ...page,
+          data: [{ ...record, balance_transaction: { ...change, ...broken } }],
+        },
+      }),
+    );
+
+    const adapter = createStripePaymentAdapter({
+      secretKey: "sk_test_provider_fake",
+      transport: fake.transport,
+    });
+
+    assert(adapter.listRefunds !== undefined, "the adapter lists refunds");
+    await expect(
+      adapter.listRefunds({ account, paymentIntent: pi, timeoutMs: 1000 }),
+    ).rejects.toThrow(/Invalid input|Too small/u);
+  });
+
   it("refuses a conflicting response account even for an empty page", async () => {
     const fake = createStripeProviderFake();
     fake.script(

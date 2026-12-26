@@ -406,11 +406,31 @@ type SendInput = {
   remainingMs?: () => number;
 };
 
+const withBalanceChange = z.looseObject({
+  balance_transaction: z.object({
+    id: z.string(),
+    object: z.literal("balance_transaction"),
+    created: z.number(),
+  }),
+});
+
+const expandedRefund = z.preprocess((row) => {
+  const { success, data } = withBalanceChange.safeParse(row);
+
+  return success
+    ? {
+        ...data,
+        balance_transaction: data.balance_transaction.id,
+        balance_transaction_created: data.balance_transaction.created,
+      }
+    : row;
+}, listedRefund);
+
 const refundPageSchema = z.object({
   object: z.literal("list"),
   url: z.literal("/v1/refunds"),
   has_more: z.boolean(),
-  data: z.array(listedRefund).max(100),
+  data: z.array(expandedRefund).max(100),
   account: z.string().regex(CONNECTED_ACCOUNT).optional(),
   livemode: z.literal(false).optional(),
 });
@@ -436,6 +456,7 @@ export async function listPaymentRefunds(
     const listParams: Stripe.RefundListParams = {
       payment_intent: paymentIntent,
       limit: 100,
+      expand: ["data.balance_transaction"],
     };
 
     if (cursor) {

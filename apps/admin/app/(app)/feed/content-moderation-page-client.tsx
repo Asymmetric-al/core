@@ -2,6 +2,7 @@
 
 import { useLocaleFormat } from "@asym/lib/hooks/use-locale-format";
 import { useMC } from "@asym/lib/mission-control/context";
+import { foldForSearch } from "@asym/lib/search-text";
 import {
   MetricCard,
   MetricGrid,
@@ -322,6 +323,8 @@ function Posts({
   const filtered =
     search.trim() !== "" || visibility !== "all" || postType !== "all";
 
+  const term = foldForSearch(search.trim());
+
   const engagement = (post: ModerationPost) =>
     [
       post.like_count,
@@ -335,9 +338,9 @@ function Posts({
       (post) =>
         (visibility === "all" || post.visibility === visibility) &&
         (postType === "all" || post.post_type === postType) &&
-        `${post.title ?? ""} ${bodyText(post.content ?? "")} ${authorName(post.author)}`
-          .toLowerCase()
-          .includes(search.trim().toLowerCase()),
+        foldForSearch(
+          `${post.title ?? ""} ${bodyText(post.content ?? "")} ${authorName(post.author)}`,
+        ).includes(term),
     )
     // filter() returns a fresh array, so sorting it in place is safe.
     .sort((a, b) =>

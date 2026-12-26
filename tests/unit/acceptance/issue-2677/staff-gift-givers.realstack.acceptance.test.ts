@@ -28,6 +28,7 @@ import {
 } from "./private-reads-fixture";
 
 import type { CallerName } from "./private-reads-fixture";
+import { withAccents } from "../shared/with-accents";
 
 const MIGRATION = "20270356510000_al3552_staff_gift_giver_readers.sql";
 const LATER_PAGE = "20270357290000_al2671_staff_worker_names.sql";
@@ -422,20 +423,22 @@ describe.skipIf(!ADMIN_URL)(
       });
 
       it("finds a withheld pledge by its donor's name for finance only, and the open monthly gift for both", async () => {
-        const found = `select (${call(GIVER, "pledges")} ->> 'totalCount')::int as commitments,
+        for (const name of [GIVER, withAccents(GIVER)]) {
+          const found = `select (${call(name, "pledges")} ->> 'totalCount')::int as commitments,
                               (select array_agg(row ->> 'recordId')
-                                 from jsonb_array_elements(${call(GIVER, "pledges")} -> 'rows') as row) as ids`;
+                                 from jsonb_array_elements(${call(name, "pledges")} -> 'rows') as row) as ids`;
 
-        const [finance] = await read("finance", found);
-        const [fundraiser] = await read("fundraiser", found);
+          const [finance] = await read("finance", found);
+          const [fundraiser] = await read("fundraiser", found);
 
-        expect(finance).toMatchObject({ commitments: 6 });
-        expect(finance?.ids).toEqual(
-          expect.arrayContaining([pledges.withheld, fixtureIds.recurring]),
-        );
-        expect(fundraiser).toMatchObject({ commitments: 5 });
-        expect(fundraiser?.ids).toContain(fixtureIds.recurring);
-        expect(fundraiser?.ids).not.toContain(pledges.withheld);
+          expect(finance).toMatchObject({ commitments: 6 });
+          expect(finance?.ids).toEqual(
+            expect.arrayContaining([pledges.withheld, fixtureIds.recurring]),
+          );
+          expect(fundraiser).toMatchObject({ commitments: 5 });
+          expect(fundraiser?.ids).toContain(fixtureIds.recurring);
+          expect(fundraiser?.ids).not.toContain(pledges.withheld);
+        }
       });
 
       it("counts and adds up the same for every staff member as before the change", async () => {

@@ -65,6 +65,10 @@ const notManaged: AccountingBooks = {
   refusal: null,
   canStart: false,
   attestation: { text: "I confirm these answers.", sha256: "a".repeat(64) },
+  packageAttestations: {
+    none: { text: "These are all its balances.", sha256: "c".repeat(64) },
+    exist: { text: "The old books are closed.", sha256: "d".repeat(64) },
+  },
   preparations: [],
 };
 
@@ -326,9 +330,7 @@ describe("AL-1055: the funds of the missionaries", () => {
     expect(view.getByText("Needs a fund")).toBeTruthy();
     expect(view.getByText("4 gifts are waiting: $1,200.50")).toBeTruthy();
     expect(view.getByText(/These books haven’t started yet/u)).toBeTruthy();
-    expect(
-      view.getByText(/can’t record gifts toward missionaries yet/u),
-    ).toBeTruthy();
+    expect(view.getByText(/waits until you have chosen one/u)).toBeTruthy();
   });
 
   it("puts missionaries without a fund first, the ones with the most gifts on top", async () => {
@@ -721,6 +723,22 @@ describe("AL-1055: the funds of the missionaries", () => {
       target: { value: "Nobody" },
     });
     expect(view.getByText("No missionary has that name.")).toBeTruthy();
+  });
+
+  it("finds a missionary with or without the accents in the name", async () => {
+    answers.mapping = found({
+      ...first,
+      missionaries: [{ ...ada, name: "Ana Quiñones" }, ben],
+    });
+    const view = await section();
+
+    for (const typed of ["quinones", "Quiñones"]) {
+      fireEvent.change(view.getByRole("searchbox"), {
+        target: { value: typed },
+      });
+      expect(view.getByText("Showing 1 of 1")).toBeTruthy();
+      expect(listed(view)).toHaveLength(1);
+    }
   });
 
   it("shows a long list a part at a time", async () => {

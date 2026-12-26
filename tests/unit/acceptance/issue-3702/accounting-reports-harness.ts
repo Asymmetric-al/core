@@ -11,6 +11,16 @@ import type {
   ReportLines,
 } from "../../../../packages/api/src/admin/accounting/reports-answer";
 import { linesQuery } from "../../../../packages/api/src/admin/accounting/reports-answer";
+import {
+  activities,
+  activitiesByFund,
+  financialPosition,
+  trialBalance,
+} from "../../../../packages/api/src/admin/accounting/reports-figures";
+import type {
+  Columns,
+  Figure,
+} from "../../../../packages/api/src/admin/accounting/reports-figures";
 import { createAccountingOperationsService } from "../../../../packages/api/src/admin/accounting/service";
 import { rpcFetch } from "../../packages/api/admin/organization-funds-fixture";
 import { callerOf } from "../issue-1041/accounting-doorway-harness";
@@ -163,6 +173,69 @@ export async function linesOf(
   return answer.page;
 }
 
+export function figuresOf(report: AccountingReport): Figure[] {
+  const trial = trialBalance(report);
+
+  const columnsOf = ({ without, with: held, total }: Columns) => [
+    without,
+    held,
+    total,
+  ];
+
+  const positions = [
+    financialPosition(report),
+    ...report.funds.map(({ fundId }) => financialPosition(report, fundId)),
+  ];
+
+  const changes = [
+    activities(report),
+    ...report.funds.map(({ fundId }) => activities(report, fundId)),
+  ];
+
+  return [
+    ...[...trial.accounts, ...trial.earlier].map(({ figure }) => figure),
+    ...positions.flatMap((one) => [
+      ...[...one.cash, ...one.otherAssets, ...one.liabilities].map(
+        ({ figure }) => figure,
+      ),
+      one.cashTotal,
+      one.assets,
+      one.liabilitiesTotal,
+      one.without,
+      one.withRestrictions,
+      one.netAssets,
+      one.liabilitiesAndNetAssets,
+      ...one.loans.flatMap(({ owed, owes }) => [owed, owes]),
+    ]),
+    ...changes.flatMap((one) => [
+      ...[
+        ...one.income,
+        ...one.reductions,
+        ...one.releases,
+        ...one.expenses,
+        ...one.expenses.flatMap(({ accounts }) => accounts),
+      ].flatMap(({ columns }) => columnsOf(columns)),
+      ...[
+        one.incomeTotal,
+        one.releasesTotal,
+        one.expensesTotal,
+        one.change,
+        one.start,
+        one.end,
+      ].flatMap(columnsOf),
+    ]),
+    ...activitiesByFund(report).flatMap(
+      ({ income, releases, expenses, change, end }) => [
+        income,
+        releases,
+        expenses,
+        change,
+        end,
+      ],
+    ),
+  ];
+}
+
 type BookAccount = { id: string; accountRole: string };
 
 export interface BookLine {
@@ -211,11 +284,12 @@ export async function fillBooks(
   await db.query("SET CONSTRAINTS ALL IMMEDIATE");
   await db.query("SET CONSTRAINTS ALL DEFERRED");
   await db.query(
-    `ALTER TABLE ${ENTRIES} DISABLE TRIGGER accounting_entries_released`,
+    `ALTER TABLE ${ENTRIES} DISABLE TRIGGER accounting_entries_released,
+       DISABLE TRIGGER accounting_entries_opening`,
   );
   await db.query(
     `WITH asked AS MATERIALIZED (
-       SELECT a.*, clock_timestamp() AS posted_at
+       SELECT a.*, clock_timestamp() AS posted_at, gen_random_uuid() AS seal
          FROM jsonb_to_recordset($1::jsonb) AS a(id UUID, origin TEXT, entry_date DATE,
            amount BIGINT, correction TEXT, corrects_entry_id UUID, lines JSONB)
      ), written AS MATERIALIZED (
@@ -224,7 +298,8 @@ export async function fillBooks(
                     'usd', a.amount, 'Planted.', NULL, a.correction, a.corrects_entry_id,
                     1::bigint, repeat('0', 64), repeat('0', 64), NULL, NULL, a.id, a.posted_at,
                     CASE WHEN a.origin <> 'source_fact' THEN $4::uuid END,
-                    CASE WHEN a.origin <> 'source_fact' THEN $5::uuid END, NULL)::${ENTRIES},
+                    CASE WHEN a.origin <> 'source_fact' THEN $5::uuid END, NULL,
+                    a.seal)::${ENTRIES},
                 a.lines) AS content
          FROM asked AS a
      )
@@ -233,7 +308,7 @@ export async function fillBooks(
             a.correction, a.corrects_entry_id, 1, repeat('0', 64), repeat('0', 64), w.content,
             encode(sha256(convert_to(w.content, 'UTF8')), 'hex'), a.id, a.posted_at,
             CASE WHEN a.origin <> 'source_fact' THEN $4::uuid END,
-            CASE WHEN a.origin <> 'source_fact' THEN $5::uuid END
+            CASE WHEN a.origin <> 'source_fact' THEN $5::uuid END, NULL, a.seal
        FROM asked AS a JOIN written AS w USING (id)`,
     [
       JSON.stringify(rows),
@@ -257,7 +332,8 @@ export async function fillBooks(
   );
   await db.query("SET CONSTRAINTS ALL IMMEDIATE");
   await db.query(
-    `ALTER TABLE ${ENTRIES} ENABLE ALWAYS TRIGGER accounting_entries_released`,
+    `ALTER TABLE ${ENTRIES} ENABLE ALWAYS TRIGGER accounting_entries_released,
+       ENABLE ALWAYS TRIGGER accounting_entries_opening`,
   );
   await db.query("SET CONSTRAINTS ALL DEFERRED");
 

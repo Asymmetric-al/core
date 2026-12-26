@@ -95,7 +95,15 @@ const gift = z.looseObject({
 
 const timelineEntry = z.looseObject({
   id: z.string(),
-  kind: z.enum(["gift", "receipt", "note", "task", "activity", "support"]),
+  kind: z.enum([
+    "gift",
+    "receipt",
+    "note",
+    "task",
+    "activity",
+    "support",
+    "communication",
+  ]),
   occurredAt: z.string(),
   dateKind: z.literal("started").optional(),
   title: z.string(),
@@ -166,6 +174,7 @@ export const crmRecordDetailSchema: z.ZodType<CrmDonorDetailResponse> =
     giftHistoryTruncated: z.boolean(),
     timeline: z.array(timelineEntry),
     timelineActivityTruncated: z.boolean(),
+    timelineCommunicationTruncated: z.boolean(),
     duplicateWarnings: z.array(
       z.looseObject({
         id: z.string(),

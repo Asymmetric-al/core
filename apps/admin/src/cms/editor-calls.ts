@@ -1,0 +1,29 @@
+export const EDITOR_CALL_HEADER = "x-asym-web-studio-editor-call";
+
+export const EDITOR_LEFT_HEADER = "x-asym-web-studio-editor-left";
+
+export type EditorCall = { readonly order: number; readonly page: string };
+
+const EDITOR_CALL =
+  /^(?<page>[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}):(?<order>\d{1,15})$/;
+
+export function readEditorCall(
+  headers: Headers,
+  name: typeof EDITOR_CALL_HEADER | typeof EDITOR_LEFT_HEADER,
+): EditorCall | null {
+  const { order, page } =
+    EDITOR_CALL.exec(headers.get(name) ?? "")?.groups ?? {};
+
+  return order && page ? { order: Number(order), page } : null;
+}
+
+export function countEditorCalls(): () => string {
+  const page = crypto.randomUUID();
+  let order = 0;
+
+  return () => {
+    order += 1;
+
+    return `${page}:${order}`;
+  };
+}

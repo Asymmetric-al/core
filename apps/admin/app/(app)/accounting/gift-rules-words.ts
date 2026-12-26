@@ -74,13 +74,24 @@ const REDUCTIONS: Record<Choice, Record<Answer, string>> = {
   },
 };
 
-export const NEWER_RULES =
+const SECOND_RULES =
   "Gifts with a condition and money you hold for someone else now go into your books as money you owe, not as income. Before, they waited. What a donor adds for fees now has no donor restrictions.";
 
-export const hasNewerRules = (
+const THIRD_RULES =
+  "Gifts toward a missionary now go into your books, in the fund your team chose for the missionary. Before, they waited.";
+
+export const newerRulesInWords = (
   inForce: Pick<PolicyRules, "rulesVersion">,
   proposed: Pick<PolicyRules, "rulesVersion">,
-) => proposed.rulesVersion > inForce.rulesVersion;
+) =>
+  [
+    { version: 2, words: SECOND_RULES },
+    { version: 3, words: THIRD_RULES },
+  ].flatMap(({ version, words }) =>
+    version > inForce.rulesVersion && version <= proposed.rulesVersion
+      ? [words]
+      : [],
+  );
 
 const OWED = [
   {
@@ -93,6 +104,12 @@ const OWED = [
     description: "It counts as money you owe them, never as income.",
   },
 ];
+
+const TOWARD_MISSIONARIES = {
+  title: "Gifts toward a missionary",
+  description:
+    "A gift toward a missionary goes into the fund your team chose under “Funds for your missionaries”. Choosing a missionary is a preference, and by itself it restricts nothing. What your team decided under “Donor terms” counts.",
+};
 
 export function rulesInWords({
   choices,
@@ -112,6 +129,7 @@ export function rulesInWords({
           : "The extra amount is contribution income too, on a line of its own and without donor restrictions.",
     },
     ...(rulesVersion === 1 ? [] : OWED),
+    ...(rulesVersion === 3 ? [TOWARD_MISSIONARIES] : []),
     {
       title: "Refunds",
       description: `${REDUCTIONS.refunds[choices.refunds]} If a refund fails and the money comes back, what it lowered goes back up.`,

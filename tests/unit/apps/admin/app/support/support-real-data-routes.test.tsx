@@ -145,6 +145,21 @@ test("searches saved contacts and links to real ticket and CRM searches", async 
   expect(screen.queryByText("Other")).toBeNull();
 });
 
+test("finds a saved contact without typing the accents (FR-76)", async () => {
+  contacts([
+    { id: "saved", name: "Ana Quiñones", email: "ana@example.org" },
+    { id: "other", name: "Other", email: "other@example.org" },
+  ]);
+
+  const element = ContactsPage({
+    searchParams: Promise.resolve({ search: "quinones" }),
+  });
+
+  render(await resolveAsyncElement(element));
+  expect(screen.getByText("Ana Quiñones")).toBeTruthy();
+  expect(screen.queryByText("Other")).toBeNull();
+});
+
 test("accepts repeated contact search parameters without crashing", async () => {
   contacts([
     {
