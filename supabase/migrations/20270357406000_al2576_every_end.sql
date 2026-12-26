@@ -1879,13 +1879,15 @@ SECURITY DEFINER
 SET search_path = ''
 AS $$
 DECLARE
-  v_unchanged jsonb := pg_catalog.jsonb_build_object('outcome', 'unchanged', 'tenant_id', p_tenant_id);
+  v_unchanged jsonb;
   v_request public.workflow_dispatch_requests%ROWTYPE;
   v_lease public.workflow_chunk_leases%ROWTYPE;
   v_import public.imports_migration_imports%ROWTYPE;
   v_is_newest boolean;
 BEGIN
   PERFORM tenant_guard.enter(p_tenant_id);
+
+  v_unchanged := pg_catalog.jsonb_build_object('outcome', 'unchanged', 'tenant_id', p_tenant_id);
 
   IF pg_catalog.current_setting('transaction_isolation') <> 'read committed' THEN
     RAISE EXCEPTION 'read_committed_required' USING ERRCODE = '25001';
