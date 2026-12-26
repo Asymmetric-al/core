@@ -486,6 +486,16 @@ REVOKE ALL ON FUNCTION public.confirm_data_import(uuid, uuid, uuid, integer, int
   FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public.confirm_data_import(uuid, uuid, uuid, integer, integer) TO authenticated;
 
+CREATE OR REPLACE FUNCTION private.imports_deletion_rule_version()
+RETURNS integer
+LANGUAGE sql
+IMMUTABLE
+SECURITY INVOKER
+SET search_path = ''
+AS $$
+  SELECT 1;
+$$;
+
 CREATE OR REPLACE FUNCTION tenant_guard.list_sweep_artifacts(
   p_tenant_id uuid,
   p_source text,

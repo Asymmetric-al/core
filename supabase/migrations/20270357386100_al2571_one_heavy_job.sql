@@ -37,7 +37,8 @@
 --    request_next_import, so it asks for nothing while an import runs or a request is open.
 -- 8. Replaced with the same signature, owner and grants: private.guard_imports_migration_import,
 --    private.guard_first_importer_start, tenant_guard.hold_import, read_import_job,
---    record_import_outcomes, read_data_import and list_sweep_artifacts. read_import_job also
+--    record_import_outcomes, read_data_import, list_sweep_artifacts and
+--    private.imports_deletion_rule_version, which is 2 from here on. read_import_job also
 --    gives the stored upload of an import that waits. For the Retention sweep a stopped import
 --    has ended: nothing of it was written, so its rows and its held rows wait for nobody.
 --
@@ -488,6 +489,18 @@ ALTER FUNCTION tenant_guard.stop_import(public.imports_migration_imports, text) 
 REVOKE ALL ON FUNCTION tenant_guard.stop_import(public.imports_migration_imports, text)
   FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION tenant_guard.stop_import(public.imports_migration_imports, text) TO tenant_guard;
+
+-- The sweep's rules change with the next function, so each class is report-only until a run has
+-- reported it by the new rules and an operator has set it again.
+CREATE OR REPLACE FUNCTION private.imports_deletion_rule_version()
+RETURNS integer
+LANGUAGE sql
+IMMUTABLE
+SECURITY INVOKER
+SET search_path = ''
+AS $$
+  SELECT 2;
+$$;
 
 CREATE OR REPLACE FUNCTION tenant_guard.list_sweep_artifacts(
   p_tenant_id uuid,
