@@ -36,6 +36,11 @@ import type {
 const GIFT_HISTORY_LIMIT = 100;
 const TIMELINE_ACTIVITY_LIMIT = 50;
 
+const CRM_NOTE_VISIBILITY_BY_TYPE = new Map<string, "standard" | "restricted">([
+  ["crm_note", "standard"],
+  ["crm_note_restricted", "restricted"],
+]);
+
 const duplicateDonorRefSchema = z
   .object({
     id: z.string(),
@@ -483,19 +488,25 @@ export async function getAdminCrmDonorDetail(input: {
         visibility: "standard" as const,
       };
     }),
-    ...activityRows.slice(0, TIMELINE_ACTIVITY_LIMIT).map((activity) => ({
-      amountCents: optionalCents(activity.amount),
-      currencyCode: null,
-      paymentStatus: null,
-      description: activity.description,
-      id: `activity:${activity.id}`,
-      kind: "activity" as const,
-      occurredAt:
-        activity.date ?? activity.created_at ?? new Date(0).toISOString(),
-      source: "platform" as const,
-      title: activity.title ?? activity.type ?? "Donor activity",
-      visibility: "standard" as const,
-    })),
+    ...activityRows.slice(0, TIMELINE_ACTIVITY_LIMIT).map((activity) => {
+      const noteVisibility = CRM_NOTE_VISIBILITY_BY_TYPE.get(
+        activity.type ?? "",
+      );
+
+      return {
+        amountCents: optionalCents(activity.amount),
+        currencyCode: null,
+        paymentStatus: null,
+        description: activity.description,
+        id: `${noteVisibility ? "note" : "activity"}:${activity.id}`,
+        kind: noteVisibility ? ("note" as const) : ("activity" as const),
+        occurredAt:
+          activity.date ?? activity.created_at ?? new Date(0).toISOString(),
+        source: "platform" as const,
+        title: activity.title ?? activity.type ?? "Donor activity",
+        visibility: noteVisibility ?? ("standard" as const),
+      };
+    }),
   ].sort(
     (left, right) =>
       new Date(right.occurredAt || 0).getTime() -

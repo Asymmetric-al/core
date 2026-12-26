@@ -1,0 +1,299 @@
+-- AL-2671 (foundation review FR-206): a note written on a person's CRM record
+-- is shown on that record, and the CRM notes list names the note's person and
+-- the member of staff who wrote it.
+--
+-- Until now the note box on a person's record wrote public.crm_notes and the
+-- record's timeline read only public.donor_activities, so the note never came
+-- back on the record. The notes list showed a person only when the caller had
+-- sent a label with the note, which the record never did. It showed the stored
+-- author_name, which the note command cannot write: every note said
+-- 'Mission Control'.
+--
+-- 1. authz.crm_note_author_names(): new. For the caller's organization, the
+--    name to show for each profile that wrote one of its notes. It answers a
+--    row only to active staff of that organization and takes no argument. An
+--    author with a record of their own in the organization whose security level
+--    is not standard or sensitive is named by the public alias, or as
+--    'Name withheld', for every reader: the rule staff readers use for a
+--    worker. Every other author is named by the profile's display name, full
+--    name or first and last name, or as 'Name not set'. The schema authz is not
+--    served by the Data API, so only SQL run for a signed-in user reaches it.
+-- 2. public.staff_donor_activities, the timeline reader of the person record,
+--    also returns the organization's notes whose stored link is this person's
+--    ID, in any spelling PostgreSQL reads as that ID, as rows of type
+--    'crm_note' or 'crm_note_restricted' with the note's title, body and time.
+--    The names are not 'note', which a worker's own partner activity already
+--    uses in public.donor_activities. A note linked to a worker
+--    ('missionary_profile') is not a person's note. The function already
+--    refuses anyone but active staff of the organization; a restricted note is
+--    returned only to an administrator of the organization, by the condition
+--    the notes list (3) already carries. Those are the conditions of the
+--    policy crm_notes_tenant_select, under which the notes list reads.
+--    Signature, owner, grants, SECURITY DEFINER and search path stay.
+-- 3. public.crm_notes_page, the notes list, names the author through (1) when
+--    the note has an author, in the row and in the search; a note without an
+--    author keeps its stored author_name or 'Mission Control'. Where no label
+--    is stored and the link is a person, the label is that person's name as the
+--    caller's own row access on public.donors gives it, in the row and in the
+--    search. Signature, owner, grants, SECURITY INVOKER and search path stay.
+-- 4. An index on the spelling-free form of the stored link, so that opening a
+--    person's record does not read every note of the organization.
+--
+-- No stored row changes. The running release calls the same signatures: its
+-- record shows a linked note as one more timeline entry, and its notes list
+-- shows the two names. The new release on the earlier database shows what it
+-- shows today.
+--
+-- Locks: SHARE on public.crm_notes while the index is built (the table is not
+-- on the list of large tables), and catalog locks on three functions.
+--
+-- Recovery. This file runs in one transaction. A second run fails at its first
+-- check ("Unexpected definition of ...") and changes nothing. The check below is
+-- true only once this file has committed. Then follow docs/ops/release-job.md,
+-- "If the migration committed but its ledger row is missing".
+-- Check begins
+-- SELECT pg_catalog.to_regprocedure('authz.crm_note_author_names()') IS NOT NULL AS committed;
+-- Check ends
+--
+-- Grants: docs/security/function-execute-grants/al-2671-person-record-notes.md.
+-- Down: the rollback_ file of the same name.
+
+BEGIN;
+SET LOCAL lock_timeout = '5s';
+
+-- Stop when one of the replaced functions is no longer the text this file was
+-- written from.
+DO $check$
+DECLARE
+  v_expected RECORD;
+BEGIN
+  FOR v_expected IN
+    SELECT * FROM (VALUES
+      ('public.staff_donor_activities(uuid,integer)', '404aba7ecd66db7f4646e963f9cf341f'),
+      ('public.crm_notes_page(uuid,text,text,boolean,integer,integer)', 'cfdb9edfd28f6211003bb199cbb49281')
+    ) AS f (signature, body)
+  LOOP
+    IF (SELECT pg_catalog.md5(p.prosrc)
+          FROM pg_catalog.pg_proc AS p
+         WHERE p.oid = pg_catalog.to_regprocedure(v_expected.signature)) IS DISTINCT FROM v_expected.body THEN
+      RAISE EXCEPTION 'Unexpected definition of %', v_expected.signature;
+    END IF;
+  END LOOP;
+END
+$check$;
+
+CREATE FUNCTION authz.crm_note_author_names()
+RETURNS TABLE (profile_id uuid, name text)
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = ''
+AS $function$
+  SELECT w.profile_id,
+         CASE
+           WHEN r.is_restricted THEN COALESCE(r.alias, 'Name withheld')
+           ELSE COALESCE(
+             NULLIF(pg_catalog.btrim(p.display_name), ''),
+             NULLIF(pg_catalog.btrim(p.full_name), ''),
+             NULLIF(pg_catalog.btrim(pg_catalog.concat_ws(' ', p.first_name, p.last_name)), ''),
+             'Name not set'
+           )
+         END AS name
+    FROM (SELECT (SELECT authz.current_tenant_id()) AS tenant_id) AS c
+    JOIN LATERAL (
+      SELECT DISTINCT n.author_profile_id AS profile_id
+        FROM public.crm_notes AS n
+       WHERE n.tenant_id = c.tenant_id
+         AND n.author_profile_id IS NOT NULL
+    ) AS w ON (SELECT authz.staff_read())
+    LEFT JOIN public.profiles AS p ON p.id = w.profile_id
+    CROSS JOIN LATERAL (
+      SELECT pg_catalog.count(*) > 0 AS is_restricted,
+             pg_catalog.min(NULLIF(pg_catalog.btrim(t.public_alias), '')) AS alias
+        FROM public.account_links AS a
+        JOIN public.parties AS t ON t.tenant_id = a.tenant_id AND t.id = a.party_id
+       WHERE a.tenant_id = c.tenant_id
+         AND a.user_id = COALESCE(p.user_id, w.profile_id)
+         AND (t.security_level IN ('standard', 'sensitive')) IS NOT TRUE
+    ) AS r;
+$function$;
+
+ALTER FUNCTION authz.crm_note_author_names() OWNER TO postgres;
+REVOKE ALL ON FUNCTION authz.crm_note_author_names() FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
+GRANT EXECUTE ON FUNCTION authz.crm_note_author_names() TO authenticated;
+
+COMMENT ON FUNCTION authz.crm_note_author_names() IS
+  'AL-2671: for active staff of the request''s organization, the name to show for each profile that wrote one of its CRM notes. An author whose own record there is not standard or sensitive is named by the public alias or as Name withheld.';
+
+CREATE INDEX crm_notes_tenant_linked_record_idx
+  ON public.crm_notes (tenant_id, (pg_catalog.translate(pg_catalog.lower(linked_record_id), '{}-', '')))
+  WHERE linked_record_id IS NOT NULL;
+
+CREATE OR REPLACE FUNCTION public.staff_donor_activities(p_donor_id uuid, p_limit integer DEFAULT 50)
+ RETURNS TABLE(id uuid, type text, title text, description text, amount bigint, date timestamp with time zone, created_at timestamp with time zone)
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+DECLARE
+  v_tenant_id uuid := authz.current_tenant_id();
+  v_sees_every_giver boolean;
+  v_hides_money boolean;
+BEGIN
+  IF v_tenant_id IS NULL OR authz.staff_read() IS NOT TRUE THEN
+    RAISE EXCEPTION 'Active staff assignment is required.'
+      USING ERRCODE = '42501';
+  END IF;
+
+  IF p_limit IS NULL OR p_limit < 1 OR p_limit > 1000 THEN
+    RAISE EXCEPTION 'p_limit must be between 1 and 1000.'
+      USING ERRCODE = '22023';
+  END IF;
+
+  v_sees_every_giver := private.staff_sees_anonymous_giver();
+
+  v_hides_money := NOT v_sees_every_giver AND (
+    EXISTS (
+      SELECT 1
+        FROM public.donations AS d
+       WHERE d.tenant_id = v_tenant_id
+         AND d.donor_id = p_donor_id
+         AND private.contribution_is_anonymous(d.tenant_id, d.id, d.is_anonymous)
+    )
+    OR EXISTS (
+      SELECT 1
+        FROM public.posted_gifts AS g
+        JOIN private.posted_gift_revision_state AS r
+          ON r.tenant_id = g.tenant_id
+         AND r.posted_gift_id = g.id
+       WHERE g.tenant_id = v_tenant_id
+         AND g.donor_id = p_donor_id
+         AND r.is_anonymous
+    )
+  );
+
+  RETURN QUERY
+  SELECT e.id, e.type, e.title, e.description, e.amount, e.date, e.created_at
+    FROM (
+      SELECT a.id, a.type, a.title, a.description, a.amount, a.date, a.created_at
+        FROM public.donor_activities AS a
+       WHERE a.tenant_id = v_tenant_id
+         AND a.donor_id = p_donor_id
+         AND NOT (
+           v_hides_money
+           AND (
+             COALESCE(a.amount, 0) <> 0
+             OR a.gift_type IS NOT NULL
+             OR a.type ~* '(gift|donation|pledge|payment|recurring)'
+           )
+         )
+      UNION ALL
+      SELECT n.id,
+             CASE WHEN n.visibility = 'restricted' THEN 'crm_note_restricted' ELSE 'crm_note' END,
+             n.title, n.body, NULL::bigint, n.created_at, n.created_at
+        FROM public.crm_notes AS n
+       WHERE n.tenant_id = v_tenant_id
+         AND n.linked_record_id IS NOT NULL
+         AND pg_catalog.translate(pg_catalog.lower(n.linked_record_id), '{}-', '') = pg_catalog.replace(p_donor_id::text, '-', '')
+         AND pg_catalog.pg_input_is_valid(n.linked_record_id, 'uuid')
+         AND n.linked_record_type IS DISTINCT FROM 'missionary_profile'
+         AND (n.visibility <> 'restricted' OR (SELECT authz.assignment_is_tenant_admin()))
+    ) AS e
+   ORDER BY e.date DESC, e.id
+   LIMIT p_limit;
+END;
+$function$;
+
+CREATE OR REPLACE FUNCTION public.crm_notes_page(p_tenant_id uuid, p_search text, p_sort text, p_descending boolean, p_offset integer, p_limit integer)
+ RETURNS jsonb
+ LANGUAGE sql
+ STABLE
+ SET search_path TO ''
+AS $function$
+  WITH term AS (
+    SELECT pg_catalog.lower(NULLIF(pg_catalog.btrim(p_search), '')) AS value
+  ),
+  filtered AS (
+    SELECT n.*,
+           CASE
+             WHEN n.author_profile_id IS NULL THEN COALESCE(NULLIF(pg_catalog.btrim(n.author_name), ''), 'Mission Control')
+             ELSE COALESCE(a.name, 'Name not set')
+           END AS shown_author
+      FROM public.crm_notes AS n
+      LEFT JOIN authz.crm_note_author_names() AS a ON a.profile_id = n.author_profile_id
+     CROSS JOIN term AS t
+     WHERE n.tenant_id = p_tenant_id
+       AND (n.visibility <> 'restricted' OR (SELECT authz.assignment_is_tenant_admin()))
+       AND (
+         t.value IS NULL
+         OR pg_catalog.strpos(pg_catalog.lower(n.title), t.value) > 0
+         OR pg_catalog.strpos(pg_catalog.lower(n.body), t.value) > 0
+         OR pg_catalog.strpos(pg_catalog.lower(pg_catalog.btrim(pg_catalog.regexp_replace(n.body, '[[:space:]]+', ' ', 'g'))), t.value) > 0
+         OR pg_catalog.strpos(pg_catalog.lower(CASE
+              WHEN n.author_profile_id IS NULL THEN COALESCE(NULLIF(pg_catalog.btrim(n.author_name), ''), 'Mission Control')
+              ELSE COALESCE(a.name, 'Name not set')
+            END), t.value) > 0
+         OR pg_catalog.strpos(pg_catalog.lower(COALESCE(n.linked_record_id, '')), t.value) > 0
+         OR pg_catalog.strpos(pg_catalog.lower(COALESCE(n.linked_record_label, '')), t.value) > 0
+         OR pg_catalog.strpos(pg_catalog.lower(COALESCE(n.linked_record_type, '')), t.value) > 0
+         OR (
+           NULLIF(pg_catalog.btrim(n.linked_record_label), '') IS NULL
+           AND n.linked_record_type IS DISTINCT FROM 'missionary_profile'
+           AND EXISTS (
+             SELECT 1
+               FROM public.donors AS d
+              WHERE d.tenant_id = n.tenant_id
+                AND d.id = CASE WHEN pg_catalog.pg_input_is_valid(n.linked_record_id, 'uuid') THEN n.linked_record_id::uuid END
+                AND pg_catalog.strpos(pg_catalog.lower(d.name), t.value) > 0
+           )
+         )
+       )
+  ),
+  ordered AS (
+    SELECT f.*,
+           pg_catalog.row_number() OVER (
+             ORDER BY
+               CASE WHEN p_sort = 'title' AND NOT p_descending THEN f.title END ASC,
+               CASE WHEN p_sort = 'title' AND p_descending THEN f.title END DESC,
+               CASE WHEN p_sort = 'createdAt' AND NOT p_descending THEN f.created_at END ASC,
+               CASE WHEN p_sort = 'createdAt' AND p_descending THEN f.created_at END DESC,
+               CASE WHEN COALESCE(p_sort, '') NOT IN ('title', 'createdAt') AND NOT p_descending THEN f.updated_at END ASC,
+               CASE WHEN COALESCE(p_sort, '') NOT IN ('title', 'createdAt') AND p_descending THEN f.updated_at END DESC,
+               f.id
+           ) AS position
+      FROM filtered AS f
+  )
+  SELECT pg_catalog.jsonb_build_object(
+    'totalCount', (SELECT pg_catalog.count(*) FROM filtered),
+    'rows', COALESCE(
+      (SELECT pg_catalog.jsonb_agg(
+                pg_catalog.jsonb_build_object(
+                  'id', o.id,
+                  'tenant_id', o.tenant_id,
+                  'title', o.title,
+                  'body', o.body,
+                  'visibility', o.visibility,
+                  'linked_record_id', o.linked_record_id,
+                  'linked_record_type', o.linked_record_type,
+                  'linked_record_label', COALESCE(
+                    NULLIF(pg_catalog.btrim(o.linked_record_label), ''),
+                    (SELECT NULLIF(pg_catalog.btrim(d.name), '')
+                       FROM public.donors AS d
+                      WHERE d.tenant_id = o.tenant_id
+                        AND d.id = CASE WHEN pg_catalog.pg_input_is_valid(o.linked_record_id, 'uuid') THEN o.linked_record_id::uuid END
+                        AND o.linked_record_type IS DISTINCT FROM 'missionary_profile')
+                  ),
+                  'author_name', o.shown_author,
+                  'created_at', o.created_at,
+                  'updated_at', o.updated_at
+                )
+                ORDER BY o.position)
+         FROM ordered AS o
+        WHERE o.position > GREATEST(COALESCE(p_offset, 0), 0)::BIGINT
+          AND o.position <= GREATEST(COALESCE(p_offset, 0), 0)::BIGINT + LEAST(GREATEST(COALESCE(p_limit, 50), 1), 100)),
+      '[]'::jsonb
+    )
+  );
+$function$;
+
+COMMIT;

@@ -1,0 +1,613 @@
+import { randomUUID } from "node:crypto";
+
+import { Client } from "pg";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
+
+import {
+  ADMIN_URL,
+  IN_MIGRATE_JOB,
+  asCaller,
+  caller,
+  eveOrg,
+  inTx,
+} from "../issue-2681/eve-human-commands-harness";
+import type { Answer, Caller } from "../issue-2681/eve-human-commands-harness";
+import {
+  readColumn,
+  readInteger,
+  readRow,
+  readRowId,
+  readRows,
+  readText,
+} from "../../../fixtures/pg-results";
+
+const SAVE =
+  "SELECT public.create_crm_note($1::uuid, $2::uuid, $3, $4, $5, $6, $7, $8, NULL) AS r";
+
+const RECORD =
+  "SELECT id, type, title, description, amount, date, created_at FROM public.staff_donor_activities($1::uuid, $2)";
+
+const LIST =
+  "SELECT public.crm_notes_page($1::uuid, $2, 'createdAt', true, 0, 100) AS r";
+
+const AUTHORS = "SELECT profile_id, name FROM authz.crm_note_author_names()";
+
+type Staff = Caller & { assignment: string };
+
+type Row = ReturnType<typeof readRows>[number];
+
+type NoteInput = {
+  body: string;
+  title?: string;
+  visibility?: "standard" | "restricted";
+  linkedId?: string | null;
+  linkedType?: string | null;
+  label?: string | null;
+};
+
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+  "migrate supplies the person-record notes database",
+  () => expect(ADMIN_URL).toBeTruthy(),
+);
+
+describe.skipIf(!ADMIN_URL)(
+  "AL-2671 FR-206: a note written on a person's CRM record is shown on that record, and the notes list names its person and its author (real stack, every test rolled back)",
+  { timeout: 120_000 },
+  () => {
+    const db = new Client({ connectionString: ADMIN_URL });
+    beforeAll(() => db.connect());
+
+    afterAll(() => db.end());
+
+    async function insertedId(sql: string, params: unknown[]) {
+      return readRowId((await db.query(sql, params)).rows[0]);
+    }
+
+    const party = (tenant: string, name: string) =>
+      insertedId(
+        "INSERT INTO public.parties (tenant_id, display_name) VALUES ($1, $2) RETURNING id",
+        [tenant, name],
+      );
+
+    async function person(tenant: string, name: string) {
+      return await insertedId(
+        "INSERT INTO public.donors (tenant_id, party_id, name) VALUES ($1, $2, $3) RETURNING id",
+        [tenant, await party(tenant, name || "Unnamed"), name],
+      );
+    }
+
+    async function named(
+      who: Staff,
+      names: {
+        display?: string | null;
+        full?: string | null;
+        first?: string | null;
+        last?: string | null;
+      },
+    ) {
+      await db.query(
+        "UPDATE public.profiles SET display_name = $2, full_name = $3, first_name = $4, last_name = $5 WHERE id = $1",
+        [
+          who.user,
+          names.display ?? null,
+          names.full ?? null,
+          names.first ?? null,
+          names.last ?? null,
+        ],
+      );
+
+      return who;
+    }
+
+    async function ownRecord(
+      who: Staff,
+      level: string,
+      alias: string | null,
+      recordName: string,
+    ) {
+      const id = await party(who.tenant, recordName);
+      await db.query(
+        "INSERT INTO private.party_restricted (party_id, tenant_id, legal_name) VALUES ($1, $2, $3)",
+        [id, who.tenant, `Legal ${recordName}`],
+      );
+      await db.query("SET LOCAL session_replication_role = 'replica'");
+      await db.query(
+        "UPDATE public.parties SET security_level = $2, security_level_source = 'manual', public_alias = $3 WHERE id = $1",
+        [id, level, alias],
+      );
+      await db.query("SET LOCAL session_replication_role = 'origin'");
+      await db.query(
+        "INSERT INTO public.account_links (tenant_id, user_id, party_id, linked_via) VALUES ($1, $2, $3, 'invitation')",
+        [who.tenant, who.user, id],
+      );
+    }
+
+    async function world() {
+      const A = await eveOrg(db, "Notes A");
+      const B = await eveOrg(db, "Notes B");
+
+      return {
+        A,
+        B,
+        admin: await named(await caller(db, A, "admin"), {
+          display: "Adaeze Okonkwo",
+        }),
+        staff: await named(await caller(db, A, "staff"), {
+          display: "Fina Ledger",
+        }),
+        donor: await caller(db, A, "donor"),
+        worker: await caller(db, A, "missionary"),
+        adminB: await named(await caller(db, B, "admin"), {
+          display: "Bram Visser",
+        }),
+        iris: await person(A, "Íris Åkesson"),
+        tomas: await person(A, "Tomás Núñez"),
+        other: await person(B, "Otto Brandt"),
+      };
+    }
+
+    async function accepted(answer: Promise<Answer>) {
+      const { ok, message, rows } = await answer;
+      expect(ok, message ?? "").toBe(true);
+
+      return rows;
+    }
+
+    async function save(who: Staff, input: NoteInput) {
+      const rows = await accepted(
+        asCaller(db, who, SAVE, [
+          who.tenant,
+          randomUUID(),
+          input.title ?? "Call",
+          input.body,
+          input.visibility ?? "standard",
+          input.linkedId ?? null,
+          input.linkedType === undefined ? "donor_profile" : input.linkedType,
+          input.label ?? null,
+        ]),
+      );
+
+      return readRowId(readColumn(rows[0], "r", "note"));
+    }
+
+    async function writtenAt(note: string, minutesAgo: number) {
+      await db.query(
+        "UPDATE public.crm_notes SET created_at = now() - make_interval(mins => $2), updated_at = now() - make_interval(mins => $2) WHERE id = $1",
+        [note, minutesAgo],
+      );
+    }
+
+    async function onRecord(who: Caller, donor: string, limit = 50) {
+      return readRows(
+        await accepted(asCaller(db, who, RECORD, [donor, limit])),
+      );
+    }
+
+    async function listed(who: Caller, tenant: string, search?: string) {
+      const rows = await accepted(
+        asCaller(db, who, LIST, [tenant, search ?? null]),
+      );
+
+      const page = readRow(readColumn(rows[0], "r"));
+
+      return {
+        total: readInteger(page.totalCount),
+        rows: readRows(page.rows as unknown[]),
+      };
+    }
+
+    const idsOf = (rows: Row[]) => rows.map((row) => readRowId(row)).toSorted();
+
+    const plain = (id: string) => id.replaceAll("-", "").toLowerCase();
+
+    const linkedTo = (rows: Row[], donor: string) =>
+      rows.filter(
+        (row) =>
+          row.linked_record_id !== null &&
+          plain(readText(row.linked_record_id).replaceAll(/[{}]/g, "")) ===
+            plain(donor) &&
+          row.linked_record_type !== "missionary_profile",
+      );
+
+    const notesOn = (rows: Row[]) =>
+      rows.filter(
+        (row) => row.type === "crm_note" || row.type === "crm_note_restricted",
+      );
+
+    it("shows a saved note on the person's record with its words and its time, newest first among the person's other activity", () =>
+      inTx(db, async () => {
+        const { A, staff, iris } = await world();
+
+        const call = await save(staff, {
+          body: "Called Íris about the façade appeal, 100% keen",
+          title: "Donor care note: Íris Åkesson",
+          linkedId: iris,
+        });
+
+        const visit = await save(staff, { body: "Visited", linkedId: iris });
+        await writtenAt(call, 30);
+        await writtenAt(visit, 10);
+
+        const letter = await insertedId(
+          "INSERT INTO public.donor_activities (tenant_id, donor_id, type, title, description, date) VALUES ($1, $2, 'note', 'Letter sent', 'Year-end letter', now() - interval '20 minutes') RETURNING id",
+          [A, iris],
+        );
+
+        const rows = await onRecord(staff, iris);
+
+        expect(rows.map((row) => [row.id, row.type])).toEqual([
+          [visit, "crm_note"],
+          [letter, "note"],
+          [call, "crm_note"],
+        ]);
+        expect(rows[2]).toMatchObject({
+          id: call,
+          type: "crm_note",
+          title: "Donor care note: Íris Åkesson",
+          description: "Called Íris about the façade appeal, 100% keen",
+          amount: null,
+        });
+        expect(rows[2]?.date).toEqual(rows[2]?.created_at);
+        expect((await onRecord(staff, iris, 2)).map((row) => row.id)).toEqual([
+          visit,
+          letter,
+        ]);
+      }));
+
+    it("shows on the record every note stored with the person's link, however the ID is spelled, and none of another person's or of a worker's", () =>
+      inTx(db, async () => {
+        const { A, staff, iris, tomas } = await world();
+
+        const stored: string[] = [];
+
+        for (const [linkedId, linkedType] of [
+          [iris, "donor_profile"],
+          [iris, "organization"],
+          [iris, null],
+          [iris.toUpperCase(), "donor_profile"],
+          [`{${iris}}`, "donor_profile"],
+          [iris.replaceAll("-", ""), "donor_profile"],
+        ] as const) {
+          stored.push(
+            await insertedId(
+              "INSERT INTO public.crm_notes (tenant_id, title, body, visibility, linked_record_id, linked_record_type) VALUES ($1, 'Stored', 'Stored before', 'standard', $2, $3) RETURNING id",
+              [A, linkedId, linkedType],
+            ),
+          );
+        }
+
+        await save(staff, { body: "About Tomás", linkedId: tomas });
+        await save(staff, { body: "About nobody", linkedType: null });
+        await db.query(
+          "INSERT INTO public.crm_notes (tenant_id, title, body, visibility, linked_record_id, linked_record_type) VALUES ($1, 'Worker', 'Typed as a worker', 'standard', $2, 'missionary_profile')",
+          [A, iris],
+        );
+
+        const odd = await insertedId(
+          "INSERT INTO public.crm_notes (tenant_id, title, body, visibility, linked_record_id, linked_record_type) VALUES ($1, 'Odd', 'Not an ID', 'standard', $2, 'donor_profile') RETURNING id",
+          [A, `-${iris}`],
+        );
+
+        expect(idsOf(notesOn(await onRecord(staff, iris)))).toEqual(
+          stored.toSorted(),
+        );
+        expect(
+          (await listed(staff, A)).rows.find((row) => row.id === odd),
+        ).toMatchObject({ linked_record_label: null });
+      }));
+
+    it("shows a person's notes on the record to exactly the readers the notes list shows them to", () =>
+      inTx(db, async () => {
+        const { A, B, admin, staff, donor, worker, adminB, iris, other } =
+          await world();
+
+        const standard = await save(staff, { body: "Open", linkedId: iris });
+
+        const restricted = await save(admin, {
+          body: "Closed",
+          visibility: "restricted",
+          linkedId: iris,
+        });
+
+        const theirs = await save(adminB, { body: "Theirs", linkedId: other });
+
+        const expected: [Staff, string, string, string[]][] = [
+          [admin, A, iris, [standard, restricted]],
+          [staff, A, iris, [standard]],
+          [adminB, B, other, [theirs]],
+          [adminB, B, iris, []],
+          [admin, A, other, []],
+        ];
+
+        for (const [who, tenant, donorId, notes] of expected) {
+          const record = notesOn(await onRecord(who, donorId));
+          const list = linkedTo((await listed(who, tenant)).rows, donorId);
+
+          expect(idsOf(record)).toEqual(notes.toSorted());
+          expect(idsOf(record)).toEqual(idsOf(list));
+        }
+
+        expect(
+          notesOn(await onRecord(admin, iris)).map((row) => [row.id, row.type]),
+        ).toEqual(
+          expect.arrayContaining([
+            [standard, "crm_note"],
+            [restricted, "crm_note_restricted"],
+          ]),
+        );
+
+        for (const who of [donor, worker]) {
+          await expect(
+            asCaller(db, who, RECORD, [iris, 50]),
+          ).resolves.toMatchObject({ ok: false, code: "42501" });
+          await expect(listed(who, A)).resolves.toEqual({ total: 0, rows: [] });
+        }
+      }));
+
+    it("names and links the person of a note saved without a label, in the list and in its search, and keeps a label that was stored", () =>
+      inTx(db, async () => {
+        const { A, B, staff, adminB, iris, tomas, other } = await world();
+
+        const unlabelled = await save(staff, { body: "One", linkedId: iris });
+
+        const spelled = await save(staff, {
+          body: "Two",
+          linkedId: `{${tomas.toUpperCase()}}`,
+        });
+
+        const labelled = await save(staff, {
+          body: "Three",
+          linkedId: iris,
+          label: "The Åkesson household",
+        });
+
+        const unlinked = await save(staff, { body: "Four", linkedType: null });
+
+        const nameless = await save(staff, {
+          body: "Five",
+          linkedId: await person(A, ""),
+        });
+
+        await save(adminB, { body: "Six", linkedId: other });
+
+        const page = await listed(staff, A);
+
+        const labels = new Map(
+          page.rows.map((row) => [readRowId(row), row.linked_record_label]),
+        );
+
+        expect(page.total).toBe(5);
+        expect(labels.get(unlabelled)).toBe("Íris Åkesson");
+        expect(labels.get(spelled)).toBe("Tomás Núñez");
+        expect(labels.get(labelled)).toBe("The Åkesson household");
+        expect(labels.get(unlinked)).toBeNull();
+        expect(labels.get(nameless)).toBeNull();
+        expect(idsOf((await listed(staff, A, "íris åk")).rows)).toEqual([
+          unlabelled,
+        ]);
+        expect(idsOf((await listed(staff, A, "household")).rows)).toEqual([
+          labelled,
+        ]);
+        expect((await listed(staff, A, "otto")).total).toBe(0);
+        expect(JSON.stringify(await listed(adminB, B))).not.toContain("kesson");
+      }));
+
+    it("names the member of staff who wrote each note, in the list and in its search, and keeps 'Mission Control' for a note with no author", () =>
+      inTx(db, async () => {
+        const { A, B, admin, staff, adminB, iris, other } = await world();
+
+        const full = await named(await caller(db, A, "staff"), {
+          full: "Gwen Full",
+        });
+
+        const parts = await named(await caller(db, A, "staff"), {
+          first: "Hal",
+          last: "Parts",
+        });
+
+        const unnamed = await named(await caller(db, A, "staff"), {});
+
+        const byStaff = await save(staff, { body: "One", linkedId: iris });
+        const byAdmin = await save(admin, { body: "Two", linkedId: iris });
+        const byFull = await save(full, { body: "Three", linkedId: iris });
+        const byParts = await save(parts, { body: "Four", linkedId: iris });
+        const byUnnamed = await save(unnamed, { body: "Five", linkedId: iris });
+
+        const authorless = await insertedId(
+          "INSERT INTO public.crm_notes (tenant_id, title, body, visibility) VALUES ($1, 'System', 'Six', 'standard') RETURNING id",
+          [A],
+        );
+
+        const typed = await insertedId(
+          "INSERT INTO public.crm_notes (tenant_id, title, body, visibility, author_name) VALUES ($1, 'Imported', 'Seven', 'standard', 'Legacy Importer') RETURNING id",
+          [A],
+        );
+
+        await save(adminB, { body: "Eight", linkedId: other });
+
+        await db.query(
+          "UPDATE public.crm_notes SET author_name = 'Mission Control' WHERE author_profile_id IS NOT NULL",
+        );
+
+        for (const who of [staff, admin]) {
+          const page = await listed(who, A);
+
+          const authors = new Map(
+            page.rows.map((row) => [readRowId(row), row.author_name]),
+          );
+
+          expect(Object.fromEntries(authors)).toEqual({
+            [byStaff]: "Fina Ledger",
+            [byAdmin]: "Adaeze Okonkwo",
+            [byFull]: "Gwen Full",
+            [byParts]: "Hal Parts",
+            [byUnnamed]: "Name not set",
+            [authorless]: "Mission Control",
+            [typed]: "Legacy Importer",
+          });
+        }
+
+        expect(idsOf((await listed(staff, A, "fina")).rows)).toEqual([byStaff]);
+        expect(idsOf((await listed(staff, A, "HAL PARTS")).rows)).toEqual([
+          byParts,
+        ]);
+        expect(idsOf((await listed(staff, A, "mission control")).rows)).toEqual(
+          [authorless],
+        );
+        expect(idsOf((await listed(staff, A, "legacy imp")).rows)).toEqual([
+          typed,
+        ]);
+        expect((await listed(staff, A, "bram")).total).toBe(0);
+        expect(JSON.stringify(await listed(adminB, B))).toContain(
+          "Bram Visser",
+        );
+        expect(JSON.stringify(await listed(adminB, B))).not.toContain("Fina");
+      }));
+
+    it("names an author whose own record is restricted or high risk by the public alias, or as withheld, to every reader, and never by the sign-in name", () =>
+      inTx(db, async () => {
+        const { A, B, admin, staff, adminB, iris } = await world();
+
+        const aliased = await named(await caller(db, A, "staff"), {
+          display: "Rosalind Verhoeven",
+          full: "Rosalind Verhoeven",
+          first: "Rosalind",
+          last: "Verhoeven",
+        });
+
+        const bare = await named(await caller(db, A, "staff"), {
+          display: "Casimir Dragomir",
+          full: "Casimir Dragomir",
+          first: "Casimir",
+          last: "Dragomir",
+        });
+
+        const sensitive = await named(await caller(db, A, "staff"), {
+          display: "Sunniva Halden",
+        });
+
+        const elsewhere = await named(await caller(db, A, "staff"), {
+          display: "Ines Marchetti",
+        });
+
+        await ownRecord(aliased, "restricted", "Sister R", "Rosalind V");
+        await ownRecord(bare, "high_risk", null, "Casimir D");
+        await ownRecord(sensitive, "sensitive", "Sister S", "Sunniva H");
+        await ownRecord(
+          { ...elsewhere, tenant: B },
+          "restricted",
+          "Sister I",
+          "Ines M",
+        );
+
+        const byAliased = await save(aliased, { body: "One", linkedId: iris });
+        const byBare = await save(bare, { body: "Two", linkedId: iris });
+        const byOpen = await save(sensitive, { body: "Three", linkedId: iris });
+        const byAway = await save(elsewhere, { body: "Four", linkedId: iris });
+
+        for (const who of [staff, admin, aliased, bare]) {
+          const page = await listed(who, A);
+          const text = JSON.stringify(page);
+
+          expect(
+            Object.fromEntries(
+              page.rows.map((row) => [readRowId(row), row.author_name]),
+            ),
+          ).toEqual({
+            [byAliased]: "Sister R",
+            [byBare]: "Name withheld",
+            [byOpen]: "Sunniva Halden",
+            [byAway]: "Ines Marchetti",
+          });
+
+          for (const word of [
+            "Rosalind",
+            "Verhoeven",
+            "Casimir",
+            "Dragomir",
+            "Legal",
+          ]) {
+            expect(text).not.toContain(word);
+          }
+
+          for (const term of ["rosalind", "verhoeven", "casimir", "dragomir"]) {
+            expect((await listed(who, A, term)).total).toBe(0);
+          }
+
+          expect(idsOf((await listed(who, A, "sister r")).rows)).toEqual([
+            byAliased,
+          ]);
+          expect(idsOf((await listed(who, A, "name withheld")).rows)).toEqual([
+            byBare,
+          ]);
+
+          const authors = readRows(await accepted(asCaller(db, who, AUTHORS)));
+
+          expect(
+            Object.fromEntries(
+              authors.map((row) => [
+                readText(row.profile_id),
+                readText(row.name),
+              ]),
+            ),
+          ).toEqual({
+            [aliased.user]: "Sister R",
+            [bare.user]: "Name withheld",
+            [sensitive.user]: "Sunniva Halden",
+            [elsewhere.user]: "Ines Marchetti",
+          });
+        }
+
+        await expect(listed(adminB, B)).resolves.toEqual({
+          total: 0,
+          rows: [],
+        });
+      }));
+
+    it("answers the names of note authors to the organization's own staff only, and not through the Data API", () =>
+      inTx(db, async () => {
+        const { staff, donor, worker, adminB, iris, other } = await world();
+
+        await save(staff, { body: "One", linkedId: iris });
+        await save(adminB, { body: "Two", linkedId: other });
+
+        const namesFor = async (who: Caller) =>
+          Object.fromEntries(
+            readRows(await accepted(asCaller(db, who, AUTHORS))).map((row) => [
+              readText(row.profile_id),
+              readText(row.name),
+            ]),
+          );
+
+        await expect(namesFor(staff)).resolves.toEqual({
+          [staff.user]: "Fina Ledger",
+        });
+        await expect(namesFor(adminB)).resolves.toEqual({
+          [adminB.user]: "Bram Visser",
+        });
+
+        for (const who of [donor, worker]) {
+          await expect(namesFor(who)).resolves.toEqual({});
+        }
+
+        for (const role of ["anon", "service_role"]) {
+          await db.query("SAVEPOINT authors_grant");
+          await db.query(`SET LOCAL ROLE ${role}`);
+          await expect(db.query(AUTHORS)).rejects.toMatchObject({
+            code: "42501",
+          });
+          await db.query("ROLLBACK TO SAVEPOINT authors_grant");
+        }
+
+        expect(
+          readRows(
+            (
+              await db.query(
+                "SELECT 1 FROM pg_catalog.pg_proc AS p JOIN pg_catalog.pg_namespace AS n ON n.oid = p.pronamespace WHERE n.nspname IN ('public', 'graphql_public') AND p.proname = 'crm_note_author_names'",
+              )
+            ).rows,
+          ),
+        ).toEqual([]);
+      }));
+  },
+);

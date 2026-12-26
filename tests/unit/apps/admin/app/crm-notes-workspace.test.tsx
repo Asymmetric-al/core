@@ -524,6 +524,45 @@ describe("CRM notes workspace", () => {
     ).toBeNull();
   });
 
+  it("links a note to its CRM record when the link is stored without a name", () => {
+    seed(
+      notesState({
+        notes: [
+          makeNote(0, {
+            linkedRecordId: "donor-9",
+            linkedRecordType: "donor_profile",
+          }),
+          makeNote(1, {
+            linkedRecordId: "missionary-3",
+            linkedRecordType: "missionary_profile",
+          }),
+          makeNote(2),
+        ],
+      }),
+    );
+    render(<NotesPage />, { wrapper: QueryProvider });
+
+    const linkedCell = (title: string) => {
+      const row = screen.getByText(title).closest("tr");
+
+      assert.isNotNull(row);
+
+      return within(row);
+    };
+
+    expect(
+      linkedCell("Follow-up note 01")
+        .getByRole("link", { name: "Unnamed record" })
+        .getAttribute("href"),
+    ).toBe("/crm?donor=donor-9");
+    expect(linkedCell("Follow-up note 01").queryByText("Not set")).toBeNull();
+
+    for (const title of ["Follow-up note 02", "Follow-up note 03"]) {
+      expect(linkedCell(title).queryByRole("link")).toBeNull();
+      expect(linkedCell(title).getByText("Not set")).toBeTruthy();
+    }
+  });
+
   it("marks restricted notes", () => {
     seed(
       notesState({
