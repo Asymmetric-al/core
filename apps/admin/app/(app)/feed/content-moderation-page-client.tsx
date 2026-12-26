@@ -888,7 +888,7 @@ export default function ContentModerationPage() {
                 aria-describedby={`${id}-notice-${index}`}
                 onClick={decisions.readAgain}
               >
-                Read again
+                Reload moderation data
               </Button>
             );
           }
