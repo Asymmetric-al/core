@@ -64,8 +64,11 @@ async function openAs(browser: Browser, person: Person | null) {
 
 async function openCheckIn(page: Page) {
   await page.goto(`/${DEMO}/check-in`);
-  await expect(page.getByLabel(FIELD)).toBeVisible();
+  await expect(field(page)).toBeVisible();
 }
+
+const field = (page: Page) =>
+  page.getByRole("textbox", { name: FIELD, exact: true });
 
 const said = (page: Page, text: string | RegExp) =>
   page.getByRole("main").getByText(text);
@@ -155,7 +158,7 @@ test.describe("AL-2141: a missionary's private check-in", () => {
     const page = await openAs(browser, writer);
     await page.goto(`/${DEMO}/check-in`);
     await expect(said(page, "Check-ins aren’t available")).toBeVisible();
-    await expect(page.getByLabel(FIELD)).toHaveCount(0);
+    await expect(field(page)).toHaveCount(0);
     await expect(
       page.getByRole("link", { name: "Partners", exact: true }),
     ).toBeVisible();
@@ -176,21 +179,21 @@ test.describe("AL-2141: a missionary's private check-in", () => {
     const entry = page.getByRole("link", { name: "Check-in", exact: true });
     await entry.focus();
     await page.keyboard.press("Enter");
-    await expect(page.getByLabel(FIELD)).toBeVisible();
+    await expect(field(page)).toBeVisible();
     await expect(said(page, "Nothing is saved.")).toBeVisible();
     await look(page, "2-empty");
 
-    await page.getByLabel(FIELD).focus();
+    await field(page).focus();
     await page.keyboard.type(FIRST);
     await expect(said(page, "Saving…")).toBeVisible();
     await expect(said(page, /^Draft saved/)).toBeVisible();
     await page.reload();
-    await expect(page.getByLabel(FIELD)).toHaveValue(FIRST);
+    await expect(field(page)).toHaveValue(FIRST);
     await look(page, "3-saved");
 
     const stranger = await openAs(browser, peer);
     await openCheckIn(stranger);
-    await expect(stranger.getByLabel(FIELD)).toHaveValue("");
+    await expect(field(stranger)).toHaveValue("");
     await stranger.context().close();
     await page.context().close();
   });
@@ -203,16 +206,16 @@ test.describe("AL-2141: a missionary's private check-in", () => {
     const phone = await openAs(browser, writer);
     await openCheckIn(desk);
     await openCheckIn(phone);
-    await expect(desk.getByLabel(FIELD)).toHaveValue(FIRST);
-    await expect(phone.getByLabel(FIELD)).toHaveValue(FIRST);
+    await expect(field(desk)).toHaveValue(FIRST);
+    await expect(field(phone)).toHaveValue(FIRST);
 
-    await phone
-      .getByLabel(FIELD)
-      .fill(`${"Written on the phone.\n".repeat(60)}<b>Plain</b>`);
+    await field(phone).fill(
+      `${"Written on the phone.\n".repeat(60)}<b>Plain</b>`,
+    );
     await expect(said(phone, /^Draft saved/)).toBeVisible();
-    await desk.getByLabel(FIELD).fill("Written at the desk.");
+    await field(desk).fill("Written at the desk.");
     await expect(said(desk, "Changed somewhere else")).toBeVisible();
-    await expect(desk.getByLabel(FIELD)).toHaveValue("Written at the desk.");
+    await expect(field(desk)).toHaveValue("Written at the desk.");
     await expect(
       desk.getByRole("region", { name: /The other text/ }),
     ).toContainText("<b>Plain</b>");
@@ -221,9 +224,9 @@ test.describe("AL-2141: a missionary's private check-in", () => {
     await desk.getByRole("button", { name: "Save my text" }).focus();
     await desk.keyboard.press("Enter");
     await expect(said(desk, /^Draft saved/)).toBeVisible();
-    await expect(desk.getByLabel(FIELD)).toBeFocused();
+    await expect(field(desk)).toBeFocused();
     await phone.reload();
-    await expect(phone.getByLabel(FIELD)).toHaveValue("Written at the desk.");
+    await expect(field(phone)).toHaveValue("Written at the desk.");
     await phone.context().close();
     await desk.context().close();
   });
@@ -235,7 +238,7 @@ test.describe("AL-2141: a missionary's private check-in", () => {
     const page = await openAs(browser, writer);
     await openCheckIn(page);
     await page.context().setOffline(true);
-    await page.getByLabel(FIELD).fill("Written on a slow line.");
+    await field(page).fill("Written on a slow line.");
     await expect(said(page, /^Not saved\./)).toBeVisible();
     await expect(said(page, /^Draft saved/)).toHaveCount(0);
     await look(page, "5-not-saved");
@@ -243,9 +246,9 @@ test.describe("AL-2141: a missionary's private check-in", () => {
     await page.getByRole("button", { name: "Try again" }).click();
     await expect(said(page, /^Draft saved/)).toBeVisible();
     await page.reload();
-    await expect(page.getByLabel(FIELD)).toHaveValue("Written on a slow line.");
+    await expect(field(page)).toHaveValue("Written on a slow line.");
 
-    await page.getByLabel(FIELD).fill("🙂".repeat(4001));
+    await field(page).fill("🙂".repeat(4001));
     await expect(
       said(page, /This is 1 character over the limit of 4,000/),
     ).toBeVisible();
@@ -259,12 +262,12 @@ test.describe("AL-2141: a missionary's private check-in", () => {
     test.setTimeout(600_000);
     const page = await openAs(browser, writer);
     await openCheckIn(page);
-    await expect(page.getByLabel(FIELD)).toHaveValue("Written on a slow line.");
+    await expect(field(page)).toHaveValue("Written on a slow line.");
     await page.locator("[data-sidebar=footer] button").first().click();
     await page.getByRole("menuitem", { name: "Sign out" }).click();
     await expect(page).toHaveURL(/\/login/);
     await page.goBack();
-    await expect(page.getByLabel(FIELD)).toHaveCount(0);
+    await expect(field(page)).toHaveCount(0);
     await expect(page.locator("body")).not.toContainText("slow line");
     await page.context().close();
   });

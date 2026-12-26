@@ -51,7 +51,7 @@ const server = {
   stored: null as CheckInDraft | null,
   readStatus: 200,
   saves: Array.of<CheckInSave>(),
-  before: (): Promise<Response> | Response | null => null,
+  before: (): Promise<Response | null> | Response | null => null,
   after: (): Response | null => null,
 };
 
