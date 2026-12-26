@@ -4,12 +4,13 @@
 | --------------------------------------------------------------------------------------------------- | -------- | --------------------------------------- |
 | `private.append_field_account_occurrence(uuid, uuid, text, text, uuid, date, jsonb, jsonb)`         | INVOKER  | `postgres` (owner)                      |
 | `private.field_accounts_started_at(uuid, uuid, text)`                                               | INVOKER  | `postgres` (owner)                      |
+| `private.check_field_account_occurrence(uuid, uuid)`                                                | INVOKER  | `postgres` (owner)                      |
 | `private.field_account_occurrence_closed()`                                                         | INVOKER  | `postgres` (owner)                      |
 | `private.field_account_occurrence_complete()`                                                       | DEFINER  | `postgres` (owner)                      |
 | `tenant_guard.create_field_support_assignment(uuid, uuid, text, text, bigint, boolean, uuid, uuid)` | DEFINER  | `tenant_guard` (owner), `authenticated` |
 | `private.accounting_earlier_activity(uuid, uuid, date)`                                             | DEFINER  | `postgres` (owner), `tenant_guard`      |
 
-Migration `20270357407000_al1140_field_account_occurrences.sql` adds the first four. `append_field_account_occurrence` is the one way to write an occurrence with its entries and the facts it counts. It checks no person and no organization, so nobody but its owner may call it, and nothing calls it yet. `field_accounts_started_at` answers `NULL`, not started, for every Legal Entity. The other two are trigger functions: one refuses rows for an occurrence of an earlier transaction, the other refuses at commit an occurrence that does not balance or counts no fact.
+Migration `20270357407000_al1140_field_account_occurrences.sql` adds the first five. `append_field_account_occurrence` is the one way to write an occurrence with its entries and the facts it counts. It checks no person and no organization, so nobody but its owner may call it, and nothing calls it yet. `field_accounts_started_at` answers `NULL`, not started, for every Legal Entity. `check_field_account_occurrence` refuses an occurrence that does not balance, counts no fact, or stores other amounts than the facts it names. The append calls it before it returns. The other two are trigger functions: one refuses rows for an occurrence that another transaction wrote, the other calls the check again at commit.
 
 The migration replaces the last two whole, with the same owner and grants. `create_field_support_assignment` also writes the first assessment policy of a Legal Entity, which says that there is no assessment, together with its first confirmed currency. `accounting_earlier_activity` also finds occurrences, as the kind `field_accounts`. It still returns which kinds of activity there are, never a row.
 

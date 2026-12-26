@@ -1006,6 +1006,10 @@ describe.skipIf(!ADMIN_URL)(
           expect((await start(db, org)).data).toEqual(
             refused("earlier_activity"),
           );
+          const second = await addEntity(db, org.tenant);
+          await expect(
+            heldBefore({ ...org, entity: second }, null),
+          ).resolves.toEqual([]);
         });
       },
     );

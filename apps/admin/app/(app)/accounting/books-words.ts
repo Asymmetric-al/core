@@ -153,7 +153,7 @@ export const EARLIER_RECORDS: readonly {
 }[] = [
   { title: "Gifts", activity: "gifts" },
   { title: "Deposits", activity: null },
-  { title: "Field account activity", activity: null },
+  { title: "Field account activity", activity: "field_accounts" },
   { title: "Accounting releases", activity: "releases" },
   { title: "Earlier books", activity: "books" },
 ];

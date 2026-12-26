@@ -467,6 +467,10 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
       held_as: "own",
       reason: `${marker} decided these terms`,
     }),
+    "private.field_account_coverage": ({ rows }) => ({
+      source_kind: "line",
+      source_id: rows.get("public.posted_gift_lines")?.id,
+    }),
     "private.accounting_native_decisions": ({ marker }) => ({
       outcome: "approved",
       reason: `${marker} starts these books`,

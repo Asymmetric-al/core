@@ -39,8 +39,13 @@ import {
   MONEY_TABLES,
   OCCURRENCES,
   POLICIES,
+  addCoverage,
+  addEntry,
+  allowOldEntries,
   append,
   atCommit,
+  both,
+  catchingSettler,
   countsOf,
   covered,
   giftWithLines,
@@ -48,6 +53,8 @@ import {
   onControl,
   openAccount,
   positions,
+  postEntry,
+  postSuccessor,
   received,
   supportOrg,
 } from "./occurrences-harness";
@@ -63,6 +70,8 @@ const MIGRATION = "20270357407000_al1140_field_account_occurrences.sql";
 const NONE = { occurrences: 0, entries: 0, coverage: 0 };
 
 const ONE = { occurrences: 1, entries: 2, coverage: 1 };
+
+const CLOSED = { code: "23514", message: "field_account_occurrence_closed" };
 
 const insideOneTransaction = (file: string) =>
   readFileSync(path.join(MIGRATIONS, file), "utf-8")
@@ -279,18 +288,18 @@ describe.skipIf(!ADMIN_URL)(
         const org = await supportOrg(db);
         const gift = await giftWithLines(db, org, [100]);
         const line = firstLine(gift);
+        await allowOldEntries(db);
+        await postEntry(db, org, gift.id, null, -1);
         const most = "9223372036854775807";
 
-        const entries = (minor: string): Occurrence["entries"] => [
-          { ...onAccount(org.x, line, 1), amount_minor: minor },
-          { ...onAccount(org.x, line, 1), amount_minor: minor },
-          { ...onControl(line, 1), amount_minor: `-${minor}` },
-          { ...onControl(line, 1), amount_minor: `-${minor}` },
-        ];
-
         const given = (minor: string): Occurrence => ({
-          ...received(org.x, gift, 1),
-          entries: entries(minor),
+          ...received(org.x, gift, 100),
+          entries: [
+            { ...onAccount(org.x, line, 1), amount_minor: minor },
+            { ...onAccount(org.x, line, 1), amount_minor: minor },
+            { ...onControl(line, 1), amount_minor: `-${minor}` },
+            { ...onControl(line, 1), amount_minor: `-${minor}` },
+          ],
         });
 
         await expect(
@@ -427,16 +436,8 @@ describe.skipIf(!ADMIN_URL)(
           ).resolves.toBe("field_account_coverage_once_key");
         }
 
-        await db.query(
-          "ALTER TABLE public.posted_gift_entries DROP CONSTRAINT posted_gift_entries_line_required",
-        );
-        const old = randomUUID();
-        await db.query(
-          `INSERT INTO public.posted_gift_entries
-             (id, tenant_id, posted_gift_id, legal_entity_id, currency, entry_kind, amount_delta_cents, source_key)
-           VALUES ($1, $2, $3, $4, 'usd', 'refund_reversal', -30, 'old')`,
-          [old, org.tenant, gift.id, org.entity],
-        );
+        await allowOldEntries(db);
+        const old = await postEntry(db, org, gift.id, null, -30);
 
         const refund = (line: string, minor: number): Occurrence => ({
           gift: gift.id,
@@ -450,14 +451,26 @@ describe.skipIf(!ADMIN_URL)(
         ).resolves.toBe("committed");
         await expect(
           atCommit(db, () => append(db, org, refund(second, 20))),
+        ).resolves.toBe("field_account_line_uncounted");
+        await expect(
+          atCommit(db, () =>
+            append(
+              db,
+              org,
+              received(org.x, { id: gift.id, lines: [second] }, 200),
+            ),
+          ),
+        ).resolves.toBe("committed");
+        await expect(
+          atCommit(db, () => append(db, org, refund(second, 20))),
         ).resolves.toBe("committed");
         await expect(
           atCommit(db, () => append(db, org, refund(second, 20))),
         ).resolves.toBe("field_account_coverage_once_key");
         await expect(countsOf(db, [org.tenant])).resolves.toEqual({
-          occurrences: 3,
-          entries: 6,
-          coverage: 3,
+          occurrences: 4,
+          entries: 8,
+          coverage: 4,
         });
       });
     });
@@ -469,20 +482,11 @@ describe.skipIf(!ADMIN_URL)(
         const other = await giftWithLines(db, org, [100]);
         const [first = "", second = ""] = gift.lines;
 
-        const refundOf = async (id: string, line: string) => {
-          const { rows } = await db.query(
-            `INSERT INTO public.posted_gift_entries
-               (tenant_id, posted_gift_id, posted_gift_line_id, legal_entity_id, currency,
-                entry_kind, amount_delta_cents, source_key)
-             VALUES ($1, $2, $3, $4, 'usd', 'refund_reversal', -10, $3::uuid::text) RETURNING id`,
-            [org.tenant, id, line, org.entity],
-          );
-
-          return readText(readRow(rows[0]).id);
-        };
-
-        const own = await refundOf(gift.id, second);
-        const foreign = await refundOf(other.id, firstLine(other));
+        await allowOldEntries(db);
+        const own = await postEntry(db, org, gift.id, second, -10);
+        const foreign = await postEntry(db, org, other.id, null, -10);
+        const correction = await postSuccessor(db, org, gift.id, second);
+        const strange = await postSuccessor(db, org, other.id, null);
 
         for (const [coverage, said] of [
           [covered(first, own, "entry"), /field_account_source_unknown/u],
@@ -492,6 +496,14 @@ describe.skipIf(!ADMIN_URL)(
             /field_account_source_unknown/u,
           ],
           [covered(first, own, "successor"), /field_account_source_unknown/u],
+          [
+            covered(first, correction, "successor"),
+            /field_account_source_unknown/u,
+          ],
+          [
+            covered(first, strange, "successor"),
+            /field_account_source_unknown/u,
+          ],
           [covered(firstLine(other)), /field_account_coverage_line_fk/u],
           [covered(first, second), /field_account_coverage_line_check/u],
           [
@@ -515,10 +527,236 @@ describe.skipIf(!ADMIN_URL)(
           atCommit(db, () =>
             append(db, org, {
               ...received(org.x, gift, 100),
-              coverage: [covered(second, own, "entry")],
+              coverage: [covered(first), covered(second, own, "entry")],
             }),
           ),
+        ).resolves.toBe("field_account_coverage_amount");
+        await expect(countsOf(db, [org.tenant])).resolves.toEqual(NONE);
+        await db.query(
+          `ALTER TABLE ${COVERAGE} DROP CONSTRAINT field_account_coverage_source_kind_check`,
+        );
+        await expect(
+          atCommit(db, () =>
+            append(db, org, {
+              ...received(org.x, gift, 100),
+              coverage: [covered(first), covered(first, first, "link")],
+            }),
+          ),
+        ).resolves.toMatch(/field_account_source_unknown/u);
+      });
+    });
+
+    it("covers a line only together with its money, so a fund that feeds an account later still counts", async () => {
+      await inTx(db, async () => {
+        const org = await supportOrg(db);
+        const gift = await giftWithLines(db, org, [10_000, 5000]);
+        const [first = "", second = ""] = gift.lines;
+        const later: Gift = { id: gift.id, lines: [second] };
+
+        const stored = async (occurrence: Occurrence) =>
+          await atCommit(db, () => append(db, org, occurrence));
+
+        await expect(
+          stored({
+            ...received(org.x, gift, 10_000),
+            coverage: [covered(first), covered(second)],
+          }),
+        ).resolves.toBe("field_account_coverage_amount");
+        await expect(stored(received(org.x, gift, 9999))).resolves.toBe(
+          "field_account_coverage_amount",
+        );
+        await expect(stored(received(org.x, gift, 10_000))).resolves.toBe(
+          "committed",
+        );
+        await expect(stored(received(org.y, later, 5000))).resolves.toBe(
+          "committed",
+        );
+        const refund = await postEntry(db, org, gift.id, second, -10);
+        await expect(
+          stored({
+            ...both(
+              { account: org.x, amount: 5 },
+              { account: org.y, amount: -10 },
+              gift,
+            ),
+            coverage: [covered(second, refund, "entry")],
+          }),
+        ).resolves.toBe("field_account_coverage_amount");
+        await expect(positions(db, org.tenant)).resolves.toEqual({
+          [org.x]: "10000",
+          [org.y]: "5000",
+          control: "-15000",
+        });
+      });
+    });
+
+    it("leaves the arrival of a move uncovered until the new fund feeds an account", async () => {
+      await inTx(db, async () => {
+        const org = await supportOrg(db);
+        const gift = await giftWithLines(db, org, [10_000]);
+        const line = firstLine(gift);
+        await append(db, org, received(org.x, gift, 10_000));
+        const to = await postEntry(db, org, gift.id, line, 10_000);
+        const from = await postEntry(db, org, gift.id, line, -10_000);
+        const successor = await postSuccessor(db, org, gift.id, line);
+
+        const moved = async (
+          account: string,
+          amount: number,
+          coverage: Occurrence["coverage"],
+        ) =>
+          await atCommit(db, () =>
+            append(db, org, {
+              ...received(account, gift, amount),
+              kind: "gift_moved",
+              coverage,
+            }),
+          );
+
+        const arrival = [
+          covered(line, to, "entry"),
+          covered(line, successor, "successor"),
+        ];
+
+        await expect(
+          moved(org.x, -10_000, [covered(line, from, "entry"), ...arrival]),
+        ).resolves.toBe("field_account_coverage_amount");
+        await expect(
+          moved(org.x, -10_000, [covered(line, from, "entry")]),
         ).resolves.toBe("committed");
+        await expect(moved(org.y, 10_000, arrival)).resolves.toBe("committed");
+        await expect(positions(db, org.tenant)).resolves.toEqual({
+          [org.x]: "0",
+          [org.y]: "10000",
+          control: "-10000",
+        });
+      });
+    });
+
+    it("counts the gift itself before anything that changes it", async () => {
+      await inTx(db, async () => {
+        const org = await supportOrg(db);
+        const gift = await giftWithLines(db, org, [100]);
+        const line = firstLine(gift);
+        const refund = await postEntry(db, org, gift.id, line, -10);
+
+        const refunded: Occurrence = {
+          ...received(org.x, gift, -10),
+          kind: "gift_reversal",
+          coverage: [covered(line, refund, "entry")],
+        };
+
+        await expect(
+          atCommit(db, () => append(db, org, refunded)),
+        ).resolves.toBe("field_account_line_uncounted");
+        await expect(
+          atCommit(db, () => append(db, org, received(org.x, gift, 100))),
+        ).resolves.toBe("committed");
+        await expect(
+          atCommit(db, () => append(db, org, refunded)),
+        ).resolves.toBe("committed");
+      });
+    });
+
+    it("refuses a wrong occurrence in the call itself, so that a caller that catches it keeps the gift", async () => {
+      await inTx(db, async () => {
+        const org = await supportOrg(db);
+        const settle = await catchingSettler(db);
+        const gift = await giftWithLines(db, org, [100]);
+        const line = firstLine(gift);
+        const good = received(org.x, gift, 100);
+
+        for (const [wrong, said] of [
+          [
+            { ...good, entries: [onAccount(org.x, line, 100)] },
+            "field_account_occurrence_unbalanced",
+          ],
+          [
+            {
+              ...good,
+              entries: [onAccount(org.x, line, 100), onControl(line, -99)],
+            },
+            "field_account_occurrence_unbalanced",
+          ],
+          [{ ...good, coverage: [] }, "field_account_occurrence_uncovered"],
+        ] as const) {
+          await expect(settle(org, wrong)).resolves.toBe(said);
+        }
+
+        await db.query("SET CONSTRAINTS ALL IMMEDIATE");
+        await expect(countsOf(db, [org.tenant])).resolves.toEqual(NONE);
+
+        const { rows } = await db.query(
+          "SELECT id FROM public.posted_gifts WHERE id = $1",
+          [gift.id],
+        );
+
+        expect(rows).toEqual([{ id: gift.id }]);
+        await expect(settle(org, { ...good, coverage: [] })).resolves.toBe(
+          "field_account_occurrence_uncovered",
+        );
+        await db.query("SET CONSTRAINTS ALL IMMEDIATE");
+        await expect(settle(org, good)).resolves.toBe("stored");
+        await db.query("SET CONSTRAINTS ALL IMMEDIATE");
+        await expect(countsOf(db, [org.tenant])).resolves.toEqual(ONE);
+      });
+    });
+
+    it("still refuses at commit what was added after the call", async () => {
+      await inTx(db, async () => {
+        const org = await supportOrg(db);
+        const gift = await giftWithLines(db, org, [100]);
+        await expect(
+          atCommit(db, async () => {
+            const id = await append(db, org, received(org.x, gift, 100));
+
+            const added = await addEntry(db, org, {
+              id,
+              gift,
+              account: org.x,
+            });
+
+            expect(added.ok).toBe(true);
+
+            return id;
+          }),
+        ).resolves.toBe("field_account_occurrence_unbalanced");
+        await expect(countsOf(db, [org.tenant])).resolves.toEqual(NONE);
+      });
+    });
+
+    it.each([
+      "gift",
+      "gift_reversal",
+      "gift_reinstated",
+      "gift_correction",
+      "gift_moved",
+    ])("keeps an occurrence of the kind %s", async (kind) => {
+      await inTx(db, async () => {
+        const org = await supportOrg(db);
+        const gift = await giftWithLines(db, org, [100]);
+        await expect(
+          atCommit(db, () =>
+            append(db, org, { ...received(org.x, gift, 100), kind }),
+          ),
+        ).resolves.toBe("committed");
+      });
+    });
+
+    it("reads the balance of an account from an index", async () => {
+      await inTx(db, async () => {
+        const org = await supportOrg(db);
+        await db.query("SET LOCAL enable_seqscan = off");
+
+        const plan = await db.query(
+          `EXPLAIN SELECT sum(amount_minor) FROM ${ENTRIES}
+            WHERE tenant_id = $1 AND field_account_id = $2`,
+          [org.tenant, org.x],
+        );
+
+        expect(JSON.stringify(plan.rows)).toContain(
+          "field_account_entries_field_account_idx",
+        );
       });
     });
 
@@ -538,6 +776,24 @@ describe.skipIf(!ADMIN_URL)(
         const sisterGift = await giftWithLines(db, sister, [100]);
         const foreignGift = await giftWithLines(db, stranger, [100]);
         const line = firstLine(gift);
+        const another = await giftWithLines(db, org, [100]);
+
+        const { rows } = await db.query(
+          `WITH confirmed AS (
+             INSERT INTO private.field_account_default_currencies
+               (tenant_id, legal_entity_id, version, currency, effective_from,
+                confirmed_by, confirmed_by_assignment_id, command_id)
+             SELECT tenant_id, legal_entity_id, 2, 'eur', now(),
+                    confirmed_by, confirmed_by_assignment_id, gen_random_uuid()
+               FROM private.field_account_default_currencies WHERE legal_entity_id = $1)
+           INSERT INTO private.field_accounts
+             (tenant_id, legal_entity_id, support_assignment_id, currency, currency_version)
+           SELECT tenant_id, legal_entity_id, support_assignment_id, 'eur', 2
+             FROM private.field_accounts WHERE id = $2 RETURNING id`,
+          [org.entity, org.x],
+        );
+
+        const euros = readText(readRow(rows[0]).id);
 
         const tried: [Scope, Occurrence, string][] = [
           [
@@ -554,6 +810,22 @@ describe.skipIf(!ADMIN_URL)(
             org,
             received(randomUUID(), gift, 1),
             "field_account_entries_field_account_fk",
+          ],
+          [
+            org,
+            received(euros, gift, 1),
+            "field_account_entries_field_account_fk",
+          ],
+          [
+            org,
+            {
+              ...received(org.x, gift, 1),
+              entries: [
+                onAccount(org.x, firstLine(another), 1),
+                onControl(line, -1),
+              ],
+            },
+            "field_account_entries_line_fk",
           ],
           [
             org,
@@ -610,6 +882,18 @@ describe.skipIf(!ADMIN_URL)(
           "service_role",
           "tenant_guard",
         ]) {
+          await role(db, denied);
+          expect(
+            (
+              await attempt(
+                db,
+                "SELECT private.check_field_account_occurrence($1, $1)",
+                [org.tenant],
+              )
+            ).code,
+            denied,
+          ).toBe("42501");
+
           for (const table of MONEY_TABLES) {
             for (const sql of [
               `SELECT * FROM ${table}`,
@@ -731,34 +1015,70 @@ describe.skipIf(!ADMIN_URL)(
         await expect(countsOf(db, [org.tenant])).resolves.toEqual(ONE);
 
         await inTx(db, async () => {
-          const scope = [org.tenant, org.entity, id, gift.id, firstLine(gift)];
-          await expect(
-            attempt(
-              db,
-              `INSERT INTO ${ENTRIES}
-                 (tenant_id, legal_entity_id, currency, occurrence_id, posted_gift_id,
-                  posted_gift_line_id, side, field_account_id, amount_minor)
-               VALUES ($1, $2, 'usd', $3, $4, $5, 'account', $6, 5), ($1, $2, 'usd', $3, $4, $5, 'control', NULL, -5)`,
-              [...scope, account],
-            ),
-          ).resolves.toMatchObject({
-            code: "23514",
-            message: "field_account_occurrence_closed",
-          });
-          await expect(
-            attempt(
-              db,
-              `INSERT INTO ${COVERAGE}
-                 (tenant_id, legal_entity_id, currency, occurrence_id, posted_gift_id,
-                  posted_gift_line_id, source_kind, source_id)
-               VALUES ($1, $2, 'usd', $3, $4, $5, 'entry', gen_random_uuid())`,
-              scope,
-            ),
-          ).resolves.toMatchObject({
-            code: "23514",
-            message: "field_account_occurrence_closed",
-          });
+          for (const mode of ["origin", "replica"]) {
+            await db.query(`SET LOCAL session_replication_role = ${mode}`);
+
+            for (const add of [addEntry, addCoverage]) {
+              await expect(
+                add(db, org, { id, gift, account }),
+                mode,
+              ).resolves.toMatchObject(CLOSED);
+            }
+          }
         });
+      });
+    });
+
+    it("closes an occurrence to a transaction that began before it", async () => {
+      await withTwoSessions(db, async ({ org, s1 }) => {
+        await s1.query("SELECT pg_current_xact_id()");
+        await db.query("BEGIN");
+        const account = await openAccount(db, org, "Ana and Bo, Tirana");
+        const gift = await giftWithLines(db, org, [100]);
+        const id = await append(db, org, received(account, gift, 100));
+        await db.query("COMMIT");
+
+        for (const add of [addEntry, addCoverage]) {
+          await expect(
+            add(s1, org, { id, gift, account }),
+          ).resolves.toMatchObject(CLOSED);
+        }
+
+        await s1.query("ROLLBACK");
+      });
+    });
+
+    it("takes the facts in one order, so that two writers wait and never lock each other out", async () => {
+      await withTwoSessions(db, async ({ org, s1, s2, pid }) => {
+        await db.query("BEGIN");
+        const account = await openAccount(db, org, "Ana and Bo, Tirana");
+        const posted = await giftWithLines(db, org, [100, 100]);
+        await db.query("COMMIT");
+        const [a = "", b = ""] = posted.lines.toSorted();
+
+        const one = (line: string) =>
+          received(account, { id: posted.id, lines: [line] }, 100);
+
+        const half = { account, amount: 100 };
+        await append(s1, org, one(a));
+
+        const waiting = append(
+          s2,
+          org,
+          both(half, half, { id: posted.id, lines: [b, a] }),
+        );
+
+        await expect(blockedBy(db, pid)).resolves.toBe(true);
+        await inTx(db, async () => {
+          await db.query("SET LOCAL lock_timeout = '2s'");
+          await expect(append(db, org, one(b))).resolves.toEqual(
+            expect.any(String),
+          );
+        });
+        await s1.query("ROLLBACK");
+        await waiting;
+        await s2.query("ROLLBACK");
+        await expect(countsOf(db, [org.tenant])).resolves.toEqual(NONE);
       });
     });
 
@@ -898,7 +1218,11 @@ describe.skipIf(!ADMIN_URL)(
       ).resolves.toEqual([
         "private.accounting_earlier_activity",
         "private.append_field_account_occurrence",
+        "private.check_field_account_occurrence",
         "private.field_account_occurrence_closed",
+      ]);
+      await expect(naming("check_field_account_occurrence")).resolves.toEqual([
+        "private.append_field_account_occurrence",
         "private.field_account_occurrence_complete",
       ]);
       await expect(naming("accounting_earlier_activity\\(")).resolves.toEqual([

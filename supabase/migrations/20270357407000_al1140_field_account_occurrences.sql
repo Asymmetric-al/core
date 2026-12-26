@@ -13,13 +13,18 @@
 -- 3. private.field_account_coverage: which facts of Giving an occurrence counts, a
 --    posted line, an entry or a successor. A fact counts once for each line. The
 --    line is in the key because an old entry can name none and change several.
--- 4. The foreign keys keep an occurrence, its gift, its lines, its accounts and its
---    assessment policy in one Tenant, Legal Entity and currency.
+-- 4. The foreign keys keep an occurrence, its gift, its lines and its accounts in one
+--    Tenant, Legal Entity and currency, and its assessment policy, which has no
+--    currency, in one Tenant and Legal Entity.
 --    private.field_accounts gets the unique key they need.
--- 5. At commit private.field_account_occurrence_complete() refuses an occurrence
---    without both sides, with entries that do not add up to zero, or without
---    coverage. private.field_account_occurrence_closed() refuses an entry or
---    coverage for an occurrence of an earlier transaction, balanced or not.
+-- 5. private.check_field_account_occurrence(...) refuses an occurrence without both
+--    sides, with entries that do not add up to zero, without coverage, or that
+--    changes a line whose own amount was never counted. Coverage is conserving too:
+--    the entries for a line equal the facts named for it, so no fact is used up
+--    without its money. The append asks it before it returns, so that a caller can
+--    catch a refusal, and private.field_account_occurrence_complete() asks it again
+--    at commit. private.field_account_occurrence_closed() refuses an entry or coverage
+--    for an occurrence that another transaction wrote, whichever began first.
 -- 6. private.append_field_account_occurrence(...) is the one way in. Nobody but its
 --    owner may call it, and no role may read or write the three tables.
 -- 7. private.field_account_assessment_policies: the administrative assessment of a
@@ -50,6 +55,14 @@
 -- this file still ends with its old text. Its entity then has no policy, and an append
 -- for it stops. This finds such entities:
 --   SELECT c.tenant_id, c.legal_entity_id
+--     FROM private.field_account_default_currencies AS c
+--    WHERE c.version = 1 AND NOT EXISTS (
+--      SELECT 1 FROM private.field_account_assessment_policies AS p
+--       WHERE p.tenant_id = c.tenant_id AND p.legal_entity_id = c.legal_entity_id);
+-- and this repairs them:
+--   INSERT INTO private.field_account_assessment_policies (
+--     tenant_id, legal_entity_id, version, method, effective_from, command_id)
+--   SELECT c.tenant_id, c.legal_entity_id, 1, 'no_assessment', c.effective_from, c.command_id
 --     FROM private.field_account_default_currencies AS c
 --    WHERE c.version = 1 AND NOT EXISTS (
 --      SELECT 1 FROM private.field_account_assessment_policies AS p
@@ -98,7 +111,7 @@ CREATE POLICY tenant_guard_isolation ON private.field_account_assessment_policie
   WITH CHECK (tenant_id = (SELECT tenant_guard.current_tenant_id()));
 
 COMMENT ON TABLE private.field_account_assessment_policies IS
-  'The administrative assessment of a Legal Entity, one appended row per version. Version 1 says that there is none. No row is a fault and never means zero (AL-1143).';
+  'The administrative assessment of a Legal Entity, one appended row per version. Version 1 says that there is none. An entity with a confirmed currency has a row; a missing one is a fault and never means zero (AL-1143).';
 
 LOCK TABLE private.field_account_default_currencies IN SHARE ROW EXCLUSIVE MODE;
 
@@ -119,6 +132,7 @@ CREATE TABLE private.field_account_occurrences (
   occurred_on DATE NOT NULL
     CONSTRAINT field_account_occurrences_occurred_on_check CHECK (pg_catalog.isfinite(occurred_on)),
   recorded_at TIMESTAMPTZ NOT NULL,
+  written_in XID8 NOT NULL DEFAULT pg_catalog.pg_current_xact_id(),
   assessment_policy_id UUID NOT NULL,
   CONSTRAINT field_account_occurrences_scope_key
     UNIQUE (tenant_id, posted_gift_id, legal_entity_id, currency, id),
@@ -238,7 +252,7 @@ BEGIN
   IF NOT EXISTS (
     SELECT 1 FROM private.field_account_occurrences AS o
      WHERE o.id = NEW.occurrence_id
-       AND o.recorded_at BETWEEN pg_catalog.transaction_timestamp() AND pg_catalog.clock_timestamp()
+       AND o.written_in = pg_catalog.pg_current_xact_id()
   ) THEN
     RAISE EXCEPTION 'field_account_occurrence_closed'
       USING ERRCODE = '23514';
@@ -253,7 +267,109 @@ REVOKE ALL ON FUNCTION private.field_account_occurrence_closed()
   FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
 
 COMMENT ON FUNCTION private.field_account_occurrence_closed() IS
-  'Refuses an entry or coverage for an occurrence that an earlier transaction wrote (AL-1140).';
+  'Refuses an entry or coverage for an occurrence that another transaction wrote, whichever began first (AL-1140).';
+
+CREATE FUNCTION private.check_field_account_occurrence(
+  p_tenant_id UUID,
+  p_occurrence_id UUID
+)
+RETURNS VOID
+LANGUAGE plpgsql
+STABLE
+SECURITY INVOKER
+SET search_path = ''
+AS $$
+BEGIN
+  IF (SELECT pg_catalog.sum(e.amount_minor::NUMERIC) = 0
+             AND pg_catalog.bool_or(e.side = 'account')
+             AND pg_catalog.bool_or(e.side = 'control')
+        FROM private.field_account_entries AS e
+       WHERE e.tenant_id = p_tenant_id AND e.occurrence_id = p_occurrence_id) IS NOT TRUE THEN
+    RAISE EXCEPTION 'field_account_occurrence_unbalanced'
+      USING ERRCODE = '23514';
+  END IF;
+
+  IF NOT EXISTS (
+    SELECT 1 FROM private.field_account_coverage AS c
+     WHERE c.tenant_id = p_tenant_id AND c.occurrence_id = p_occurrence_id
+  ) THEN
+    RAISE EXCEPTION 'field_account_occurrence_uncovered'
+      USING ERRCODE = '23514';
+  END IF;
+
+  IF EXISTS (
+    SELECT 1
+      FROM private.field_account_entries AS e
+     WHERE e.tenant_id = p_tenant_id
+       AND e.occurrence_id = p_occurrence_id
+       AND e.side = 'account'
+       AND NOT EXISTS (
+         SELECT 1 FROM private.field_account_coverage AS c
+          WHERE c.tenant_id = e.tenant_id
+            AND c.source_kind = 'line'
+            AND c.source_id = e.posted_gift_line_id
+            AND c.posted_gift_line_id = e.posted_gift_line_id
+       )
+  ) THEN
+    RAISE EXCEPTION 'field_account_line_uncounted'
+      USING ERRCODE = '23514';
+  END IF;
+
+  -- An old entry without a line doesn't say how much of it each line had.
+  IF EXISTS (
+    SELECT 1
+      FROM private.field_account_occurrences AS o
+      JOIN public.posted_gift_entries AS p
+        ON p.tenant_id = o.tenant_id AND p.posted_gift_id = o.posted_gift_id
+     WHERE o.tenant_id = p_tenant_id
+       AND o.id = p_occurrence_id
+       AND p.posted_gift_line_id IS NULL
+  ) THEN
+    RETURN;
+  END IF;
+
+  IF EXISTS (
+    SELECT 1
+      FROM (
+        SELECT e.posted_gift_line_id, pg_catalog.sum(e.amount_minor::NUMERIC) AS minor
+          FROM private.field_account_entries AS e
+         WHERE e.tenant_id = p_tenant_id
+           AND e.occurrence_id = p_occurrence_id
+           AND e.side = 'account'
+         GROUP BY e.posted_gift_line_id
+      ) AS stored
+      FULL JOIN (
+        SELECT c.posted_gift_line_id,
+               pg_catalog.sum(
+                 CASE c.source_kind
+                   WHEN 'line' THEN l.amount
+                   WHEN 'entry' THEN p.amount_delta_cents
+                   WHEN 'successor' THEN 0
+                 END::NUMERIC
+               ) AS minor
+          FROM private.field_account_coverage AS c
+          LEFT JOIN public.posted_gift_lines AS l
+            ON c.source_kind = 'line' AND l.id = c.source_id AND l.tenant_id = c.tenant_id
+          LEFT JOIN public.posted_gift_entries AS p
+            ON c.source_kind = 'entry' AND p.id = c.source_id AND p.tenant_id = c.tenant_id
+         WHERE c.tenant_id = p_tenant_id
+           AND c.occurrence_id = p_occurrence_id
+         GROUP BY c.posted_gift_line_id
+      ) AS named USING (posted_gift_line_id)
+     WHERE (stored.minor = named.minor) IS NOT TRUE
+  ) THEN
+    RAISE EXCEPTION 'field_account_coverage_amount'
+      USING ERRCODE = '23514';
+  END IF;
+END;
+$$;
+
+ALTER FUNCTION private.check_field_account_occurrence(UUID, UUID) OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.check_field_account_occurrence(UUID, UUID)
+  FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
+
+COMMENT ON FUNCTION private.check_field_account_occurrence(UUID, UUID) IS
+  'Refuses an occurrence without both sides, that does not add up to zero, that covers nothing, that changes a line whose own amount was never counted, or whose entries for a line differ from the facts it names for that line. The last does not apply to a gift with an old entry that names no line. Every kind is held to all of this: a later kind that needs an exception, such as an opening figure (#1221), must be named here (AL-1140).';
 
 CREATE FUNCTION private.field_account_occurrence_complete()
 RETURNS TRIGGER
@@ -262,22 +378,7 @@ SECURITY DEFINER
 SET search_path = ''
 AS $$
 BEGIN
-  IF (SELECT pg_catalog.sum(e.amount_minor::NUMERIC) = 0
-             AND pg_catalog.bool_or(e.side = 'account')
-             AND pg_catalog.bool_or(e.side = 'control')
-        FROM private.field_account_entries AS e
-       WHERE e.tenant_id = NEW.tenant_id AND e.occurrence_id = NEW.id) IS NOT TRUE THEN
-    RAISE EXCEPTION 'field_account_occurrence_unbalanced'
-      USING ERRCODE = '23514';
-  END IF;
-
-  IF NOT EXISTS (
-    SELECT 1 FROM private.field_account_coverage AS c
-     WHERE c.tenant_id = NEW.tenant_id AND c.occurrence_id = NEW.id
-  ) THEN
-    RAISE EXCEPTION 'field_account_occurrence_uncovered'
-      USING ERRCODE = '23514';
-  END IF;
+  PERFORM private.check_field_account_occurrence(NEW.tenant_id, NEW.id);
 
   RETURN NULL;
 END;
@@ -288,7 +389,7 @@ REVOKE ALL ON FUNCTION private.field_account_occurrence_complete()
   FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
 
 COMMENT ON FUNCTION private.field_account_occurrence_complete() IS
-  'At commit: an occurrence has entries on both sides that add up to zero, and coverage (AL-1140).';
+  'At commit: checks the whole occurrence again, with whatever was added after the append (AL-1140).';
 
 CREATE TRIGGER field_account_assessment_policies_no_mutate
   BEFORE UPDATE OR DELETE ON private.field_account_assessment_policies
@@ -363,6 +464,9 @@ DECLARE
   v_policy private.field_account_assessment_policies;
   v_id UUID;
 BEGIN
+  -- The entries follow the occurrence, also for a caller that checks constraints at once.
+  SET CONSTRAINTS private.field_account_occurrences_complete DEFERRED;
+
   SELECT * INTO v_policy
     FROM private.field_account_assessment_policies AS p
    WHERE p.tenant_id = p_tenant_id
@@ -419,7 +523,8 @@ BEGIN
                   AND s.posted_gift_id = c.posted_gift_id
                   AND COALESCE(s.posted_gift_line_id, c.posted_gift_line_id) = c.posted_gift_line_id
              )
-             ELSE FALSE
+             WHEN 'line' THEN FALSE
+             ELSE TRUE
            END
   ) THEN
     RAISE EXCEPTION 'field_account_source_unknown'
@@ -435,6 +540,9 @@ BEGIN
     FROM pg_catalog.jsonb_to_recordset(p_entries) AS e(
       side TEXT, field_account_id UUID, posted_gift_line_id UUID, amount_minor BIGINT);
 
+  -- Here and not only at commit, so that a caller can catch a refusal and keep the gift.
+  PERFORM private.check_field_account_occurrence(p_tenant_id, v_id);
+
   RETURN v_id;
 END;
 $$;
@@ -445,7 +553,7 @@ REVOKE ALL ON FUNCTION private.append_field_account_occurrence(UUID, UUID, TEXT,
   FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
 
 COMMENT ON FUNCTION private.append_field_account_occurrence(UUID, UUID, TEXT, TEXT, UUID, DATE, JSONB, JSONB) IS
-  'The one way to write a Field Account occurrence. p_entries: side, field_account_id (control: none), posted_gift_line_id, amount_minor; the caller gives both sides. p_coverage: source_kind, source_id, posted_gift_line_id. It checks no person and no organization: whoever calls it has. Nothing calls it yet (AL-1140).';
+  'The one way to write a Field Account occurrence. p_entries: side, field_account_id (control: none), posted_gift_line_id, amount_minor; the caller gives both sides. p_coverage: source_kind, source_id, posted_gift_line_id; a fact is named for a line only when its money is in the entries. A wrong occurrence is refused by the call itself. It checks no person and no organization: whoever calls it has. Nothing calls it yet (AL-1140).';
 
 CREATE FUNCTION private.field_accounts_started_at(
   p_tenant_id UUID,

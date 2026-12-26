@@ -3,6 +3,10 @@
 -- the newest applied. It refuses while an occurrence or a second version of an
 -- assessment policy exists. Version 1 goes with its table: applying the migration
 -- again derives it from the confirmed currencies.
+--
+-- Locks. Dropping the foreign keys takes ACCESS EXCLUSIVE on public.tenants,
+-- public.legal_entities, public.posted_gifts and public.posted_gift_lines, so nothing
+-- reads or writes them for its short run. lock_timeout = '5s' bounds each wait.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 
@@ -297,6 +301,7 @@ DROP TABLE private.field_account_coverage;
 DROP TABLE private.field_account_entries;
 DROP TABLE private.field_account_occurrences;
 DROP FUNCTION private.field_account_occurrence_complete();
+DROP FUNCTION private.check_field_account_occurrence(UUID, UUID);
 DROP FUNCTION private.field_account_occurrence_closed();
 ALTER TABLE private.field_accounts DROP CONSTRAINT field_accounts_scope_key;
 DROP TABLE private.field_account_assessment_policies;

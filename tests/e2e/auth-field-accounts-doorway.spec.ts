@@ -23,6 +23,7 @@ const SUPPORT_ASSIGNMENTS = `${API}/support-assignments`;
 const TABLES = [
   "field_accounts",
   "field_support_assignments",
+  "field_account_assessment_policies",
   "field_account_default_currencies",
 ];
 

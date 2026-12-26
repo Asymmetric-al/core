@@ -9,7 +9,7 @@ import { addFund } from "../issue-1055/fund-mapping-harness";
 import { callFieldAccounts } from "../issue-1133/field-accounts-harness";
 import { creationArguments } from "../issue-1133/support-assignment-harness";
 import { readRow, readRows, readText } from "../issue-2681/postgres-result";
-import { role } from "../issue-2681/wp8a-rest2a-harness";
+import { attempt, role } from "../issue-2681/wp8a-rest2a-harness";
 import type { Staff } from "../issue-2681/wp8a-rest2a-harness";
 import { addDonor } from "../issue-3702/native-books-harness";
 
@@ -252,4 +252,129 @@ export async function countsOf(db: Client, tenants: readonly string[]) {
   const [occurrences, entries, coverage] = counts;
 
   return { occurrences, entries, coverage };
+}
+
+export const both = (
+  first: { readonly account: string; readonly amount: number },
+  second: { readonly account: string; readonly amount: number },
+  { id, lines }: Gift,
+): Occurrence => {
+  const [one = "", two = ""] = lines;
+
+  return {
+    gift: id,
+    entries: [
+      onAccount(first.account, one, first.amount),
+      onControl(one, -first.amount),
+      onAccount(second.account, two, second.amount),
+      onControl(two, -second.amount),
+    ],
+    coverage: [covered(one), covered(two)],
+  };
+};
+
+export async function allowOldEntries(db: Client) {
+  await db.query(
+    "ALTER TABLE public.posted_gift_entries DROP CONSTRAINT IF EXISTS posted_gift_entries_line_required",
+  );
+}
+
+export async function postEntry(
+  db: Client,
+  org: Scope,
+  gift: string,
+  line: string | null,
+  amount: number,
+) {
+  const { rows } = await db.query(
+    `INSERT INTO public.posted_gift_entries
+       (tenant_id, posted_gift_id, posted_gift_line_id, legal_entity_id, currency,
+        entry_kind, amount_delta_cents, source_key)
+     VALUES ($1, $2, $3, $4, 'usd', 'correction_delta', $5, gen_random_uuid()::text) RETURNING id`,
+    [org.tenant, gift, line, org.entity, amount],
+  );
+
+  return readText(readRow(rows[0]).id);
+}
+
+export async function postSuccessor(
+  db: Client,
+  org: Scope & { readonly finance: Staff },
+  gift: string,
+  line: string | null,
+) {
+  const { rows } = await db.query(
+    `INSERT INTO public.posted_gift_successors
+       (tenant_id, posted_gift_id, revision, command_id, command_digest, action,
+        posted_gift_line_id, designation, reason, actor_user_id, actor_assignment_id)
+     SELECT $1, $2, 1 + count(*), gen_random_uuid(), decode(repeat('01', 32), 'hex'),
+            CASE WHEN $3::uuid IS NULL THEN 'amount_correction' ELSE 'designation_correction' END,
+            $3::uuid, CASE WHEN $3::uuid IS NOT NULL THEN 'Moved' END, 'Put right', $4, $5
+       FROM public.posted_gift_successors WHERE posted_gift_id = $2
+     RETURNING id`,
+    [org.tenant, gift, line, org.finance.user, org.finance.assignment],
+  );
+
+  return readText(readRow(rows[0]).id);
+}
+
+export interface Written {
+  readonly id: string;
+  readonly gift: Gift;
+  readonly account: string;
+}
+
+export async function addEntry(
+  db: Client,
+  { tenant, entity }: Scope,
+  { id, gift, account }: Written,
+) {
+  return await attempt(
+    db,
+    `INSERT INTO ${ENTRIES}
+       (tenant_id, legal_entity_id, currency, occurrence_id, posted_gift_id,
+        posted_gift_line_id, side, field_account_id, amount_minor)
+     VALUES ($1, $2, 'usd', $3, $4, $5, 'account', $6, 5)`,
+    [tenant, entity, id, gift.id, readText(gift.lines[0]), account],
+  );
+}
+
+export async function addCoverage(
+  db: Client,
+  { tenant, entity }: Scope,
+  { id, gift }: Written,
+) {
+  return await attempt(
+    db,
+    `INSERT INTO ${COVERAGE}
+       (tenant_id, legal_entity_id, currency, occurrence_id, posted_gift_id,
+        posted_gift_line_id, source_kind, source_id)
+     VALUES ($1, $2, 'usd', $3, $4, $5, 'entry', gen_random_uuid())`,
+    [tenant, entity, id, gift.id, readText(gift.lines[0])],
+  );
+}
+
+export async function catchingSettler(db: Client) {
+  await db.query(
+    `CREATE FUNCTION pg_temp.settle(uuid, uuid, text, text, uuid, date, jsonb, jsonb)
+     RETURNS text LANGUAGE plpgsql AS $$
+     BEGIN
+       PERFORM private.append_field_account_occurrence($1, $2, $3, $4, $5, $6, $7, $8);
+       RETURN 'stored';
+     EXCEPTION WHEN OTHERS THEN
+       RETURN SQLERRM;
+     END $$`,
+  );
+
+  return async (
+    { tenant, entity }: Scope,
+    { gift, entries, coverage }: Occurrence,
+  ) => {
+    const { rows } = await db.query(
+      "SELECT pg_temp.settle($1, $2, 'usd', 'gift', $3, '2026-03-04', $4, $5) AS said",
+      [tenant, entity, gift, JSON.stringify(entries), JSON.stringify(coverage)],
+    );
+
+    return readText(readRow(rows[0]).said);
+  };
 }
