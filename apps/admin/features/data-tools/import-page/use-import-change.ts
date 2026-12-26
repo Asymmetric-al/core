@@ -3,13 +3,20 @@ import { PAGE_WORDS } from "@asym/api/admin/imports-migration/import-words";
 import { useMutation } from "@tanstack/react-query";
 import { useRef } from "react";
 
-import { isOutOfDate } from "./import-api";
+import { isOutOfDate, refusalOf } from "./import-api";
 import { isWithdrawn } from "./polling";
 
 import { isUnknownOutcome } from "@/features/mission-control/route-answer";
 
 const REPEATS = 3;
 const FIRST_WAIT_MS = 500;
+
+const FIELD_REFUSALS: ReadonlySet<string | undefined> = new Set([
+  "field_not_editable",
+  "nothing_editable",
+  "required_field_not_editable",
+  "restriction_required",
+]);
 
 export interface ImportChange<Answer extends SavedAnswer = SavedAnswer> {
   readonly same: string;
@@ -49,7 +56,12 @@ export function useImportChange<Answer extends SavedAnswer = SavedAnswer>({
         known.current = null;
       }
 
-      if (partlySaved || isWithdrawn(error) || isOutOfDate(error)) {
+      if (
+        partlySaved ||
+        isWithdrawn(error) ||
+        isOutOfDate(error) ||
+        FIELD_REFUSALS.has(refusalOf(error)?.code)
+      ) {
         await onOutOfDate?.();
       } else {
         onFailed?.();

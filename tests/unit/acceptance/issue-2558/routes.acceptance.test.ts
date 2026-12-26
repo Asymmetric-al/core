@@ -6,7 +6,6 @@ import type { z } from "zod";
 
 import {
   importAnswer,
-  PART_BYTES,
   savedAnswer,
   uploadAnswer,
 } from "../../../../packages/api/src/admin/imports-migration/import-answers";
@@ -23,7 +22,7 @@ import {
   DELETE as cancelUpload,
   GET as readStart,
   POST as startUpload,
-  PUT as sendPart,
+  PUT as nextPart,
 } from "../../../../apps/admin/app/api/admin/data-tools/imports/[importId]/file/route";
 import { POST as confirmLetters } from "../../../../apps/admin/app/api/admin/data-tools/imports/[importId]/file/letters/route";
 import { POST as readAgain } from "../../../../apps/admin/app/api/admin/data-tools/imports/[importId]/file/read/route";
@@ -76,17 +75,11 @@ const upload = (id: string, sizeBytes: number, operationId = randomUUID()) =>
     sizeBytes,
   });
 
-const part = (
-  id: string,
-  uploadId: string,
-  body: Uint8Array<ArrayBuffer>,
-  from: number | string = 0,
-  type = "application/octet-stream",
-) =>
-  new NextRequest(at(`imports/${id}/file?uploadId=${uploadId}&from=${from}`), {
+const askNext = (id: string, body: unknown) =>
+  new NextRequest(at(`imports/${id}/file`), {
     method: "PUT",
-    headers: { ...callerHeaders(), "content-type": type },
-    body,
+    headers: { ...callerHeaders(), "content-type": "application/json" },
+    body: JSON.stringify(body),
   });
 
 const cancel = (id: string, uploadId: string) =>
@@ -171,14 +164,25 @@ describe("#2558 the routes of a file", () => {
     return { id, uploadId };
   };
 
+  const stored = async (id: string, uploadId: string, content: Uint8Array) => {
+    const sent = await answered(
+      nextPart,
+      askNext(id, { uploadId }),
+      uploadAnswer,
+    );
+
+    await expect(s.put(sent.nextPart?.address ?? "", content)).resolves.toBe(
+      200,
+    );
+
+    return sent;
+  };
+
   const read = async (content = PLAIN) => {
     const { id, uploadId } = await begun(content.length);
 
-    await answered(
-      sendPart,
-      part(id, uploadId, Uint8Array.from(content)),
-      uploadAnswer,
-    );
+    await stored(id, uploadId, content);
+    await answered(nextPart, askNext(id, { uploadId }), uploadAnswer);
     await Promise.all(later.splice(0).map(async (task) => await task()));
     await drain(s.world.work, s.fileJob, s.planBox);
 
@@ -195,7 +199,7 @@ describe("#2558 the routes of a file", () => {
     return prepared?.file;
   };
 
-  it("takes a file part by part, and goes on where a repeated start says", async () => {
+  it("gives the place of a part, counts it, and answers a repeated start alike", async () => {
     const id = await started();
     const operationId = randomUUID();
     const begin = upload(id, PLAIN.length, operationId);
@@ -206,25 +210,35 @@ describe("#2558 the routes of a file", () => {
       receivedBytes: 0,
       finished: false,
     });
-    await answered(
-      sendPart,
-      part(id, first.uploadId, Uint8Array.from(PLAIN.subarray(0, 10))),
-      uploadAnswer,
+
+    const { nextPart: place, ...rest } = await stored(
+      id,
+      first.uploadId,
+      PLAIN,
     );
 
-    const again = await answered(
-      startUpload,
-      upload(id, PLAIN.length, operationId),
-      uploadAnswer,
+    expect(first.nextPart).toBeNull();
+    expect({ ...rest, nextPart: null }).toEqual(first);
+    expect(place?.byteLength).toBe(PLAIN.length);
+    expect(new URL(place?.address ?? "").pathname).toMatch(
+      new RegExp(
+        `^/storage/v1/object/upload/sign/staff-import-files/${tenantId}/${first.uploadId}/[^/]+$`,
+      ),
     );
 
-    expect(again).toEqual({ ...first, receivedBytes: 10 });
+    await expect(
+      answered(
+        startUpload,
+        upload(id, PLAIN.length, operationId),
+        uploadAnswer,
+      ),
+    ).resolves.toEqual(first);
     await expect(fileOf(id)).resolves.toBeNull();
 
     await expect(
       answered(
-        sendPart,
-        part(id, first.uploadId, Uint8Array.from(PLAIN.subarray(10)), 10),
+        nextPart,
+        askNext(id, { uploadId: first.uploadId }),
         uploadAnswer,
       ),
     ).resolves.toEqual({
@@ -248,7 +262,7 @@ describe("#2558 the routes of a file", () => {
 
     const routes = (id: string): [Route, NextRequest][] => [
       [startUpload, upload(id, 10)],
-      [sendPart, part(id, uploadId, Uint8Array.from(PLAIN))],
+      [nextPart, askNext(id, { uploadId })],
       [cancelUpload, cancel(id, uploadId)],
       [
         readAgain,
@@ -276,40 +290,44 @@ describe("#2558 the routes of a file", () => {
     }
 
     await expect(
-      refused(sendPart, part(id, otherUpload, Uint8Array.from(PLAIN))),
+      refused(nextPart, askNext(id, { uploadId: otherUpload })),
     ).resolves.toEqual(NOT_FOUND);
     await expect(fileOf(other)).resolves.toBeNull();
     expect(s.calls).toEqual([]);
   });
 
-  it("takes parts of a file as bytes only, and from a place it can read", async () => {
+  it("takes no byte of a file, and no word about where a part begins", async () => {
     const { id, uploadId } = await begun();
-    const bytes = Uint8Array.from(PLAIN);
 
-    const type = await ask(sendPart, part(id, uploadId, bytes, 0, "text/csv"));
+    for (const type of ["application/octet-stream", "text/csv"]) {
+      const response = await ask(
+        nextPart,
+        new NextRequest(at(`imports/${id}/file?uploadId=${uploadId}&from=0`), {
+          method: "PUT",
+          headers: { ...callerHeaders(), "content-type": type },
+          body: Uint8Array.from(PLAIN),
+        }),
+      );
 
-    expect(type.status).toBe(415);
+      expect(response.status).toBe(415);
+    }
 
-    for (const from of ["-1", "1.5", "first"]) {
-      await expect(
-        refused(sendPart, part(id, uploadId, bytes, from)),
-      ).resolves.toMatchObject({
-        status: 400,
-        body: { code: "request_refused" },
-      });
+    for (const body of [
+      {},
+      { uploadId: 7 },
+      { uploadId, from: 0 },
+      { uploadId, receivedBytes: PLAIN.length },
+      [uploadId],
+    ]) {
+      await expect(refused(nextPart, askNext(id, body))).resolves.toMatchObject(
+        {
+          status: 400,
+          body: { code: "request_refused" },
+        },
+      );
     }
 
     expect(s.calls).toEqual([]);
-  });
-
-  it("stores no part that is larger than a part may be", async () => {
-    const size = PART_BYTES * 2;
-    const { id, uploadId } = await begun(size);
-
-    await expect(
-      refused(sendPart, part(id, uploadId, new Uint8Array(PART_BYTES + 1))),
-    ).resolves.toMatchObject({ body: { code: "file_incomplete" } });
-    await expect(fileOf(id)).resolves.toBeNull();
   });
 
   it("gives up an upload, and answers a repeated Cancel alike", async () => {
@@ -325,7 +343,7 @@ describe("#2558 the routes of a file", () => {
       answered(cancelUpload, cancel(id, uploadId), savedAnswer),
     ).resolves.toEqual(first);
     await expect(
-      refused(sendPart, part(id, uploadId, Uint8Array.from(PLAIN))),
+      refused(nextPart, askNext(id, { uploadId })),
     ).resolves.toMatchObject({
       status: 409,
       body: { code: "changed_elsewhere" },
@@ -386,7 +404,7 @@ describe("#2558 the routes of a file", () => {
 
     const requests: [Route, NextRequest][] = [
       [startUpload, upload(id, 10)],
-      [sendPart, part(id, uploadId, Uint8Array.from(PLAIN))],
+      [nextPart, askNext(id, { uploadId })],
       [cancelUpload, cancel(id, uploadId)],
       [confirmLetters, post(`imports/${id}/file/letters`, { uploadId })],
     ];

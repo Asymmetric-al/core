@@ -2,6 +2,7 @@ import type { ImportAnswer } from "@asym/api/admin/imports-migration/import-answ
 import { Badge } from "@asym/ui/components/shadcn/badge";
 import {
   CircleCheckIcon,
+  CircleHelpIcon,
   CirclePauseIcon,
   CircleXIcon,
   ClipboardCheckIcon,
@@ -18,6 +19,11 @@ import type { ComponentProps } from "react";
 
 type Status = ImportAnswer["status"];
 
+interface Look {
+  readonly variant: ComponentProps<typeof Badge>["variant"];
+  readonly icon: LucideIcon;
+}
+
 const LOOKS = {
   draft: { variant: "secondary", icon: PencilIcon },
   checking_file: { variant: "info", icon: FileSearchIcon },
@@ -30,13 +36,18 @@ const LOOKS = {
   stopped: { variant: "warning", icon: OctagonXIcon },
   failed: { variant: "destructive", icon: CircleXIcon },
   discarded: { variant: "secondary", icon: Trash2Icon },
-} as const satisfies Record<
-  Status["code"],
-  { variant: ComponentProps<typeof Badge>["variant"]; icon: LucideIcon }
->;
+} as const satisfies Record<Status["code"], Look>;
 
-export function StatusBadge({ status }: { status: Status }) {
-  const { variant, icon: Icon } = LOOKS[status.code];
+const UNKNOWN: Look = { variant: "secondary", icon: CircleHelpIcon };
+
+const lookByCode = new Map<string, Look>(Object.entries(LOOKS));
+
+export function StatusBadge({
+  status,
+}: {
+  status: Readonly<Record<keyof Status, string>>;
+}) {
+  const { variant, icon: Icon } = lookByCode.get(status.code) ?? UNKNOWN;
 
   return (
     <Badge variant={variant} data-status={status.code}>

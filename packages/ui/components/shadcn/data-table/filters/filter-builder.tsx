@@ -472,7 +472,7 @@ export function FilterBuilder({
               onClick={() => onChange(createEmptyFilterState())}
               disabled={activeCount === 0}
             >
-              Clear All
+              Clear all
             </Button>
           </SheetFooter>
         </SheetContent>

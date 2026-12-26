@@ -1,7 +1,7 @@
 import { createServer } from "node:http";
 import type { IncomingMessage, ServerResponse } from "node:http";
 
-import type { Page } from "@playwright/test";
+import type { Page, Route as PlaywrightRoute } from "@playwright/test";
 import { NextRequest } from "next/server";
 import { z } from "zod";
 
@@ -14,7 +14,7 @@ import {
   DELETE as cancelUpload,
   GET as readFileStart,
   POST as startUpload,
-  PUT as sendPart,
+  PUT as nextPart,
 } from "../../../apps/admin/app/api/admin/data-tools/imports/[importId]/file/route";
 import { POST as sendHeaderRow } from "../../../apps/admin/app/api/admin/data-tools/imports/[importId]/header-row/route";
 import { GET as readOutcomes } from "../../../apps/admin/app/api/admin/data-tools/imports/[importId]/outcomes/route";
@@ -23,7 +23,10 @@ import { POST as decideRows } from "../../../apps/admin/app/api/admin/data-tools
 import { POST as checkRows } from "../../../apps/admin/app/api/admin/data-tools/imports/[importId]/plan/route";
 import { GET as readProblems } from "../../../apps/admin/app/api/admin/data-tools/imports/[importId]/problems/route";
 import { GET as readImport } from "../../../apps/admin/app/api/admin/data-tools/imports/[importId]/route";
-import { POST as startImport } from "../../../apps/admin/app/api/admin/data-tools/imports/route";
+import {
+  GET as listImports,
+  POST as startImport,
+} from "../../../apps/admin/app/api/admin/data-tools/imports/route";
 import { GET as readKinds } from "../../../apps/admin/app/api/admin/data-tools/import-kinds/route";
 import { runDetached } from "../../../apps/admin/lib/detached";
 import { HIDE_VALUES_COOKIE } from "../../../packages/api/src/admin/imports-migration/hide-values";
@@ -45,6 +48,7 @@ import {
   turnOn,
 } from "../../unit/acceptance/issue-2557/harness";
 import { cellWorld } from "../../unit/acceptance/issue-2559/harness";
+import { listWorldOn } from "../../unit/acceptance/issue-2562/list-world";
 import { boundSources } from "../../unit/acceptance/issue-2569/people";
 import { setScenario, signedInPerson } from "./data-tools";
 import type { Persona } from "./data-tools";
@@ -59,11 +63,12 @@ type Route = (request: NextRequest) => Promise<Response>;
 
 const ROUTES = {
   "GET import-kinds": readKinds,
+  "GET imports": listImports,
   "POST imports": startImport,
   "GET import": readImport,
   "GET file": readFileStart,
   "POST file": startUpload,
-  "PUT file": sendPart,
+  "PUT file": nextPart,
   "DELETE file": cancelUpload,
   "POST file/read": readFileAgain,
   "POST file/letters": confirmLetters,
@@ -80,8 +85,11 @@ const ROUTES = {
 
 type RouteName = keyof typeof ROUTES;
 
+type Request = RouteName | "PUT part";
+
 const routeName = z.enum([
   "GET import-kinds",
+  "GET imports",
   "POST imports",
   "GET import",
   "GET file",
@@ -100,6 +108,12 @@ const routeName = z.enum([
   "POST end",
   "GET outcomes",
 ]);
+
+interface SentPart {
+  readonly byteLength: number;
+  readonly status: number;
+  readonly headers: Readonly<Record<string, string>>;
+}
 
 const subjectOf = z.object({ subject: z.object({ type: z.string() }) });
 
@@ -199,14 +213,14 @@ export async function serveImports(
 ) {
   const bound = boundSources();
 
-  const staged = stage(
+  const listed = listWorldOn(
     cellWorld(TENANTS.demo, PROFILE, {
       assignmentId: ASSIGNMENT,
       userId: USER,
     }),
-    undefined,
-    bound,
   );
+
+  const staged = stage(listed.world, undefined, bound, datasource());
 
   const s = {
     ...staged,
@@ -223,10 +237,11 @@ export async function serveImports(
   const box = s.planBox;
   const waiting: (() => Promise<boolean>)[] = [];
   const holding = { checks: false, files: false };
-  const asked: RouteName[] = [];
-  const lost: RouteName[] = [];
+  const asked: Request[] = [];
+  const lost: Request[] = [];
+  const parts: SentPart[] = [];
 
-  const delays = new Map<RouteName, PromiseWithResolvers<undefined>[]>();
+  const delays = new Map<Request, PromiseWithResolvers<undefined>[]>();
 
   const job = createPeopleImportJob({
     owners: s.owners,
@@ -282,6 +297,51 @@ export async function serveImports(
     await finishOnly(s.planJob);
   };
 
+  const arrives = async (name: Request) => {
+    asked.push(name);
+    const at = lost.indexOf(name);
+
+    if (at !== -1) {
+      lost.splice(at, 1);
+    }
+
+    await delays.get(name)?.shift()?.promise;
+
+    return at !== -1;
+  };
+
+  const storePart = async (route: PlaywrightRoute) => {
+    const request = route.request();
+    const cors = { "access-control-allow-origin": new URL(baseURL).origin };
+
+    if (request.method() === "OPTIONS") {
+      await route.fulfill({
+        status: 204,
+        headers: {
+          ...cors,
+          "access-control-allow-methods": "PUT",
+          "access-control-allow-headers": "content-type",
+        },
+      });
+
+      return;
+    }
+
+    const isLost = await arrives("PUT part");
+    const bytes = request.postDataBuffer() ?? Buffer.alloc(0);
+    const status = await s.put(request.url(), bytes);
+
+    parts.push({
+      byteLength: bytes.length,
+      status,
+      headers: await request.allHeaders(),
+    });
+
+    await (isLost
+      ? route.abort("connectionreset")
+      : route.fulfill({ status, headers: cors, json: {} }));
+  };
+
   const answer = async (incoming: IncomingMessage) => {
     const request = requestOf(incoming, baseURL);
     const { pathname } = request.nextUrl;
@@ -292,14 +352,7 @@ export async function serveImports(
       `${request.method} ${steps.join("/") || (id === undefined ? first : "import")}`,
     );
 
-    asked.push(name);
-    const at = lost.indexOf(name);
-
-    if (at !== -1) {
-      lost.splice(at, 1);
-    }
-
-    await delays.get(name)?.shift()?.promise;
+    const isLost = await arrives(name);
     const response = await ask(ROUTES[name], request);
 
     if ((name === "PUT file" || name === "POST file/read") && !holding.files) {
@@ -321,7 +374,7 @@ export async function serveImports(
       });
     }
 
-    if (at !== -1) {
+    if (isLost) {
       incoming.socket.destroy();
     }
 
@@ -358,6 +411,11 @@ export async function serveImports(
     });
   });
 
+  await page.route(
+    `${datasource()}/storage/v1/object/upload/sign/**`,
+    storePart,
+  );
+
   await page.route(`**${API}/**`, async (route) => {
     const address = new URL(route.request().url());
     address.port = `${port}`;
@@ -366,7 +424,9 @@ export async function serveImports(
 
   return {
     ...s,
+    seedList: listed.seed,
     asked,
+    parts,
     failures,
     holdChecks: () => {
       holding.checks = true;
@@ -376,7 +436,7 @@ export async function serveImports(
       holding.files = true;
     },
     finishFiles,
-    holdNext: (name: RouteName, later = 0) => {
+    holdNext: (name: Request, later = 0) => {
       const held = Promise.withResolvers<undefined>();
 
       const before = Array.from({ length: later }, () => {
@@ -411,7 +471,7 @@ export async function serveImports(
         return { outcome: "refused", code };
       };
     },
-    loseAnswerTo: (name: RouteName) => {
+    loseAnswerTo: (name: Request) => {
       lost.push(name);
     },
     finishPart: async () => {

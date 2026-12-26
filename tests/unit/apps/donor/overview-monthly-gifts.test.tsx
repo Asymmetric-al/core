@@ -878,3 +878,134 @@ test.each([
     expect((await settledNextGift()).getByText(value)).toBeTruthy();
   },
 );
+
+const NOBODY = "Missionaries you give to will appear here.";
+const LISTED = "Your monthly gifts are listed on Recurring gifts.";
+const UNCHECKED = "We couldn’t check your monthly gifts.";
+
+const supported = () => screen.getByRole("region", { name: "Who you support" });
+
+test.each<{ gift: string; row: DonorCommitmentRow }>([
+  { gift: "active", row: monthly() },
+  {
+    gift: "paused",
+    row: monthly({
+      next_date: null,
+      pause: { state: "paused", starts_on: "2026-12-01", resumes_on: null },
+    }),
+  },
+  { gift: "past due", row: monthly({ status: "past_due" }) },
+  {
+    gift: "waiting for its first payment",
+    row: monthly({ status: "pending", next_date: null, invoice_status: null }),
+  },
+  {
+    gift: "waiting for its stop to be confirmed",
+    row: monthly({ status: "stop_pending", next_date: null }),
+  },
+  { gift: "awaiting proof", row: unverified() },
+])(
+  "points Who you support at Recurring gifts when the only gift is a monthly one that is $gift",
+  async ({ row }) => {
+    recurring = () => page([row]);
+
+    home();
+
+    await settledNextGift();
+    expect(within(supported()).getByText(LISTED)).toBeTruthy();
+    expect(within(supported()).queryByText(NOBODY)).toBeNull();
+  },
+);
+
+test.each<{ gifts: string; rows: DonorCommitmentRow[] }>([
+  { gifts: "no monthly gift", rows: [] },
+  {
+    gifts: "only a cancelled one",
+    rows: [monthly({ status: "cancelled", next_date: null })],
+  },
+  {
+    gifts: "only one that never started",
+    rows: [monthly({ status: "not_started", next_date: null })],
+  },
+  {
+    gifts: "only a cancelled one awaiting proof",
+    rows: [unverified({ status: "cancelled", can_request_stop: false })],
+  },
+])(
+  "keeps the empty state of Who you support for a donor with $gifts",
+  async ({ rows }) => {
+    recurring = () => page(rows);
+
+    home();
+
+    await settledNextGift();
+    expect(within(supported()).getByText(NOBODY)).toBeTruthy();
+    expect(within(supported()).queryByText(LISTED)).toBeNull();
+  },
+);
+
+test("names nobody in Who you support while the monthly gifts are loading", async () => {
+  const pending = Promise.withResolvers<Response>();
+  recurring = () => pending.promise;
+
+  home();
+
+  await waitFor(() => expect(reads).toEqual([FIRST_PAGE]));
+  expect(supported().querySelector('[data-slot="skeleton"]')).toBeTruthy();
+  expect(within(supported()).queryByText(NOBODY)).toBeNull();
+
+  pending.resolve(page([monthly()]));
+  await settledNextGift();
+  expect(within(supported()).getByText(LISTED)).toBeTruthy();
+});
+
+test("doesn't call Who you support empty when the monthly gifts don't load, nor during the retry", async () => {
+  recurring = () => refused();
+
+  home();
+
+  await settledNextGift();
+  expect(within(supported()).getByText(UNCHECKED)).toBeTruthy();
+  expect(within(supported()).queryByText(NOBODY)).toBeNull();
+
+  const pending = Promise.withResolvers<Response>();
+  recurring = () => pending.promise;
+  fireEvent.click(
+    within(nextGift()).getByRole("button", { name: "Try again" }),
+  );
+  await expect(screen.findByText("Trying again…")).resolves.toBeTruthy();
+  expect(within(supported()).getByText(UNCHECKED)).toBeTruthy();
+  expect(within(supported()).queryByText(NOBODY)).toBeNull();
+
+  pending.resolve(page([]));
+  await expect(screen.findByText(NOBODY)).resolves.toBeTruthy();
+  expect(within(supported()).queryByText(UNCHECKED)).toBeNull();
+});
+
+test("points at Recurring gifts for a monthly gift it did read when a later page fails", async () => {
+  recurring = (path) =>
+    path === FIRST_PAGE ? page([monthly()], `current:${GROUP}`) : refused();
+
+  home();
+
+  (await settledNextGift()).getByRole("alert");
+  expect(within(supported()).getByText(LISTED)).toBeTruthy();
+});
+
+test.each([
+  { read: "load", answer: () => page([monthly()]) },
+  { read: "don't load", answer: () => refused() },
+])(
+  "still names the people in Who you support when the monthly gifts $read",
+  async ({ answer }) => {
+    portal = () => snapshot({ recurringGifts: [earlier()] });
+    recurring = answer;
+
+    home();
+
+    await settledNextGift();
+    expect(within(supported()).getByText("Jordan Hale")).toBeTruthy();
+    expect(within(supported()).queryByText(LISTED)).toBeNull();
+    expect(within(supported()).queryByText(UNCHECKED)).toBeNull();
+  },
+);

@@ -8,6 +8,7 @@ import {
   fireEvent,
   render,
   screen,
+  within,
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
@@ -53,9 +54,8 @@ const columns = (
     header: "Notes",
     empty: false,
     proposed: "notes",
+    examples: [],
     field: saved?.notes === true ? "notes" : null,
-    kind: "text",
-    blankTokens: ["N/A"],
     doubt: DOUBT,
     rules: saved?.rules,
   },
@@ -64,9 +64,8 @@ const columns = (
     header: "Birthday",
     empty: false,
     proposed: "born",
+    examples: [],
     field: null,
-    kind: "date",
-    blankTokens: ["N/A"],
     dates: {
       proposed: null,
       readable: 1,
@@ -111,14 +110,33 @@ const importAt = (
   accessEnds: null,
   end: null,
   confirmUnchecked: false,
+  leftOut: [],
+  notWritten: [],
+  cannotConfirm: null,
+  confirmNote: null,
   confirm: null,
   notice: null,
   prepared: {
     file: readFile(),
     fields: [
-      { key: "notes", label: "Notes", required: false, address: false },
-      { key: "born", label: "Birthday", required: false, address: false },
+      {
+        key: "notes",
+        label: "Notes",
+        required: false,
+        address: false,
+        kind: "text",
+        blankTokens: ["N/A"],
+      },
+      {
+        key: "born",
+        label: "Birthday",
+        required: false,
+        address: false,
+        kind: "date",
+        blankTokens: ["N/A"],
+      },
     ],
+    lockedFields: [],
     mapping: {
       headerRow: 1,
       separator: ",",
@@ -327,6 +345,46 @@ describe("#2559 unsaved choices on the Columns step", () => {
     ).toEqual(["true", "true"]);
     expect(document.activeElement).not.toBe(document.body);
   });
+
+  const proposalBecomes = async (proposed: string | null) => {
+    await open(importAt(3));
+    await edit();
+    replies.set("POST columns", () => {
+      shows(
+        importAt(4, {
+          columns: columns(false).map((each) =>
+            each.column === 2 ? { ...each, proposed } : each,
+          ),
+        }),
+      );
+
+      return refuse("changed_elsewhere");
+    });
+    await click("button", "Check the rows");
+  };
+
+  it.each([
+    ["another field", "notes"],
+    ["no field", null],
+  ])(
+    "ask again about a column that now suggests %s, and keep the rest",
+    async (_, proposed) => {
+      await proposalBecomes(proposed);
+
+      const birthday = within(screen.getByRole("group", { name: "Birthday" }));
+
+      expect(
+        birthday
+          .getAllByRole("radio")
+          .map((radio) => radio.getAttribute("aria-checked")),
+      ).not.toContain("true");
+      expect(reasonField()?.value).toBe(REASON);
+
+      await click("button", "Check the rows");
+
+      expect(sentTo("POST columns")).toHaveLength(1);
+    },
+  );
 
   it("say that nothing was saved when something else changed meanwhile", async () => {
     await open(importAt(3));

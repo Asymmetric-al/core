@@ -6,7 +6,13 @@ import type {
   RefusedColumn,
 } from "@asym/lib/import/cells";
 
-import type { DuplicateKind, MatchReason, RowReason } from "./import-owners";
+import type { ColumnLabel, LeftOutReason } from "./column-labels";
+import type {
+  DuplicateKind,
+  MatchReason,
+  PeopleField,
+  RowReason,
+} from "./import-owners";
 import type {
   ImportKind,
   ImportStatus,
@@ -33,19 +39,33 @@ export const STATUS_WORDS: Readonly<Record<ImportStatus, string>> = {
   discarded: "Discarded",
 };
 
-export const SIGNED_OUT = {
-  happened: "You're signed out.",
-  nextStep: "Sign in again.",
-} as const;
+export { SIGNED_OUT } from "./data-tools-words";
 
 export const IMPORT_WORDS = {
-  sameName: "Same name",
+  writeAccessible: "Add or update people you can access",
   needsFixing: "Needs fixing",
   canLeave: "You can leave this page.",
   rowsDeleted: "The rows of this import are no longer stored. The counts stay.",
   added: "Added",
   filledIn: "Filled in",
 } as const;
+
+export const LABEL_WORDS: Readonly<Record<ColumnLabel, string>> = {
+  same_name: "Same name",
+  suggested: "Suggested — review required",
+  chosen: "Chosen by you",
+};
+
+export const LEFT_OUT_WORDS: Readonly<
+  Record<LeftOutReason | "empty" | "refused", string>
+> = {
+  not_needed: "We don't need it in Asym",
+  no_field: "No field in Asym fits",
+  not_sure: "We aren't sure what it holds",
+  cannot_edit: "We can't edit the field it belongs to",
+  empty: "This column is empty",
+  refused: "Asym never takes a column like this",
+};
 
 const movedNextStep = (step: string) =>
   `${step}, or put text that holds a separator in quotation marks.`;
@@ -145,6 +165,15 @@ export const GROUP_WORDS: Readonly<Record<ReviewGroup, string>> = {
 
 export const HELD_ROW_WORDS =
   "Held for review: someone who can see the matching records will review these rows. Nothing has changed for them.";
+
+export const WITHHELD_ROW_WORDS =
+  "This row won't be written. Ask someone else to review it.";
+
+export const SOURCE_CONFLICT_WORDS = {
+  happened: "The same source ID is used for different people.",
+  nextStep:
+    "Check the IDs in your file and correct the rows before starting this import.",
+} as const;
 
 export const REASON_WORDS: Readonly<
   Record<MatchReason, { readonly happened: string; readonly nextStep: string }>
@@ -272,6 +301,40 @@ export const ENDED_WORDS = {
   nothingSaved: "Nothing was saved.",
 } as const;
 
+const NEEDS_OTHER_FILE: ReadonlySet<string> = new Set([
+  "file_not_safe",
+  "file_infected",
+  "upload_out_of_date",
+]);
+
+export function nextAfterStop(
+  code: string,
+  next: string,
+  mayPrepare: boolean,
+): string {
+  if (!mayPrepare) {
+    return NOT_STARTED_WORDS.askForNew;
+  }
+
+  return NEEDS_OTHER_FILE.has(code) ? NOT_STARTED_WORDS.otherFile : next;
+}
+
+export function notStarted(
+  code: string,
+  { reason, nextStep }: { readonly reason: string; readonly nextStep: string },
+  mayPrepare: boolean,
+): string {
+  const { happened, nothingAdded } = NOT_STARTED_WORDS;
+  const own = new Map<string, string>(Object.entries(happened)).get(code);
+  const next = own === undefined ? nextStep : NOT_STARTED_WORDS.nextStep;
+
+  return [
+    own ?? reason,
+    nothingAdded,
+    nextAfterStop(code, next, mayPrepare),
+  ].join(" ");
+}
+
 export const REFUSAL_WORDS: Readonly<
   Record<RowReason, { readonly happened: string; readonly nextStep: string }>
 > = {
@@ -304,6 +367,11 @@ export const REFUSAL_WORDS: Readonly<
   row_unfinished: {
     happened: "We couldn't write everything in this row.",
     nextStep: "Check this person in the People list.",
+  },
+  fields_not_editable: {
+    happened:
+      "The person who confirmed this import can't edit the fields this row needs, so nothing was written.",
+    nextStep: "Ask somebody who can edit these fields to import this row.",
   },
   nothing_written: {
     happened: "Nothing to fill in.",
@@ -490,13 +558,30 @@ export const ONE_SHEET = "This type of file has one sheet.";
 export const COLUMN_WORDS = {
   confirm: "Confirm your columns",
   confirmNote:
-    "These columns have the same name as a field in Asym. Confirm each one.",
+    "Confirm each match. You can leave out columns where you see that choice.",
+  confirmRestriction: "Confirm the restriction for",
+  restrictionLocked: "Ask someone who can edit restrictions to confirm",
+  keepRestriction: "A restriction must stay with its own field.",
   leaveOut: "Leave out",
   leftOut: "Left out",
-  leftOutNote: "No field in Asym has the name of these columns.",
   required: "Your file needs a column for each of these:",
-  noMatches: "No column has the name of a field in Asym.",
   confirmEach: "Confirm each column first.",
+  examples: "Examples",
+  chooseField: "Choose a field",
+  chooseAnother: "Choose another field",
+  field: "Field in Asym",
+  searchField: "Search the fields",
+  noFields: "There is no field in Asym that you can edit.",
+  lostField: "You can't edit the field that was chosen for this column.",
+  whyLeaveOut: "Why do you leave it out?",
+  whyLeaveThem: "Why do you leave them out?",
+  leaveSeveral: "Leave out several columns",
+  whichColumns: "Columns",
+  leaveThem: "Leave these columns out",
+  chooseBoth: "Choose the columns and one reason.",
+  beforeNext: "Before you can go on",
+  sayAddresses: "Say if the addresses come from a change-of-address service.",
+  saySource: "Say which system the IDs come from.",
   addressSource: "Do these addresses come from a change-of-address service?",
   addressSourceNote: "If they do, you decide about each person yourself.",
   fromService: "Yes",
@@ -525,6 +610,8 @@ export const COLUMN_WORDS = {
 
 export const REVIEW_WORDS = {
   counts: "What this import will do",
+  notWrittenFields: "Fields that aren't written",
+  leftOutColumns: "Columns left out",
   rows: "Rows in your file",
   fixInFile: "Fix these rows in your file. Then choose the file again.",
   notYet: "You can't start this import yet.",
@@ -657,6 +744,8 @@ export const RULE_WORDS = {
   otherToken: "Other text",
   addToken: "Add",
   tokenNotAdded: "Add this text or clear it.",
+  restrictionNotBlank: "This text sets a restriction. Clear it to continue.",
+  uncheckRestriction: "Uncheck the values that set a restriction.",
   somethingElse: "This is something else",
   reason: "Why it's something else",
   reasonNote: "Your name and the date are kept with this reason.",
@@ -929,6 +1018,66 @@ export const choiceNotPossible = (fields: readonly string[]): string => {
     ? `The value for ${fields[0]} can't be used for this choice.`
     : `The values for ${inWords.format(fields)} can't be used for this choice.`;
 };
+
+export const willNotBeWritten = (field: string): string =>
+  `Won't be written: you can't edit ${field}`;
+
+export const rowNotWritten = (fields: readonly string[]): string =>
+  `This row won't be written: you can't edit ${inWords.format(fields)}.`;
+
+export const rowsNotWritten = (count: number): string =>
+  count === 1
+    ? "1 row won't be written, because you can't edit a field it needs."
+    : `${whole(count)} rows won't be written, because you can't edit a field they need.`;
+
+export const wasNotWritten = (field: string, firstRow?: number): string =>
+  firstRow === undefined
+    ? `Not written: ${field}. The person who confirmed this import can't edit it.`
+    : `Not written from row ${whole(firstRow)} on: ${field}. The person who confirmed this import can't edit it any more.`;
+
+export const confirmFields = (columns: readonly string[]): string =>
+  `Confirm the field, choose another or leave out: ${inWords.format(columns)}.`;
+
+export const chooseFields = (columns: readonly string[]): string =>
+  `Choose a field or leave out: ${inWords.format(columns)}.`;
+
+export const sayWhyLeftOut = (columns: readonly string[]): string =>
+  `Say why you leave out ${inWords.format(columns)}.`;
+
+export const answerUnder = (columns: readonly string[]): string =>
+  `Answer the questions under ${inWords.format(columns)}.`;
+
+export const usedTwice = (columns: readonly string[], field: string): string =>
+  `${inWords.format(columns)} ${columns.length === 2 ? "both" : "all"} use ${field}. Only one column can.`;
+
+export const noColumnFor = (fields: readonly string[]): string =>
+  `No column is used for ${inWords.format(fields)}.`;
+
+export const lockedColumnLabel = ({
+  kind,
+  label,
+}: Pick<PeopleField, "kind" | "label">): string =>
+  kind === "restriction" ? "a restriction" : label;
+
+export const lockedRequired = (fields: readonly string[]): string =>
+  `You can't edit ${inWords.format(fields)}. Every person in the file needs it, so ask somebody who can edit it.`;
+
+export const withReason = (column: string, reason: string): string =>
+  `${column}: ${reason}`;
+
+export const columnsLeftOut = (count: number): string =>
+  `${whole(count)} ${count === 1 ? "column is" : "columns are"} left out.`;
+
+export const aboutColumns = (columns: readonly string[]): string =>
+  `Columns: ${inWords.format(columns)}`;
+
+export const aboutFields = (fields: readonly string[]): string =>
+  `Fields: ${inWords.format(fields)}`;
+
+export const cannotConfirmWithout = (fields: readonly string[]): Advice => ({
+  happened: `You can't edit ${inWords.format(fields)}, so you can't start this import.`,
+  nextStep: "Ask somebody who can edit it to start this import.",
+});
 
 export const restrictionsNotSaved = (fields: readonly string[]): string =>
   `Your file says yes under ${inWords.format(fields)}. We didn't save that.`;

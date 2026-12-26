@@ -59,7 +59,7 @@ const firstOf = (used: Used, kind: PeopleFieldKind) =>
 export const partIdentity = {
   restriction: (identity: string, restriction: string) =>
     `${identity}/restriction/${restriction}`,
-  optIn: (identity: string, index: number) => `${identity}/opt-in/${index + 1}`,
+  optIn: (identity: string, field: string) => `${identity}/opt-in/${field}`,
   household: (identity: string) => `${identity}/household`,
 } as const;
 
@@ -73,7 +73,7 @@ export const planIdentity = (
 ) => `import/${importId}/plan/${planRevision}/row/${row}`;
 
 export function householdOf(
-  use: ColumnUse,
+  use: Pick<ColumnUse, "fields">,
   { effects, householdRows }: RowToWrite,
 ): HouseholdNamed | "alone" | undefined {
   const used = usedValues(use, effects);
@@ -119,6 +119,12 @@ const restrictionsIn = (used: Used) =>
     ({ field, value }) => field.kind === "restriction" && isYes(value.value),
   );
 
+export const restrictionsOf = (
+  use: Pick<ColumnUse, "fields">,
+  effects: readonly PersonValue[],
+): readonly string[] =>
+  restrictionsIn(usedValues(use, effects)).map(({ field }) => field.key);
+
 export function changesToMake(
   use: ColumnUse,
   row: RowToWrite,
@@ -162,13 +168,58 @@ export function ownPortWrites(
     : undefined;
 
   return {
-    restrictions: restrictionsIn(all).map(({ field }) => field.key),
+    restrictions: restrictionsOf(use, row.effects),
     optIns: used.flatMap(({ field, value }) =>
       field.kind === "opt_in_date" ? [value] : [],
     ),
     household: household === "alone" ? undefined : household,
   };
 }
+
+export function hasSomethingToWrite(
+  use: Pick<ColumnUse, "fields">,
+  row: RowToWrite,
+  changes?: readonly FieldChange[],
+): boolean {
+  const used = usedValues(use, row.effects);
+
+  return (
+    restrictionsIn(used).length > 0 ||
+    toWrite(used, changes).some(
+      ({ field: { kind } }) =>
+        !NO_CHANGE_ALONE.has(kind) &&
+        (kind !== "household_id" || householdOf(use, row) !== "alone"),
+    )
+  );
+}
+
+const keysOf = (
+  { fields }: Pick<ColumnUse, "fields">,
+  ...kinds: readonly PeopleFieldKind[]
+) => fields.flatMap(({ key, kind }) => (kinds.includes(kind) ? [key] : []));
+
+export const sourceFieldsOf = (use: ColumnUse): readonly string[] =>
+  keysOf(use, "source_id");
+
+export const householdFieldsOf = (
+  use: ColumnUse,
+  effects: readonly PersonValue[],
+): readonly string[] =>
+  usedValues(use, effects).flatMap(({ field: { key, kind } }) =>
+    kind === "household_id" || kind === "household_person" ? [key] : [],
+  );
+
+export const matchedIdentities = (
+  use: ColumnUse,
+  identity: string,
+): readonly string[] => [
+  identity,
+  ...keysOf(use, "restriction").map((key) =>
+    partIdentity.restriction(identity, key),
+  ),
+  ...keysOf(use, "opt_in_date").map((key) => partIdentity.optIn(identity, key)),
+  partIdentity.household(identity),
+];
 
 const flaggedIn = (used: Used, kind: "makes_current" | "makes_primary") =>
   new Set(
@@ -290,4 +341,34 @@ export function personAdditions(
   }
 
   return additions;
+}
+
+export function additionFields(
+  use: ColumnUse,
+  effects: readonly PersonValue[],
+  additions: readonly PersonAddition[],
+): readonly string[] {
+  const flags = usedValues(use, effects).filter(({ value }) =>
+    isYes(value.value),
+  );
+
+  const flagsOf = (kind: "makes_current" | "makes_primary", detail: string) =>
+    flags.flatMap(({ field }) =>
+      field.kind === kind && detailOf(field) === detail ? [field.key] : [],
+    );
+
+  return additions.flatMap((addition) => {
+    if (addition.add === "address") {
+      return [
+        ...addition.parts.map(({ field }) => field),
+        ...(addition.previousEndsOn === undefined
+          ? []
+          : flagsOf("makes_current", addition.field)),
+      ];
+    }
+
+    return addition.add === "contact" && addition.primary
+      ? [addition.field, ...flagsOf("makes_primary", addition.field)]
+      : [addition.field];
+  });
 }

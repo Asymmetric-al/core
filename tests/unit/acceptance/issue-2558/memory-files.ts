@@ -363,7 +363,10 @@ export function memoryFiles(
 
     switch (name) {
       case "record_data_import_upload_part": {
-        if (file.state === "cancelled") {
+        if (
+          file.state === "cancelled" ||
+          (file.state === "receiving" && file.import_revision !== row.revision)
+        ) {
           return CHANGED;
         }
 
@@ -539,6 +542,10 @@ export function memoryFiles(
       const file = files.find(({ id }) => id === fileId);
 
       return file === undefined ? null : { ...file, header_reads: undefined };
+    },
+    lose: (importId: string) => {
+      const kept = files.filter(({ import_id: owner }) => owner !== importId);
+      files.splice(0, files.length, ...kept);
     },
     recorded: () => files.map((file) => ({ ...file })),
   };

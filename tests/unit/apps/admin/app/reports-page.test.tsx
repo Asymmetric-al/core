@@ -573,6 +573,20 @@ describe("apps/admin/app/(app)/reports/page-client", () => {
     expect(view.queryByText("Giving by fund")).toBeNull();
   });
 
+  it("asks staff to wait while the first report loads, since the page loads it itself", () => {
+    const view = render(
+      <ReportsPageView isLoading isError={false} report={null} />,
+    );
+
+    const button = view.getByRole("button", { name: "Export CSV" });
+    expect(button.hasAttribute("disabled")).toBe(true);
+    expect(
+      document.querySelector(
+        `[id="${button.getAttribute("aria-describedby")}"]`,
+      )?.textContent,
+    ).toBe("Wait for the report to finish loading.");
+  });
+
   it("derives KPI cards from real report totals", () => {
     const kpis = deriveReportKpis(createReport());
 
@@ -759,6 +773,84 @@ describe("apps/admin/app/(app)/reports/page-client", () => {
     expect(columns).toContain("@md/metric-grid:grid-cols-2");
     expect(columns).not.toContain("grid-cols-2");
   });
+
+  it.each([
+    {
+      slice: "missionaries",
+      plural: "missionaries",
+      name: "Missionary",
+      title: "Missionaries",
+    },
+    { slice: "donors", plural: "donors", name: "Donor", title: "Donors" },
+  ] as const)(
+    "names the $slice phone sort by $name and sorts by that name",
+    async ({ slice, plural, name, title }) => {
+      const innerWidth = window.innerWidth;
+      Object.defineProperty(window, "innerWidth", {
+        configurable: true,
+        value: 390,
+      });
+
+      const row = (id: string, label: string, amountCents: number) => ({
+        amountCents,
+        donorCount: 1,
+        giftCount: 1,
+        id,
+        label,
+        lastGiftAt: null,
+        metadata: {},
+        status: null,
+      });
+
+      try {
+        const view = render(
+          <ReportsPageView
+            hasLoadedData
+            isError={false}
+            isLoading={false}
+            report={createReport({
+              slice,
+              rows: [
+                row("b", "Ben Okafor", 300_000),
+                row("c", "carla Diaz", 200_000),
+                row("a", "Amy Zhou", 100_000),
+              ],
+            })}
+          />,
+        );
+
+        fireEvent.click(view.getByRole("combobox", { name: `Sort ${plural}` }));
+        const options = await view.findAllByRole("option");
+        const labels = options.map((option) => option.textContent?.trim());
+
+        expect(labels).toContain(`${name}: A–Z`);
+        expect(labels).toContain(`${name}: Z–A`);
+        expect(labels.some((label) => label?.startsWith("Fund:"))).toBe(false);
+
+        const ascending = view.getByRole("option", { name: `${name}: A–Z` });
+        fireEvent.pointerDown(ascending, { pointerType: "mouse" });
+        fireEvent.click(ascending);
+
+        await waitFor(() =>
+          expect(
+            within(view.getByRole("list", { name: title }))
+              .getAllByText(/^(Ben Okafor|carla Diaz|Amy Zhou)$/)
+              .map((element) => element.textContent),
+          ).toEqual(["Amy Zhou", "Ben Okafor", "carla Diaz"]),
+        );
+        expect(
+          view.getByText(`Every ${name.toLowerCase()} with net giving`, {
+            exact: false,
+          }).textContent,
+        ).toContain("by name from A to Z");
+      } finally {
+        Object.defineProperty(window, "innerWidth", {
+          configurable: true,
+          value: innerWidth,
+        });
+      }
+    },
+  );
 
   it("describes the funds list in the order it is sorted", async () => {
     const { fundsSortDescription } =

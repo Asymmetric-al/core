@@ -25,7 +25,10 @@ import {
   startImportCheck,
 } from "../../../../../apps/admin/app/(app)/crm/imports/import-model";
 
-import { BatchView } from "../../../../../apps/admin/app/(app)/crm/imports/page-client";
+import {
+  BatchView,
+  StartImport,
+} from "../../../../../apps/admin/app/(app)/crm/imports/page-client";
 
 import type { ImportRowDetail, Status } from "@asym/database/types";
 
@@ -474,7 +477,7 @@ describe("AL-2686 the import screen", () => {
     ).toBeNull();
   });
 
-  it("shows a failed refresh and retries it instead of presenting a stale ready action", async () => {
+  it("keeps the loaded batch and ready action on a transient refresh failure (ISM-04)", async () => {
     const key = importBatchQueryKey(BATCH_ID);
     getQueryClient().setQueryData(key, status());
 
@@ -491,11 +494,13 @@ describe("AL-2686 the import screen", () => {
         <BatchView batchId={BATCH_ID} onReset={vi.fn<() => void>()} />
       </QueryProvider>,
     );
-    await expect(screen.findByText("Refresh failed.")).resolves.toBeTruthy();
-    expect(screen.queryByLabelText("Reason for importing")).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await expect(
+      screen.findByText(/may be out of date/i),
+    ).resolves.toBeTruthy();
+    expect(screen.getByLabelText("Reason for importing")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
     await expect(screen.findByText("Imported")).resolves.toBeTruthy();
-    expect(screen.queryByText("Refresh failed.")).toBeNull();
+    expect(screen.queryByText(/may be out of date/i)).toBeNull();
   });
 
   it("does not keep a cached batch visible when access is refused on refresh", async () => {
@@ -658,6 +663,27 @@ describe("AL-2686 the import screen", () => {
       message.closest('[hidden], [aria-hidden="true"], .sr-only'),
     ).toBeNull();
     expect(window.getComputedStyle(message).display).not.toBe("none");
+  });
+
+  it("keeps the open-import notice and link on a transient refresh failure (ISM-04)", async () => {
+    const read = vi
+      .fn()
+      .mockResolvedValueOnce(answer({ batch_id: BATCH_ID }))
+      .mockResolvedValueOnce(answer({ error: "Transient" }, 503));
+
+    vi.stubGlobal("fetch", read);
+    render(
+      <QueryProvider>
+        <ActiveImportNotice />
+      </QueryProvider>,
+    );
+    const name = "Open current import";
+    await screen.findByRole("link", { name });
+    await act(async () => {
+      await getQueryClient().invalidateQueries();
+    });
+    await screen.findByText(/may be out of date/i);
+    expect(screen.getByRole("link", { name })).toBeTruthy();
   });
 
   it("withdraws the recovery link when a refresh is refused and retries without a stale ID", async () => {
@@ -1294,6 +1320,21 @@ describe("AL-2671 FR-73: the import screen explains itself", () => {
     expect(screen.queryByText(/^Kept people/)).toBeNull();
   });
 
+  it("says that a reversed import's counts are not available, and never calls what it brought in the file's contents", () => {
+    show({ state: "reversed", actual: SUMMARY, reversal: null });
+
+    expect(
+      screen.getByText(
+        "This import was reversed. We can’t show what happened to its records right now. Reload the page in a few minutes.",
+      ),
+    ).toBeTruthy();
+    expect(
+      screen
+        .getAllByRole("table")
+        .map((table) => table.getAttribute("aria-label")),
+    ).toEqual(["What this import had brought in"]);
+  });
+
   it("has no reversal table before a reversal", () => {
     show(COMMITTED);
 
@@ -1302,5 +1343,67 @@ describe("AL-2671 FR-73: the import screen explains itself", () => {
         .getAllByRole("table")
         .map((table) => table.getAttribute("aria-label")),
     ).toEqual(["What the file holds"]);
+    expect(screen.queryByText(/This import was reversed/)).toBeNull();
+  });
+});
+
+describe("UI-116 starting an import", () => {
+  const FORMAT = "Use letters, numbers, dashes or underscores, up to 100.";
+  const REQUIRED = "Enter the source system.";
+
+  function submitWith(source: string) {
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(
+      <QueryProvider>
+        <StartImport onStarted={vi.fn<(batchId: string) => void>()} />
+      </QueryProvider>,
+    );
+
+    const field = screen.getByLabelText("Source system");
+    fireEvent.change(field, { target: { value: source } });
+    fireEvent.click(screen.getByRole("button", { name: "Upload and check" }));
+
+    return { field, fetchMock };
+  }
+
+  it.each([
+    ["empty", ""],
+    ["whitespace-only", "   "],
+  ])("says the source system is required when it is %s", async (_, source) => {
+    const { field, fetchMock } = submitWith(source);
+
+    await expect(screen.findByText(REQUIRED)).resolves.toBeTruthy();
+    expect(screen.queryByText(FORMAT)).toBeNull();
+    expect(field.getAttribute("aria-invalid")).toBe("true");
+    expect(screen.getByText("Choose the file to import.")).toBeTruthy();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("explains the allowed characters when the source system is malformed", async () => {
+    const { field, fetchMock } = submitWith("old crm");
+
+    await expect(screen.findByText(FORMAT)).resolves.toBeTruthy();
+    expect(screen.queryByText(REQUIRED)).toBeNull();
+    expect(field.getAttribute("aria-invalid")).toBe("true");
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("accepts a valid source system and keeps the demo and retention warning", async () => {
+    const { field, fetchMock } = submitWith("old-crm");
+
+    await expect(
+      screen.findByText("Choose the file to import."),
+    ).resolves.toBeTruthy();
+    expect(screen.queryByText(REQUIRED)).toBeNull();
+    expect(screen.queryByText(FORMAT)).toBeNull();
+    expect(field.getAttribute("aria-invalid")).toBeNull();
+    expect(
+      screen.getByText(
+        /Use demo data only\. An uploaded file and its checked rows can be deleted/,
+      ),
+    ).toBeTruthy();
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 });

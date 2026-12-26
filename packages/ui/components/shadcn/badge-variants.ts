@@ -24,9 +24,15 @@ export const badgeVariants = cva(
         ghost: "[a&]:hover:bg-accent [a&]:hover:text-accent-foreground",
         link: "text-primary underline-offset-4 [a&]:hover:underline",
       },
+      size: {
+        default: "",
+        multiline:
+          "max-w-full shrink rounded-2xl text-left whitespace-normal wrap-anywhere",
+      },
     },
     defaultVariants: {
       variant: "default",
+      size: "default",
     },
   },
 );

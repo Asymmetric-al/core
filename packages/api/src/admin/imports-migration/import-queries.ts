@@ -1,16 +1,22 @@
-import { isCountry } from "@asym/lib/import/cells";
+import { isCountry, offeredBlankTokens } from "@asym/lib/import/cells";
 import type { Json } from "@asym/database/types";
 import { z } from "zod";
 
 import { openImportReview } from "../../identity/tenant-guard";
-import { detailOf, isAddressKind, isYes } from "./column-use";
+import { detailOf, isAddressKind, isYes, readAs } from "./column-use";
 import {
   idReport,
+  leftOutView,
   mappingView,
   overridesView,
   protectedIn,
 } from "./column-views";
-import type { IdReportView, MappingView, OverrideView } from "./column-views";
+import type {
+  IdReportView,
+  LeftOutView,
+  MappingView,
+  OverrideView,
+} from "./column-views";
 import { createDataToolsAccess } from "./data-tools-access";
 import type { AccessSubject } from "./data-tools-access";
 import type { DataToolsKey } from "./data-tools-levels";
@@ -24,6 +30,13 @@ import { createFileRecords } from "./import-file-records";
 import type { StoredFile } from "./import-file-records";
 import { openCleanFile, readFileStart } from "./import-files";
 import type { FileStart } from "./import-files";
+import {
+  blockingFields,
+  isAdditionWithheld,
+  lockedAmong,
+  visibleFits,
+  visibleWrites,
+} from "./field-rights";
 import { LIVE_IMPORT_OWNERS, MATCH_REASONS } from "./import-owners";
 import type {
   MatchReason,
@@ -49,6 +62,7 @@ import type {
 import {
   accessEnds,
   ADDITION_WORDS,
+  cannotConfirmWithout,
   alsoFromService,
   CHECK_STOPPED_WORDS,
   CHOICE_WORDS,
@@ -68,9 +82,11 @@ import {
   isMovedRow,
   KEPT_WORDS,
   KIND_WORDS,
+  lockedColumnLabel,
   MATCHED_BY_WORDS,
   NOT_RESTRICTED_WORDS,
   NOT_STARTED_WORDS,
+  nextAfterStop,
   NOT_WRITTEN_WORDS,
   notOpenRows,
   ONE_SHEET,
@@ -80,10 +96,16 @@ import {
   REASON_WORDS,
   REFUSAL_WORDS,
   restrictionsNotSaved,
+  rowNotWritten,
+  rowsNotWritten,
+  SOURCE_CONFLICT_WORDS,
   startWords,
   STATUS_WORDS,
   WAITING_WORDS,
   waitingAfter,
+  wasNotWritten,
+  willNotBeWritten,
+  WITHHELD_ROW_WORDS,
 } from "./import-words";
 import type { ProtectedColumn } from "./import-words";
 import { OUTCOMES } from "./outcome-codes";
@@ -94,7 +116,6 @@ import {
   isListed,
   readDuplicateSights,
   readGroupSight,
-  readSights,
   reviewPages,
   seesMatch,
 } from "./record-sight";
@@ -190,22 +211,6 @@ export interface FileView {
   readonly letters: { readonly samples: readonly string[] } | undefined;
 }
 
-function nextStepOf(
-  code: OutcomeCode,
-  hasOwnWords: boolean,
-  mayPrepare: boolean,
-): string {
-  if (!mayPrepare) {
-    return NOT_STARTED_WORDS.askForNew;
-  }
-
-  if (code === "file_not_safe") {
-    return NOT_STARTED_WORDS.otherFile;
-  }
-
-  return hasOwnWords ? NOT_STARTED_WORDS.nextStep : OUTCOMES[code].nextStep;
-}
-
 const isEveryRowDecided = ({
   plan,
   written,
@@ -289,7 +294,13 @@ function endedNotice(
     return [
       why,
       ...nothing,
-      nextStepOf(stopped, HAS_OWN_NEXT_STEP.has(stopped), mayPrepare),
+      nextAfterStop(
+        stopped,
+        HAS_OWN_NEXT_STEP.has(stopped)
+          ? NOT_STARTED_WORDS.nextStep
+          : OUTCOMES[stopped].nextStep,
+        mayPrepare,
+      ),
     ].join(" ");
   }
 
@@ -402,6 +413,13 @@ export interface ImportView {
   readonly filing: boolean;
   readonly rowsUnsure: boolean;
   readonly overrides: readonly OverrideView[];
+  readonly leftOut: readonly LeftOutView[];
+  readonly notWritten: readonly {
+    readonly field: string;
+    readonly happened: string;
+  }[];
+  readonly cannotConfirm: Advice | undefined;
+  readonly confirmNote: string | undefined;
   readonly prepared:
     | {
         readonly file: FileView | undefined;
@@ -410,7 +428,12 @@ export interface ImportView {
         readonly fields: readonly (Pick<
           PeopleField,
           "key" | "label" | "required"
-        > & { readonly address: boolean })[];
+        > & {
+          readonly address: boolean;
+          readonly kind: string;
+          readonly blankTokens: readonly string[];
+        })[];
+        readonly lockedFields: readonly string[];
         readonly sources?: SourcesView | undefined;
         readonly idReport: readonly IdReportView[];
         readonly country: string | undefined;
@@ -729,11 +752,13 @@ const COUNTED_IN_HOUSEHOLD: ReadonlySet<ReviewGroup> = new Set([
 const isAlone = (
   { cells, household_rows: rows }: ReviewRow,
   fields: KnownFields,
+  locked?: ReadonlySet<string>,
 ) => {
   const has = (wanted: PeopleFieldKind) =>
     cells.some(
       ({ field, value }) =>
         field !== null &&
+        !locked?.has(field) &&
         fields.get(field)?.kind === wanted &&
         value.trim() !== "",
     );
@@ -798,10 +823,17 @@ const isRestricted = ({ record_id: id }: ReviewRow, sights: Sights) => {
   return sight?.sight === "seen" && sight.doNotContact === true;
 };
 
+interface NotEditable {
+  readonly fields: readonly PeopleField[];
+  readonly locked: readonly PeopleField[];
+}
+
 function changesOf(
   row: ReviewRow,
   sights: Sights,
-  fields: KnownFields,
+  known: KnownFields,
+  locked: ReadonlySet<string>,
+  blocked: boolean,
 ): RowView["changes"] {
   const { record_id: id, changes, cells } = row;
   const sight = id === null ? undefined : sights.get(id);
@@ -810,14 +842,15 @@ function changesOf(
     return undefined;
   }
 
+  const fields = new Map([...known].filter(([key]) => !locked.has(key)));
   const main = mainFields(row, sight.now, fields);
 
   return changes.map((change) => {
     const now = joined(sight.now, change.field);
-    const known = fields.get(change.field);
+    const field = known.get(change.field);
 
     const shown = {
-      label: known?.label ?? change.field,
+      label: field?.label ?? change.field,
       now,
       inYourFile: joined(cells, change.field),
     };
@@ -826,7 +859,11 @@ function changesOf(
       return { ...shown, result: now, note: KEPT_WORDS };
     }
 
-    if (known?.kind === "household_id" && isAlone(row, fields)) {
+    if (locked.has(change.field)) {
+      return { ...shown, result: now, note: willNotBeWritten(shown.label) };
+    }
+
+    if (blocked || (field?.kind === "household_id" && isAlone(row, fields))) {
       return { ...shown, result: now, note: undefined };
     }
 
@@ -842,8 +879,8 @@ function changesOf(
       ...shown,
       result: change.result,
       note:
-        now !== undefined && known !== undefined && BESIDE.has(known.kind)
-          ? besideNote(row, known, fields)
+        now !== undefined && field !== undefined && BESIDE.has(field.kind)
+          ? besideNote(row, field, fields)
           : undefined,
     };
   });
@@ -922,8 +959,11 @@ function rowView(
   fields: KnownFields,
   protectedColumns: readonly ProtectedColumn[],
   fitting: ReadonlyMap<number, number>,
+  locked: ReadonlySet<string>,
 ): RowView {
   const { decision, decision_id: decisionId } = row;
+  const withheld = isAdditionWithheld(row, fitting);
+  const comparesMatch = decision !== "add_as_new" && decision !== "leave_out";
   const reason = seesMatch(row, sights) ? row.reason_code : null;
   const offers = reason !== null && mayDecide;
   const people = reason === null ? 0 : (fitting.get(row.row) ?? 0);
@@ -932,12 +972,28 @@ function rowView(
     (field === null ? undefined : fields.get(field)?.label) ??
     columnName(column);
 
-  const notices = [
-    ...(isRestricted(row, sights) ? [ADDITION_WORDS.doNotContact] : []),
-    ...(COUNTED_IN_HOUSEHOLD.has(row.group) && isAlone(row, fields)
-      ? [ADDITION_WORDS.householdAlone]
-      : []),
-  ];
+  const blocked = seesCells
+    ? blockingFields(row, [...fields.values()], locked)
+    : [];
+
+  const without =
+    blocked.length === 0
+      ? undefined
+      : rowNotWritten([
+          ...new Set(blocked.map((key) => fields.get(key)?.label ?? key)),
+        ]);
+
+  const notices = withheld
+    ? [WITHHELD_ROW_WORDS]
+    : [
+        ...(without === undefined ? [] : [without]),
+        ...(comparesMatch && isRestricted(row, sights)
+          ? [ADDITION_WORDS.doNotContact]
+          : []),
+        ...(COUNTED_IN_HOUSEHOLD.has(row.group) && isAlone(row, fields, locked)
+          ? [ADDITION_WORDS.householdAlone]
+          : []),
+      ];
 
   const notice = notices.length === 0 ? undefined : notices.join(" ");
 
@@ -959,15 +1015,23 @@ function rowView(
         })
       : [],
     reason:
-      reason === null ? undefined : { code: reason, ...REASON_WORDS[reason] },
+      reason === null || withheld
+        ? undefined
+        : { code: reason, ...REASON_WORDS[reason] },
     address:
-      reason !== null && isOtherReason(reason) && row.address_from_service
+      !withheld &&
+      reason !== null &&
+      isOtherReason(reason) &&
+      row.address_from_service
         ? REASON_WORDS.address_from_service
         : undefined,
     notice: row.group === "held" ? HELD_ROW_WORDS : notice,
     match: matchOf(row, sights),
     fits: people > 1 ? peopleFit(people) : undefined,
-    changes: seesCells ? changesOf(row, sights, fields) : undefined,
+    changes:
+      seesCells && comparesMatch
+        ? changesOf(row, sights, fields, locked, blocked.length > 0)
+        : undefined,
     decision:
       reason !== null && decision !== null && decisionId !== null
         ? { id: decisionId, ...offered(decision) }
@@ -1066,6 +1130,11 @@ function outcomeRow(
   };
 }
 
+const confirmWords = (people: NonNullable<FoundImport["people"]>) =>
+  people.uncertain
+    ? IMPORT_WORDS.writeAccessible
+    : startWords(people.new, people.updates);
+
 export function createImportQueries({
   owners = LIVE_IMPORT_OWNERS,
   access,
@@ -1090,6 +1159,14 @@ export function createImportQueries({
         ? "access_refused"
         : "temporarily_unavailable",
     );
+  };
+
+  const refusedOneImport = async (subject: AccessSubject) => {
+    const denied = await refusedFor(subject, "imports.prepare");
+
+    return denied?.code === "access_refused"
+      ? await refusedFor(subject, "imports.view")
+      : denied;
   };
 
   const readRight = async (
@@ -1188,18 +1265,13 @@ export function createImportQueries({
   const sourcesFor = async (
     { subject, client }: ImportCaller,
     { sourceNamespaceId }: ImportRecord,
-    { columns }: ImportMapping,
   ): Promise<SourcesView | Refused | undefined> => {
     const fields =
       owners === undefined
         ? []
         : sourceFields(await owners.peopleFields(subject));
 
-    if (
-      !columns.some(
-        ({ proposed }) => proposed !== null && fields.includes(proposed),
-      )
-    ) {
+    if (fields.length === 0) {
       return undefined;
     }
 
@@ -1238,53 +1310,6 @@ export function createImportQueries({
     return found.outcome === "refused" ? found : found.waiting;
   };
 
-  const fittingIn = async (
-    { subject, assignment }: ReviewCaller,
-    { importId, planRevision }: Pick<RowsWanted, "importId" | "planRevision">,
-    listed: readonly { readonly row: ReviewRow }[],
-  ): Promise<ReadonlyMap<number, number> | Refused> => {
-    const rows = listed.flatMap(({ row: { row, reason_code: reason } }) =>
-      reason === null ? [] : [row],
-    );
-
-    if (rows.length === 0) {
-      return new Map();
-    }
-
-    const found = await createReviewRecords(
-      openReview(assignment),
-      subject.tenantId,
-    ).readDuplicates(importId, rows);
-
-    if (found.outcome === "refused") {
-      return found;
-    }
-
-    if (found.plan_revision !== planRevision) {
-      return refuse("changed_elsewhere");
-    }
-
-    const several = found.fitted.filter(
-      ({ record_ids: ids }) => ids.length > 1,
-    );
-
-    const sights = await readSights(
-      owners,
-      subject,
-      several.flatMap(({ record_ids: ids }) =>
-        ids.map((id) => ({ record_id: id })),
-      ),
-    );
-
-    return new Map(
-      several.flatMap(({ row, record_ids: ids }) =>
-        ids.every((id) => seesMatch({ record_id: id }, sights))
-          ? [[row, ids.length] as const]
-          : [],
-      ),
-    );
-  };
-
   const duplicatesOf = async (
     { subject, assignment }: ReviewCaller,
     importId: string,
@@ -1311,6 +1336,158 @@ export function createImportQueries({
   const fieldsFor = async (subject: AccessSubject) =>
     (await owners?.peopleFields(subject))?.fields ?? [];
 
+  const startOf = async (
+    { client, subject, assignment }: ReviewCaller,
+    { import: record, people }: FoundImport,
+    locked: readonly PeopleField[],
+    fields: readonly PeopleField[],
+    prepares: boolean,
+  ): Promise<
+    Pick<ImportView, "cannotConfirm" | "confirm" | "confirmNote"> | Refused
+  > => {
+    const nothing = {
+      confirm: undefined,
+      confirmNote: undefined,
+      cannotConfirm: undefined,
+    };
+
+    if (people === null) {
+      return nothing;
+    }
+
+    const { id } = record;
+
+    const visible = await visibleWrites(
+      createReviewRecords(openReview(assignment), subject.tenantId),
+      owners,
+      subject,
+      record,
+      fields,
+      new Set(locked.map(({ key }) => key)),
+    );
+
+    if (visible.outcome === "refused") {
+      return visible;
+    }
+
+    if (visible.outcome === "none") {
+      const { reason: happened, nextStep } = OUTCOMES.no_writable_rows;
+
+      return { ...nothing, cannotConfirm: { happened, nextStep } };
+    }
+
+    let writable = { ...people, not_writable: 0 };
+
+    if (
+      locked.length > 0 &&
+      (visible.outcome === "all" || people.source_conflict)
+    ) {
+      const counted = await createImportRecords(
+        client,
+        subject.tenantId,
+      ).countWritable(
+        id,
+        locked.map(({ key }) => key),
+      );
+
+      if (counted.outcome === "refused") {
+        return counted;
+      }
+
+      writable = counted.people;
+    }
+
+    if (writable.source_conflict) {
+      const { reason: happened, nextStep } = OUTCOMES.rows_need_fixing;
+
+      return {
+        ...nothing,
+        cannotConfirm:
+          prepares && visible.outcome === "all"
+            ? SOURCE_CONFLICT_WORDS
+            : { happened, nextStep },
+      };
+    }
+
+    if (visible.outcome === "some") {
+      return { ...nothing, confirm: IMPORT_WORDS.writeAccessible };
+    }
+
+    const { new: added, updates, not_writable: left } = writable;
+
+    return added + updates === 0
+      ? {
+          ...nothing,
+          cannotConfirm: cannotConfirmWithout(locked.map(({ label }) => label)),
+        }
+      : {
+          ...nothing,
+          confirm: confirmWords(writable),
+          confirmNote: left === 0 ? undefined : rowsNotWritten(left),
+        };
+  };
+
+  const notWrittenFor = async (
+    subject: AccessSubject,
+    { import: record, mapping, left_out_fields: recorded }: FoundImport,
+  ): Promise<
+    Pick<ImportView, "cannotConfirm" | "notWritten"> & NotEditable
+  > => {
+    const isReviewed =
+      !record.confirmed &&
+      record.plan !== undefined &&
+      mapping?.confirmed === true;
+
+    if (owners === undefined || (!isReviewed && recorded.length === 0)) {
+      return {
+        notWritten: [],
+        cannotConfirm: undefined,
+        fields: [],
+        locked: [],
+      };
+    }
+
+    const { fields } = await owners.peopleFields(subject);
+
+    if (!isReviewed) {
+      const labels = new Map(fields.map(({ key, label }) => [key, label]));
+
+      return {
+        notWritten: recorded.map((left) => ({
+          field: left.field_key,
+          happened: wasNotWritten(
+            labels.get(left.field_key) ?? left.field_key,
+            left.reason_code === "right_ended" ? left.first_row : undefined,
+          ),
+        })),
+        cannotConfirm: undefined,
+        fields,
+        locked: [],
+      };
+    }
+
+    const mapped = new Set(mapping.columns.map(({ field }) => field));
+    const used = fields.filter(({ key }) => mapped.has(key));
+    const locked = await lockedAmong(owners, subject, used);
+    const needed = locked.filter(({ required }) => required);
+    const isAll = locked.length > 0 && locked.length === used.length;
+
+    return {
+      notWritten: locked.map(({ key, label }) => ({
+        field: key,
+        happened: willNotBeWritten(label),
+      })),
+      cannotConfirm:
+        needed.length > 0 || isAll
+          ? cannotConfirmWithout(
+              (needed.length > 0 ? needed : locked).map(({ label }) => label),
+            )
+          : undefined,
+      fields,
+      locked,
+    };
+  };
+
   const preparedFor = async (
     subject: AccessSubject,
     { file, confirmed }: ImportRecord,
@@ -1318,6 +1495,9 @@ export function createImportQueries({
   ): Promise<Omit<NonNullable<ImportView["prepared"]>, "file" | "sources">> => {
     const isOpen = mapping !== null && !confirmed;
     const fields = isOpen ? await fieldsFor(subject) : [];
+
+    const locked =
+      owners === undefined ? [] : await lockedAmong(owners, subject, fields);
 
     const country = isOpen
       ? await owners?.ministryCountry?.(subject)
@@ -1328,13 +1508,24 @@ export function createImportQueries({
       mapping:
         mapping === null
           ? undefined
-          : mappingView(mapping, file?.id, fields, subject.personId),
-      fields: fields.map(({ key, label, required, kind }) => ({
-        key,
-        label,
-        required,
-        address: isAddressKind(kind),
-      })),
+          : mappingView(mapping, file?.id, fields, subject.personId, locked),
+      fields: fields.flatMap((field) =>
+        locked.includes(field)
+          ? []
+          : [
+              {
+                key: field.key,
+                label: field.label,
+                required: field.required,
+                address: isAddressKind(field.kind),
+                kind: readAs(field.kind),
+                blankTokens: offeredBlankTokens(readAs(field.kind)),
+              },
+            ],
+      ),
+      lockedFields: locked.flatMap((field) =>
+        field.required ? [lockedColumnLabel(field)] : [],
+      ),
       idReport: isOpen ? idReport(mapping, fields) : [],
       country:
         country !== undefined && isCountry(country) ? country : undefined,
@@ -1464,7 +1655,7 @@ export function createImportQueries({
       importId: string,
     ): Promise<ImportView | Refused> {
       const { subject, client } = caller;
-      const refused = await refusedFor(subject, "imports.view");
+      const refused = await refusedOneImport(subject);
 
       if (refused !== undefined) {
         return refused;
@@ -1513,11 +1704,25 @@ export function createImportQueries({
         ? await decide(subject, { key: "imports.run" })
         : undefined;
 
-      const mayStart = mayRun?.allowed === true;
+      const { fields, locked, ...left } = await notWrittenFor(subject, found);
+
+      const start =
+        mayRun?.allowed === true && left.cannotConfirm === undefined
+          ? await startOf(caller, found, locked, fields, prepares)
+          : undefined;
+
+      if (start !== undefined && "outcome" in start) {
+        return start;
+      }
+
+      const mayStart =
+        mayRun?.allowed === true &&
+        left.cannotConfirm === undefined &&
+        start?.cannotConfirm === undefined;
 
       const sources =
         prepares && mapping !== null && !confirmed
-          ? await sourcesFor(caller, record, mapping)
+          ? await sourcesFor(caller, record)
           : undefined;
 
       if (sources !== undefined && "outcome" in sources) {
@@ -1530,6 +1735,14 @@ export function createImportQueries({
       if (filing !== true && filing !== false) {
         return filing;
       }
+
+      const prepared = prepares
+        ? {
+            ...(await preparedFor(subject, record, mapping)),
+            file: file?.file && fileView(file.file, file.reading),
+            sources,
+          }
+        : undefined;
 
       return {
         outcome: "found",
@@ -1558,10 +1771,8 @@ export function createImportQueries({
           allKept: keptRows(record),
         },
         whatChanged: changedIn(record),
-        confirm:
-          mayStart && found.people !== null
-            ? startWords(found.people.new, found.people.updates)
-            : undefined,
+        confirm: start?.confirm,
+        confirmNote: start?.confirmNote,
         accessEnds:
           mayStart && mayRun.endsAt !== null
             ? accessEnds(mayRun.endsAt, found.time_zone)
@@ -1582,14 +1793,11 @@ export function createImportQueries({
         overrides:
           mapping === null
             ? []
-            : overridesView(mapping, subject.personId, prepares),
-        prepared: prepares
-          ? {
-              ...(await preparedFor(subject, record, mapping)),
-              file: file?.file && fileView(file.file, file.reading),
-              sources,
-            }
-          : undefined,
+            : overridesView(mapping, subject.personId, prepared?.mapping),
+        leftOut: mapping === null ? [] : leftOutView(mapping, prepares),
+        notWritten: left.notWritten,
+        cannotConfirm: left.cannotConfirm ?? start?.cannotConfirm,
+        prepared,
       };
     },
 
@@ -1676,7 +1884,7 @@ export function createImportQueries({
       { hidden = false }: { readonly hidden?: boolean } = {},
     ): Promise<RowsView | Refused> {
       const { subject, client } = caller;
-      const refused = await refusedFor(subject, "imports.view");
+      const refused = await refusedOneImport(subject);
 
       if (refused !== undefined) {
         return refused;
@@ -1726,7 +1934,15 @@ export function createImportQueries({
       const protectedColumns =
         mapping === null ? [] : protectedIn(mapping, hidden);
 
-      const fitting = await fittingIn(caller, request.data, found.listed);
+      const fitting = await visibleFits(
+        createReviewRecords(openReview(caller.assignment), subject.tenantId),
+        owners,
+        subject,
+        request.data,
+        found.listed.flatMap(({ row }) =>
+          row.reason_code === null ? [] : [row.row],
+        ),
+      );
 
       if ("outcome" in fitting) {
         return fitting;
@@ -1735,6 +1951,11 @@ export function createImportQueries({
       const fields = seesCells ? await fieldsFor(subject) : [];
       const known = new Map(fields.map((field) => [field.key, field]));
       const mayDecide = seesCells && !found.confirmed;
+
+      const locked =
+        owners === undefined || !mayDecide
+          ? []
+          : await lockedAmong(owners, subject, fields);
 
       return {
         outcome: "found",
@@ -1746,6 +1967,7 @@ export function createImportQueries({
             known,
             protectedColumns,
             fitting,
+            new Set(locked.map(({ key }) => key)),
           ),
         ),
         nextAfterRow: found.nextAfterRow,
@@ -1759,7 +1981,7 @@ export function createImportQueries({
       given: Json,
     ): Promise<OutcomeView | Refused> {
       const { subject, client } = caller;
-      const refused = await refusedFor(subject, "imports.view");
+      const refused = await refusedOneImport(subject);
 
       if (refused !== undefined) {
         return refused;

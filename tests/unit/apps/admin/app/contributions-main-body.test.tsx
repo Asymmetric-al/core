@@ -586,6 +586,33 @@ describe("staff monthly gifts", () => {
     expect(fetch).not.toHaveBeenCalled();
   });
 
+  it("keeps the pending row and keeps polling through a transient 503 (ISM-04)", async () => {
+    const pending = { ...gift, status: "pending", has_subscription: false };
+
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(page([pending]))
+      .mockResolvedValueOnce(
+        Response.json({ error: "Transient" }, { status: 503 }),
+      )
+      .mockResolvedValueOnce(page([{ ...gift, status: "active" }]));
+
+    const client = await open(fetchMock);
+    await screen.findByText(/Maria Chen/);
+    expect(screen.getByText("Starting")).toBeTruthy();
+
+    await client.refetchQueries();
+    await screen.findByText(/may be out of date/i);
+    expect(screen.getByText(/Maria Chen/)).toBeTruthy();
+    expect(screen.getByText("Starting")).toBeTruthy();
+
+    await client.refetchQueries();
+    await waitFor(() => {
+      expect(screen.queryByText(/may be out of date/i)).toBeNull();
+    });
+    expect(screen.getByText("Active")).toBeTruthy();
+  });
+
   it("keeps refusal distinct from a successful empty read and retries", async () => {
     const fetchMock = vi
       .fn<typeof fetch>()
@@ -605,7 +632,7 @@ describe("staff monthly gifts", () => {
   });
 
   const hint =
-    "Gifts marked “Unverified donor” or “Donor not shown” are listed only in Contributions.";
+    "Gifts marked “Unverified donor” or “Donor not shown” aren’t listed on this record. Look in Contributions or CRM Relationships.";
 
   it.each([true, false])(
     "gives one answer on a donor's record with nothing to show, for a reader who may act %s",
@@ -644,7 +671,7 @@ describe("staff monthly gifts", () => {
   it("keeps the hint out of the organization's list", async () => {
     await open(vi.fn<typeof fetch>().mockResolvedValueOnce(page([gift])));
     await expect(screen.findByText(/Maria Chen/)).resolves.toBeTruthy();
-    expect(screen.queryByText(/listed only in Contributions/)).toBeNull();
+    expect(screen.queryByText(/listed on this record/)).toBeNull();
   });
 
   it("keeps the wording of an empty older page and the hint on a donor's record", async () => {

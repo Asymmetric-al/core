@@ -63,7 +63,7 @@ export function ChartCard({
   isEmpty,
   isError,
   errorTitle = "The chart could not load",
-  errorMessage = "Check your connection and try again.",
+  errorMessage,
   emptyMessage = "No data to show yet.",
   emptyCTA,
   children,
@@ -106,7 +106,11 @@ export function ChartCard({
         <h3 className="text-sm font-semibold text-foreground mb-1">
           {errorTitle}
         </h3>
-        <p className="text-xs text-muted-foreground max-w-50">{errorMessage}</p>
+        {errorMessage && (
+          <p className="text-xs text-muted-foreground max-w-50">
+            {errorMessage}
+          </p>
+        )}
         {onRetry && (
           <Button
             variant="outline"

@@ -28,10 +28,11 @@ import {
   GROUP_WORDS,
   RESULT_WORDS,
   rowsFinished,
+  notStarted,
 } from "../../../../packages/api/src/admin/imports-migration/import-words";
 import type { OutcomeCode } from "../../../../packages/api/src/admin/imports-migration/outcome-codes";
 import { OUTCOMES } from "../../../../packages/api/src/admin/imports-migration/outcome-codes";
-import { readFile } from "./file-fixture";
+import { openUploadScope, readFile } from "./file-fixture";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
@@ -39,8 +40,22 @@ const ID = "7b1f7f0e-5a55-4f0a-9d0e-0c8b6c1f2a11";
 const FILE_NAME = "Families of the north.csv";
 
 const FIELDS = [
-  { key: "first_name", label: "First name", required: true, address: false },
-  { key: "email", label: "Email", required: false, address: false },
+  {
+    key: "first_name",
+    label: "First name",
+    required: true,
+    address: false,
+    kind: "text",
+    blankTokens: ["N/A"],
+  },
+  {
+    key: "email",
+    label: "Email",
+    required: false,
+    address: false,
+    kind: "email",
+    blankTokens: ["N/A"],
+  },
 ];
 
 const NO_OUTCOMES: ImportAnswer["outcomes"] = {
@@ -69,8 +84,12 @@ const DRAFT: ImportAnswer = {
   accessEnds: null,
   end: null,
   confirmUnchecked: false,
+  leftOut: [],
+  notWritten: [],
+  cannotConfirm: null,
+  confirmNote: null,
   notice: null,
-  prepared: { file: null, mapping: null, fields: FIELDS },
+  prepared: { file: null, mapping: null, fields: FIELDS, lockedFields: [] },
 };
 
 const WITH_FILE: ImportAnswer = {
@@ -79,6 +98,7 @@ const WITH_FILE: ImportAnswer = {
     file: readFile({ name: FILE_NAME }),
     mapping: null,
     fields: FIELDS,
+    lockedFields: [],
   },
 };
 
@@ -87,6 +107,7 @@ const WITH_COLUMNS: ImportAnswer = {
   prepared: {
     file: readFile({ name: FILE_NAME }),
     fields: FIELDS,
+    lockedFields: [],
     mapping: {
       headerRow: 1,
       separator: ",",
@@ -96,6 +117,7 @@ const WITH_COLUMNS: ImportAnswer = {
         header: label,
         empty: false,
         proposed: key,
+        examples: [],
         field: null,
       })),
     },
@@ -203,7 +225,8 @@ const giveFile = async () => {
   await pass();
 };
 
-beforeEach(() => {
+beforeEach(async () => {
+  await openUploadScope();
   vi.useFakeTimers();
   replies = new Map();
   asked = [];
@@ -419,6 +442,8 @@ describe("#2568 where the addresses of a file come from", () => {
     label: "Street",
     required: false,
     address: true,
+    kind: "text",
+    blankTokens: ["N/A"],
   };
 
   const withAddress = (
@@ -430,6 +455,7 @@ describe("#2568 where the addresses of a file come from", () => {
     prepared: {
       file: readFile({ name: FILE_NAME }),
       fields: [...FIELDS.slice(0, 1), STREET],
+      lockedFields: [],
       mapping: {
         headerRow: 1,
         separator: ",",
@@ -439,6 +465,7 @@ describe("#2568 where the addresses of a file come from", () => {
           header: key,
           empty: false,
           proposed: key,
+          examples: [],
           field: saved === undefined ? null : key,
           fromAddressService: key === "street" ? saved : undefined,
         })),
@@ -509,6 +536,7 @@ describe("#2568 where the addresses of a file come from", () => {
     await open();
     await choose("Use as First name");
     await choose(COLUMN_WORDS.leaveOut, 1);
+    await choose("We don't need it in Asym");
     await press("Check the rows");
 
     expect(sentColumns()).not.toHaveProperty("addressService");
@@ -617,6 +645,7 @@ describe("#2557 the rows of the file", () => {
         }),
         mapping: null,
         fields: FIELDS,
+        lockedFields: [],
       },
     });
     showsFile({ separator: null, rows: [] });
@@ -761,4 +790,18 @@ describe("#2571 an import that waits for its turn", () => {
 
     expect(timesAsked("GET")).toBe(before);
   });
+
+  it.each(["file_infected", "upload_out_of_date"] as const)(
+    "names only a way on that it has when it stopped for %s",
+    async (code) => {
+      const notice = notStarted(code, OUTCOMES[code], true);
+      shows({ ...STOPPED, notice });
+      await open();
+
+      expect(screen.getByText(notice)).toBeDefined();
+      expect(notice).toContain("Start a new import with another file.");
+      expect(screen.queryByText(/choose another file/iu)).toBeNull();
+      expect(screen.queryByText(/choose the file again/iu)).toBeNull();
+    },
+  );
 });

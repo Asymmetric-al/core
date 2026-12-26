@@ -264,6 +264,7 @@ describe.skipIf(!ADMIN_URL)("#2259 the stored assignment", () => {
                 ...row,
                 status: "needs_attention",
                 importing_stopped: "authority_lost",
+                writing_token: null,
                 revision: Number(row.revision) + 1,
                 finished_at: null,
                 updated_at: null,
@@ -363,6 +364,10 @@ describe.skipIf(!ADMIN_URL)("#2259 the stored assignment", () => {
       [
         "record_import_duplicates",
         (token) => ({ p_fencing_token: token, p_duplicates: [] }),
+      ],
+      [
+        "record_import_lost_fields",
+        (token) => ({ p_fencing_token: token, p_fields: [] }),
       ],
       [
         "record_import_outcomes",
@@ -763,6 +768,7 @@ describe.skipIf(!ADMIN_URL)("#2259 the stored assignment", () => {
         p_plan_revision: asked.planRevision,
         p_expected_revision: asked.expectedRevision,
         p_may_wait: true,
+        p_left_out_fields: [],
       });
 
       await db.query("commit");

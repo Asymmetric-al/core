@@ -30,9 +30,13 @@ export const RECORDS = [
   "held_rows",
   "row_outcomes",
   "row_duplicates",
+  "left_out_fields",
 ].map((name) => `public.imports_migration_${name}`);
 
 const SWEEP_RECORDS = [
+  "public.imports_migration_storage_holds",
+  "public.imports_migration_legal_hold_releases",
+  "public.imports_migration_legal_holds",
   "public.imports_migration_sweep_findings",
   "public.imports_migration_sweep_runs",
   "public.imports_migration_deletion_log",
@@ -387,17 +391,25 @@ export async function realWorld(
   const { world: work } = databaseWorld(db, A, B);
   let last: Promise<unknown> = Promise.resolve();
 
+  const onConnection = <T>(query: () => Promise<T>) => {
+    const turn = last.then(query);
+    last = turn;
+
+    return turn;
+  };
+
   return {
     A,
     B,
     operatorId,
     requests: new Map(),
-    work: commits
-      ? work
-      : {
-          ...work,
-          rpc: async (name, args) => await asServiceWithin(db, name, args),
-        },
+    work: {
+      ...work,
+      rpc: (name, args) =>
+        onConnection(() =>
+          commits ? work.rpc(name, args) : asServiceWithin(db, name, args),
+        ),
+    },
     outcomes: async (importId) => {
       const { rows } = await db.query(
         `select row_number, outcome, reason_code, added_record_id
@@ -409,6 +421,19 @@ export async function realWorld(
       return outcomesSchema.parse(rows);
     },
     staffOf,
+    receiving: async ({ tenantId, importId, fileId, from }) => {
+      const { rowCount } = await db.query(
+        `select 1 from public.imports_migration_uploads u
+           join public.imports_migration_imports i
+             on (i.tenant_id, i.environment, i.id) = (u.tenant_id, u.environment, u.import_id)
+          where u.tenant_id = $1 and u.import_id = $2 and u.id = $3
+            and u.state = 'receiving' and u.received_bytes = $4
+            and i.revision = u.import_revision and i.confirmed_at is null`,
+        [tenantId, importId, fileId, from],
+      );
+
+      return rowCount === 1;
+    },
     personOf: (tenant) => people.get(staffOf(tenant).user) ?? "",
     assignmentOf: (tenant) => assignmentOf(staffOf(tenant)),
     addColleague: async (tenant) =>
@@ -464,6 +489,15 @@ export async function realWorld(
       return trailSchema.parse(rows);
     },
     evidence: async () => await Promise.resolve([]),
+    loseUpload: async (importId) => {
+      const uploads = "public.imports_migration_uploads";
+
+      await withoutTriggers(db, [uploads], async () => {
+        await db.query(`delete from ${uploads} where import_id = $1`, [
+          importId,
+        ]);
+      });
+    },
     agePlan: async (importId, hours) => {
       if (commits) {
         await db.query("begin");
@@ -498,12 +532,8 @@ export async function realWorld(
         [tenant],
       );
     },
-    backend: async (caller, name, args) => {
-      const turn = last.then(async () => await rpc(caller, name, args));
-      last = turn;
-
-      return await turn;
-    },
+    backend: (caller, name, args) =>
+      onConnection(() => rpc(caller, name, args)),
   };
 }
 

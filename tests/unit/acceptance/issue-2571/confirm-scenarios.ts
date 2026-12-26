@@ -170,6 +170,8 @@ export function describeConfirm(
         press,
         press.planRevision,
         true,
+        [],
+        [],
       );
     };
 

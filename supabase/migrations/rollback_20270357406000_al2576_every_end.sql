@@ -1,13 +1,15 @@
 -- Rollback of 20270357406000_al2576_every_end.sql.
 -- It refuses while an import runs or is stopping, and when one ended before all of its rows
 -- were finished: the earlier functions don't know these states. Roll the application back
--- first, and run this before the rollback of 20270357386100_al2571_one_heavy_job.sql.
+-- first and run this before the rollback of 20270357405000_al2560_columns_step.sql.
+-- A waiting import that omits rows needs this version until it ends.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 SET LOCAL search_path = '';
 
-LOCK TABLE public.imports_migration_imports, public.imports_migration_import_steps IN ACCESS EXCLUSIVE MODE;
+LOCK TABLE public.imports_migration_imports, public.imports_migration_import_steps,
+  public.imports_migration_staged_rows IN ACCESS EXCLUSIVE MODE;
 DO $unused$
 BEGIN
   IF EXISTS (
@@ -20,12 +22,21 @@ BEGIN
     SELECT
       FROM public.imports_migration_import_steps
      WHERE step IN ('import_cancelled', 'import_stop_asked')
+  ) OR EXISTS (
+    SELECT FROM public.imports_migration_imports AS i
+      JOIN public.imports_migration_staged_rows AS s
+        ON s.tenant_id = i.tenant_id
+       AND s.environment = i.environment
+       AND s.import_id = i.id
+       AND s.plan_revision = i.plan_revision
+     WHERE i.status = 'waiting_to_start' AND s.omitted_at_confirmation
   ) THEN
-    RAISE EXCEPTION 'An import runs, is stopping or ended early. Keep its state and repair forward.';
+    RAISE EXCEPTION 'An import waits with omitted rows, runs, is stopping or ended early. Keep its state and repair forward.';
   END IF;
 END;
 $unused$;
 
+DROP FUNCTION public.confirm_data_import(uuid, uuid, uuid, integer, integer, boolean, jsonb, jsonb);
 DROP FUNCTION public.stop_claimed_import(uuid, bigint, text);
 DROP FUNCTION public.give_up_import(uuid, bigint);
 DROP FUNCTION public.settle_import_stop(uuid, bigint, boolean, boolean);
@@ -73,13 +84,16 @@ DROP FUNCTION tenant_guard.give_up_import(uuid, uuid, bigint);
 DROP FUNCTION tenant_guard.settle_import_stop(uuid, uuid, bigint, boolean, boolean);
 DROP FUNCTION tenant_guard.end_data_import(uuid, uuid, uuid, text);
 
-CREATE OR REPLACE FUNCTION tenant_guard.confirm_data_import(
+DROP FUNCTION tenant_guard.confirm_data_import(uuid, uuid, uuid, integer, integer, boolean, jsonb, jsonb);
+
+CREATE FUNCTION tenant_guard.confirm_data_import(
   p_tenant_id uuid,
   p_operation_id uuid,
   p_import_id uuid,
   p_plan_revision integer,
   p_expected_revision integer,
-  p_may_wait boolean
+  p_may_wait boolean,
+  p_left_out_fields jsonb
 )
 RETURNS jsonb
 LANGUAGE plpgsql
@@ -98,6 +112,8 @@ DECLARE
   v_key text;
   v_request_id uuid;
   v_waits boolean;
+  v_left_out text[];
+  v_writable jsonb;
 BEGIN
   v_ctx := tenant_guard.begin_human_command(p_tenant_id, 'imports.commit');
   PERFORM tenant_guard.lock_live_assignment(v_ctx, 'imports.commit');
@@ -212,6 +228,32 @@ BEGIN
 
   v_content := v_plan.content::jsonb;
 
+  IF pg_catalog.jsonb_typeof(p_left_out_fields) IS DISTINCT FROM 'array' THEN
+    RAISE EXCEPTION 'imports: the fields to leave out are not a list' USING ERRCODE = '22023';
+  END IF;
+
+  v_left_out := ARRAY(SELECT DISTINCT f.field_key
+                        FROM pg_catalog.jsonb_array_elements_text(p_left_out_fields) AS f (field_key));
+
+  IF pg_catalog.cardinality(v_left_out) <> pg_catalog.jsonb_array_length(p_left_out_fields)
+     OR (v_left_out <@ ARRAY(
+           SELECT c.item ->> 'field'
+             FROM pg_catalog.jsonb_array_elements(v_content #> '{mapping,columns}') AS c (item)
+            WHERE c.item ->> 'field' IS NOT NULL)) IS NOT TRUE THEN
+    RAISE EXCEPTION 'imports: a field to leave out is not in the plan' USING ERRCODE = '22023';
+  END IF;
+
+  IF pg_catalog.cardinality(v_left_out) > 0
+     OR (v_import.source_namespace_id IS NOT NULL AND v_import.update_count > 0) THEN
+    v_writable := tenant_guard.count_writable_import_people(v_import, v_left_out);
+    IF v_writable ? 'source_conflict' THEN
+      RETURN pg_catalog.jsonb_build_object('outcome', 'needs_fixing');
+    END IF;
+    IF v_writable @> '{"new": 0, "updates": 0}'::jsonb THEN
+      RETURN pg_catalog.jsonb_build_object('outcome', 'nothing_editable');
+    END IF;
+  END IF;
+
   UPDATE public.imports_migration_imports AS i
      SET status = CASE WHEN v_waits THEN 'waiting_to_start' ELSE 'importing' END,
          started_at = CASE WHEN v_waits THEN NULL ELSE pg_catalog.clock_timestamp() END,
@@ -247,6 +289,12 @@ BEGIN
     'import_confirmed', v_ctx.actor_id, 'run_evidence'
   );
 
+  INSERT INTO public.imports_migration_left_out_fields (
+    tenant_id, environment, import_id, field_key, reason_code, retention_class
+  )
+  SELECT v_import.tenant_id, v_import.environment, v_import.id, f.field_key, 'confirmer_cannot_edit', 'run_evidence'
+    FROM pg_catalog.unnest(v_left_out) AS f (field_key);
+
   -- An import that waits gets its request when its turn comes. Nothing may be running
   -- while an older one waits, so this asks for that one again.
   IF v_waits THEN
@@ -267,6 +315,10 @@ BEGIN
     'outcome', 'recorded', 'import', pg_catalog.to_jsonb(v_import), 'request_id', v_request_id);
 END;
 $$;
+
+REVOKE ALL ON FUNCTION tenant_guard.confirm_data_import(uuid, uuid, uuid, integer, integer, boolean, jsonb)
+  FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION tenant_guard.confirm_data_import(uuid, uuid, uuid, integer, integer, boolean, jsonb) TO authenticated;
 
 CREATE OR REPLACE FUNCTION tenant_guard.read_data_import(
   p_tenant_id uuid,
@@ -331,7 +383,16 @@ BEGIN
        WHERE m.tenant_id = v_import.tenant_id
          AND m.environment = v_import.environment
          AND m.import_id = v_import.id
-         AND m.version = v_import.mapping_version));
+         AND m.version = v_import.mapping_version),
+    'left_out_fields', (
+      SELECT coalesce(pg_catalog.jsonb_agg(
+               pg_catalog.jsonb_build_object(
+                 'field_key', l.field_key, 'reason_code', l.reason_code, 'first_row', l.first_row)
+               ORDER BY l.recorded_at, l.field_key), '[]'::jsonb)
+        FROM public.imports_migration_left_out_fields AS l
+       WHERE l.tenant_id = v_import.tenant_id
+         AND l.environment = v_import.environment
+         AND l.import_id = v_import.id));
 END;
 $$;
 
@@ -383,6 +444,99 @@ BEGIN
 END;
 $$;
 
+CREATE OR REPLACE FUNCTION tenant_guard.read_import_chunk_sources(
+  p_tenant_id uuid,
+  p_dispatch_request_id uuid,
+  p_fencing_token bigint
+)
+RETURNS jsonb
+LANGUAGE plpgsql
+VOLATILE
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_kind text;
+  v_held record;
+  v_lease public.workflow_chunk_leases%ROWTYPE;
+  v_import public.imports_migration_imports%ROWTYPE;
+  v_from bigint;
+  v_source_left_out boolean;
+BEGIN
+  PERFORM tenant_guard.enter(p_tenant_id);
+
+  SELECT r.subject_type
+    INTO v_kind
+    FROM public.workflow_dispatch_requests AS r
+   WHERE r.id = p_dispatch_request_id
+     AND r.tenant_id = p_tenant_id;
+
+  IF v_kind = 'import_plan' THEN
+    v_held := tenant_guard.hold_import_plan(p_tenant_id, p_dispatch_request_id, p_fencing_token, true);
+  ELSE
+    v_held := tenant_guard.hold_import(p_tenant_id, p_dispatch_request_id, p_fencing_token, true);
+  END IF;
+
+  IF v_held.outcome <> 'held' THEN
+    RETURN pg_catalog.jsonb_build_object('outcome', v_held.outcome);
+  END IF;
+
+  v_import := v_held.import;
+  v_lease := v_held.lease;
+  v_from := (v_lease.chunk_key::bigint - 1) * v_lease.chunk_size;
+
+  v_source_left_out := EXISTS (
+    SELECT
+      FROM public.imports_migration_left_out_fields AS l
+      JOIN public.imports_migration_plan_revisions AS p
+        ON p.tenant_id = l.tenant_id
+       AND p.environment = l.environment
+       AND p.import_id = l.import_id
+       AND p.revision = v_import.plan_revision
+     CROSS JOIN pg_catalog.jsonb_array_elements(p.content::jsonb #> '{use,fields}') AS f (item)
+     WHERE l.tenant_id = v_import.tenant_id
+       AND l.environment = v_import.environment
+       AND l.import_id = v_import.id
+       AND f.item ->> 'key' = l.field_key
+       AND f.item ->> 'kind' = 'source_id');
+
+  RETURN pg_catalog.jsonb_build_object(
+    'outcome', 'found',
+    'tenant_id', v_import.tenant_id,
+    'namespace', (
+      SELECT pg_catalog.jsonb_build_object(
+               'id', n.id, 'tenant_id', n.tenant_id, 'environment', n.environment,
+               'source_system', n.source_system, 'installation', n.installation, 'mode', n.mode)
+        FROM public.imports_migration_source_namespaces AS n
+       WHERE n.tenant_id = v_import.tenant_id
+         AND n.environment = v_import.environment
+         AND n.id = v_import.source_namespace_id),
+    'rows', (
+      SELECT coalesce(pg_catalog.jsonb_agg(
+               pg_catalog.jsonb_build_object(
+                 'row', s.row_number, 'source_id', CASE WHEN NOT v_source_left_out THEN s.file_source_id END,
+                 'separate_from', CASE WHEN s.decision = 'add_as_new' THEN s.fitted_record_ids END,
+                 'chosen', coalesce(s.decision = 'use_match' AND s.reason_code <> 'address_from_service', false))
+               ORDER BY s.position), '[]'::jsonb)
+        FROM public.imports_migration_staged_rows AS s
+       WHERE v_kind = 'import'
+         AND s.tenant_id = v_import.tenant_id
+         AND s.environment = v_import.environment
+         AND s.import_id = v_import.id
+         AND s.plan_revision = v_import.plan_revision
+         AND s.position > v_from
+         AND s.position <= v_from + v_lease.chunk_size
+         AND (s.planned IN ('new', 'fill_in')
+              OR (s.planned = 'kept' AND s.changes @> '[{"kept": false}]'::jsonb))
+         AND NOT EXISTS (
+           SELECT FROM public.imports_migration_row_outcomes AS o
+            WHERE o.tenant_id = s.tenant_id
+              AND o.environment = s.environment
+              AND o.import_id = s.import_id
+              AND o.row_number = s.row_number)));
+END;
+$$;
+
 CREATE OR REPLACE FUNCTION tenant_guard.read_import_chunk(
   p_tenant_id uuid,
   p_dispatch_request_id uuid,
@@ -399,6 +553,9 @@ DECLARE
   v_lease public.workflow_chunk_leases%ROWTYPE;
   v_import public.imports_migration_imports%ROWTYPE;
   v_from bigint;
+  v_content jsonb;
+  v_left_out text[];
+  v_restrictions jsonb;
 BEGIN
   PERFORM tenant_guard.enter(p_tenant_id);
 
@@ -413,23 +570,60 @@ BEGIN
 
   v_from := (v_lease.chunk_key::bigint - 1) * v_lease.chunk_size;
 
+  SELECT p.content::jsonb
+    INTO STRICT v_content
+    FROM public.imports_migration_plan_revisions AS p
+   WHERE p.tenant_id = v_import.tenant_id
+     AND p.environment = v_import.environment
+     AND p.import_id = v_import.id
+     AND p.revision = v_import.plan_revision;
+
+  v_left_out := ARRAY(
+    SELECT l.field_key
+      FROM public.imports_migration_left_out_fields AS l
+     WHERE l.tenant_id = v_import.tenant_id
+       AND l.environment = v_import.environment
+       AND l.import_id = v_import.id
+     ORDER BY l.recorded_at, l.field_key);
+
+  v_restrictions := tenant_guard.import_fields_of_kinds(v_content, ARRAY['restriction']);
+
   RETURN pg_catalog.jsonb_build_object(
     'outcome', 'found',
     'tenant_id', v_import.tenant_id,
     'row_count', v_import.row_count,
     'plan_revision', v_import.plan_revision,
     'confirmed_on', (v_import.confirmed_at AT TIME ZONE 'UTC')::date,
-    'use', (
-      SELECT p.content::jsonb -> 'use'
-        FROM public.imports_migration_plan_revisions AS p
-       WHERE p.tenant_id = v_import.tenant_id
-         AND p.environment = v_import.environment
-         AND p.import_id = v_import.id
-         AND p.revision = v_import.plan_revision),
+    'use', v_content -> 'use',
+    'left_out_fields', pg_catalog.to_jsonb(v_left_out),
+    'lost_fields', (
+      SELECT coalesce(pg_catalog.jsonb_agg(l.field_key ORDER BY l.field_key), '[]'::jsonb)
+        FROM public.imports_migration_left_out_fields AS l
+       WHERE l.tenant_id = v_import.tenant_id
+         AND l.environment = v_import.environment
+         AND l.import_id = v_import.id
+         AND l.reason_code = 'right_ended'),
+    'required_fields', v_content -> 'requiredFields',
     'rows', (
       SELECT coalesce(pg_catalog.jsonb_agg(
-               s.content || pg_catalog.jsonb_build_object(
+               pg_catalog.jsonb_build_object(
+                 'ordinal', s.row_number,
                  'planned', s.planned,
+                 'effects', (
+                   SELECT coalesce(pg_catalog.jsonb_agg(pg_catalog.jsonb_strip_nulls(pg_catalog.jsonb_build_object(
+                            'field', e.item -> 'field', 'value', e.item -> 'value',
+                            'date', e.item -> 'date', 'country', e.item -> 'country')) ORDER BY e.place), '[]'::jsonb)
+                     FROM pg_catalog.jsonb_array_elements(s.content -> 'effects') WITH ORDINALITY AS e (item, place)
+                    WHERE NOT (e.item ->> 'field' = ANY (v_left_out))),
+                 'withheld', (
+                   SELECT coalesce(pg_catalog.jsonb_agg(DISTINCT e.item ->> 'field'), '[]'::jsonb)
+                     FROM pg_catalog.jsonb_array_elements(s.content -> 'effects') AS e (item)
+                    WHERE e.item ->> 'field' = ANY (v_left_out)),
+                 'withheld_restrictions', (
+                   SELECT coalesce(pg_catalog.jsonb_agg(w.field_key), '[]'::jsonb)
+                     FROM pg_catalog.jsonb_array_elements_text(
+                            tenant_guard.import_row_restrictions(s.content, v_restrictions)) AS w (field_key)
+                    WHERE w.field_key = ANY (v_left_out)),
                  'household_rows', CASE WHEN s.household_key IS NULL THEN 0 ELSE (
                                      SELECT pg_catalog.count(DISTINCT coalesce(
                                               CASE WHEN h.planned <> 'new' THEN h.record_id::text END, h.row_number::text))
@@ -444,7 +638,18 @@ BEGIN
                        ELSE pg_catalog.jsonb_build_object(
                               'record_id', s.record_id,
                               'record_revision', s.record_revision,
-                              'changes', s.changes) END
+                              'fitted_record_ids', s.fitted_record_ids,
+                              'changes', (
+                                SELECT coalesce(pg_catalog.jsonb_agg(pg_catalog.jsonb_strip_nulls(pg_catalog.jsonb_build_object(
+                                         'field', c.item -> 'field', 'kept', c.item -> 'kept',
+                                         'result', c.item -> 'result')) ORDER BY c.place), '[]'::jsonb)
+                                  FROM pg_catalog.jsonb_array_elements(s.changes) WITH ORDINALITY AS c (item, place)
+                                 WHERE NOT (c.item ->> 'field' = ANY (v_left_out))),
+                              'withheld_changes', (
+                                SELECT coalesce(pg_catalog.jsonb_agg(c.item -> 'field'), '[]'::jsonb)
+                                  FROM pg_catalog.jsonb_array_elements(s.changes) AS c (item)
+                                 WHERE c.item -> 'kept' = 'false'::jsonb
+                                   AND c.item ->> 'field' = ANY (v_left_out))) END
                ORDER BY s.position), '[]'::jsonb)
         FROM public.imports_migration_staged_rows AS s
        WHERE s.tenant_id = v_import.tenant_id
@@ -797,6 +1002,84 @@ $$;
 
 RESET ROLE;
 REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
+
+CREATE FUNCTION public.confirm_data_import(
+  p_tenant_id uuid,
+  p_operation_id uuid,
+  p_import_id uuid,
+  p_plan_revision integer,
+  p_expected_revision integer,
+  p_may_wait boolean,
+  p_left_out_fields jsonb
+)
+RETURNS jsonb
+LANGUAGE sql
+VOLATILE
+SECURITY INVOKER
+SET search_path = ''
+AS $$
+  SELECT tenant_guard.confirm_data_import(
+    p_tenant_id, p_operation_id, p_import_id, p_plan_revision, p_expected_revision, p_may_wait, p_left_out_fields);
+$$;
+
+ALTER FUNCTION public.confirm_data_import(uuid, uuid, uuid, integer, integer, boolean, jsonb) OWNER TO postgres;
+REVOKE ALL ON FUNCTION public.confirm_data_import(uuid, uuid, uuid, integer, integer, boolean, jsonb)
+  FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.confirm_data_import(uuid, uuid, uuid, integer, integer, boolean, jsonb) TO authenticated;
+
+CREATE OR REPLACE FUNCTION private.guard_imports_migration_staged_row()
+RETURNS trigger
+LANGUAGE plpgsql
+VOLATILE
+SECURITY INVOKER
+SET search_path = ''
+AS $$
+BEGIN
+  IF (NEW.tenant_id, NEW.environment, NEW.import_id, NEW.plan_revision, NEW.row_number, NEW.position,
+      NEW.file_source_id, NEW.content_key, NEW.household_key, NEW.retention_class)
+     IS DISTINCT FROM
+     (OLD.tenant_id, OLD.environment, OLD.import_id, OLD.plan_revision, OLD.row_number, OLD.position,
+      OLD.file_source_id, OLD.content_key, OLD.household_key, OLD.retention_class) THEN
+    RAISE EXCEPTION 'imports_migration_staged_row_is_fixed' USING ERRCODE = '23514';
+  END IF;
+
+  IF OLD.planned = 'checking' THEN
+    IF NEW.planned = 'checking'
+       OR (NEW.planned <> 'needs_fixing' AND NEW.content <> OLD.content)
+       OR NOT EXISTS (
+         SELECT FROM public.imports_migration_imports AS i
+          WHERE i.tenant_id = NEW.tenant_id
+            AND i.environment = NEW.environment
+            AND i.id = NEW.import_id
+            AND i.checking_revision = NEW.plan_revision) THEN
+      RAISE EXCEPTION 'imports_migration_staged_row_is_fixed' USING ERRCODE = '23514';
+    END IF;
+
+    RETURN NEW;
+  END IF;
+
+  IF OLD.reason_code IS NULL OR NEW.decision IS NULL
+     OR (NEW.content, NEW.reason_code, NEW.record_id, NEW.record_revision, NEW.matched_by,
+         NEW.match_planned, NEW.changes, NEW.refused_choice, NEW.refused_fields)
+        IS DISTINCT FROM
+        (OLD.content, OLD.reason_code, OLD.record_id, OLD.record_revision, OLD.matched_by,
+         OLD.match_planned, OLD.changes, OLD.refused_choice, OLD.refused_fields)
+     OR NOT EXISTS (
+       SELECT FROM public.imports_migration_imports AS i
+        WHERE i.tenant_id = NEW.tenant_id
+          AND i.environment = NEW.environment
+          AND i.id = NEW.import_id
+          AND i.plan_revision = NEW.plan_revision
+          AND i.confirmed_at IS NULL) THEN
+    RAISE EXCEPTION 'imports_migration_staged_row_is_fixed' USING ERRCODE = '23514';
+  END IF;
+
+  RETURN NEW;
+END;
+$$;
+
+ALTER TABLE public.imports_migration_staged_rows
+  DROP COLUMN omitted_at_confirmation;
 
 CREATE OR REPLACE FUNCTION private.imports_deletion_rule_version()
 RETURNS integer
@@ -1364,6 +1647,11 @@ ALTER TABLE public.imports_migration_import_steps
   DROP CONSTRAINT imports_migration_import_steps_step_check,
   ADD CONSTRAINT imports_migration_import_steps_step_check
     CHECK (step IN ('draft_started', 'file_recorded', 'header_confirmed', 'columns_confirmed', 'plan_built', 'rows_decided', 'import_confirmed'));
+
+DELETE FROM public.field_policies
+ WHERE tenant_id IS NULL
+   AND record_type = 'imports_migration_staged_rows'
+   AND field_key = 'omitted_at_confirmation';
 
 DELETE FROM public.field_policies
  WHERE tenant_id IS NULL

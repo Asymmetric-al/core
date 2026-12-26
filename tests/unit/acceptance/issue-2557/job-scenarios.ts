@@ -184,7 +184,7 @@ export const nextEvent = ({ box }: Pick<Confirmed, "box">): SentEvent => {
   return event;
 };
 
-const failingOnce = (
+export const failingOnce = (
   world: WorkflowWorld,
   name: string,
   when: "before" | "after",
@@ -505,6 +505,7 @@ export function describeImportJob(
         code: "request_refused",
       });
       s.take("imports.view");
+      s.take("imports.prepare");
       await expect(read("added")).resolves.toEqual({
         outcome: "refused",
         code: "access_refused",

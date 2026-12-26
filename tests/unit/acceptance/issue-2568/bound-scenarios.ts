@@ -44,6 +44,15 @@ const MIXED: readonly Row[] = [
 
 const HIDDEN = "hidden from the person who started it";
 
+const hide = ({ answers }: Stage, id: string) => {
+  const { sight } = answers;
+
+  answers.sight = (person, viewer) =>
+    person === id
+      ? { sight: "hidden" }
+      : (sight?.(person, viewer) ?? { sight: "hidden" });
+};
+
 const guards = [
   [
     "a member of staff",
@@ -57,17 +66,7 @@ const guards = [
       answers.deceased = (person) => person === id;
     },
   ],
-  [
-    HIDDEN,
-    ({ answers }: Stage, id: string) => {
-      const { sight } = answers;
-
-      answers.sight = (person, viewer) =>
-        person === id
-          ? { sight: "hidden" }
-          : (sight?.(person, viewer) ?? { sight: "hidden" });
-    },
-  ],
+  [HIDDEN, hide],
 ] as const;
 
 export function describeBound(
@@ -376,7 +375,12 @@ export function describeBound(
           } else if (binding === "unspecified") {
             s.answers.wrote = (identity) =>
               identity.endsWith("/row/2")
-                ? { outcome: "written", personId: idOf("Ana"), did: [] }
+                ? {
+                    outcome: "written",
+                    personId: idOf("Ana"),
+                    requested: 0,
+                    did: [],
+                  }
                 : undefined;
           }
 
@@ -746,6 +750,135 @@ export function describeBound(
       });
     });
 
+    describe("choosing one of several matches", () => {
+      const rows = [{ first_name: "Ana", donor: "D-1", phone: "555-0101" }];
+
+      const chooseAna = async () => {
+        const ana = people.know("Ana");
+        const anna = people.know("Anna");
+
+        s.answers.find = () => ({
+          found: "several_people",
+          records: [
+            { id: anna, revision: "r1", firstName: "differs" },
+            { id: ana, revision: "r1", firstName: "agrees" },
+          ],
+        });
+
+        const { id } = await plan(rows);
+        await decide(id, 2, "use_match");
+
+        return id;
+      };
+
+      it("starts no job when the only chosen person is hidden before Confirm", async () => {
+        const id = await chooseAna();
+        const requests = await world.work.requests();
+        hide(s, idOf("Ana"));
+
+        await expect(pressConfirm(s, id)).resolves.toEqual({
+          outcome: "refused",
+          code: "no_writable_rows",
+        });
+        await expect(world.work.requests()).resolves.toEqual(requests);
+        expect(s.crm.asked).toEqual([]);
+        expect(bindings.saved()).toEqual([]);
+        await expect(stored(id)).resolves.toEqual([]);
+      });
+
+      it.each(
+        guards.flatMap(([who, protect]) =>
+          ["Ana", "Anna"].map((name) => [name, who, protect] as const),
+        ),
+      )("writes nothing when %s becomes %s", async (name, who, protect) => {
+        const id = await chooseAna();
+        const confirmed = await pressConfirm(s, id);
+
+        if (confirmed.outcome === "refused" || confirmed.job === undefined) {
+          throw new Error("Confirm gave no job");
+        }
+
+        protect(s, idOf(name));
+        await sendJob(confirmed.job, s.planBox.dispatcher);
+        const result = await drain(world.work, importJob(), s.planBox);
+
+        expect(s.crm.asked).toEqual([]);
+        expect(bindings.saved()).toEqual([]);
+        const lostSight = name === "Ana" && who === HIDDEN;
+
+        if (lostSight) {
+          expect(result).toMatchObject([
+            { outcome: "stopped", reason: "authority_lost" },
+          ]);
+        }
+
+        await expect(stored(id)).resolves.toEqual(
+          lostSight ? [] : [[2, "not_filled_in", CHANGED]],
+        );
+        await expect(outcomesOf(id, "not_filled_in")).resolves.toEqual(
+          lostSight
+            ? []
+            : [
+                {
+                  row: 2,
+                  happened: "We couldn't write everything in this row.",
+                  nextStep: "Check this person in the People list.",
+                  notes: [],
+                },
+              ],
+        );
+      });
+
+      it("writes nothing if the unchosen match becomes staff while the import waits", async () => {
+        const first = await plan([{ first_name: "Other", donor: "D-9" }]);
+        const id = await chooseAna();
+        const running = await pressConfirm(s, first.id);
+
+        if (running.outcome === "refused" || running.job === undefined) {
+          throw new Error("Confirm gave no job");
+        }
+
+        await expect(pressConfirm(s, id)).resolves.toMatchObject({
+          import: { status: "waiting_to_start" },
+        });
+        s.answers.staff = (person) => person === idOf("Anna");
+        await sendJob(running.job, s.planBox.dispatcher);
+        await drain(world.work, importJob(), s.planBox);
+
+        expect(askedToWrite("Ana")).toEqual([]);
+        nothingWritten("Ana");
+        expect(boundIds()).not.toHaveProperty("D-1");
+        await expect(stored(id)).resolves.toEqual([
+          [2, "not_filled_in", CHANGED],
+        ]);
+      });
+
+      it("checks both once, writes only to the chosen person and recognizes the same match on replay", async () => {
+        const id = await chooseAna();
+        const asked: string[][] = [];
+
+        await run(id, {
+          staffAmong: async (question) => {
+            asked.push(question.recordIds.toSorted());
+
+            return await s.owners.staffAmong(question);
+          },
+        });
+
+        expect(asked).toEqual([[idOf("Ana"), idOf("Anna")].toSorted()]);
+        await expect(stored(id)).resolves.toEqual([[2, "filled_in", null]]);
+        await expect(plan(rows)).resolves.toMatchObject({
+          plan: { updates: 0, groups: { no_change: 1, needs_decision: 0 } },
+        });
+        expect(s.searched).toHaveLength(1);
+        expect(s.crm.asked).toHaveLength(1);
+        expect(phonesOf("Ana")).toEqual(["555-0101"]);
+        nothingWritten("Anna");
+        expect(bindings.saved()).toHaveLength(1);
+        expect(boundIds()).toEqual({ "D-1": idOf("Ana") });
+      });
+    });
+
     describe("a person who became protected since the check", () => {
       const refusing = guards.filter(([who]) => who !== HIDDEN);
 
@@ -795,12 +928,21 @@ export function describeBound(
         "ends the whole import before anything is written when the person who started it may not see: %s",
         async (name) => {
           const id = await mixed();
+          const confirmed = await pressConfirm(s, id);
+
+          if (confirmed.outcome === "refused" || confirmed.job === undefined) {
+            throw new Error("Confirm gave no job");
+          }
+
           s.answers.sight = (recordId) =>
             recordId === idOf(name)
               ? { sight: "hidden" }
               : { sight: "seen", label: "Somebody", now: [] };
 
-          await expect(run(id)).resolves.toMatchObject([
+          await sendJob(confirmed.job, s.planBox.dispatcher);
+          await expect(
+            drain(world.work, importJob(), s.planBox),
+          ).resolves.toMatchObject([
             { outcome: "stopped", reason: "authority_lost" },
           ]);
           expect(s.crm.asked).toEqual([]);

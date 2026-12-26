@@ -2,7 +2,6 @@ import { randomUUID } from "node:crypto";
 
 import type { Json, JsonObject } from "@asym/database/types";
 
-import { PART_BYTES } from "../../../../packages/api/src/admin/imports-migration/import-answers";
 import { createImportCommands } from "../../../../packages/api/src/admin/imports-migration/import-commands";
 import type {
   ImportCommandPorts,
@@ -15,6 +14,7 @@ import type {
   DuplicateAnswer,
   DuplicateLink,
   DuplicateQuestion,
+  FilePart,
   FoundWrite,
   ImportedPerson,
   ImportOwners,
@@ -56,7 +56,7 @@ import { dataToolsModule } from "../issue-2548/data-tools-module";
 import { createPeopleOwner } from "../issue-2568/people-owner";
 import { clientOf, REGISTRY, switchOn } from "../issue-2552/harness";
 import type { World as SwitchWorld } from "../issue-2552/harness";
-import { memoryCustody, partsOf } from "../issue-2558/memory-custody";
+import { memoryCustody } from "../issue-2558/memory-custody";
 
 const NOW = new Date("2027-05-01T09:00:00.000Z");
 
@@ -123,6 +123,7 @@ export interface StoredDuplicate {
 
 export interface World extends SwitchWorld {
   readonly work: WorkflowWorld;
+  readonly receiving: (part: FilePart) => Promise<boolean>;
   readonly outcomes: (importId: string) => Promise<readonly StoredOutcome[]>;
   readonly personOf: (tenantId: string) => string;
   readonly assignmentOf: (tenantId: string) => ReviewCaller["assignment"];
@@ -133,6 +134,7 @@ export interface World extends SwitchWorld {
   readonly endAssignment: (tenantId: string) => Promise<void>;
   readonly heldRows: (importId: string) => Promise<readonly StoredHold[]>;
   readonly agePlan: (importId: string, hours: number) => Promise<void>;
+  readonly loseUpload: (importId: string) => Promise<void>;
   readonly duplicates: (
     importId: string,
   ) => Promise<readonly StoredDuplicate[]>;
@@ -167,6 +169,7 @@ interface OwnerAnswers {
   staff?: ((recordId: string) => boolean) | undefined;
   deceased?: ((recordId: string) => boolean) | undefined;
   audit?: ((matches: readonly RestrictedMatch[]) => void) | undefined;
+  mayEdit?: ((field: string, person: string) => boolean) | undefined;
   wrote?: ((identity: string) => FoundWrite | undefined) | undefined;
 }
 
@@ -175,8 +178,16 @@ const CHANGED = {
   code: "changed_since_check",
 } as const;
 
-export function ownerDoubles(bound?: OwnerPorts) {
-  const { custody, calls, files, say } = memoryCustody();
+export function ownerDoubles(
+  bound?: OwnerPorts,
+  storeOrigin?: string,
+  receiving?: World["receiving"],
+) {
+  const { custody, calls, files, put, storeUnchecked, say } = memoryCustody(
+    storeOrigin,
+    receiving,
+  );
+
   let fields = PEOPLE_FIELDS;
   let policyRevision = "policy-1";
   let catalogRevision = "catalog-1";
@@ -294,6 +305,13 @@ export function ownerDoubles(bound?: OwnerPorts) {
         policyRevision,
         fields,
       }),
+    mayEditFields: async ({ actingPerson, fields: wanted }) => {
+      await Promise.resolve();
+
+      return wanted.map(
+        (field) => answers.mayEdit?.(field, actingPerson.personId) ?? true,
+      );
+    },
     findPeople: async ({ people: wanted }) => {
       searched.push(...wanted);
       await Promise.resolve();
@@ -401,7 +419,12 @@ export function ownerDoubles(bound?: OwnerPorts) {
           answers.wrote?.(identity) ??
           (added === undefined
             ? crm.wrote(`${tenantId}/${identity}`)
-            : { outcome: "written", personId: added, did: ["added"] })
+            : {
+                outcome: "written",
+                personId: added,
+                requested: 1,
+                did: ["added"],
+              })
         );
       });
     },
@@ -423,6 +446,8 @@ export function ownerDoubles(bound?: OwnerPorts) {
     crm,
     answers,
     files,
+    put,
+    storeUnchecked,
     say,
     isErased: (personId: string) => erased.has(personId),
     living: () => [...people.values()].filter((id) => !erased.has(id)),
@@ -458,9 +483,10 @@ export function stage(
   world: World,
   held: readonly DataToolsKey[] = EVERY_KEY,
   bound?: { readonly sources: ImportSources; readonly owners: OwnerPorts },
+  storeOrigin?: string,
 ) {
   const module12 = dataToolsModule({ ownerGroups: {}, now: NOW });
-  const doubles = ownerDoubles(bound?.owners);
+  const doubles = ownerDoubles(bound?.owners, storeOrigin, world.receiving);
   const { A } = world;
 
   const subjectOf = (tenantId: string) => ({
@@ -544,6 +570,7 @@ export function stage(
     commands,
     queries: createImportQueries(ports),
     caller,
+    permissions: module12,
     take,
     limit,
     handToColleague,
@@ -615,32 +642,56 @@ export const start = async ({ commands, caller }: Stage) =>
     }),
   );
 
+type Sender = Pick<Stage, "commands" | "caller" | "put">;
+
+export const sendRest = async (
+  { commands, caller, put }: Sender,
+  place: { readonly importId: string; readonly uploadId: string },
+  bytes: Uint8Array,
+): Promise<UploadResult> => {
+  for (;;) {
+    const sent = await commands.nextPart(caller(), place);
+
+    if (sent.outcome === "refused" || sent.upload.finished) {
+      return sent;
+    }
+
+    const { receivedBytes: from, nextPart } = sent.upload;
+
+    if (
+      nextPart === undefined ||
+      (await put(
+        nextPart.address,
+        bytes.slice(from, from + nextPart.byteLength),
+      )) !== 200
+    ) {
+      throw new Error(`No place for the bytes from ${from} on`);
+    }
+  }
+};
+
 export const sendFile = async (
-  { commands, caller }: Pick<Stage, "commands" | "caller">,
+  sender: Sender,
   request: ReturnType<typeof target> & { readonly fileName?: string },
   content: string | Uint8Array,
 ): Promise<UploadResult> => {
   const bytes =
     content instanceof Uint8Array ? content : new TextEncoder().encode(content);
 
-  let sent = await commands.startUpload(caller(), {
+  const begun = await sender.commands.startUpload(sender.caller(), {
     fileName: "people of may.csv",
     fileType: "csv",
     ...request,
     sizeBytes: bytes.length,
   });
 
-  while (sent.outcome !== "refused" && !sent.upload.finished) {
-    const { id: uploadId, receivedBytes: from } = sent.upload;
-
-    sent = await commands.sendPart(
-      caller(),
-      { importId: request.importId, uploadId, from },
-      partsOf(bytes.slice(from, from + PART_BYTES)),
-    );
-  }
-
-  return sent;
+  return begun.outcome === "refused" || begun.upload.finished
+    ? begun
+    : await sendRest(
+        sender,
+        { importId: request.importId, uploadId: begun.upload.id },
+        bytes,
+      );
 };
 
 export async function readSentFile(
@@ -701,7 +752,7 @@ export const MATCHES = [
   { column: 1, field: "first_name" },
   { column: 2, field: "last_name" },
   { column: 3, field: "email" },
-  { column: 4, field: null },
+  { column: 4, field: null, reason: "not_needed" },
 ];
 
 export async function toColumns(

@@ -30,8 +30,22 @@ const KNOWN = "7b1f7f0e-5a55-4f0a-9d0e-0c8b6c1f2a12";
 const QUESTION = "Which system do these IDs come from?";
 
 const FIELDS = [
-  { key: "first_name", label: "First name", required: true, address: false },
-  { key: "constituent_id", label: "Donor ID", required: false, address: false },
+  {
+    key: "first_name",
+    label: "First name",
+    required: true,
+    address: false,
+    kind: "text",
+    blankTokens: ["N/A"],
+  },
+  {
+    key: "constituent_id",
+    label: "Donor ID",
+    required: false,
+    address: false,
+    kind: "source_id",
+    blankTokens: ["N/A"],
+  },
 ];
 
 type Sources = NonNullable<ImportAnswer["prepared"]>["sources"];
@@ -59,11 +73,16 @@ const columnsOf = (sources: Sources, confirmed = false): ImportAnswer => ({
   accessEnds: null,
   end: null,
   confirmUnchecked: false,
+  leftOut: [],
+  notWritten: [],
+  cannotConfirm: null,
+  confirmNote: null,
   confirm: null,
   notice: null,
   prepared: {
     file: readFile({ name: "People.csv" }),
     fields: FIELDS,
+    lockedFields: [],
     sources,
     mapping: {
       headerRow: 1,
@@ -74,6 +93,7 @@ const columnsOf = (sources: Sources, confirmed = false): ImportAnswer => ({
         header: label,
         empty: false,
         proposed: key,
+        examples: [],
         field: confirmed ? key : null,
       })),
     },
@@ -241,6 +261,7 @@ describe("#2569 the source of the IDs in a file", () => {
     );
     await pass();
     expect(screen.queryByText(QUESTION)).toBeNull();
+    await choose("We don't need it in Asym");
 
     await check();
     expect(sent).toMatchObject([{ expectedRevision: 3 }]);

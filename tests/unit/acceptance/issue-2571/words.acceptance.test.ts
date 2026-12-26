@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
 
+import { OUTCOMES } from "../../../../packages/api/src/admin/imports-migration/outcome-codes";
 import {
   accessEnds,
   groupChanged,
   NOT_STARTED_WORDS,
+  notStarted,
   WAITING_WORDS,
   waitingAfter,
 } from "../../../../packages/api/src/admin/imports-migration/import-words";
@@ -110,4 +112,29 @@ describe("#2571 the words", () => {
       askForNew: "Ask a person who prepares imports to start a new one.",
     });
   });
+
+  it.each([
+    [
+      "file_not_safe",
+      "This file didn't pass our safety check. Nothing was added.",
+    ],
+    [
+      "file_infected",
+      "The File safety check found something harmful in this file. Nothing was added.",
+    ],
+    [
+      "upload_out_of_date",
+      "The rules for files changed after you started sending this file. Nothing was added.",
+    ],
+  ] as const)(
+    "ask for a new import with another file after %s",
+    (code, happened) => {
+      expect(notStarted(code, OUTCOMES[code], true)).toBe(
+        `${happened} Start a new import with another file.`,
+      );
+      expect(notStarted(code, OUTCOMES[code], false)).toBe(
+        `${happened} Ask a person who prepares imports to start a new one.`,
+      );
+    },
+  );
 });

@@ -1,10 +1,13 @@
-import { z } from "zod";
-
 import type { AccessSubject } from "./data-tools-access";
 import type { ImportChunkRows, RowOutcome } from "./import-job-records";
-import { ADDITION_RESULTS } from "./import-owners";
 import type { FoundWrite, ImportOwners } from "./import-owners";
-import { createProgress, isAddition, matchedOutcome } from "./row-writer";
+import {
+  createProgress,
+  didAll,
+  isAddition,
+  isResult,
+  matchedOutcome,
+} from "./row-writer";
 import type { MatchedRow } from "./row-writer";
 import {
   needsFillIn,
@@ -13,21 +16,11 @@ import {
   personAdditions,
   personIdentity,
   planIdentity,
+  sourceFieldsOf,
 } from "./row-writes";
 import type { RowWrites } from "./row-writes";
 
-const foundWrites: z.ZodType<readonly FoundWrite[]> = z.array(
-  z.discriminatedUnion("outcome", [
-    z.object({
-      outcome: z.literal("written"),
-      personId: z.guid(),
-      bindingSaved: z.boolean().optional(),
-      did: z.array(z.enum(ADDITION_RESULTS)),
-    }),
-    z.object({ outcome: z.literal("not_written") }),
-    z.object({ outcome: z.literal("unknown") }),
-  ]),
-);
+import { foundWrites } from "./write-gate";
 
 type ChunkRow = ImportChunkRows["rows"][number];
 
@@ -36,6 +29,7 @@ interface Part {
   readonly answers: number;
   readonly isNeeded: boolean;
   readonly checksBinding?: boolean;
+  readonly priorOnly?: boolean;
 }
 
 interface RowParts {
@@ -52,8 +46,8 @@ const evidenceAndHousehold = (
   identity: string,
   { optIns, household }: RowWrites,
 ): readonly Part[] => [
-  ...optIns.map((_given, index) => ({
-    identity: partIdentity.optIn(identity, index),
+  ...optIns.map(({ field }) => ({
+    identity: partIdentity.optIn(identity, field),
     answers: 1,
     isNeeded: false,
   })),
@@ -68,56 +62,109 @@ const evidenceAndHousehold = (
       ]),
 ];
 
+function earlierParts(
+  { use, lost_fields: lost }: ImportChunkRows,
+  row: ChunkRow,
+  identity: string,
+  current: readonly Part[],
+): readonly Part[] {
+  const missing = new Set(row.withheld.filter((key) => lost.includes(key)));
+
+  if (missing.size === 0) {
+    return current;
+  }
+
+  const parts = new Map(current.map((part) => [part.identity, part]));
+
+  const include = (name: string, required = false) => {
+    if (!parts.has(name)) {
+      parts.set(name, {
+        identity: name,
+        answers: 1,
+        isNeeded: required,
+        priorOnly: !required,
+      });
+    }
+  };
+
+  for (const { key, kind } of use.fields) {
+    if (!missing.has(key)) {
+      continue;
+    }
+
+    if (row.planned !== "new" && row.withheld_restrictions.includes(key)) {
+      include(partIdentity.restriction(identity, key), true);
+    } else if (kind === "household_id" || kind === "household_person") {
+      include(partIdentity.household(identity));
+    } else if (kind === "opt_in_date") {
+      include(partIdentity.optIn(identity, key));
+    } else if (row.planned !== "new" && row.withheld_changes.includes(key)) {
+      include(identity);
+    }
+  }
+
+  return [...parts.values()];
+}
+
 function partsOf(
   importId: string,
-  { use, plan_revision: revision, confirmed_on: today }: ImportChunkRows,
+  chunk: ImportChunkRows,
   row: ChunkRow,
 ): readonly Part[] {
+  const { use, plan_revision: revision, confirmed_on: today } = chunk;
   const { ordinal, effects, household_rows: householdRows } = row;
   const identity = planIdentity(importId, revision, ordinal);
   const given = { effects, householdRows };
 
   if (row.planned === "new") {
-    return [
+    return earlierParts(chunk, row, identity, [
       {
         identity: personIdentity(importId, ordinal),
         answers: 1,
         isNeeded: true,
       },
       ...evidenceAndHousehold(identity, ownPortWrites(use, given)),
-    ];
+    ]);
   }
 
   const writes = ownPortWrites(use, given, row.changes);
   const additions = personAdditions(use, effects, row.changes, today);
 
-  return [
+  const mayHaveBinding =
+    row.has_source_id &&
+    !sourceFieldsOf(use).some(
+      (key) =>
+        chunk.left_out_fields.includes(key) && !chunk.lost_fields.includes(key),
+    );
+
+  return earlierParts(chunk, row, identity, [
     ...writes.restrictions.map((restriction) => ({
       identity: partIdentity.restriction(identity, restriction),
       answers: 1,
       isNeeded: true,
     })),
-    ...(needsFillIn(additions, writes, row.has_source_id)
+    ...(needsFillIn(additions, writes, mayHaveBinding)
       ? [
           {
             identity,
             answers: additions.length,
             isNeeded: true,
-            checksBinding: row.has_source_id,
+            checksBinding: mayHaveBinding,
           },
         ]
       : []),
     ...evidenceAndHousehold(identity, writes),
-  ];
+  ]);
 }
 
 const savedEffect = ({ part, found }: Known) =>
   found.outcome === "written" &&
   ((part.checksBinding === true && found.bindingSaved === true) ||
-    found.did.some(isAddition));
+    found.did.some((did) => isResult(did) && isAddition(did)));
 
 const uncertain = ({ part, found }: Known) =>
   found.outcome === "unknown" ||
+  (found.outcome === "written" && found.did.length !== found.requested) ||
   (part.checksBinding === true &&
     found.outcome === "written" &&
     found.bindingSaved === undefined);
@@ -141,9 +188,7 @@ function foundMatched(
 
   for (const { found } of known) {
     if (found.outcome === "written") {
-      for (const result of found.did) {
-        progress.did(result);
-      }
+      didAll(progress, found.did);
     }
   }
 
@@ -214,18 +259,33 @@ export async function lookUpRows(
   let wrotePart = false;
 
   for (const { row, parts } of rows) {
-    const known = parts.map((part) => ({
-      part,
-      found: answerOf.get(part.identity) ?? { outcome: "unknown" as const },
-    }));
+    const added =
+      row.planned === "new"
+        ? answerOf.get(personIdentity(importId, row.ordinal))
+        : undefined;
+
+    const addedId = added?.outcome === "written" ? added.personId : undefined;
+    const person = row.planned === "new" ? addedId : row.record_id;
+
+    const known = parts.flatMap((part) => {
+      const found = answerOf.get(part.identity);
+
+      if (
+        found === undefined ||
+        (found.outcome === "written" && found.personId !== person)
+      ) {
+        return [{ part, found: { outcome: "unknown" as const } }];
+      }
+
+      return part.priorOnly === true && found.outcome === "not_written"
+        ? []
+        : [{ part, found }];
+    });
 
     const isUnknown = known.some(uncertain);
     isSure &&= !isUnknown;
 
-    const addedPerson =
-      row.planned === "new" && known[0]?.found.outcome === "written";
-
-    if (!addedPerson && !known.some(savedEffect)) {
+    if (added?.outcome !== "written" && !known.some(savedEffect)) {
       continue;
     }
 

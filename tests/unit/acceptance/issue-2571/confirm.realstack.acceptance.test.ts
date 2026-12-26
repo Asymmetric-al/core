@@ -122,6 +122,7 @@ describe.skipIf(!ADMIN_URL)("#2571 Confirm on a real database", () => {
         p_plan_revision: plan,
         p_expected_revision: revision,
         p_may_wait: true,
+        p_left_out_fields: [],
       });
 
   const check =
@@ -399,6 +400,8 @@ describe.skipIf(!ADMIN_URL)("#2571 Confirm on a real database", () => {
       "p_plan_revision",
       "p_expected_revision",
       "p_may_wait",
+      "p_left_out_fields",
+      "p_omitted_rows",
     ];
 
     expect(rows).toEqual([

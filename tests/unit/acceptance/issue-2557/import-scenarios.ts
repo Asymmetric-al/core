@@ -7,7 +7,6 @@ import { createImportQueries } from "../../../../packages/api/src/admin/imports-
 import type { OutcomeCode } from "../../../../packages/api/src/admin/imports-migration/outcome-codes";
 import { change } from "../issue-2552/harness";
 import {
-  bodyOf,
   checkRows,
   confirmHeader,
   FILE,
@@ -34,7 +33,7 @@ type CommandName = keyof Stage["commands"];
 const PREPARE: readonly CommandName[] = [
   "start",
   "startUpload",
-  "sendPart",
+  "nextPart",
   "cancelUpload",
   "readAgain",
   "confirmLetters",
@@ -59,7 +58,7 @@ const requestOf = (
   const requests = {
     start: { operationId, kind: "people_import" },
     startUpload: { ...edit, fileName: "a.csv", fileType: "csv", sizeBytes: 8 },
-    sendPart: { ...file, from: 0 },
+    nextPart: file,
     cancelUpload: file,
     readAgain: { ...edit, uploadId: file.uploadId },
     confirmLetters: file,
@@ -93,10 +92,7 @@ const run = async (
   { commands, caller }: Stage,
   name: CommandName,
   request: ReturnType<typeof requestOf>,
-) =>
-  name === "sendPart"
-    ? await commands.sendPart(caller(), request, bodyOf(FILE))
-    : await commands[name](caller(), request);
+) => await commands[name](caller(), request);
 
 export function describeImports(
   title: string,
@@ -419,7 +415,7 @@ export function describeImports(
       ]) {
         await expect(
           s.commands.confirmColumns(s.caller(), { ...target(mapped), columns }),
-        ).resolves.toEqual(refused("columns_not_confirmed"));
+        ).resolves.toMatchObject(refused("columns_not_confirmed"));
       }
 
       await expect(
@@ -433,12 +429,14 @@ export function describeImports(
       const mapped = await toColumns(s);
 
       const columns = MATCHES.map((match) =>
-        match.column === 1 ? { column: 1, field: null } : match,
+        match.column === 1
+          ? { column: 1, field: null, reason: "not_needed" }
+          : match,
       );
 
       await expect(
         s.commands.confirmColumns(s.caller(), { ...target(mapped), columns }),
-      ).resolves.toEqual(refused(code));
+      ).resolves.toMatchObject(refused(code));
 
       const absent = await toColumns(
         s,
@@ -454,7 +452,7 @@ export function describeImports(
             { column: 2, field: "email" },
           ],
         }),
-      ).resolves.toEqual(refused(code));
+      ).resolves.toMatchObject(refused(code));
     });
 
     it("matches a column without values, and shows its rows under Needs fixing", async () => {
@@ -468,7 +466,7 @@ export function describeImports(
           ...target(undecided),
           columns: names.slice(0, 1),
         }),
-      ).resolves.toEqual(refused("required_columns_missing"));
+      ).resolves.toMatchObject(refused("required_columns_missing"));
 
       const planned = await toReview(s, content, 1, names);
 

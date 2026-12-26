@@ -1,3 +1,4 @@
+import { isYes } from "@asym/api/admin/imports-migration/column-labels";
 import type { ImportColumnAnswer } from "@asym/api/admin/imports-migration/import-answers";
 import {
   blankTokensChosen,
@@ -34,6 +35,7 @@ import { flushSync } from "react-dom";
 
 import type { GivenRules } from "./import-api";
 import { Choice } from "./parts";
+import type { Prepared } from "./step-props";
 
 const LONGEST_TOKEN = 100;
 const MOST_TOKENS = 20;
@@ -46,8 +48,11 @@ const COUNTRY_ITEMS = COUNTRIES.map((code) => ({
   label: regions.of(code) ?? code,
 })).sort((left, right) => left.label.localeCompare(right.label, "en-US"));
 
+export type RuledColumn = ImportColumnAnswer &
+  Pick<Prepared["fields"][number], "blankTokens" | "kind">;
+
 interface RuleProps {
-  readonly column: ImportColumnAnswer;
+  readonly column: RuledColumn;
   readonly rules: GivenRules;
   readonly hidden: boolean;
   readonly needed: boolean;
@@ -55,12 +60,13 @@ interface RuleProps {
   readonly onChange: (rules: GivenRules, typed?: string) => void;
 }
 
-const waitsForFormat = ({ dates }: ImportColumnAnswer, rules: GivenRules) =>
+const waitsForFormat = ({ kind, dates }: RuledColumn, rules: GivenRules) =>
+  kind === "date" &&
   dates !== undefined &&
   dates.choices.length > 0 &&
   rules.dateFormat === undefined;
 
-const waitsForCountry = ({ kind }: ImportColumnAnswer, rules: GivenRules) =>
+const waitsForCountry = ({ kind }: RuledColumn, rules: GivenRules) =>
   kind === "phone" && rules.country === undefined;
 
 const storedReason = (
@@ -77,13 +83,17 @@ const waitsForReason = (column: ImportColumnAnswer, rules: GivenRules) =>
   storedReason(column, rules) === undefined &&
   writtenReason(rules).trim() === "";
 
+const blanksRestriction = ({ restriction }: RuledColumn, rules: GivenRules) =>
+  restriction !== undefined && rules.blankTokens?.some(isYes) === true;
+
 export const isMissingRule = (
-  column: ImportColumnAnswer,
+  column: RuledColumn,
   rules: GivenRules,
 ): boolean =>
   waitsForFormat(column, rules) ||
   waitsForCountry(column, rules) ||
-  waitsForReason(column, rules);
+  waitsForReason(column, rules) ||
+  blanksRestriction(column, rules);
 
 function SomethingElse({ column, rules, hidden, needed, onChange }: RuleProps) {
   const id = useId();
@@ -114,7 +124,7 @@ function SomethingElse({ column, rules, hidden, needed, onChange }: RuleProps) {
         <Button
           type="button"
           variant="outline"
-          size="sm"
+          size="multiline"
           className="self-start"
           onClick={() => {
             flushSync(() => {
@@ -274,16 +284,9 @@ function CountryChoice({ column, rules, needed, onChange }: RuleProps) {
 const isSame = (left: string, right: string) =>
   left.trim().toLowerCase() === right.trim().toLowerCase();
 
-function BlankTokens({
-  offered,
-  rules,
-  needed,
-  typed,
-  onChange,
-}: Pick<RuleProps, "needed" | "onChange" | "rules" | "typed"> & {
-  readonly offered: readonly string[];
-}) {
+function BlankTokens({ column, rules, needed, typed, onChange }: RuleProps) {
   const id = useId();
+  const { blankTokens: offered } = column;
   const { blankTokens: chosen = [] } = rules;
 
   const [listed, setListed] = useState(() => [
@@ -293,7 +296,9 @@ function BlankTokens({
 
   const announce = useStatusAnnouncer();
   const isFull = chosen.length >= MOST_TOKENS;
-  const isWaiting = needed && typed.trim() !== "";
+  const forbidden = column.restriction !== undefined && isYes(typed);
+  const conflict = blanksRestriction(column, rules);
+  const isWaiting = forbidden || (needed && typed.trim() !== "");
   const [isOpen, setIsOpen] = useState(chosen.length > 0 || typed !== "");
 
   const choose = (token: string, isChosen: boolean, left?: string) => {
@@ -318,7 +323,7 @@ function BlankTokens({
   const add = () => {
     const token = typed.trim();
 
-    if (token === "") {
+    if (token === "" || forbidden) {
       return;
     }
 
@@ -332,15 +337,20 @@ function BlankTokens({
   };
 
   return (
-    <Collapsible open={isOpen || isWaiting} onOpenChange={setIsOpen}>
-      <CollapsibleTrigger
-        render={
-          <Button type="button" variant="ghost" size="sm" className="-ml-3">
-            {blankTokensChosen(chosen.length)}
-            <ChevronDownIcon aria-hidden="true" data-icon="inline-end" />
-          </Button>
-        }
-      />
+    <Collapsible
+      open={isOpen || isWaiting || conflict}
+      onOpenChange={setIsOpen}
+    >
+      <div className="-ml-4">
+        <CollapsibleTrigger
+          render={
+            <Button type="button" variant="ghost" size="multiline">
+              {blankTokensChosen(chosen.length)}
+              <ChevronDownIcon aria-hidden="true" data-icon="inline-end" />
+            </Button>
+          }
+        />
+      </div>
       <CollapsibleContent>
         <FieldSet className="gap-3 pt-2" aria-describedby={`${id}-note`}>
           <FieldLegend className="sr-only">
@@ -350,22 +360,35 @@ function BlankTokens({
             {RULE_WORDS.blankTokensNote}
           </FieldDescription>
           <div className="flex flex-wrap gap-x-6 gap-y-3">
-            {listed.map((token, index) => (
-              <div key={token} className="flex min-w-0 items-center gap-2">
-                <Checkbox
-                  id={`${id}-${index}`}
-                  expandTouchTarget
-                  checked={chosen.some((each) => isSame(each, token))}
-                  onCheckedChange={(isChosen) => {
-                    choose(token, isChosen);
-                  }}
-                />
-                <FieldLabel htmlFor={`${id}-${index}`}>
-                  <span className="wrap-anywhere">{token}</span>
-                </FieldLabel>
-              </div>
-            ))}
+            {listed.map((token, index) => {
+              const checked = chosen.some((each) => isSame(each, token));
+              const invalid = conflict && checked && isYes(token);
+
+              return (
+                <div key={token} className="flex min-w-0 items-center gap-2">
+                  <Checkbox
+                    id={`${id}-${index}`}
+                    expandTouchTarget
+                    data-waits={invalid}
+                    aria-invalid={invalid ? true : undefined}
+                    aria-describedby={invalid ? `${id}-conflict` : undefined}
+                    checked={checked}
+                    onCheckedChange={(isChosen) => {
+                      choose(token, isChosen);
+                    }}
+                  />
+                  <FieldLabel htmlFor={`${id}-${index}`}>
+                    <span className="wrap-anywhere">{token}</span>
+                  </FieldLabel>
+                </div>
+              );
+            })}
           </div>
+          {conflict ? (
+            <FieldError id={`${id}-conflict`}>
+              {RULE_WORDS.uncheckRestriction}
+            </FieldError>
+          ) : null}
           <div className="flex max-w-sm flex-col gap-2">
             <FieldLabel htmlFor={`${id}-other`}>
               {RULE_WORDS.otherToken}
@@ -394,7 +417,9 @@ function BlankTokens({
             </div>
             {isWaiting ? (
               <FieldError id={`${id}-waiting`}>
-                {RULE_WORDS.tokenNotAdded}
+                {forbidden
+                  ? RULE_WORDS.restrictionNotBlank
+                  : RULE_WORDS.tokenNotAdded}
               </FieldError>
             ) : null}
             {isFull ? (
@@ -409,16 +434,14 @@ function BlankTokens({
 
 export function ColumnRules(props: RuleProps) {
   const { column } = props;
-  const { doubt, dates, kind, blankTokens = [] } = column;
+  const { doubt, kind, blankTokens } = column;
 
   return (
     <>
       {doubt === undefined ? null : <SomethingElse {...props} />}
-      {dates === undefined ? null : <DateFormatChoice {...props} />}
+      {kind === "date" ? <DateFormatChoice {...props} /> : null}
       {kind === "phone" ? <CountryChoice {...props} /> : null}
-      {blankTokens.length === 0 ? null : (
-        <BlankTokens offered={blankTokens} {...props} />
-      )}
+      {blankTokens.length === 0 ? null : <BlankTokens {...props} />}
     </>
   );
 }

@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import ts from "typescript";
 
+import { FILE_BUCKET } from "../../../../packages/api/src/admin/imports-migration/import-answers";
 import { LIVE_IMPORT_OWNERS } from "../../../../packages/api/src/admin/imports-migration/import-owners";
 import {
   DOMAIN,
@@ -13,7 +14,7 @@ import {
 } from "../shared/phase-30-sources";
 import { expectRealstackStep } from "../shared/realstack-step";
 
-const NAME = "20270357364670_al2558_import_files.sql";
+const NAME = "20270357366980_al2558_import_files.sql";
 const sources = repositorySources();
 const modules = [...phase30Files(sources).modules];
 
@@ -37,7 +38,8 @@ describe("#2558 the bytes of a file", () => {
   it("are written by the upload only, and read behind the safety verdict only", () => {
     const files = [`${DOMAIN}import-file-commands.ts`];
 
-    expect(custodyUsers("store")).toEqual(files);
+    expect(custodyUsers("take")).toEqual(files);
+    expect(custodyUsers("place")).toEqual(files);
     expect(custodyUsers("finish")).toEqual(files);
     expect(custodyUsers("discard")).toEqual(files);
     expect(custodyUsers("read").toSorted()).toEqual([
@@ -45,6 +47,25 @@ describe("#2558 the bytes of a file", () => {
       `${DOMAIN}import-files.ts`,
       `${DOMAIN}import-plan-job.ts`,
     ]);
+  });
+
+  it("never pass through Core: its route takes JSON, and only the page sends them, to the one private bucket", () => {
+    const page = "apps/admin/features/data-tools/import-page/import-api.ts";
+
+    const naming = (words: RegExp) =>
+      modules.filter((file) => words.test(sources.get(file) ?? ""));
+
+    expect(FILE_BUCKET).toBe("staff-import-files");
+    expect(naming(/fileBytes|request\.body\b|arrayBuffer\(\)/)).toEqual([
+      "apps/admin/features/data-tools/import-page/file-uploads.ts",
+    ]);
+    expect(naming(/putToSignedAddress|octet-stream/)).toEqual([page]);
+    expect(naming(/["'`]staff-import-files/)).toEqual([
+      `${DOMAIN}import-answers.ts`,
+    ]);
+    expect(naming(/\bFILE_BUCKET\b/).toSorted()).toEqual(
+      [page, `${DOMAIN}import-answers.ts`].toSorted(),
+    );
   });
 
   it("go to no other host and to no AI service", () => {

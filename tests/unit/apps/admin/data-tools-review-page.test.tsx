@@ -662,6 +662,38 @@ describe("#2561 a decision for one row", () => {
     );
   });
 
+  it("shows the selected action before the file without promising changes to the match", async () => {
+    server.shows(importWith({ new: 1 }));
+    server.on("GET rows", () =>
+      answer(
+        pageOf([
+          waitingRow(5, {
+            group: "new",
+            match: { record: "Benedict", how: null },
+            decision: { ...CHOICES.add_as_new, id: 6 },
+            notice: "This row won't be written. Ask someone else to review it.",
+            changes: [
+              {
+                label: "No mail",
+                inYourFile: "yes",
+                now: null,
+                result: "yes",
+                note: null,
+              },
+            ],
+          }),
+        ]),
+      ),
+    );
+    await openReview(server, "?group=new");
+    const card = rowNamed(5);
+    expect(card.textContent).toMatch(
+      /Decision: Add as a new person.*This row won't be written.*In your file.*Benedict/u,
+    );
+    expect(card.textContent).not.toMatch(/Decide if|Changes|No mail/u);
+    expect(choiceIn(5, "Leave out")).toBeDefined();
+  });
+
   it("can be changed until Confirm, against the decision the page shows", async () => {
     server.shows(importWith({ new: 1 }, { confirm: "Add 1 person" }));
     server.on("GET rows", () =>

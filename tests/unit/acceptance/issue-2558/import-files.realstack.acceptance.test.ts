@@ -23,9 +23,12 @@ import { claimArgs, dataOf } from "../issue-2547/harness";
 import type { Arguments } from "../issue-2552/harness";
 import { age, sweeping } from "../issue-2555/sweep-world";
 import {
+  MATCHES,
   saved,
   stage,
   start,
+  target,
+  toColumns,
   toReview,
   turnOn,
   upload as sendWhole,
@@ -44,8 +47,8 @@ import type { Member, RealWorld } from "../issue-2557/real-world";
 const ADMIN_URL = process.env.TENANT_GUARD_IT_ADMIN_DATABASE_URL ?? "";
 
 const UPLOADS = "public.imports_migration_uploads";
-const ROLLBACK = "rollback_20270357364670_al2558_import_files.sql";
-const FORWARD = "20270357364670_al2558_import_files.sql";
+const ROLLBACK = "rollback_20270357366980_al2558_import_files.sql";
+const FORWARD = "20270357366980_al2558_import_files.sql";
 
 const DIGEST = "a".repeat(64);
 const OTHER_DIGEST = "b".repeat(64);
@@ -535,6 +538,31 @@ describe.skipIf(!ADMIN_URL)(
       }
     });
 
+    it("does not advance a replacement under the lock after a mapping edit", async () => {
+      const { world, member } = await opened();
+      const s = stage(world);
+      const draft = await toColumns(s);
+
+      const open = await startIn(ask, member, draft.id, {
+        p_expected_revision: draft.revision,
+      });
+
+      const edited = saved(
+        await s.commands.confirmColumns(s.caller(), {
+          ...target(draft),
+          columns: MATCHES,
+        }),
+      );
+
+      expect(edited.revision).toBeGreaterThan(draft.revision);
+      await expect(
+        ask(member, "record_data_import_upload_part", partArgs(open, 0, 10)),
+      ).resolves.toEqual({ outcome: "changed_elsewhere" });
+      await expect(rowOf(open.p_upload_id)).resolves.toMatchObject({
+        received_bytes: 0,
+      });
+    });
+
     it("takes a part only where the last one ended", async () => {
       const { member, importId } = await opened();
       const session = await startIn(ask, member, importId);
@@ -970,6 +998,7 @@ describe.skipIf(!ADMIN_URL)(
                 p_plan_revision: 1,
                 p_expected_revision: record.revision,
                 p_may_wait: true,
+                p_left_out_fields: [],
               })
             : finishedIn(ask, member, record.id, {
                 p_expected_revision: record.revision,
@@ -1035,12 +1064,28 @@ describe.skipIf(!ADMIN_URL)(
         p_expected_revision: draft.revision,
       });
 
+      const pending = await s.commands.nextPart(s.caller(), {
+        importId: draft.id,
+        uploadId: open.p_upload_id,
+      });
+
+      if (
+        pending.outcome === "refused" ||
+        pending.upload.nextPart === undefined
+      ) {
+        throw new Error("No open place before the sweep");
+      }
+
       const before = await rowOf(fileId);
       const sweeps = sweeping(db, world);
 
       await age(db, draft.id, 15);
       await sweeps.startDeleting("import_draft");
       await sweeps.sweep();
+
+      await expect(
+        s.put(pending.upload.nextPart.address, new Uint8Array(10)),
+      ).resolves.toBe(403);
 
       const { rows } = await db.query(
         "select from public.imports_migration_imports where id = $1",
@@ -1309,6 +1354,7 @@ describe.skipIf(!ADMIN_URL)(
           p_plan_revision: 1,
           p_expected_revision: record.revision,
           p_may_wait: true,
+          p_left_out_fields: [],
         }),
       ).resolves.toMatchObject({ outcome: "recorded" });
       await askForTheRead();
@@ -1625,6 +1671,7 @@ describe.skipIf(!ADMIN_URL)("#2558 two at the same moment", () => {
         p_plan_revision: 1,
         p_expected_revision: record.revision,
         p_may_wait: true,
+        p_left_out_fields: [],
       };
 
       const again = {

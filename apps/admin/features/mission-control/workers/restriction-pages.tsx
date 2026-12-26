@@ -182,6 +182,11 @@ export function WithdrawnPages({ assignmentId }: { assignmentId: string }) {
 
   return (
     <>
+      {withdrawn.isPending ? (
+        <p role="status" className="text-sm text-muted-foreground">
+          Checking whether a restriction took any pages down…
+        </p>
+      ) : null}
       {withdrawn.isError ? (
         <div role="alert" className="flex flex-wrap items-center gap-2 text-sm">
           <span>The pages this restriction took down could not be loaded.</span>

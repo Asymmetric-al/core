@@ -129,6 +129,7 @@ describe.skipIf(!ADMIN_URL)("#2571 one heavy job on a real database", () => {
         p_plan_revision: 1,
         p_expected_revision: revision,
         p_may_wait: true,
+        p_left_out_fields: [],
       });
 
   const requestsOf = async (id: string) => {
@@ -268,6 +269,27 @@ describe.skipIf(!ADMIN_URL)("#2571 one heavy job on a real database", () => {
       await expect(runningIn(world.A)).resolves.toMatchObject([
         { import_id: one.id },
       ]);
+
+      const { rows } = await db.query(
+        `select i.id, s.actor_id, u.samples, u.header_reads
+           from ${IMPORTS} i
+           join public.imports_migration_import_steps s
+             on (s.tenant_id, s.environment, s.import_id) = (i.tenant_id, i.environment, i.id)
+           join public.imports_migration_uploads u
+             on (u.tenant_id, u.environment, u.import_id, u.id) = (i.tenant_id, i.environment, i.id, i.file_id)
+          where i.tenant_id = $1 and i.id in ($2, $3) and s.step = 'import_confirmed'
+          order by i.started_at nulls last`,
+        [world.A, one.id, two.id],
+      );
+
+      expect(rows).toEqual(
+        [one.id, two.id].map((id) => ({
+          id,
+          actor_id: world.staffOf(world.A).user,
+          samples: null,
+          header_reads: null,
+        })),
+      );
     });
 
     it.each([true, false])(

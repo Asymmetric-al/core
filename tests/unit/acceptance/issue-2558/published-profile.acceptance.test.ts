@@ -9,7 +9,6 @@ import { createImportCommands } from "../../../../packages/api/src/admin/imports
 import type { ImportOwners } from "../../../../packages/api/src/admin/imports-migration/import-owners";
 import { stage, start, target, turnOn } from "../issue-2557/harness";
 import { memoryWorld } from "../issue-2557/memory-world";
-import { partsOf } from "./memory-custody";
 
 const now = importProfiles.current("staff-import");
 
@@ -40,16 +39,27 @@ const begun = async () => {
     throw new Error(sent.code);
   }
 
-  const { id: uploadId } = sent.upload;
+  const place = { importId: draft.id, uploadId: sent.upload.id };
 
-  const part = async (from: number, commands = s.commands) =>
-    await commands.sendPart(
-      s.caller(),
-      { importId: draft.id, uploadId, from },
-      partsOf(content.slice(from, from + PART_BYTES)),
+  const askNext = async (commands = s.commands) =>
+    await commands.nextPart(s.caller(), place);
+
+  const sendNext = async () => {
+    const asked = await askNext();
+
+    if (asked.outcome === "refused" || asked.upload.nextPart === undefined) {
+      throw new Error("No place was given");
+    }
+
+    const { receivedBytes: from, nextPart } = asked.upload;
+    await s.put(
+      nextPart.address,
+      content.slice(from, from + nextPart.byteLength),
     );
+  };
 
-  await part(0);
+  await sendNext();
+  await sendNext();
 
   const publish = (custody?: Partial<ImportOwners["custody"]>) => {
     const published = { ...importProfiles };
@@ -63,27 +73,27 @@ const begun = async () => {
     return { commands, now: () => Object.assign(published, later) };
   };
 
-  return { s, part, publish };
+  return { s, askNext, publish };
 };
 
 test("ends an upload when other rules for files were published in the middle of it", async () => {
-  const { s, part, publish } = await begun();
+  const { s, askNext, publish } = await begun();
   const { commands, now: publishNow } = publish();
   publishNow();
 
-  await expect(part(PART_BYTES, commands)).resolves.toEqual({
+  await expect(askNext(commands)).resolves.toEqual({
     outcome: "refused",
     code: "upload_out_of_date",
   });
   expect(s.files.size).toBe(0);
-  await expect(part(PART_BYTES)).resolves.toEqual({
+  await expect(askNext()).resolves.toEqual({
     outcome: "refused",
     code: "changed_elsewhere",
   });
 });
 
 test("measures a whole file by the rules it was accepted with, also when others are published in that moment", async () => {
-  const { s, part, publish } = await begun();
+  const { s, askNext, publish } = await begun();
   const { finish } = s.owners.custody;
 
   const { commands, now: publishNow } = publish({
@@ -94,7 +104,7 @@ test("measures a whole file by the rules it was accepted with, also when others 
     },
   });
 
-  await expect(part(PART_BYTES, commands)).resolves.toMatchObject({
+  await expect(askNext(commands)).resolves.toMatchObject({
     outcome: "recorded",
     upload: { finished: true },
   });

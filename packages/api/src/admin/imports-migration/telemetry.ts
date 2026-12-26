@@ -160,6 +160,7 @@ const jobSchema = z.strictObject({
     type: z.enum([
       "import",
       "import_file",
+      "import_legal_hold",
       "import_plan",
       "import_reversal",
       "switch",
@@ -203,7 +204,7 @@ const failureEvent = z.enum([
   "page_load_failed",
 ]);
 
-const systemJobs = z.enum(["import_sweep"]);
+const systemJobs = z.enum(["import_sweep", "import_legal_hold"]);
 
 export type SystemJob = z.output<typeof systemJobs>;
 

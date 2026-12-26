@@ -15,8 +15,10 @@ import {
   parseMoneyToMinorUnits,
 } from "@asym/api/money";
 import { useDocumentScope } from "@asym/database/document-scope";
+import { readKeptLoad, useListLoadOptions } from "@asym/database/load-failure";
 import { ownApiFetch } from "@asym/database/own-api";
 import { formatCents } from "@asym/missionary/components/money-units";
+import { DataGridRefreshNotice } from "@asym/ui/components/data-grid-panel";
 import { Alert, AlertDescription } from "@asym/ui/components/shadcn/alert";
 import { Button } from "@asym/ui/components/shadcn/button";
 import { Checkbox } from "@asym/ui/components/shadcn/checkbox";
@@ -381,6 +383,16 @@ function validReason(reason: string) {
   return length >= 3 && length <= 500;
 }
 
+function closedGiftReason(gift: PostedChangesView): string | null {
+  if (gift.approval?.giftCents !== 0) {
+    return null;
+  }
+
+  return gift.imported
+    ? "This gift was voided, so it can’t be changed."
+    : "This gift was refunded or reversed in full, so it can’t be changed.";
+}
+
 function proposalLabel(request: PostedChangeView, gift: PostedChangesView) {
   switch (request.action) {
     case "amount_correction":
@@ -456,6 +468,10 @@ function ChangeRow({
   const pendingLabel =
     decide.variables === "approve" ? "Approving request…" : "Refusing request…";
 
+  const decisions = closedGiftReason(gift)
+    ? (["reject"] as const)
+    : (["approve", "reject"] as const);
+
   return (
     <li className="flex flex-col gap-2 rounded-md border p-3">
       <p className="font-medium">
@@ -488,7 +504,7 @@ function ChangeRow({
             disabled={decide.isPending}
           />
           <div className="flex flex-wrap gap-2">
-            {(["approve", "reject"] as const).map((d) => {
+            {decisions.map((d) => {
               const idleDecisionLabel =
                 d === "approve" ? "Approve request" : "Refuse request";
 
@@ -890,8 +906,10 @@ function RequestForm({
 
 export function PostedGiftApprovalPanel({
   donationId,
+  postedOnly = false,
 }: {
   donationId: string;
+  postedOnly?: boolean;
 }) {
   const scope = useDocumentScope();
   const heading = useId();
@@ -903,6 +921,7 @@ export function PostedGiftApprovalPanel({
     scope?.userId,
     scope?.assignmentId,
     donationId,
+    postedOnly,
   ];
 
   const refreshGift = async () => {
@@ -914,10 +933,9 @@ export function PostedGiftApprovalPanel({
 
   const query = useQuery({
     queryKey,
-    retry: false,
     queryFn: async ({ signal }): Promise<PostedChangesView | null> => {
       const response = await ownApiFetch(
-        `${endpoint}?donationId=${encodeURIComponent(donationId)}`,
+        `${endpoint}?${postedOnly ? "giftId" : "donationId"}=${encodeURIComponent(donationId)}`,
         { signal },
       );
 
@@ -926,18 +944,32 @@ export function PostedGiftApprovalPanel({
       }
 
       if (!response.ok) {
-        throw new Error("Could not load gift requests.");
+        const failure = new Error("Could not load gift requests.") as Error & {
+          status?: number;
+        };
+
+        failure.status = response.status;
+
+        throw failure;
       }
 
-      return postedChangesViewSchema.parse(await response.json());
+      try {
+        return postedChangesViewSchema.parse(await response.json());
+      } catch (error) {
+        throw new Error("Could not read the gift requests.", { cause: error });
+      }
     },
+    ...useListLoadOptions(queryKey, 0),
   });
 
-  const gift = query.data;
+  const kept = readKeptLoad(query);
+  const gift = kept.data;
 
   if (gift === null) {
     return null;
   }
+
+  const closedReason = gift ? closedGiftReason(gift) : null;
 
   return (
     <section aria-labelledby={heading} className="flex flex-col gap-3">
@@ -945,7 +977,7 @@ export function PostedGiftApprovalPanel({
         Posted gift requests
       </h3>
       {query.isPending && <p role="status">Loading requests…</p>}
-      {query.isError && (
+      {kept.loadError && (
         <Alert role="alert">
           <AlertDescription>
             Could not load gift requests.{" "}
@@ -960,7 +992,19 @@ export function PostedGiftApprovalPanel({
           </AlertDescription>
         </Alert>
       )}
-      {query.isSuccess && gift && (
+      {kept.refreshError ? (
+        <DataGridRefreshNotice
+          className="px-0"
+          error={{
+            title: "Couldn't refresh gift requests",
+            message: "This is the last loaded list. It may be out of date.",
+            onRetry: () => {
+              runDetached(query.refetch());
+            },
+          }}
+        />
+      ) : null}
+      {gift && (
         <>
           {gift.requests.length === 0 ? (
             <p>No change requests.</p>
@@ -979,13 +1023,15 @@ export function PostedGiftApprovalPanel({
             </ul>
           )}
           <PostedGiftChangeHistory gift={gift} />
-          {(gift.canRequest || gift.directActions.length > 0) && (
-            <RequestForm
-              key={gift.giftId}
-              gift={gift}
-              refreshRequests={refreshGift}
-            />
-          )}
+          {closedReason && <p role="status">{closedReason}</p>}
+          {!closedReason &&
+            (gift.canRequest || gift.directActions.length > 0) && (
+              <RequestForm
+                key={gift.giftId}
+                gift={gift}
+                refreshRequests={refreshGift}
+              />
+            )}
         </>
       )}
     </section>

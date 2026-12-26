@@ -209,6 +209,17 @@ describe.skipIf(!ADMIN_URL)(
       );
     }
 
+    async function gave(owner: Worker, donors: string[]) {
+      await role(db, null);
+      await db.query(
+        `INSERT INTO public.donations
+           (tenant_id, donor_id, missionary_id, amount, currency, status, intake_format)
+         SELECT $1, giver.id, $2, 1000, 'usd', 'completed', 'legacy_header'
+           FROM unnest($3::uuid[]) AS giver(id)`,
+        [owner.tenant, owner.worker, donors],
+      );
+    }
+
     async function restrict(donor: string) {
       await role(db, null);
       await db.query(
@@ -619,6 +630,7 @@ describe.skipIf(!ADMIN_URL)(
         const ada = await partnerOf(owner, "Ada Named");
         const once = await partnerOf(owner, "Once Only");
         await monthly(owner, { donor: ada, amount: 2500 });
+        await gave(owner, [ada, once]);
 
         const {
           support: shown,
@@ -758,6 +770,7 @@ describe.skipIf(!ADMIN_URL)(
           named_donor_ids: [both],
         });
 
+        await gave(owner, [both, quiet]);
         const shown = await pages(owner);
 
         expect(shown.support).toMatchObject({
@@ -772,9 +785,18 @@ describe.skipIf(!ADMIN_URL)(
           ["Quiet Only", false],
         ]);
         expect(
-          shown.donorRelationships.find((row) => row.id === quiet)
-            ?.hasActivePledge,
-        ).toBe(false);
+          new Map(
+            shown.donorRelationships.map((row) => [
+              row.id,
+              row.hasActivePledge,
+            ]),
+          ),
+        ).toEqual(
+          new Map([
+            [both, true],
+            [quiet, false],
+          ]),
+        );
       }));
 
     it("moves a gift beside the total only while it is paused, as the partner panel shows it", () =>

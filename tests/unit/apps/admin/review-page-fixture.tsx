@@ -38,7 +38,14 @@ export const CHOICES = {
 } as const;
 
 const FIELDS = [
-  { key: "email", label: "Email", required: false, address: false },
+  {
+    key: "email",
+    label: "Email",
+    required: false,
+    address: false,
+    kind: "email",
+    blankTokens: ["N/A"],
+  },
 ];
 
 export type Prepared = NonNullable<ImportAnswer["prepared"]>;
@@ -46,6 +53,7 @@ export type Prepared = NonNullable<ImportAnswer["prepared"]>;
 export const PREPARED: Prepared = {
   file: readFile(),
   fields: FIELDS,
+  lockedFields: [],
   mapping: {
     headerRow: 1,
     separator: ",",
@@ -56,6 +64,7 @@ export const PREPARED: Prepared = {
         header: "Email",
         empty: false,
         proposed: "email",
+        examples: [],
         field: "email",
       },
     ],
@@ -104,6 +113,10 @@ export const importWith = (
   whatChanged: null,
   confirm: null,
   confirmUnchecked: false,
+  leftOut: [],
+  notWritten: [],
+  cannotConfirm: null,
+  confirmNote: null,
   accessEnds: null,
   end: null,
   notice: null,
@@ -218,7 +231,10 @@ export function reviewServer() {
     );
 
     const body = z.string().safeParse(init?.body);
-    const step = url.pathname.split(ID).at(-1)?.slice(1) ?? "";
+
+    const step = url.pathname.includes("/upload/sign/")
+      ? "part"
+      : (url.pathname.split(ID).at(-1)?.slice(1) ?? "");
 
     const request: Asked = {
       address: `${init?.method ?? "GET"} ${step}`.trim(),

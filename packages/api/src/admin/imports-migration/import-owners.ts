@@ -12,8 +12,13 @@ export interface HeldFile {
 export interface FilePart extends HeldFile {
   readonly importId: string;
   readonly from: number;
-  readonly body: AsyncIterable<Uint8Array>;
+  readonly byteLength: number;
 }
+
+export type FilePlace =
+  | { readonly state: "open"; readonly address: string }
+  | { readonly state: "arrived" }
+  | { readonly state: "closed" };
 
 export interface SealedFile {
   readonly sizeBytes: number;
@@ -76,6 +81,7 @@ export const ROW_REASONS = [
   "restriction_partly_saved",
   "row_unfinished",
   "nothing_written",
+  "fields_not_editable",
 ] as const;
 
 export type RowReason = (typeof ROW_REASONS)[number];
@@ -346,6 +352,11 @@ export type DuplicateLink =
   | { readonly sight: "seen"; readonly path: string }
   | { readonly sight: "hidden" };
 
+export interface FieldQuestion {
+  readonly actingPerson: AccessSubject;
+  readonly fields: readonly string[];
+}
+
 export interface WriteQuestion {
   readonly actingPerson: AccessSubject;
   readonly importId: string;
@@ -357,16 +368,18 @@ export type FoundWrite =
       readonly outcome: "written";
       readonly personId: string;
       readonly bindingSaved?: boolean | undefined;
-      readonly did: readonly AdditionResult[];
+      readonly requested: number;
+      readonly did: readonly (AdditionResult | PersonRefusal)[];
     }
   | { readonly outcome: "not_written" }
   | { readonly outcome: "unknown" };
 
 export interface ImportOwners {
   readonly custody: {
-    readonly store: (part: FilePart) => Promise<{
+    readonly take: (file: HeldFile) => Promise<{
       readonly receivedBytes: number;
     }>;
+    readonly place: (part: FilePart) => Promise<FilePlace>;
     readonly finish: (file: HeldFile) => Promise<SealedFile>;
     readonly discard: (file: HeldFile) => Promise<void>;
     readonly verdict: (file: HeldFile) => Promise<CustodyVerdict>;
@@ -375,6 +388,9 @@ export interface ImportOwners {
   readonly peopleFields: (
     subject: AccessSubject,
   ) => Promise<PeopleFieldCatalog>;
+  readonly mayEditFields: (
+    question: FieldQuestion,
+  ) => Promise<readonly boolean[]>;
   readonly ministryCountry?: (
     subject: AccessSubject,
   ) => Promise<string | undefined>;

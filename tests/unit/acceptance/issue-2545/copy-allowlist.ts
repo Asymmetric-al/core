@@ -61,6 +61,7 @@ export const RATIFIED_COPY = {
     "Outcome counts",
     "reversal deadline",
   ],
+  "decision 39: list kinds": ["Switch run"],
   "decision 39: phone format": ["default country"],
   "decision 30: Write mode labels": [
     "Fill empty only",

@@ -24,6 +24,7 @@ import {
   stage,
   target,
   toColumns,
+  toReview,
   turnOn,
 } from "../issue-2557/harness";
 import type { World } from "../issue-2557/harness";
@@ -1522,6 +1523,110 @@ export function describeEveryEnd(
           expect(rowsUnsure).toBe(true);
         },
       );
+
+      it.each([
+        ["employer", "Northside"],
+        ["opted_in", "2021-04-01"],
+        ["no_mail", "yes"],
+      ] as const)(
+        "finds a saved %s after an earlier row loses the field and then the assignment ends",
+        async (field, value) => {
+          const all = setting();
+          const { s, people } = all;
+          people.know("Ana", { employer: "" });
+          people.know("Ben", { employer: "" });
+
+          const { file, columns } = csv([
+            { first_name: "Ana", [field]: value },
+            { first_name: "Ben", [field]: value },
+          ]);
+
+          const { id } = await toReview(s, file, 1, columns);
+          const answer = await pressConfirm(s, id);
+
+          if (answer.outcome === "refused" || answer.job === undefined) {
+            throw new Error("Confirmation did not start an import");
+          }
+
+          await sendJob(answer.job, all.box.dispatcher);
+          s.crm.hooks.answer = ({ request }) =>
+            request.origin.row === 2
+              ? { outcome: "refused", code: "owner_refused" }
+              : undefined;
+
+          await expect(
+            run(all, firstEvent(all), failingAt("record_import_outcomes")),
+          ).rejects.toThrow();
+
+          await expect(world.outcomes(id)).resolves.toEqual([]);
+          await takeUpAgain(all);
+          s.answers.mayEdit = (key) => key !== field;
+          let recordedLoss = false;
+
+          const interrupted: WorkflowWorld = {
+            ...world.work,
+            rpc: async (name, args) => {
+              const result = await world.work.rpc(name, args);
+
+              if (name === "record_import_lost_fields") {
+                recordedLoss = true;
+                throw new Error("The worker lost the answer");
+              }
+
+              return result;
+            },
+          };
+
+          await expect(
+            run(all, firstEvent(all), interrupted),
+          ).rejects.toThrow();
+          expect(recordedLoss).toBe(true);
+          const before = s.crm.asked.length;
+          await world.endAssignment(world.A);
+          await s.handToColleague();
+          await takeUpAgain(all);
+          await drainAll(all);
+
+          expect(s.crm.asked).toHaveLength(before);
+          await expect(world.outcomes(id)).resolves.toMatchObject([
+            { row_number: 3, outcome: "filled_in", reason_code: null },
+          ]);
+          await expect(endOf(all, id)).resolves.toMatchObject({
+            status: "needs_attention",
+            reason: "authority_lost",
+            written: 1,
+            refused: 0,
+          });
+        },
+      );
+
+      it("does not count a receipt for a different matched person", async () => {
+        const other = randomUUID();
+
+        const { all, id } = await wroteThenRightGone(({ s }) => {
+          s.answers.wrote = (identity) =>
+            identity.endsWith("/row/5")
+              ? {
+                  outcome: "written",
+                  personId: other,
+                  requested: 1,
+                  did: ["added"],
+                }
+              : undefined;
+        });
+
+        await drainAll(all);
+        await expect(world.outcomes(id)).resolves.toMatchObject([
+          { row_number: 2, outcome: "added" },
+          { row_number: 3, outcome: "added" },
+          { row_number: 4, outcome: "added" },
+        ]);
+        await expect(endOf(all, id)).resolves.toMatchObject({
+          status: "needs_attention",
+          reason: "write_not_confirmed",
+          recorded: 3,
+        });
+      });
 
       it("records what is sure, and leaves open what the owner can't say", async () => {
         const { all, id } = await wroteThenRightGone(({ s }) => {

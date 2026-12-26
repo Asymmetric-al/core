@@ -88,6 +88,12 @@ const deductibilityAnswer: JsonArgument = {
   value: { deductibility_policy: "fully_deductible" },
 };
 
+const importFields: JsonArgument = {
+  namesNoRow:
+    "Keys of fields in the plan of the import, which name no row of any table",
+  value: [],
+};
+
 const bankRows: JsonArgument = {
   namesNoRow: "The rows of a bank statement: a date, an amount and text",
   value: [
@@ -175,6 +181,13 @@ const jsonArguments = {
     value: {},
   },
   "confirm_accounting_policy.choices": accountingChoices,
+  "confirm_data_import.left_out_fields": importFields,
+  "confirm_data_import.omitted_rows": {
+    namesNoRow:
+      "Line numbers within the current plan. They cannot name another import or tenant.",
+    value: [],
+  },
+  "count_data_import_people.left_out_fields": importFields,
   "correct_posted_gift.proposal": { names: fundCorrection },
   "create_crm_table_named_view.settings": tableLayout,
   "create_email_template.binding": templateBinding,
@@ -194,6 +207,7 @@ const jsonArguments = {
     namesNoRow: "Model names and limits checked by their shape",
     value: {},
   },
+  "create_ministry_update.media": { names: uploadedImage },
   "create_pdf_template.payload": {
     names: (organization) => ({
       name: "Sweep template",
@@ -391,6 +405,11 @@ const jsonArguments = {
   "update_email_template.patch": {
     namesNoRow: "Template text and design, and other keys are refused",
     value: { name: "Sweep template" },
+  },
+  "create_crm_person.values": {
+    namesNoRow:
+      "A list of contact fields and their texts, and other fields are refused",
+    value: [{ field: "first_name", value: "Sweep" }],
   },
   "update_missionary_partner.patch": {
     namesNoRow: "Contact fields of the partner named by the ID argument",

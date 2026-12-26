@@ -102,29 +102,49 @@ const contentSchema = z.object({
   effects: z.array(valueSchema),
   household_rows: count,
   has_source_id: z.boolean(),
+  withheld: z.array(z.string()),
+  withheld_restrictions: z.array(z.string()),
 });
 
-const rowsSchema = z.object({
-  outcome: z.literal("found"),
-  tenant_id: z.guid(),
-  row_count: count,
-  is_replay: z.boolean(),
-  is_stopping: z.boolean(),
-  plan_revision: row,
-  confirmed_on: z.iso.date(),
-  use: columnUseSchema,
-  rows: z.array(
-    z.discriminatedUnion("planned", [
-      contentSchema.extend({ planned: z.literal("new") }),
-      contentSchema.extend({
-        planned: z.enum(["fill_in", "kept"]),
-        record_id: z.guid(),
-        record_revision: z.string().min(1),
-        changes: changesSchema,
-      }),
-    ]),
-  ),
-});
+const rowsSchema = z
+  .object({
+    outcome: z.literal("found"),
+    tenant_id: z.guid(),
+    row_count: count,
+    is_replay: z.boolean(),
+    is_stopping: z.boolean(),
+    plan_revision: row,
+    confirmed_on: z.iso.date(),
+    use: columnUseSchema,
+    left_out_fields: z.array(z.string()),
+    lost_fields: z.array(z.string()),
+    required_fields: z.array(z.string()),
+    rows: z.array(
+      z.union([
+        z.object({
+          omitted: z.literal(true),
+          ordinal: row,
+          planned: z.enum(["new", "fill_in", "kept"]),
+        }),
+        z.discriminatedUnion("planned", [
+          contentSchema.extend({ planned: z.literal("new") }),
+          contentSchema.extend({
+            planned: z.enum(["fill_in", "kept"]),
+            record_id: z.guid(),
+            record_revision: z.string().min(1),
+            fitted_record_ids: z.array(z.guid()).min(1).nullable(),
+            changes: changesSchema,
+            withheld_changes: z.array(z.string()),
+          }),
+        ]),
+      ]),
+    ),
+  })
+  .transform(({ rows, ...rest }) => ({
+    ...rest,
+    omitted: rows.flatMap((given) => ("omitted" in given ? [given] : [])),
+    rows: rows.flatMap((given) => ("omitted" in given ? [] : [given])),
+  }));
 
 export const sourcesSchema = z
   .object({
@@ -167,7 +187,7 @@ const unfiledSchema = z.object({
   ),
 });
 
-const filedSchema = z.object({
+const doneSchema = z.object({
   outcome: z.literal("recorded"),
   tenant_id: z.guid(),
 });
@@ -523,6 +543,19 @@ export function openImportChunk(client: RpcClient, anchor: HeldAnchor) {
         tenantId,
       ),
 
+    recordLostFields: async (fields: readonly string[]) =>
+      answeredOrEnded(
+        doneSchema,
+        await client.rpc(
+          "record_import_lost_fields",
+          rpcArgs("record_import_lost_fields", {
+            ...held,
+            p_fields: [...fields],
+          }),
+        ),
+        tenantId,
+      ),
+
     readSources: async () =>
       answeredOrEnded(
         sourcesSchema,
@@ -547,7 +580,7 @@ export function openImportChunk(client: RpcClient, anchor: HeldAnchor) {
       }[],
     ) =>
       answeredOrEnded(
-        filedSchema,
+        doneSchema,
         await client.rpc(
           "record_import_duplicates",
           rpcArgs("record_import_duplicates", {

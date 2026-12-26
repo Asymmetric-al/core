@@ -148,6 +148,22 @@ beforeEach(() => {
       );
     }
 
+    if (path === "/api/missionary/donors/partner/gifts") {
+      return Promise.resolve(
+        Response.json({
+          gifts: [
+            {
+              gift_id: "00000000-0000-4000-8000-000000000001",
+              gift_date: "2026-11-01",
+              currency: "usd",
+              amount_cents: 100,
+              is_recurring: false,
+            },
+          ],
+        }),
+      );
+    }
+
     const request = `${init?.method ?? "GET"} ${path}`;
     unexpected.push(request);
 
@@ -206,15 +222,19 @@ describe.each(zones)(
     });
 
     it.each([
-      ["a stored midnight", "2026-11-11T00:00:00+00:00"],
-      ["a plain day", "2026-11-11"],
+      ["2026-11-10T22:00:00.000Z", "2026-11-11T00:00:00+00:00", "today"],
+      ["2026-11-10T22:00:00.000Z", "2026-11-11", "today"],
+      ["2026-11-11T12:00:00.000Z", "2026-11-11T00:00:00+00:00", "today"],
+      ["2026-11-11T12:00:00.000Z", "2026-11-10T00:00:00+00:00", "1 day ago"],
+      ["2026-11-11T12:00:00.000Z", "2026-11-10", "1 day ago"],
+      ["2026-11-11T12:00:00.000Z", "2026-08-11", "3 months ago"],
     ])(
-      "says how long ago the last gift was from %s, and never puts it ahead",
-      async (_from, date) => {
-        vi.setSystemTime(new Date("2026-11-11T01:00:00.000Z"));
+      "says at %s how many days ago a gift of the day %s was, and never puts it ahead",
+      async (now, date, distance) => {
+        vi.setSystemTime(new Date(now));
         await openPartner({ last_gift_date: date });
 
-        expect(lastGiftCard().textContent).toContain("about 1 hour ago");
+        expect(lastGiftCard().lastElementChild?.textContent).toBe(distance);
       },
     );
 
@@ -238,15 +258,12 @@ describe.each(zones)(
     });
 
     it("gives a gift in the giving history its own day", async () => {
-      await openPartner({ activities: [activity({})], last_gift_date: null });
+      await openPartner({ last_gift_date: null });
       fireEvent.click(screen.getByRole("tab", { name: /giving/i }));
 
-      const cell = await screen.findByRole("gridcell", {
-        name: "Gift received",
-      });
-
-      assert.isNotNull(cell.parentElement);
-      expect(cell.parentElement.textContent).toContain("Nov 1, 2026");
+      await expect(
+        screen.findByRole("gridcell", { name: "Nov 1, 2026" }),
+      ).resolves.toBeTruthy();
     });
   },
 );

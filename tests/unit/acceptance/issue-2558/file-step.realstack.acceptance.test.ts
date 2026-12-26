@@ -18,6 +18,7 @@ import {
   removeWorld,
 } from "../issue-2557/real-world";
 import type { RealWorld } from "../issue-2557/real-world";
+import { describeDirectUpload } from "./direct-scenarios";
 import { describeFileStep } from "./file-scenarios";
 import { describeTogether } from "./together-scenarios";
 
@@ -67,5 +68,6 @@ describe.skipIf(!ADMIN_URL)("#2558 the File step on a real database", () => {
   };
 
   describeFileStep("the shared scenarios", makeWorld);
+  describeDirectUpload("the shared scenarios of the upload", makeWorld);
   describeTogether("the shared scenarios with add only", makeWorld);
 });

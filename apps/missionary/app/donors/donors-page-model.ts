@@ -177,12 +177,6 @@ export function formatDonorAddress(address: Address): string[] {
   return parts;
 }
 
-export function getGivingHistoryRows(donor: Donor | null) {
-  return (donor?.activities ?? []).filter(
-    (activity) => activity.type === "gift",
-  );
-}
-
 export function noGiftDateLabel(donor: Donor) {
   return donor.has_gift_history === false ? "No gifts yet" : "—";
 }

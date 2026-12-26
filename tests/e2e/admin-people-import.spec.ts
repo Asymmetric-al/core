@@ -18,7 +18,9 @@ import {
   FIELDS as FIELDS_WITH_ID,
   fileOf as fileWithIds,
 } from "../unit/acceptance/issue-2569/people";
+import { OTHER_FILE, PERSON } from "../unit/acceptance/issue-2560/harness";
 import { openAs } from "./helpers/data-tools";
+import { checkPartCors } from "./helpers/import-part-cors";
 import { hideNextDevOverlay } from "./helpers/next-dev-overlay";
 import { csv, manyPeople, serveImports } from "./helpers/people-import";
 import type { ServedImports } from "./helpers/people-import";
@@ -115,17 +117,27 @@ const groupCount = (page: Page, name: string) =>
     .getByRole("listitem")
     .filter({ has: page.getByText(name, { exact: true }) });
 
-async function tabTo(page: Page, target: Locator, steps = 90) {
-  await expect(target).toBeVisible();
-
+async function pressUntil(
+  page: Page,
+  key: string,
+  arrived: () => Promise<boolean>,
+  steps: number,
+) {
   for (let pressed = 0; pressed < steps; pressed += 1) {
-    if (await target.evaluate((node) => node === document.activeElement)) {
+    if (await arrived()) {
       return;
     }
 
-    await page.keyboard.press("Tab");
+    await page.keyboard.press(key);
   }
+}
 
+const hasFocus = async (target: Locator) =>
+  await target.evaluate((node) => node === document.activeElement);
+
+async function tabTo(page: Page, target: Locator, steps = 90) {
+  await expect(target).toBeVisible();
+  await pressUntil(page, "Tab", async () => await hasFocus(target), steps);
   await expect(target).toBeFocused();
 }
 
@@ -166,6 +178,8 @@ async function checkEachWidth(page: Page, given: number) {
   await root.evaluate((html) => {
     html.style.fontSize = "200%";
   });
+  await check(page);
+  await page.setViewportSize({ width: 320, height: 800 });
   await check(page);
   await root.evaluate((html) => {
     html.style.fontSize = "";
@@ -228,6 +242,45 @@ async function giveFile(page: Page, name: string, content: string) {
   await expect(heading(page, "Which row names your columns?")).toBeVisible();
 }
 
+const beforeNext = (page: Page) =>
+  page.getByRole("region", { name: "Before you can go on" });
+
+const cards = (page: Page) => page.locator("[data-column]");
+
+const column = (page: Page, name: string) =>
+  page.getByRole("group", { name, exact: true });
+
+const REASON = "No field in Asym fits";
+
+async function pressRadio(page: Page, radio: Locator) {
+  const focused = radio
+    .locator('xpath=ancestor::*[@role="radiogroup"][1]')
+    .locator(":focus");
+
+  await expect(radio).toBeVisible();
+  await pressUntil(page, "Tab", async () => (await focused.count()) > 0, 90);
+  await pressUntil(page, "ArrowDown", async () => await hasFocus(radio), 9);
+  await expect(radio).toBeFocused();
+  await page.keyboard.press("Space");
+  await expect(radio).toBeChecked();
+}
+
+async function leaveOutWithKeyboard(page: Page, name: string) {
+  const card = column(page, name);
+
+  await pressRadio(page, card.getByRole("radio", { name: "Leave out" }));
+  await pressRadio(page, card.getByRole("radio", { name: REASON }));
+}
+
+async function leaveOutTheRest(page: Page) {
+  for (const each of await cards(page).all()) {
+    if ((await each.getByRole("radio", { checked: true }).count()) === 0) {
+      await each.getByRole("radio", { name: "Leave out" }).click();
+      await each.getByRole("radio", { name: REASON }).click();
+    }
+  }
+}
+
 async function chooseColumns(page: Page, row = "Row 1") {
   await page.getByRole("radio", { name: row, exact: true }).click();
   await button(page, "Use this row").click();
@@ -236,6 +289,8 @@ async function chooseColumns(page: Page, row = "Row 1") {
   for (const use of await page.getByRole("radio", { name: /^Use as/ }).all()) {
     await use.click();
   }
+
+  await leaveOutTheRest(page);
 }
 
 async function confirmEach(page: Page, row = "Row 1") {
@@ -292,7 +347,8 @@ for (const width of [1280, 320]) {
     await press(page, button(page, "Use this row"));
 
     await expect(heading(page, "Confirm your columns")).toBeFocused();
-    await expect(page.getByText("Shoe size")).toBeVisible();
+    await expect(column(page, "Shoe size")).toBeVisible();
+    await expect(beforeNext(page)).toContainText("Shoe size");
     await check(page);
     await press(page, button(page, "Check the rows"));
     await expect(page.getByText("Confirm each column first.")).toBeVisible();
@@ -305,6 +361,8 @@ for (const width of [1280, 320]) {
       );
     }
 
+    await leaveOutWithKeyboard(page, "Shoe size");
+    await expect(beforeNext(page)).toHaveCount(0);
     await press(page, button(page, "Check the rows"));
 
     await expect(heading(page, "Review and import")).toBeFocused();
@@ -460,6 +518,11 @@ for (const width of [1280, 320]) {
     expect([page.url(), ...addresses].join("\n")).not.toMatch(/taken7/iu);
     expect(addresses.some((address) => address.includes("/rows?"))).toBe(true);
     await expect(heading(page, "Row 7")).toBeVisible();
+    await expect(
+      page.getByText("Decision: Add as a new person", { exact: true }),
+    ).toBeVisible();
+    await expect(heading(page, "Changes")).toHaveCount(0);
+    await expect(page.getByText("result@asym.example.org")).toHaveCount(0);
     await check(page);
     await tabTo(page, button(page, "Add 3 people and update 2"));
     await page.keyboard.press("Enter");
@@ -487,6 +550,81 @@ for (const width of [1280, 320]) {
     expect(imports().failures).toEqual([]);
   });
 }
+
+function peopleWithTwoMatchesForBen() {
+  const people = peopleInAsym(imports());
+  people.know("Ana");
+  const first = people.know("Benedict");
+  const second = people.know("Bennet");
+  const { answers } = imports();
+  const { match } = answers;
+  answers.match = (person) =>
+    person.row === 3
+      ? {
+          match: "uncertain",
+          reason: "uncertain_match",
+          record: { id: first, revision: "r1" },
+          fitted: [first, second],
+        }
+      : (match?.(person) ?? { match: "none" });
+
+  return people;
+}
+
+test("reviews a repeated source ID and a decided New row on a phone", async ({
+  page,
+}) => {
+  test.setTimeout(360_000);
+  await page.setViewportSize({ width: 320, height: 800 });
+  const people = peopleWithTwoMatchesForBen();
+  await startImport(page);
+  await giveFile(
+    page,
+    "people.csv",
+    addressFile([
+      { first_name: "Ana", donor: "D-1", no_mail: "yes" },
+      { first_name: "Ben", donor: "D-1", no_mail: "yes" },
+      { first_name: "Cy", donor: "", no_mail: "no" },
+    ]).file,
+  );
+  await chooseColumns(page);
+  await page
+    .getByRole("textbox", { name: "Name of the system" })
+    .fill("SiteStacker");
+  await button(page, "Check the rows").click();
+  await page.getByRole("link", { name: /^Needs your decision/ }).click();
+  await expect(heading(page, "If you use the person in Asym")).toBeVisible();
+  await button(page, "Add as a new person").click();
+  await expect(
+    page.getByText("The same source ID is used for different people."),
+  ).toBeVisible();
+  await expect(button(page, "Add 2 people and update 1")).toHaveCount(0);
+  await page.getByRole("link", { name: /^New/ }).click();
+
+  const decision = page.getByText("Decision: Add as a new person", {
+    exact: true,
+  });
+
+  await expect(decision).toBeVisible();
+  await expect(heading(page, "Changes")).toHaveCount(0);
+  await expect(page.getByText("2 people in Asym fit this row.")).toBeVisible();
+  await check(page);
+
+  imports().answers.mayEdit = (field) => field !== "donor";
+  people.hide("Bennet");
+  await page.reload();
+  await expect(decision).toBeVisible();
+  await expect(
+    page.getByText("This row won't be written. Ask someone else to review it."),
+  ).toBeVisible();
+  await expect(page.getByText(/fit this row/)).toHaveCount(0);
+  await expect(heading(page, "Changes")).toHaveCount(0);
+  await expect(
+    button(page, "Add or update people you can access"),
+  ).toBeVisible();
+  await check(page);
+  expect(imports().failures).toEqual([]);
+});
 
 test("reviews with values hidden, beside a person nobody may open, and after a colleague's new check", async ({
   page,
@@ -961,37 +1099,97 @@ test("hides the values of the file, its name and the name of the import", async 
   await check(page);
 });
 
+test("sends a part only after the other origin permits the PUT preflight", async ({
+  page,
+}) => {
+  const { origin, results, requests } = await checkPartCors(page);
+
+  const preflight = {
+    origin,
+    method: "OPTIONS",
+    requestedMethod: "PUT",
+    requestedHeaders: "content-type",
+    bytes: 0,
+  };
+
+  expect(results).toEqual([false, true]);
+  expect(requests).toEqual([
+    { ...preflight, denied: true },
+    { ...preflight, denied: false },
+    { origin, method: "PUT", denied: false, bytes: 3 },
+  ]);
+});
+
 test("sends a large file in parts, over a lost connection, and gives it up on Cancel", async ({
   page,
 }) => {
   test.setTimeout(900_000);
-  const people = manyPeople(80_000);
+
+  const people = manyPeople(80_000)
+    .split("\n")
+    .map((row, index) => `${row},${index === 0 ? "Notes" : "n".repeat(80)}`)
+    .join("\n");
+
   await startImport(page);
   await picture(page, "choose");
 
-  const passOn = imports().holdNext("PUT file", 1);
+  const passOn = imports().holdNext("PUT part", 1);
   await input(page).setInputFiles(csv("people.csv", people));
-  await expect(page.getByText(/^1 MB of 2\.9 MB sent\./)).toBeVisible();
+  await expect(page.getByText(/^4\.2 MB of 9\.3 MB sent\./)).toBeVisible();
   await expect(
     page.getByRole("progressbar", { name: "Sending your file" }),
-  ).toHaveAttribute("aria-valuenow", "34");
+  ).toHaveAttribute("aria-valuenow", "44");
   await picture(page, "sending");
+
+  await expect
+    .poll(() => imports().asked.filter((name) => name === "PUT part"))
+    .toHaveLength(2);
+
+  const partsSent = () =>
+    imports().parts.map(({ byteLength, status }) => [byteLength, status]);
+
+  const cancelled = page.waitForResponse(
+    (response) =>
+      response.request().method() === "DELETE" &&
+      new URL(response.url()).pathname.endsWith("/file"),
+  );
+
   await press(page, button(page, "Cancel"));
   await expect(button(page, "Choose a file")).toBeFocused();
   await expect(page.getByRole("progressbar")).toHaveCount(0);
+  expect((await cancelled).status()).toBe(200);
+  expect(imports().asked).toContain("DELETE file");
   passOn();
-  await expect.poll(() => imports().asked).toContain("DELETE file");
+  await expect.poll(partsSent).toEqual([
+    [4_194_304, 200],
+    [4_194_304, 403],
+  ]);
 
   imports().asked.length = 0;
   imports().calls.length = 0;
-  imports().loseAnswerTo("PUT file");
+  imports().parts.length = 0;
+  imports().loseAnswerTo("PUT part");
   imports().loseAnswerTo("PUT file");
   await input(page).setInputFiles(csv("people.csv", people));
   await expect(heading(page, "Which row names your columns?")).toBeFocused();
-  expect(imports().calls.filter((name) => name === "store")).toHaveLength(3);
-  expect(
-    imports().asked.filter((name) => name === "POST file").length,
-  ).toBeGreaterThan(1);
+  expect(partsSent()).toEqual([
+    [4_194_304, 200],
+    [4_194_304, 200],
+    [949_212, 200],
+  ]);
+
+  for (const { headers } of imports().parts) {
+    expect(headers).toMatchObject({
+      "content-type": "application/octet-stream",
+    });
+    expect(headers).not.toHaveProperty("cookie");
+    expect(headers).not.toHaveProperty("referer");
+    expect(headers).not.toHaveProperty("authorization");
+  }
+
+  expect(imports().asked.filter((name) => name === "POST file")).toHaveLength(
+    1,
+  );
   await expect(
     page.getByRole("region", { name: "What we found in your file" }),
   ).toContainText("80,001");
@@ -1174,9 +1372,6 @@ const CELLS = [
   "00789,Cora Lindqvist,N/A,555 010 0142,30301,No,A-3,900-34-5678",
 ].join("\n");
 
-const column = (page: Page, name: string) =>
-  page.locator("[data-column]").filter({ has: page.getByText(name).first() });
-
 async function shot(page: Page, name: string) {
   const folder = process.env.PEOPLE_IMPORT_PICTURES;
 
@@ -1198,14 +1393,17 @@ async function checkEachLook(page: Page, name: string) {
       await shot(page, `${name}-${width}-${colorScheme}`);
     }
 
-    await page.setViewportSize({ width: 1280, height: 800 });
-
     const root = page.locator("html");
     await root.evaluate((html) => {
       html.style.fontSize = "200%";
     });
-    await check(page);
-    await shot(page, `${name}-200-${colorScheme}`);
+
+    for (const width of [320, 1280]) {
+      await page.setViewportSize({ width, height: 800 });
+      await check(page);
+      await shot(page, `${name}-${width}-200-${colorScheme}`);
+    }
+
     await root.evaluate((html) => {
       html.style.fontSize = "";
     });
@@ -1370,3 +1568,206 @@ test("sets the rules of each column with the keyboard, and plans by them", async
   await expect(heading(page, "Confirm your columns")).toBeVisible();
   expect(imports().failures).toEqual([]);
 });
+
+const SUGGESTED = "Suggested — review required";
+
+async function pickField(page: Page, name: string, field: string) {
+  const card = column(page, name);
+
+  await pressRadio(page, card.getByRole("radio", { name: /^Choose / }));
+  await press(page, card.getByRole("combobox", { name: /^Field in Asym/ }));
+  await page.keyboard.type(field);
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("Enter");
+  await expect(card.getByText("Chosen by you")).toBeVisible();
+}
+
+test("keeps affirmative restrictions when setting blanks on a chosen field", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 800 });
+  imports().offer(PERSON);
+  await startImport(page);
+  await giveFile(
+    page,
+    "people.csv",
+    "first_name,last_name,Preference\nAna,Reyes,yes\nBen,Okoro,No",
+  );
+  await page.getByRole("radio", { name: "Row 1", exact: true }).click();
+  await button(page, "Use this row").click();
+  await expect(heading(page, "Confirm your columns")).toBeFocused();
+  await pressRadio(
+    page,
+    page.getByRole("radio", { name: "Use as First name" }),
+  );
+  await pressRadio(page, page.getByRole("radio", { name: "Use as Last name" }));
+  await pickField(page, "Preference", "No mail");
+
+  const preference = column(page, "Preference");
+  const other = preference.getByRole("textbox", { name: "Other text" });
+  await press(page, preference.getByRole("button", { name: "Treat as blank" }));
+  await tabTo(page, other);
+  await page.keyboard.type("Yes");
+  await page.keyboard.press("Enter");
+  await press(page, button(page, "Check the rows"));
+  await expect(page.getByText(/uncheck.*Treat as blank/iu)).toBeVisible();
+  await expect(heading(page, "Confirm your columns")).toBeVisible();
+  await press(page, preference.getByRole("checkbox", { name: "Yes" }), "Space");
+  await press(page, preference.getByRole("checkbox", { name: "No" }), "Space");
+  await press(page, button(page, "Check the rows"));
+  await expect(heading(page, "Review and import")).toBeFocused();
+  await press(
+    page,
+    step(page, "Review and import").getByRole("button"),
+    "ArrowLeft",
+  );
+  await expect(step(page, "Columns").getByRole("button")).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(heading(page, "Confirm your columns")).toBeFocused();
+  await tabTo(page, other);
+  await page.keyboard.type("X");
+  await page.keyboard.press("Enter");
+  await expect(other).toHaveAccessibleDescription(/restriction/iu);
+  await expect(preference.getByRole("checkbox", { name: "No" })).toBeChecked();
+  await check(page);
+  expect(imports().failures).toEqual([]);
+});
+
+for (const { width, look } of [
+  { width: 1280, look: checkEachLook },
+  { width: 320, look: check },
+]) {
+  test(`decides about each column with the keyboard at ${width} px`, async ({
+    page,
+  }) => {
+    test.setTimeout(480_000);
+    await page.setViewportSize({ width, height: 800 });
+    imports().offer(PERSON);
+    await startImport(page);
+    await giveFile(page, "people.csv", OTHER_FILE);
+    await page.getByRole("radio", { name: "Row 1", exact: true }).click();
+    await button(page, "Use this row").click();
+    await expect(heading(page, "Confirm your columns")).toBeFocused();
+
+    await expect(cards(page)).toHaveCount(6);
+    await expect(column(page, "First name").getByRole("listitem")).toHaveText([
+      "Ana",
+      "Ben",
+      "Cy",
+    ]);
+    await expect(
+      column(page, "First name").getByText("Same name"),
+    ).toBeVisible();
+    await expect(page.getByText(SUGGESTED, { exact: true })).toHaveCount(3);
+    await expect(beforeNext(page)).toContainText("Shoe size and Notes");
+    await expect(button(page, "Check the rows")).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
+    await press(page, button(page, "Check the rows"));
+    await expect(column(page, "First name").locator(":focus")).toHaveCount(1);
+    await expect(heading(page, "Confirm your columns")).toBeVisible();
+
+    await look(page, "2560-open");
+
+    await press(
+      page,
+      column(page, "First name").getByRole("radio", {
+        name: "Use as First name",
+      }),
+      "Space",
+    );
+    await press(
+      page,
+      column(page, "Surname").getByRole("radio", { name: "Use as Last name" }),
+      "Space",
+    );
+    await pickField(page, "E-mail Address", "Email");
+
+    await press(page, button(page, "Leave out several columns"));
+
+    const several = page.getByRole("group", {
+      name: "Leave out several columns",
+    });
+
+    for (const name of ["Blod type", "Shoe size", "Notes"]) {
+      await press(
+        page,
+        several.getByRole("checkbox", { name, exact: true }),
+        "Space",
+      );
+    }
+
+    await pressRadio(page, several.getByRole("radio", { name: REASON }));
+
+    await look(page, "2560-several");
+
+    await press(page, button(page, "Leave these columns out"));
+    await expect(button(page, "Check the rows")).toBeFocused();
+    await expect(beforeNext(page)).toHaveCount(0);
+
+    for (const name of ["Blod type", "Shoe size", "Notes"]) {
+      await expect(
+        column(page, name).getByRole("radio", { name: REASON }),
+      ).toBeChecked();
+    }
+
+    await pickField(page, "Notes", "Last name");
+    await expect(beforeNext(page)).toContainText(
+      "Surname and Notes both use Last name.",
+    );
+
+    await look(page, "2560-twice");
+
+    await leaveOutWithKeyboard(page, "Notes");
+
+    imports().answers.mayEdit = (field) => field !== "email";
+    await press(page, button(page, "Check the rows"));
+    await expect(
+      page.getByText(
+        "You can't edit the field that was chosen for this column.",
+      ),
+    ).toBeVisible();
+    imports().answers.mayEdit = undefined;
+    await page.reload();
+    await expect(heading(page, "Confirm your columns")).toBeVisible();
+
+    for (const use of await page
+      .getByRole("radio", { name: /^Use as (?!Blood)/ })
+      .all()) {
+      await use.click();
+    }
+
+    await leaveOutTheRest(page);
+    await press(page, button(page, "Check the rows"));
+    await expect(heading(page, "Review and import")).toBeFocused();
+
+    imports().answers.mayEdit = (field) => field !== "email";
+    await page.reload();
+
+    const notWritten = page.getByRole("region", {
+      name: "Fields that aren't written",
+    });
+
+    await expect(notWritten.getByRole("listitem")).toHaveText([
+      "Won't be written: you can't edit Email",
+    ]);
+    await expect(
+      page
+        .getByRole("region", { name: "Columns left out" })
+        .getByRole("listitem"),
+    ).toContainText([`Blod type: ${REASON}`]);
+
+    await look(page, "2560-review");
+
+    await press(page, button(page, "Add 4 people"));
+    await expect(page.getByText("You can leave this page.")).toBeVisible();
+    await imports().finish();
+    await expect(counted(page, "Added")).toHaveText("4");
+    await expect(notWritten.getByRole("listitem")).toHaveText([
+      "Not written: Email. The person who confirmed this import can't edit it.",
+    ]);
+    await check(page);
+    expect(imports().failures).toEqual([]);
+  });
+}

@@ -65,6 +65,8 @@ const WRITERS_OF_THE_SEED_ORGANIZATION = {
     "the scanner's demo profile turns the bypass on and so sets E2E_AUTH_TENANT_ID",
   ".github/workflows/ci-integration.yml":
     "the two end-to-end jobs that turn the bypass on and so set E2E_AUTH_TENANT_ID",
+  ".github/workflows/ci.yml":
+    "affected-cms, which runs test-e2e's Web Studio steps and so sets E2E_AUTH_TENANT_ID as that job does",
   ".env.example":
     "documents E2E_AUTH_TENANT_ID beside E2E_AUTH_BYPASS with the seed's ID",
 };

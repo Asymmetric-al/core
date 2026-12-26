@@ -36,11 +36,7 @@ import {
   RecentGiftsCard,
   SupportCard,
 } from "./home/home-cards";
-import {
-  buildNeedsYou,
-  monthlyPartnerCount,
-  recentGifts,
-} from "./home/home-model";
+import { buildNeedsYou, recentGifts } from "./home/home-model";
 import { supportNotIncluded } from "./money-units";
 import {
   WorkerRecordNotSetUp,
@@ -317,9 +313,17 @@ function DashboardHomeContent({
 
   const urgent = needsYou.some((item) => item.tone === "urgent");
 
+  const followRequestsLoading =
+    followRequests.isLoading ||
+    (followRequests.isPending && followRequests.isPaused);
+
   const needsYouCard = (
     <div className="min-w-0 lg:col-span-5 lg:col-start-8 lg:row-start-1">
-      <NeedsYouCard items={needsYou} tasks={tasks} />
+      <NeedsYouCard
+        items={needsYou}
+        tasks={tasks}
+        checkingFollowRequests={followRequestsLoading}
+      />
     </div>
   );
 
@@ -343,7 +347,9 @@ function DashboardHomeContent({
               thisMonthCents={metrics.thisMonth.total}
               lastMonthCents={metrics.lastMonth.total}
               yearCents={metrics.yearToDate.total}
-              monthlyPartners={monthlyPartnerCount(snapshot)}
+              monthlyPartners={
+                snapshot?.support?.monthlyPartnerCount ?? undefined
+              }
               commitmentsFailed={commitmentsFailed}
               onRetryCommitments={portalQuery.refetch}
               notIncluded={supportNotIncluded(snapshot?.support)}

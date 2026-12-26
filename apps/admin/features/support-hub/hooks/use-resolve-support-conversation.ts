@@ -7,6 +7,16 @@ import { toastSupportWriteFailure } from "../lib/api-client";
 
 import type { SupportConversation } from "../types";
 
+function statusToRestore({ id, status, snoozedUntil }: SupportConversation) {
+  if (status !== "snoozed") {
+    return { conversationId: id, status };
+  }
+
+  return snoozedUntil && Date.parse(snoozedUntil) > Date.now()
+    ? { conversationId: id, status, snoozedUntil }
+    : { conversationId: id, status: "open" as const };
+}
+
 export function useResolveSupportConversation() {
   const setStatus = useSetSupportConversationStatus();
 
@@ -19,15 +29,9 @@ export function useResolveSupportConversation() {
       return;
     }
 
-    const previous = {
-      conversationId: conversation.id,
-      status: conversation.status,
-      snoozedUntil: conversation.snoozedUntil,
-    };
-
     const undo = async () => {
       try {
-        await setStatus.mutateAsync(previous);
+        await setStatus.mutateAsync(statusToRestore(conversation));
       } catch (error) {
         toastSupportWriteFailure(
           error,

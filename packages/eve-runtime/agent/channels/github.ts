@@ -8,8 +8,12 @@ import {
   EVE_GITHUB_REVIEW_OUTPUT_INSTRUCTIONS,
   publishEveGithubReview,
 } from "@asym/api/eve/github-review";
-import type { EveGithubPreparedReview } from "@asym/api/eve/github-review";
+import type {
+  EveGithubPreparedReview,
+  EveGithubReviewPostOutcome,
+} from "@asym/api/eve/github-review";
 import { createWorkerEveGovernanceStore } from "@asym/api/eve/governance";
+import type { EveGovernanceEvaluation } from "@asym/api/eve/governance";
 import { authorizeEveStrictAutoMergeTrigger } from "@asym/api/eve/strict-auto-merge";
 import { defaultGitHubAuth, githubChannel } from "eve/channels/github";
 import type {
@@ -344,7 +348,8 @@ async function postReview(
   channel: GitHubEventContext,
   review: EveGithubPreparedReview,
   runId: string,
-): Promise<void> {
+  recheckGovernance: () => Promise<EveGovernanceEvaluation>,
+): Promise<EveGithubReviewPostOutcome> {
   const pullRequestNumber = channel.state.pullRequestNumber;
 
   if (pullRequestNumber === null || pullRequestNumber <= 0) {
@@ -352,7 +357,13 @@ async function postReview(
   }
 
   if (await reviewAlreadyExists(channel, runId)) {
-    return;
+    return { posted: true };
+  }
+
+  const recheck = await recheckGovernance();
+
+  if (!recheck.allowed) {
+    return { posted: false, reason: recheck.reason };
   }
 
   await channel.github.request({
@@ -365,6 +376,8 @@ async function postReview(
     method: "POST",
     path: `/repos/${encodeURIComponent(channel.state.owner)}/${encodeURIComponent(channel.state.repo)}/pulls/${pullRequestNumber}/reviews`,
   });
+
+  return { posted: true };
 }
 
 async function publishCompletedReview(
@@ -443,7 +456,8 @@ async function publishCompletedReview(
           targetKey,
         }),
       governanceStore: createWorkerEveGovernanceStore(workerClient),
-      postReview: (review) => postReview(channel, review, sessionId),
+      postReview: (review, recheckGovernance) =>
+        postReview(channel, review, sessionId, recheckGovernance),
     },
   );
 }

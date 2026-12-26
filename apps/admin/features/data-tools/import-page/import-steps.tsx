@@ -36,6 +36,8 @@ import { checkOf, isReady, useKeptStep } from "./kept-step";
 import type { KeptStep, Place } from "./kept-step";
 import { latestShown, Notice, Problem, TryAgain } from "./parts";
 import { askAgain, isWithdrawn, pollEvery } from "./polling";
+import { FieldsNotWritten } from "./not-taken";
+import { RefusedNames } from "./refused-names";
 import { Results } from "./results";
 import { useReviewAddress } from "./review-address";
 import { ReviewStep } from "./review-step";
@@ -649,7 +651,10 @@ function OpenImport({
           />
         ) : null}
         {shown === "results" && plan !== null ? (
-          <Results {...step} busy={step.busy || behind} />
+          <>
+            <Results {...step} busy={step.busy || behind} />
+            <FieldsNotWritten fields={view.notWritten} />
+          </>
         ) : null}
         <Problem
           error={keepsChoices ? null : change.error}
@@ -659,7 +664,9 @@ function OpenImport({
               ? REVIEW_WORDS.askToCheck
               : latestShown(change.error, isRefreshed)
           }
-        />
+        >
+          <RefusedNames error={change.error} mapping={prepared?.mapping} />
+        </Problem>
       </Section>
     </>
   );

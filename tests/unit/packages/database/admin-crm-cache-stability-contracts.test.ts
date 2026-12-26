@@ -22,19 +22,15 @@ describe("admin CRM TanStack cache stability contracts", () => {
     );
   });
 
-  it("keys the infinite-grid staging collection by a value fingerprint", () => {
+  it("builds the records grid from every loaded page, with no page ceiling and no staging copy", () => {
     const source = readRepoFile(
       "packages/database/hooks/admin-crm-infinite.ts",
     );
 
-    // Fingerprint serializes debounced filters + sorting by value, so
-    // identity-only changes do not recreate the local staging collection.
-    expect(source).toMatch(
-      /JSON\.stringify\(\{ filters: debouncedFilters, sorting \}\)/,
-    );
-    expect(source).toMatch(
-      /useGridStaging<CrmLoadedRow>\(\s*collectionFingerprint,?\s*\)/,
-    );
+    expect(source).toMatch(/const loadedPages = infiniteQuery\.data\?\.pages;/);
+    expect(source).toMatch(/\}, \[loadedPages\]\);/);
+    expect(source).not.toMatch(/maxPages/);
+    expect(source).not.toMatch(/useGridStaging|useLiveQuery/);
   });
 
   it("invalidates the drawer detail query when CRM mutations succeed", () => {

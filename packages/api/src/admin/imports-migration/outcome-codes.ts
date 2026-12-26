@@ -4,7 +4,7 @@ import { ApiHttpError } from "../../shared/api-http-error";
 import type { SafeOutcome } from "../../shared/api-http-error";
 import type { StaffRefusal } from "../../identity/staff-refusal-codes";
 import { isText } from "../../shared/json-coerce";
-import { SIGNED_OUT } from "./import-words";
+import { SIGNED_OUT } from "./data-tools-words";
 
 export interface Outcome {
   readonly status: number;
@@ -37,6 +37,26 @@ export const OUTCOMES = {
     status: 404,
     reason: "We couldn't find this import.",
     nextStep: "Go back to the Imports list.",
+  },
+  import_already_deleted: {
+    status: 409,
+    reason: "This import is already gone, so there is nothing left to hold.",
+    nextStep: "Go back to the Imports list.",
+  },
+  hold_not_found: {
+    status: 404,
+    reason: "We couldn't find this legal hold.",
+    nextStep: "Go back to the list of legal holds.",
+  },
+  hold_placed_by_others: {
+    status: 409,
+    reason: "Only the side that placed this legal hold can release it.",
+    nextStep: "Ask the people who placed it to release it.",
+  },
+  review_date_passed: {
+    status: 400,
+    reason: "The review date has to be a later day than today.",
+    nextStep: "Choose a day after today.",
   },
   changed_elsewhere: {
     status: 409,
@@ -195,6 +215,16 @@ export const OUTCOMES = {
     reason: "Some columns aren't confirmed yet.",
     nextStep: "Confirm each column in the Columns step.",
   },
+  restriction_required: {
+    status: 409,
+    reason: "A restriction must stay with its own field.",
+    nextStep: "Ask someone who can edit that field to confirm it in Columns.",
+  },
+  restriction_blank: {
+    status: 409,
+    reason: "Yes, Y, True, 1 and X all set a restriction.",
+    nextStep: "Uncheck these values under Treat as blank in Columns.",
+  },
   address_source_needed: {
     status: 409,
     reason: "Do these addresses come from a change-of-address service?",
@@ -214,6 +244,26 @@ export const OUTCOMES = {
     status: 409,
     reason: "A required field has no column.",
     nextStep: "Make sure each required field has its own column.",
+  },
+  field_not_editable: {
+    status: 409,
+    reason: "You can't edit a field that a column goes to.",
+    nextStep: "Choose a field that you can edit.",
+  },
+  no_writable_rows: {
+    status: 409,
+    reason: "There are no rows you can write.",
+    nextStep: "Ask someone who can access these records to review the import.",
+  },
+  nothing_editable: {
+    status: 409,
+    reason: "You can't edit the fields this import would write.",
+    nextStep: "Ask somebody who can edit them to start this import.",
+  },
+  required_field_not_editable: {
+    status: 409,
+    reason: "You can't edit a field that every person needs.",
+    nextStep: "Ask somebody who can edit it to do this import.",
   },
   column_refused: {
     status: 409,

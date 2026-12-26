@@ -33,6 +33,7 @@ import {
   removeWorld,
 } from "../issue-2557/real-world";
 import type { Member, RealWorld, Step } from "../issue-2557/real-world";
+import { csv, knownPeople } from "../issue-2568/known-people";
 import { describeEveryEnd } from "./every-end-scenarios";
 
 const ADMIN_URL = process.env.TENANT_GUARD_IT_ADMIN_DATABASE_URL ?? "";
@@ -179,6 +180,7 @@ describe.skipIf(!ADMIN_URL)("#2576 every end on a real database", () => {
             p_plan_revision: 1,
             p_expected_revision: revision,
             p_may_wait: true,
+            p_left_out_fields: [],
           }),
       );
       ids.push(id);
@@ -254,6 +256,84 @@ describe.skipIf(!ADMIN_URL)("#2576 every end on a real database", () => {
 
       return { data: z.object({ outcome: z.string() }).parse(rows[0]) };
     };
+
+  it("fences the rows outside Confirm even when the batch can write its neighbours", async () => {
+    const world = await makeWorld();
+    await turnOn(world);
+    const s = stage(world);
+    const member = world.staffOf(world.A);
+    const people = knownPeople(s);
+    people.know("Ana", { employer: "" });
+
+    const { file, columns } = csv([
+      { first_name: "Ana", employer: "Northside" },
+      { first_name: "Ben" },
+    ]);
+
+    const { id, revision } = await toReview(s, file, 1, columns);
+
+    const confirm = async (omitted: (number | string | null)[]) =>
+      await committed(
+        async (client) =>
+          await callAs(client, member, "confirm_data_import", {
+            p_tenant_id: member.tenant,
+            p_operation_id: randomUUID(),
+            p_import_id: id,
+            p_plan_revision: 1,
+            p_expected_revision: revision,
+            p_may_wait: true,
+            p_left_out_fields: [],
+            p_omitted_rows: omitted,
+          }),
+      );
+
+    for (const invalid of [[4], [null], [2, 2], ["2"], [2.5], [3]]) {
+      await expect(confirm(invalid)).resolves.toMatchObject({ code: "22023" });
+    }
+
+    await expect(confirm([2])).resolves.toMatchObject(recorded("importing"));
+    await expect(confirm([])).resolves.toMatchObject({
+      data: { outcome: "existing" },
+    });
+    const { held, read } = await claimed(world, id);
+    const answer = await committed(read);
+
+    const { data } = z
+      .object({ data: z.object({ rows: z.array(z.json()) }) })
+      .parse(answer);
+
+    expect(data.rows[0]).toEqual({
+      ordinal: 2,
+      planned: "fill_in",
+      omitted: true,
+    });
+    expect(data.rows[1]).toMatchObject({ ordinal: 3, planned: "new" });
+    await expect(
+      committed(service("read_import_chunk_sources", held)),
+    ).resolves.toMatchObject({
+      data: { rows: [{ row: 3 }] },
+    });
+    await expect(committed(ownerWrite(world, id, held, 2))).resolves.toEqual(
+      answered("refused"),
+    );
+    await expect(committed(ownerWrite(world, id, held, 3))).resolves.toEqual(
+      answered("held"),
+    );
+    await expect(
+      asService(
+        db,
+        "record_import_outcomes",
+        recordArgs(held.p_dispatch_request_id, held.p_fencing_token, [
+          {
+            row_number: 2,
+            outcome: "filled_in",
+            reason_code: null,
+            added_record_id: null,
+          },
+        ]),
+      ),
+    ).resolves.toMatchObject({ code: "22023" });
+  });
 
   it.each([true, false])(
     "serializes an owner transaction with closing the batch for look-up (owner first: %s)",

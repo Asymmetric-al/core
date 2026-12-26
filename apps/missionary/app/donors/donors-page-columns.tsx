@@ -1,6 +1,5 @@
 "use client";
 
-import { formatGiftDay } from "@asym/lib/hooks/use-locale-format";
 import { expectedGivingLabel } from "@asym/missionary/components/add-partner-form-model";
 import {
   Avatar,
@@ -14,9 +13,7 @@ import { cn } from "@asym/ui/lib/utils";
 import { ChevronRight } from "lucide-react";
 import * as React from "react";
 
-import { formatCurrency, getGiftTypeIcon } from "./donors-model";
-
-import type { Activity, Donor } from "./donor-types";
+import type { Donor } from "./donor-types";
 
 /**
  * Photo, name, whether they give monthly, where they are and what they've
@@ -144,83 +141,6 @@ export function createDonorColumns(): ColumnDef<Donor>[] {
         <DataTableColumnHeader column={column} title="Expected giving" />
       ),
       cell: ({ row }) => expectedGivingLabel(row.original.frequency),
-    },
-  ];
-}
-
-export function createGivingHistoryColumns(): ColumnDef<Activity>[] {
-  return [
-    {
-      accessorKey: "date",
-      header: ({ column }) => (
-        <DataTableColumnHeader column={column} title="Date" />
-      ),
-      cell: ({ row }) => formatGiftDay(row.original.date) ?? "Date unavailable",
-    },
-    {
-      accessorKey: "title",
-      header: ({ column }) => (
-        <DataTableColumnHeader column={column} title="Type" />
-      ),
-    },
-    {
-      accessorKey: "gift_type",
-      header: ({ column }) => (
-        <DataTableColumnHeader column={column} title="Method" />
-      ),
-      cell: ({ row }) => {
-        const method = row.original.gift_type?.trim();
-
-        return (
-          <span className="flex items-center gap-1.5 text-muted-foreground">
-            {method && getGiftTypeIcon(method)}
-            {method || "Unavailable"}
-          </span>
-        );
-      },
-    },
-    {
-      accessorKey: "amount",
-      header: ({ column }) => (
-        <div className="text-right">
-          <DataTableColumnHeader
-            className="justify-end"
-            column={column}
-            title="Amount"
-          />
-        </div>
-      ),
-      cell: ({ row }) => (
-        <div className="text-right font-semibold text-foreground">
-          {formatCurrency(row.original.amount, row.original.currency)}
-        </div>
-      ),
-    },
-    {
-      accessorKey: "status",
-      header: ({ column }) => (
-        <DataTableColumnHeader column={column} title="Status" />
-      ),
-      cell: ({ row }) => {
-        const status = row.original.status?.trim();
-
-        if (!status) {
-          return <span className="text-muted-foreground">Unavailable</span>;
-        }
-
-        return (
-          <Badge
-            className={cn(
-              "font-semibold rounded-full uppercase tracking-widest border-0",
-              status === "Failed"
-                ? "bg-destructive/10 text-destructive"
-                : "bg-primary/10 text-primary",
-            )}
-          >
-            {status}
-          </Badge>
-        );
-      },
     },
   ];
 }

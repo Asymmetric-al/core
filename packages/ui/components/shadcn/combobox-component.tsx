@@ -67,7 +67,7 @@ function ComboboxContent({
           data-slot="combobox-content"
           className={mergeBaseUIClassName(
             cn(
-              "relative max-h-(--available-height) max-w-(--available-width) origin-(--transform-origin) overflow-hidden rounded-2xl bg-popover text-popover-foreground shadow-2xl ring-1 ring-foreground/5 outline-hidden",
+              "relative flex max-h-(--available-height) max-w-(--available-width) origin-(--transform-origin) flex-col overflow-x-hidden overflow-y-auto rounded-2xl bg-popover text-popover-foreground shadow-2xl ring-1 ring-foreground/5 outline-hidden *:data-[slot=input-group]:shrink-0",
               width === "wide" ? "w-64" : "w-(--anchor-width)",
             ),
             className,
@@ -84,7 +84,7 @@ function ComboboxList({ className, ...props }: ComboboxPrimitive.List.Props) {
     <ComboboxPrimitive.List
       data-slot="combobox-list"
       className={mergeBaseUIClassName(
-        "max-h-72 scroll-py-1 overflow-y-auto overscroll-contain p-1 data-empty:p-0",
+        "max-h-72 min-h-11 scroll-py-1 overflow-y-auto overscroll-contain p-1 data-empty:min-h-0 data-empty:p-0",
         className,
       )}
       {...props}

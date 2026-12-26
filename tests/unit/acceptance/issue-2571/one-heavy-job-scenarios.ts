@@ -307,8 +307,8 @@ export function describeOneHeavyJob(
     });
 
     describe("a file of two parts", () => {
-      const NOTE = "n".repeat(30_000);
-      const ROWS = 40;
+      const NOTE = "n".repeat(64 * 1024);
+      const ROWS = Math.ceil(PART_BYTES / NOTE.length);
 
       const longFile = [
         "First name,Last Name,Email,Shoe size",
@@ -601,6 +601,25 @@ export function describeOneHeavyJob(
           async ({ s }) => {
             s.say("refused");
             await Promise.resolve();
+          },
+        ],
+        [
+          "something harmful was found in the file",
+          "file_infected",
+          OUTCOMES.file_infected.reason,
+          "Start a new import with another file.",
+          async ({ s }) => {
+            s.say("infected");
+            await Promise.resolve();
+          },
+        ],
+        [
+          "its upload is gone",
+          "changed_elsewhere",
+          NOT_STARTED_WORDS.happened.changed_elsewhere,
+          NOT_STARTED_WORDS.nextStep,
+          async (_all, two) => {
+            await world.loseUpload(two);
           },
         ],
       ];

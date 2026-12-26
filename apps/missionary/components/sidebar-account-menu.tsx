@@ -88,8 +88,9 @@ export function SidebarAccountMenu({ roleLabel }: { roleLabel: string }) {
     );
   }
 
-  const name = displayNameFor(profile, user?.email ?? null);
-  const secondary = user?.email || roleLabel;
+  const email = user?.email?.trim() || null;
+  const name = displayNameFor(profile, email);
+  const secondary = email ?? roleLabel;
 
   const closeOnMobile = () => {
     if (isMobile) {
@@ -124,10 +125,15 @@ export function SidebarAccountMenu({ roleLabel }: { roleLabel: string }) {
           <DropdownMenuContent side={isMobile ? "top" : "right"} align="end">
             <DropdownMenuGroup>
               <DropdownMenuLabel>
-                <div className="flex min-w-48 flex-col gap-0.5">
-                  <span className="truncate text-sm font-medium text-foreground">
+                <div className="flex max-w-64 min-w-48 flex-col gap-0.5">
+                  <span className="text-sm font-medium wrap-anywhere text-foreground">
                     {name}
                   </span>
+                  {email && email !== name ? (
+                    <span className="text-xs font-normal wrap-anywhere">
+                      {email}
+                    </span>
+                  ) : null}
                   <span className="truncate text-xs font-normal">
                     {roleLabel}
                   </span>

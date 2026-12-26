@@ -99,7 +99,7 @@ async function MissionaryWorkspace({
   return (
     <TenantDocument scope={scope}>
       <FragmentHistory />
-      <StaffIdleLimitFromRequest appName="Missionary Dashboard" holdTypedWork />
+      <StaffIdleLimitFromRequest appName="Missionary Workspace" holdTypedWork />
       <MissionaryWorkspaceChrome>{children}</MissionaryWorkspaceChrome>
     </TenantDocument>
   );
@@ -108,10 +108,10 @@ async function MissionaryWorkspace({
 export const metadata: Metadata = {
   metadataBase: new URL(siteConfig.url),
   title: {
-    default: `Missionary Dashboard | ${siteConfig.name}`,
-    template: `%s | Missionary Dashboard`,
+    default: `Missionary Workspace | ${siteConfig.name}`,
+    template: `%s | Missionary Workspace`,
   },
-  description: "Missionary dashboard for managing your mission work",
+  description: "Missionary Workspace for managing your mission work",
   robots: {
     index: false,
     follow: false,

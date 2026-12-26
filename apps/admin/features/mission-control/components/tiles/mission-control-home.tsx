@@ -33,6 +33,7 @@ import { cn } from "@asym/ui/lib/utils";
 import { ChevronDown, LayoutGrid } from "lucide-react";
 import { useId, useState, useTransition } from "react";
 
+import { gifts, netGiving, relationships } from "./home-metrics";
 import { getHomeTasks, QuickActionsRow } from "./quick-actions-row";
 import { TileCard } from "./tile-card";
 import { WorkflowsPanel } from "./workflows-panel";
@@ -81,8 +82,7 @@ function buildOverviewMetrics(stats: DashboardStats): OverviewMetric[] {
 
   return [
     {
-      id: "revenue",
-      label: "Net giving this month",
+      ...netGiving,
       value: currencyNotice
         ? "—"
         : formatMoney(
@@ -90,20 +90,15 @@ function buildOverviewMetrics(stats: DashboardStats): OverviewMetric[] {
             stats.givingTrend.currency ?? "USD",
             "en-US",
           ),
-      context: "Settled gifts since the 1st (UTC), after refunds",
       unavailableReason: currencyNotice ?? undefined,
     },
     {
-      id: "donations",
-      label: "Gifts this month",
+      ...gifts,
       value: stats.totalDonationsThisMonth.toLocaleString("en-US"),
-      context: "Settled gift records",
     },
     {
-      id: "relationships",
-      label: "In CRM",
+      ...relationships,
       value: stats.crmRecordCount.toLocaleString("en-US"),
-      context: "Donors, churches and organizations",
       href: "/crm",
     },
   ];

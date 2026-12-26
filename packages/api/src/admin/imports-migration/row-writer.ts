@@ -13,16 +13,21 @@ import type {
   HouseholdMember,
   ImportOwners,
   ImportWrite,
+  PersonFilledIn,
   PersonRefusal,
   RowReason,
 } from "./import-owners";
 import {
+  additionFields,
+  householdFieldsOf,
   needsFillIn,
   ownPortWrites,
   partIdentity,
   personAdditions,
+  sourceFieldsOf,
 } from "./row-writes";
 import type { RowWrites } from "./row-writes";
+import type { GatedWrite, KnownWrites, WriteGate } from "./write-gate";
 
 type AdditionOwners = Pick<
   ImportOwners,
@@ -34,6 +39,7 @@ export type FillInOwners = AdditionOwners & Pick<ImportOwners, "fillInPerson">;
 export interface WrittenRow {
   readonly outcome: RowOutcome | undefined;
   readonly isLost: boolean;
+  readonly locked?: readonly string[] | undefined;
 }
 
 type ChunkRow = ImportChunkRows["rows"][number];
@@ -89,14 +95,17 @@ const KEPT: ReadonlySet<AdditionResult> = new Set([
   "kept",
 ]);
 
-const isResult = (did: AdditionResult | PersonRefusal): did is AdditionResult =>
-  ADDITION_RESULTS.some((result) => result === did);
+export const isResult = (
+  did: AdditionResult | PersonRefusal,
+): did is AdditionResult => ADDITION_RESULTS.some((result) => result === did);
 
 export function createProgress() {
   let wrote = false;
+  let bindingSaved = false;
   let kept = false;
   let isLost = false;
   let isChanged = false;
+  let locked: readonly string[] | undefined;
   let code: PersonRefusal | undefined;
 
   return {
@@ -108,46 +117,81 @@ export function createProgress() {
       code ??= reason;
       isChanged ||= reason === CHANGED;
     },
+    savedBinding() {
+      bindingSaved = true;
+    },
     lost() {
       isLost = true;
     },
-    now: () => ({ wrote, kept, isLost, isChanged, code }),
+    ended(fields: readonly string[]) {
+      locked = fields;
+    },
+    now: () => ({ wrote, bindingSaved, kept, isLost, isChanged, locked, code }),
   };
 }
 
 export type Progress = ReturnType<typeof createProgress>;
 
-async function addEach(
+export const didAll = (
   progress: Progress,
-  additions: readonly (() => Promise<HouseholdAnswer>)[],
+  did: readonly (AdditionResult | PersonRefusal)[],
+) => {
+  for (const result of did) {
+    if (isResult(result)) {
+      progress.did(result);
+    } else {
+      progress.refused(result);
+    }
+  }
+};
+
+type Addition = GatedWrite<HouseholdAnswer>;
+
+const isStopped = (progress: Progress) => {
+  const { isLost, locked } = progress.now();
+
+  return isLost || locked !== undefined;
+};
+
+async function addEach(
+  gate: WriteGate,
+  progress: Progress,
+  additions: readonly Addition[],
 ): Promise<void> {
-  for (const add of additions) {
-    if (progress.now().isLost) {
+  for (const addition of additions) {
+    if (isStopped(progress)) {
       return;
     }
 
-    const answer = await add();
+    const passed = await gate(addition);
 
-    if (answer.outcome === "refused") {
-      progress.refused(answer.code);
-    } else if (answer.outcome === "authority_lost") {
+    if (passed.by === "right_ended") {
+      progress.ended(passed.locked);
+    } else if (passed.by === "protection") {
+      progress.refused(CHANGED);
+    } else if (passed.by === "earlier_write") {
+      didAll(progress, passed.found.did);
+    } else if (passed.answer.outcome === "refused") {
+      progress.refused(passed.answer.code);
+    } else if (passed.answer.outcome === "authority_lost") {
       progress.lost();
     } else {
-      progress.did(answer.outcome);
+      progress.did(passed.answer.outcome);
     }
   }
 }
 
 async function addUntilChanged(
+  gate: WriteGate,
   progress: Progress,
-  additions: readonly (() => Promise<HouseholdAnswer>)[],
+  additions: readonly Addition[],
 ): Promise<void> {
-  for (const add of additions) {
+  for (const addition of additions) {
     if (progress.now().isChanged) {
       return;
     }
 
-    await addEach(progress, [add]);
+    await addEach(gate, progress, [addition]);
   }
 }
 
@@ -156,49 +200,67 @@ const restricting = (
   write: BoundWrite,
   personId: string,
   { restrictions }: RowWrites,
+  sourceFields: readonly string[],
 ) =>
-  restrictions.map(
-    (restriction) => async () =>
-      additionAnswer.parse(
-        await owners.restrictPerson({
-          ...write,
-          identity: partIdentity.restriction(write.identity, restriction),
-          personId,
-          restriction,
-        }),
-      ),
-  );
+  restrictions.map((restriction): Addition => {
+    const identity = partIdentity.restriction(write.identity, restriction);
+
+    return {
+      identity,
+      fields: [restriction, ...sourceFields],
+      write: async () =>
+        additionAnswer.parse(
+          await owners.restrictPerson({
+            ...write,
+            identity,
+            personId,
+            restriction,
+          }),
+        ),
+    };
+  });
 
 const evidenceAndHousehold = (
   owners: Omit<AdditionOwners, "restrictPerson">,
   write: ImportWrite,
   { personId, revision }: Pick<HouseholdMember, "personId" | "revision">,
   { optIns, household }: RowWrites,
-) => [
-  ...optIns.map(
-    (given, index) => async () =>
-      additionAnswer.parse(
-        await owners.keepOptInEvidence({
-          ...write,
-          identity: partIdentity.optIn(write.identity, index),
-          personId,
-          given,
-        }),
-      ),
-  ),
+  householdFields: readonly string[],
+): readonly Addition[] => [
+  ...optIns.map((given) => {
+    const identity = partIdentity.optIn(write.identity, given.field);
+
+    return {
+      identity,
+      fields: [given.field],
+      write: async () =>
+        additionAnswer.parse(
+          await owners.keepOptInEvidence({
+            ...write,
+            identity,
+            personId,
+            given,
+          }),
+        ),
+    };
+  }),
   ...(household === undefined
     ? []
     : [
-        async () =>
-          householdAnswer.parse(
-            await owners.addToHousehold({
-              ...write,
-              identity: partIdentity.household(write.identity),
-              personId,
-              revision,
-              household,
-            }),
-          ),
+        {
+          identity: partIdentity.household(write.identity),
+          fields: householdFields,
+          write: async () =>
+            householdAnswer.parse(
+              await owners.addToHousehold({
+                ...write,
+                identity: partIdentity.household(write.identity),
+                personId,
+                revision,
+                household,
+              }),
+            ),
+        },
       ]),
 ];
 
@@ -229,6 +291,7 @@ const refusedStop = ({
 
 export async function finishAddedRow(
   owners: Omit<AdditionOwners, "restrictPerson">,
+  gate: WriteGate,
   write: ImportWrite,
   { use }: ImportChunkRows,
   { ordinal, effects, household_rows: householdRows }: ChunkRow,
@@ -238,23 +301,29 @@ export async function finishAddedRow(
   const writes = ownPortWrites(use, { effects, householdRows });
 
   await addUntilChanged(
+    gate,
     progress,
     evidenceAndHousehold(
       owners,
       write,
       { personId, revision: undefined },
       writes,
+      householdFieldsOf(use, effects),
     ),
   );
 
-  return {
-    outcome: {
-      row: ordinal,
-      addedRecordId: personId,
-      reasonCode: reasonOf(progress),
-    },
-    isLost: progress.now().isLost,
-  };
+  const { isLost, locked } = progress.now();
+
+  return locked === undefined
+    ? {
+        outcome: {
+          row: ordinal,
+          addedRecordId: personId,
+          reasonCode: reasonOf(progress),
+        },
+        isLost,
+      }
+    : { outcome: undefined, isLost: false, locked };
 }
 
 export function matchedOutcome(
@@ -274,14 +343,112 @@ export function matchedOutcome(
   return planned === "kept" ? "kept" : "filled_in";
 }
 
+const answerFor = (
+  progress: Progress,
+  { additions, binding }: PersonFilledIn,
+  answer: z.output<typeof fillInAnswer>,
+): boolean => {
+  if (answer.outcome === "authority_lost") {
+    progress.lost();
+
+    return false;
+  }
+
+  if (answer.outcome === "refused") {
+    progress.refused(answer.code);
+
+    return true;
+  }
+
+  if (
+    (answer.bindingSaved && binding === undefined) ||
+    !isEqualSet(
+      answer.fields.map(({ field }) => field),
+      additions.map(({ field }) => field),
+    )
+  ) {
+    throw new Error("unexpected_failure");
+  }
+
+  if (answer.bindingSaved) {
+    progress.savedBinding();
+  }
+
+  didAll(
+    progress,
+    answer.fields.map(({ did }) => did),
+  );
+
+  return false;
+};
+
+async function fillIn(
+  owners: Pick<FillInOwners, "fillInPerson">,
+  gate: WriteGate,
+  progress: Progress,
+  request: PersonFilledIn,
+  fields: readonly string[],
+): Promise<boolean> {
+  const passed = await gate({
+    identity: request.identity,
+    fields,
+    write: async () => fillInAnswer.parse(await owners.fillInPerson(request)),
+  });
+
+  if (passed.by === "right_ended") {
+    progress.ended(passed.locked);
+
+    return false;
+  }
+
+  if (passed.by === "protection") {
+    progress.refused(CHANGED);
+
+    return true;
+  }
+
+  if (passed.by === "earlier_write") {
+    if (
+      passed.found.personId !== request.record.id ||
+      (request.binding !== undefined && passed.found.bindingSaved === undefined)
+    ) {
+      throw new Error("temporarily_unavailable");
+    }
+
+    if (passed.found.bindingSaved) {
+      progress.savedBinding();
+    }
+
+    didAll(progress, passed.found.did);
+
+    return false;
+  }
+
+  return answerFor(progress, request, passed.answer);
+}
+
+const notYet = (locked: readonly string[]): WrittenRow => ({
+  outcome: undefined,
+  isLost: false,
+  locked,
+});
+
 export async function fillInRow(
   owners: FillInOwners,
+  gate: WriteGate,
+  known: KnownWrites,
   bound: BoundWrite,
   { use, confirmed_on: today }: ImportChunkRows,
   row: MatchedRow,
 ): Promise<WrittenRow> {
   const { ordinal, effects, changes, record_id: personId } = row;
   const progress = createProgress();
+
+  for (const [identity, found] of known) {
+    if (identity !== bound.identity) {
+      didAll(progress, found.did);
+    }
+  }
 
   const writes = ownPortWrites(
     use,
@@ -290,10 +457,19 @@ export async function fillInRow(
   );
 
   const additions = personAdditions(use, effects, changes, today);
+  const sourceFields = bound.binding === undefined ? [] : sourceFieldsOf(use);
 
-  await addEach(progress, restricting(owners, bound, personId, writes));
+  await addEach(
+    gate,
+    progress,
+    restricting(owners, bound, personId, writes, sourceFields),
+  );
 
   const stops = progress.now();
+
+  if (stops.locked !== undefined) {
+    return notYet(stops.locked);
+  }
 
   if (!stops.isLost && stops.code !== undefined) {
     return {
@@ -306,48 +482,24 @@ export async function fillInRow(
     };
   }
 
-  let isRefused = false;
-  let bindingSaved = false;
+  const isDue =
+    needsFillIn(additions, writes, bound.binding !== undefined) ||
+    known.has(bound.identity);
 
-  if (
+  const isRefused =
+    isDue &&
     !stops.isLost &&
-    needsFillIn(additions, writes, bound.binding !== undefined)
-  ) {
-    const answer = fillInAnswer.parse(
-      await owners.fillInPerson({
+    (await fillIn(
+      owners,
+      gate,
+      progress,
+      {
         ...bound,
         record: { id: personId, revision: row.record_revision },
         additions,
-      }),
-    );
-
-    if (answer.outcome === "authority_lost") {
-      progress.lost();
-    } else if (answer.outcome === "refused") {
-      progress.refused(answer.code);
-      isRefused = true;
-    } else {
-      if (
-        (answer.bindingSaved && bound.binding === undefined) ||
-        !isEqualSet(
-          answer.fields.map(({ field }) => field),
-          additions.map(({ field }) => field),
-        )
-      ) {
-        throw new Error("unexpected_failure");
-      }
-
-      bindingSaved = answer.bindingSaved;
-
-      for (const { did } of answer.fields) {
-        if (isResult(did)) {
-          progress.did(did);
-        } else {
-          progress.refused(did);
-        }
-      }
-    }
-  }
+      },
+      [...additionFields(use, effects, additions), ...sourceFields],
+    ));
 
   if (progress.now().isLost) {
     return { outcome: undefined, isLost: true };
@@ -357,17 +509,24 @@ export async function fillInRow(
     const { binding: _binding, chosen: _chosen, ...write } = bound;
 
     await addUntilChanged(
+      gate,
       progress,
       evidenceAndHousehold(
         owners,
         write,
         { personId, revision: row.record_revision },
         writes,
+        householdFieldsOf(use, effects),
       ),
     );
   }
 
-  const { wrote, isLost } = progress.now();
+  const { wrote, bindingSaved, isLost, locked } = progress.now();
+
+  if (locked !== undefined) {
+    return notYet(locked);
+  }
+
   const matched = matchedOutcome(progress, row.planned);
 
   return {

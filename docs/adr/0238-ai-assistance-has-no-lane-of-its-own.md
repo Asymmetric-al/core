@@ -1,7 +1,7 @@
 # ADR-0238: An AI assistant has no lane of its own; it acts on the token and tenant of the person it serves
 
 **Status:** Accepted on 2026-11-17 by the owner's instruction to implement the
-CRM, CMS and database plan ([AL-2688](https://github.com/Asymmetric-al/core/issues/2688)); **amended 2026-11-30** by [ADR-0240](./0240-agents-as-first-class-users-mcp-cli-and-risk-tiered-autonomy.md) to adopt **risk-tiered autonomy by default (configurable per tenant and per agent token)** and first-class Remote MCP Server / `asym` CLI agent access while preserving the zero-separate-privileged-lane and human-owner-ceiling invariants.
+CRM, CMS and database plan ([AL-2688](https://github.com/Asymmetric-al/core/issues/2688)); **amended 2026-11-30** by [ADR-0240](./0240-agents-as-first-class-users-mcp-cli-and-risk-tiered-autonomy.md) to adopt **risk-tiered autonomy by default (configurable per tenant and per agent token)** and first-class Remote MCP Server / `asym` CLI agent access while preserving the zero-separate-privileged-lane and human-owner-ceiling invariants; **amended 2026-12-25** ([AL-2898](https://github.com/Asymmetric-al/core/issues/2898)): an agent outside the app proves itself with a credential of its own, so "the token" in the title speaks of the assistant inside the app.
 
 This records target intent. It does not say that anything is built; see the
 [implementation record](../audits/core-crm-cms-database-implementation-record.md).
@@ -21,7 +21,11 @@ that read `profiles.tenant_id`, which this plan removes.
    reads and acts strictly within the live authority ceiling of the human
    principal it serves (`Phase 12 EffectiveAccess` ∩ agent token scope ∩ active
    tenant/Legal Entity/assignment), through the same policies and the same
-   canonical domain commands as that person.
+   canonical domain commands as that person. An external agent proves whom it
+   serves with a stored credential of its own instead of that person's token, and
+   its entries make the same checks as those policies and commands (amended
+   2026-12-25, [ADR-0224](0224-caller-token-server-lanes-and-sql-commands.md),
+   Amendments).
 2. **Risk-tiered autonomy & dual attribution (`ADR-0240`, amended 2026-11-30).**
    Rather than holding every write unconditionally, Core applies risk-tiered
    autonomy by default (configurable per tenant and per agent token): Tier 1

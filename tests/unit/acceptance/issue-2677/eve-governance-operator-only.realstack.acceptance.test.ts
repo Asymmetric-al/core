@@ -315,6 +315,7 @@ describe.skipIf(!ADMIN_URL)(
             "tenant_guard.apply_eve_budget_emergency_override",
             "tenant_guard.read_eve_governance_snapshot_for_session",
             "tenant_guard.read_eve_model_policy_catalog",
+            "tenant_guard.read_eve_model_policy_versions",
             "tenant_guard.record_eve_governance_decision_for_session",
             "public.engage_eve_emergency_off",
             "public.set_eve_notification_recipient",
@@ -533,6 +534,7 @@ describe.skipIf(!ADMIN_URL)(
         "SELECT public.read_eve_approval_policy_catalog_for_session($1::uuid) AS r",
         "SELECT public.read_eve_retention_categories_for_session($1::uuid) AS r",
         "SELECT public.read_eve_model_policy_catalog($1::uuid, 10) AS r",
+        "SELECT public.read_eve_model_policy_versions($1::uuid, 5, 10) AS r",
       ];
 
       it.each(NOT_AN_OPERATOR)("refuse %s", (_label, aal) =>

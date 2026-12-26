@@ -10,7 +10,6 @@ import {
   WorkerRecordNotSetUp,
   WorkerRecordStatus,
 } from "@asym/missionary/components/worker-record-not-set-up";
-import { PageHeader } from "@asym/ui/components/page-header";
 import { Button } from "@asym/ui/components/shadcn/button";
 import {
   Card,
@@ -41,6 +40,11 @@ import dynamic from "next/dynamic";
 import * as React from "react";
 
 import {
+  AnalyticsFrame,
+  AnalyticsSkeleton,
+  AnalyticsStatsGrid,
+} from "./analytics-frame";
+import {
   formatMoney,
   givingMix,
   givingYear,
@@ -50,7 +54,8 @@ import {
   YEAR_OVER_YEAR_SERIES,
   yearOverYearTable,
 } from "./analytics-model";
-import type { AnalyticsGift, YearOverYearMonth } from "./analytics-model";
+import type { YearOverYearMonth } from "./analytics-model";
+import type { GivingDay, GivingLastYear } from "@asym/lib/hooks";
 
 // Recharts loads only on this page, after the numbers have rendered.
 const YearOverYearChart = dynamic(() => import("./analytics-charts"), {
@@ -227,12 +232,19 @@ function typicalGiftDescription(year: ReturnType<typeof givingYear>) {
   return `Middle of ${year.giftCount} gifts · average ${formatMoney(year.averageGiftCents, year.currency)}`;
 }
 
-function AnalyticsContent({ gifts }: { gifts: AnalyticsGift[] }) {
-  const [now] = React.useState(() => new Date());
-  const year = givingYear(gifts, now);
-  const retention = partnerRetention(gifts, now);
-  const mix = givingMix(gifts, now);
-  const months = monthlyYearOverYear(gifts, now);
+function AnalyticsContent({
+  days,
+  lastYear,
+  now,
+}: {
+  days: GivingDay[];
+  lastYear: GivingLastYear;
+  now: Date;
+}) {
+  const year = givingYear(days, lastYear, now);
+  const retention = partnerRetention(lastYear);
+  const mix = givingMix(days, now);
+  const months = monthlyYearOverYear(days, now);
 
   const chartData = months.map((month) => ({
     label: month.label,
@@ -244,7 +256,7 @@ function AnalyticsContent({ gifts }: { gifts: AnalyticsGift[] }) {
     (a, b) => b.thisYearCents - a.thisYearCents,
   )[0];
 
-  if (!hasGiftsToReport(gifts, now)) {
+  if (!hasGiftsToReport(days, now)) {
     return (
       <Card>
         <CardContent className="flex flex-col gap-2">
@@ -356,7 +368,7 @@ function AnalyticsContent({ gifts }: { gifts: AnalyticsGift[] }) {
   return (
     <div className="@container/stats flex flex-col gap-6">
       {/* Three across only when the column, not the viewport, is wide enough: the expanded sidebar takes 13rem at md. */}
-      <div className="grid gap-4 md:@2xl/stats:grid-cols-3">
+      <AnalyticsStatsGrid>
         <StatRegion
           title="Given in the last 12 months"
           value={formatMoney(year.last12Cents, year.currency)}
@@ -380,7 +392,7 @@ function AnalyticsContent({ gifts }: { gifts: AnalyticsGift[] }) {
           value={formatMoney(year.medianGiftCents, year.currency)}
           comparison={typicalGiftDescription(year)}
         />
-      </div>
+      </AnalyticsStatsGrid>
       <p className="text-sm text-muted-foreground">{OFFLINE_GIFTS_NOT_SHOWN}</p>
 
       <Region
@@ -413,6 +425,8 @@ function AnalyticsContent({ gifts }: { gifts: AnalyticsGift[] }) {
   );
 }
 
+const INCOMPLETE_ANSWER = new Error("The giving of the last year is missing.");
+
 export default function AnalyticsPage() {
   // Route VT owns the entrance when active; only animate on plain mounts.
   const withinRouteVt = useWithinViewTransitionRouteLayer();
@@ -423,16 +437,21 @@ export default function AnalyticsPage() {
     "your giving history",
   );
 
-  const metrics = useDonationMetrics(loading ? "" : (profile?.id ?? ""));
-  const gifts = metrics.gifts ?? [];
+  const missionaryId = loading ? "" : (profile?.id ?? "");
+  const metrics = useDonationMetrics(missionaryId);
+  const { asOf, givingDays, lastYear } = metrics;
+  const pending = loading || metrics.isLoading;
   const loadRetryButton = React.useRef<HTMLButtonElement>(null);
 
   const { failureView, ...loadRetry } = useLoadRetry({
     retryRef: loadRetryButton,
-    error: metrics.error,
-    loading: loading || metrics.isLoading,
+    error:
+      metrics.error ??
+      (!pending && profile?.id && lastYear === null ? INCOMPLETE_ANSWER : null),
+    loading: pending,
     onRetry: metrics.retry,
     landing: pageHeading,
+    resetKey: missionaryId,
   });
 
   let pageBody: React.ReactNode;
@@ -467,41 +486,23 @@ export default function AnalyticsPage() {
     pageBody = sessionFailure ?? (
       <p role="status">Your giving history is unavailable in this account.</p>
     );
-  } else if (loading || metrics.isLoading) {
-    pageBody = (
-      <div
-        role="status"
-        aria-label="Loading analytics"
-        className="@container/stats flex flex-col gap-6"
-      >
-        <div className="grid gap-4 md:@2xl/stats:grid-cols-3">
-          {[0, 1, 2].map((key) => (
-            <Skeleton key={key} className="h-32 rounded-xl" />
-          ))}
-        </div>
-        <Skeleton className="h-96 rounded-xl" />
-      </div>
-    );
+  } else if (pending || !asOf || !lastYear) {
+    pageBody = <AnalyticsSkeleton />;
   } else {
-    pageBody = <AnalyticsContent gifts={gifts} />;
+    pageBody = (
+      <AnalyticsContent days={givingDays} lastYear={lastYear} now={asOf} />
+    );
   }
 
   return (
-    <div
-      className={cn(
-        "mx-auto flex max-w-6xl flex-col gap-6 pb-20",
-        !withinRouteVt && "animate-in fade-in duration-300",
-      )}
+    <AnalyticsFrame
+      className={withinRouteVt ? undefined : "animate-in fade-in duration-300"}
     >
       <WorkerRecordStatus
         notSetUp={isWorkerRecordNotSetUpError(metrics.error)}
       />
-      <PageHeader
-        title="Analytics"
-        description="How your support has changed over the last year."
-      />
       {/* The error view stays up while Try again runs, keeping its focus. */}
       {pageBody}
-    </div>
+    </AnalyticsFrame>
   );
 }

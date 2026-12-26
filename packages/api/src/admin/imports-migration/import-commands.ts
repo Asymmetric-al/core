@@ -7,8 +7,11 @@ import { z } from "zod";
 
 import { openImportReview } from "../../identity/tenant-guard";
 import type { ReviewPerson } from "../../identity/tenant-guard";
-import { addressColumns } from "./column-use";
+import { addressColumns, restrictionFor, restrictionKeys } from "./column-use";
+import { LEFT_OUT_REASONS } from "./column-labels";
+import { matchHeaders } from "./column-matcher";
 import { decidedColumns } from "./column-rules";
+import type { ColumnsNamed, ColumnsRefused } from "./column-rules";
 import { givenRulesSchema } from "./column-schemas";
 import { createDataToolsAccess } from "./data-tools-access";
 import type { AccessPorts, AccessSubject } from "./data-tools-access";
@@ -21,11 +24,11 @@ import {
   openCleanFile,
   PROFILE,
   readHeadings,
-  requiredKeys,
 } from "./import-files";
 import type { CleanFile } from "./import-files";
 import { withJob, withNextJob } from "./import-job-request";
 import type { JobResult, JobSubject } from "./import-job-request";
+import { editableAmong, lockedAmong, visibleWrites } from "./field-rights";
 import { LIVE_IMPORT_OWNERS, MATCH_REASONS } from "./import-owners";
 import type { ImportOwners, PeopleField } from "./import-owners";
 import {
@@ -41,7 +44,7 @@ import type {
   Saved,
 } from "./import-records";
 import type { OutcomeCode } from "./outcome-codes";
-import { CHOICE_WORDS, columnName } from "./import-words";
+import { CHOICE_WORDS, columnName, lockedColumnLabel } from "./import-words";
 import { ROW_CHOICES } from "./plan-groups";
 import type { RowChoice } from "./plan-groups";
 import { readSights, reviewPages, seesMatch } from "./record-sight";
@@ -83,6 +86,10 @@ export interface ReviewCaller extends ImportCaller {
 
 export type CommandResult = Saved | Refused;
 
+export type ColumnsResult =
+  | Saved
+  | (Refused & { readonly present?: ColumnsNamed });
+
 export interface MadeDecision {
   readonly id: number;
   readonly choice: RowChoice;
@@ -101,7 +108,7 @@ export type DecidedResult =
 
 export type ConfirmResult =
   | (Exclude<JobResult, Refused> & { readonly started: boolean })
-  | Refused;
+  | (Refused & { readonly present?: ColumnsNamed });
 
 const edit = {
   operationId: z.guid(),
@@ -127,6 +134,8 @@ const columnsSchema = z.strictObject({
       column: z.int().positive(),
       field: z.string().nullable(),
       rules: givenRulesSchema.optional(),
+      chosen: z.boolean().optional(),
+      reason: z.enum(LEFT_OUT_REASONS).optional(),
     }),
   ),
   addressService: z.boolean().optional(),
@@ -162,6 +171,7 @@ const reasonDecisionSchema = z.strictObject({
 const confirmSchema = z.strictObject({
   ...edit,
   planRevision: z.int().positive(),
+  notWritten: z.array(z.string()).default([]),
 });
 
 type ConfirmRequest = z.infer<typeof confirmSchema>;
@@ -180,11 +190,16 @@ const partOf = (operationId: string, rows: readonly number[]) => {
   ].join("-");
 };
 
-const plain = (text: string) =>
-  text.normalize("NFKC").trim().replaceAll(/\s+/gu, " ").toLowerCase();
+const refuseColumns = ({
+  code,
+  present,
+}: ColumnsRefused): Refused & { readonly present?: ColumnsNamed } =>
+  present === undefined ? refuse(code) : { ...refuse(code), present };
 
-const sameName = (fields: readonly PeopleField[], header: string) =>
-  fields.find(({ label }) => plain(label) === plain(header))?.key ?? null;
+const labelsAmong = (
+  fields: readonly PeopleField[],
+  isWanted: (field: PeopleField) => boolean,
+) => fields.flatMap((field) => (isWanted(field) ? [field.label] : []));
 
 async function nameSource(
   { subject: { tenantId }, client }: ImportCaller,
@@ -274,20 +289,31 @@ export function createImportCommands({
 }: ImportCommandPorts = {}) {
   const dataTools = createDataToolsAccess(access);
 
+  const checkAccess = async (
+    subject: AccessSubject,
+    key: DataToolsKey,
+  ): Promise<Refused | undefined> => {
+    const decision = await dataTools.use(subject, { key });
+
+    return decision.allowed
+      ? undefined
+      : refuse(
+          decision.reason === "not_held"
+            ? "access_refused"
+            : "temporarily_unavailable",
+        );
+  };
+
   const admit = async <Request>(
     { subject, client }: ImportCaller,
     key: DataToolsKey,
     schema: z.ZodType<Request>,
     given: Json,
   ): Promise<Admitted<Request> | Refused> => {
-    const decision = await dataTools.use(subject, { key });
+    const denied = await checkAccess(subject, key);
 
-    if (!decision.allowed) {
-      return refuse(
-        decision.reason === "not_held"
-          ? "access_refused"
-          : "temporarily_unavailable",
-      );
+    if (denied !== undefined) {
+      return denied;
     }
 
     const request = schema.safeParse(given);
@@ -415,13 +441,79 @@ export function createImportCommands({
         };
   };
 
-  const recordConfirm = async ({
-    records,
-    request,
-  }: Pick<
-    Admitted<ConfirmRequest>,
-    "records" | "request"
-  >): Promise<ConfirmResult> => {
+  const fieldsToLeaveOut = async (
+    { subject, assignment }: ReviewCaller,
+    {
+      owners: ports,
+      found,
+      request,
+    }: Opened<ConfirmRequest> & {
+      readonly found: Found;
+    },
+  ): Promise<
+    | {
+        readonly outcome: "known";
+        readonly fields: readonly string[];
+        readonly omittedRows: readonly number[];
+      }
+    | (Refused & { readonly present?: ColumnsNamed })
+  > => {
+    const { fields } = await ports.peopleFields(subject);
+    const mapped = new Set(found.mapping?.columns.map(({ field }) => field));
+    const used = fields.filter(({ key }) => mapped.has(key));
+    const locked = await lockedAmong(ports, subject, used);
+    const needed = labelsAmong(locked, ({ required }) => required);
+
+    if (needed.length > 0) {
+      return refuseColumns({
+        code: "required_field_not_editable",
+        present: { fields: needed },
+      });
+    }
+
+    if (locked.length > 0 && locked.length === used.length) {
+      return refuseColumns({
+        code: "nothing_editable",
+        present: { fields: locked.map(({ label }) => label) },
+      });
+    }
+
+    const keys = new Set(locked.map(({ key }) => key));
+
+    const shown = new Set(request.notWritten);
+
+    if (keys.size !== shown.size || [...keys].some((key) => !shown.has(key))) {
+      return refuse("changed_elsewhere");
+    }
+
+    const visible = await visibleWrites(
+      createReviewRecords(openReview(assignment), subject.tenantId),
+      ports,
+      subject,
+      found.import,
+      fields,
+      keys,
+      "confirm",
+    );
+
+    if (visible.outcome === "refused") {
+      return visible;
+    }
+
+    return visible.outcome === "none"
+      ? refuse("no_writable_rows")
+      : {
+          outcome: "known",
+          fields: [...keys],
+          omittedRows: visible.outcome === "some" ? visible.omittedRows : [],
+        };
+  };
+
+  const recordConfirm = async (
+    { records, request }: Pick<Admitted<ConfirmRequest>, "records" | "request">,
+    leftOutFields: readonly string[] = [],
+    omittedRows: readonly number[] = [],
+  ): Promise<ConfirmResult> => {
     const { importId, planRevision } = request;
     const { secondHeavyJob } = profiles.current(PROFILE);
 
@@ -429,6 +521,8 @@ export function createImportCommands({
       request,
       planRevision,
       secondHeavyJob === "waiting_to_start",
+      leftOutFields,
+      omittedRows,
     );
 
     if (confirmed.outcome === "refused") {
@@ -449,7 +543,7 @@ export function createImportCommands({
   };
 
   const confirmSeen = async (
-    caller: ImportCaller,
+    caller: ReviewCaller,
     admitted: Admitted<ConfirmRequest>,
     found: Found | Refused,
   ): Promise<ConfirmResult> => {
@@ -477,8 +571,15 @@ export function createImportCommands({
       return refuse(code);
     }
 
+    const leftOut =
+      code === undefined
+        ? await fieldsToLeaveOut(caller, opened)
+        : refuse(code);
+
     const answer =
-      code === undefined ? await recordConfirm(opened) : refuse(code);
+      leftOut.outcome === "refused"
+        ? leftOut
+        : await recordConfirm(opened, leftOut.fields, leftOut.omittedRows);
 
     return answer.outcome === "refused" && answer.code === "check_out_of_date"
       ? await requestCheck(caller, opened, answer.code)
@@ -498,7 +599,9 @@ export function createImportCommands({
       return await opened.records.start(operationId, kind);
     },
 
-    ...createFileCommands(openImport, profiles),
+    ...createFileCommands(openImport, profiles, ({ subject }) =>
+      checkAccess(subject, "imports.prepare"),
+    ),
 
     async confirmHeader(
       caller: ImportCaller,
@@ -584,16 +687,62 @@ export function createImportCommands({
         return names;
       }
 
+      const editable = await editableAmong(
+        opened.owners,
+        caller.subject,
+        fields.map(({ key }) => key),
+      );
+
+      const restrictions = restrictionKeys(fields);
+      const previous = opened.found.mapping;
+
+      const prior =
+        previous?.headerRow === headerRow &&
+        previous.separator === separator &&
+        previous.encoding === options.encoding
+          ? previous.columns
+          : [];
+
+      const matches = matchHeaders(
+        below.columns.map(({ empty, refused }, index) =>
+          empty || refused !== undefined ? "" : (names[index] ?? ""),
+        ),
+        fields,
+      ).map((match) =>
+        match !== undefined && editable.has(match.field) ? match : undefined,
+      );
+
       return await opened.records.recordColumns(target, {
         ...options,
-        columns: below.columns.map((column, index) => ({
-          ...column,
-          proposed:
-            column.refused === undefined
-              ? sameName(fields, names[index] ?? "")
-              : null,
-          field: null,
-        })),
+        columns: below.columns.map((column, index) => {
+          const match = matches[index];
+          const earlier = prior[index];
+          const header = names[index]?.trim();
+
+          const carried =
+            earlier?.column === column.column &&
+            earlier.header === column.header
+              ? restrictionFor(earlier, restrictions)
+              : undefined;
+
+          const restrictionField =
+            carried ??
+            (!column.empty && header !== undefined && restrictions.has(header)
+              ? header
+              : undefined);
+
+          const isHidden = column.header === columnName(column.column);
+
+          const stored = {
+            ...column,
+            field: null,
+            ...(restrictionField !== undefined && { restrictionField }),
+          };
+
+          return match === undefined || (isHidden && match.as !== "same_name")
+            ? { ...stored, proposed: null }
+            : { ...stored, proposed: match.field, proposedAs: match.as };
+        }),
         confirmed: false,
       });
     },
@@ -601,7 +750,7 @@ export function createImportCommands({
     async confirmColumns(
       caller: ImportCaller,
       given: Json,
-    ): Promise<CommandResult> {
+    ): Promise<ColumnsResult> {
       const opened = await openImport(
         caller,
         "imports.prepare",
@@ -628,22 +777,50 @@ export function createImportCommands({
 
       const catalog = await opened.owners.peopleFields(caller.subject);
 
+      const editable = await editableAmong(
+        opened.owners,
+        caller.subject,
+        catalog.fields.map(({ key }) => key),
+      );
+
+      const locked = catalog.fields.flatMap((field) =>
+        field.required && !editable.has(field.key)
+          ? [lockedColumnLabel(field)]
+          : [],
+      );
+
+      if (locked.length > 0) {
+        return refuseColumns({
+          code: "required_field_not_editable",
+          present: { fields: locked },
+        });
+      }
+
       const decided = decidedColumns(
         mapping.columns,
         decisions,
         catalog.fields,
+        editable,
       );
 
       if ("code" in decided) {
-        return refuse(decided.code);
+        return refuseColumns(decided);
       }
 
       const { columns } = decided;
 
       const matched = new Set(columns.map(({ field }) => field));
 
-      if (!requiredKeys(catalog).every((key) => matched.has(key))) {
-        return refuse("required_columns_missing");
+      const missing = labelsAmong(
+        catalog.fields,
+        ({ key, required }) => required && !matched.has(key),
+      );
+
+      if (missing.length > 0) {
+        return refuseColumns({
+          code: "required_columns_missing",
+          present: { fields: missing },
+        });
       }
 
       const addresses = addressColumns(columns, catalog.fields);
@@ -890,7 +1067,7 @@ export function createImportCommands({
       };
     },
 
-    async confirm(caller: ImportCaller, given: Json): Promise<ConfirmResult> {
+    async confirm(caller: ReviewCaller, given: Json): Promise<ConfirmResult> {
       const admitted = await admit(caller, "imports.run", confirmSchema, given);
 
       if (admitted.outcome === "refused") {

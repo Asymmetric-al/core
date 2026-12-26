@@ -1,4 +1,5 @@
 export {
+  EVE_GITHUB_WRITE_DOMAINS,
   evaluateEveGovernance,
   recheckEveGovernance,
   recordEveRunOutcome,

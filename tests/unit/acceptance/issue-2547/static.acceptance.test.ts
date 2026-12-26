@@ -62,6 +62,9 @@ describe("#2547 the browser cannot continue a chunk", () => {
       importersOf(sources, MODULES).filter((file) => !MODULES.includes(file)),
     ).toEqual([
       "packages/api/src/admin/imports-migration/acting-person.ts",
+      "packages/api/src/admin/imports-migration/job-step.ts",
+      "packages/api/src/admin/imports-migration/legal-hold-job.ts",
+      "packages/api/src/admin/imports-migration/legal-hold-storage.ts",
       "packages/api/src/admin/imports-migration/retention-sweep-job.ts",
       FUNCTIONS,
     ]);

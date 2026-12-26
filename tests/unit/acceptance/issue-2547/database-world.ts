@@ -17,6 +17,7 @@ export const failureSchema = z.object({
 const JSON_ARGUMENTS = new Set([
   "p_result",
   "p_duplicates",
+  "p_fields",
   "p_outcomes",
   "p_rows",
   "p_column_ends",
