@@ -1,6 +1,9 @@
 import { expect, test } from "./test";
 
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
+
+const ANALYTICS_URL =
+  "/workspace.html?workspace=missionary&pathname=/analytics&surface=analytics";
 
 const STAT_TITLES = [
   "Given in the last 12 months",
@@ -60,6 +63,40 @@ async function readStatCards(page: Page) {
   );
 }
 
+async function columnBounds(cards: Locator) {
+  await expect(cards).toHaveCount(5);
+
+  return await cards.evaluateAll((elements) =>
+    elements.map((element) => {
+      const { x, width } = element.getBoundingClientRect();
+
+      return { x, width };
+    }),
+  );
+}
+
+test("the Analytics route reserves the same columns as the populated workspace", async ({
+  page,
+}) => {
+  for (const width of [390, 768, 960, 1280]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto(`${ANALYTICS_URL}&loading`);
+
+    const pending = page
+      .getByLabel("Loading analytics")
+      .locator('[data-slot="skeleton"]');
+
+    const columns = await columnBounds(pending);
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+    ).toBe(width);
+
+    await page.goto(ANALYTICS_URL);
+    const loaded = await columnBounds(page.getByRole("region"));
+    expect(columns, `${width}px`).toEqual(loaded);
+  }
+});
+
 test("actual analytics stat values and titles remain inside their cards across sidebar breakpoints", async ({
   page,
 }) => {
@@ -67,9 +104,7 @@ test("actual analytics stat values and titles remain inside their cards across s
     320, 375, 390, 639, 640, 767, 768, 1023, 1024, 1025, 1279, 1280,
   ]) {
     await page.setViewportSize({ width, height: 900 });
-    await page.goto(
-      "/workspace.html?workspace=missionary&pathname=/analytics&surface=analytics",
-    );
+    await page.goto(ANALYTICS_URL);
     await expect(
       page.getByRole("heading", { name: "Analytics", exact: true }),
     ).toBeVisible();
