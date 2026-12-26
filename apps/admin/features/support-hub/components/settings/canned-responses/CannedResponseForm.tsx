@@ -1,7 +1,7 @@
 "use client";
 
 import { Button } from "@asym/ui/components/shadcn/button";
-import { FieldError } from "@asym/ui/components/shadcn/field";
+import { FieldPrimitive } from "@asym/ui/components/shadcn/field";
 import { Input } from "@asym/ui/components/shadcn/input";
 import {
   InputGroup,
@@ -21,6 +21,8 @@ import { SettingsRow } from "../SettingsRow";
 
 import type { SupportCannedResponse } from "../../../types";
 
+const CODE_CONFLICT = "This shortcode is already in use.";
+
 interface CannedResponseFormProps {
   response?: SupportCannedResponse | null;
   onSaved: () => void;
@@ -34,8 +36,10 @@ export function CannedResponseForm({
 }: CannedResponseFormProps) {
   const save = useSaveSupportCannedResponse();
   const responses = useSupportCannedResponses();
+  const codeRef = React.useRef<HTMLInputElement>(null);
   const bodyRef = React.useRef<HTMLTextAreaElement>(null);
-  const [codeError, setCodeError] = React.useState<string | null>(null);
+  const [submitted, setSubmitted] = React.useState(false);
+  const [conflictCode, setConflictCode] = React.useState<string | null>(null);
 
   const [title, setTitle] = React.useState(response?.title ?? "");
   const [shortCode, setShortCode] = React.useState(response?.shortCode ?? "");
@@ -50,38 +54,48 @@ export function CannedResponseForm({
     [bodyText, response, shortCode, title],
   );
 
-  const handleSave = async () => {
-    if (!title.trim() || !shortCode.trim() || !bodyText.trim()) {
-      toast.info("Title, shortcode, and body are required.");
+  const titleError = title.trim() ? undefined : "Enter a title.";
+  const bodyError = bodyText.trim() ? undefined : "Enter response text.";
+  const code = shortCode.trim().replace(/^\//, "");
 
-      return;
+  const codeError = React.useMemo(() => {
+    if (!code) {
+      return "Enter a shortcode.";
     }
 
-    const code = shortCode.trim().replace(/^\//, "");
-    const unchanged = response && code === response.shortCode;
-
-    let issue: string | null = null;
-
-    if (!unchanged && !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(code)) {
-      issue = "Use lowercase letters, numbers and hyphens.";
-    } else if (
-      responses.data.some(
-        (other) =>
-          other.id !== response?.id &&
-          other.ownerAgentId === (response?.ownerAgentId ?? null) &&
-          other.shortCode.toLowerCase() === code.toLowerCase(),
-      )
+    if (
+      code !== response?.shortCode &&
+      !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(code)
     ) {
-      issue = "This shortcode is already in use.";
+      return "Use lowercase letters, numbers and hyphens.";
     }
 
-    setCodeError(issue);
+    const duplicate = responses.data.some(
+      (other) =>
+        other.id !== response?.id &&
+        other.ownerAgentId === (response?.ownerAgentId ?? null) &&
+        other.shortCode.toLowerCase() === code.toLowerCase(),
+    );
 
-    if (issue) {
-      document.querySelector<HTMLElement>("#canned-code")?.focus();
+    return duplicate ? CODE_CONFLICT : undefined;
+  }, [code, response, responses.data]);
+
+  const visibleCodeError = conflictCode === code ? CODE_CONFLICT : codeError;
+
+  const handleSave = async () => {
+    setSubmitted(true);
+
+    if (titleError || codeError || bodyError) {
+      requestAnimationFrame(() =>
+        codeRef.current?.form
+          ?.querySelector<HTMLElement>('[aria-invalid="true"]')
+          ?.focus(),
+      );
 
       return;
     }
+
+    setConflictCode(null);
 
     try {
       await save.mutateAsync({
@@ -97,12 +111,9 @@ export function CannedResponseForm({
       );
       onSaved();
     } catch (error) {
-      if (
-        error instanceof Error &&
-        error.message === "This shortcode is already in use."
-      ) {
-        setCodeError(error.message);
-        document.querySelector<HTMLElement>("#canned-code")?.focus();
+      if (error instanceof Error && error.message === CODE_CONFLICT) {
+        setConflictCode(code);
+        requestAnimationFrame(() => codeRef.current?.focus());
 
         return;
       }
@@ -127,9 +138,14 @@ export function CannedResponseForm({
       }}
       onCancel={onCancel}
     >
-      <SettingsRow label="Title" htmlFor="canned-title">
+      <SettingsRow
+        label="Title"
+        htmlFor="canned-title"
+        error={submitted ? titleError : undefined}
+      >
         <Input
           id="canned-title"
+          required
           value={title}
           onChange={(event) => setTitle(event.target.value)}
           maxLength={80}
@@ -139,36 +155,37 @@ export function CannedResponseForm({
         label="Shortcode"
         description="Type / and this shortcode in the reply composer to insert the response."
         htmlFor="canned-code"
+        error={submitted ? visibleCodeError : undefined}
       >
         <InputGroup>
           <InputGroupAddon aria-hidden="true">/</InputGroupAddon>
           <InputGroupInput
+            ref={codeRef}
             id="canned-code"
-            aria-invalid={!!codeError}
-            aria-describedby={codeError ? "canned-code-error" : undefined}
+            required
             value={shortCode}
-            onChange={(event) => setShortCode(event.target.value)}
+            onChange={(event) => {
+              setConflictCode(null);
+              setShortCode(event.target.value);
+            }}
             maxLength={40}
             placeholder="receipt"
             className="font-mono"
           />
         </InputGroup>
-        {codeError ? (
-          <FieldError id="canned-code-error">{codeError}</FieldError>
-        ) : null}
       </SettingsRow>
       <SettingsRow
         label="Response text"
         htmlFor="canned-body"
+        error={submitted ? bodyError : undefined}
         description="Plain text. Merge variables such as {{donor.name}} are filled in when the response is inserted."
       >
-        <Textarea
-          ref={bodyRef}
+        <FieldPrimitive.Control
+          render={<Textarea rows={8} ref={bodyRef} />}
           id="canned-body"
+          required
           value={bodyText}
-          onChange={(event) => setBodyText(event.target.value)}
-          rows={8}
-          className=""
+          onValueChange={setBodyText}
         />
       </SettingsRow>
       {response?.bodyText.trim().startsWith("<") &&

@@ -171,6 +171,29 @@ export const supportClockTimeSchema = z.string().transform((value, ctx) => {
   return normalized;
 });
 
+export function isSupportTimeZone(value: string): boolean {
+  const namedZone = value.trim();
+
+  if (!/^[A-Za-z]/.test(namedZone) || namedZone.length > 60) {
+    return false;
+  }
+
+  try {
+    return (
+      new Intl.DateTimeFormat("en-US", {
+        timeZone: namedZone,
+      }).resolvedOptions().timeZone.length > 0
+    );
+  } catch {
+    return false;
+  }
+}
+
+export const supportTimeZoneSchema = z
+  .string()
+  .trim()
+  .refine(isSupportTimeZone, { error: "must be an IANA time zone name" });
+
 export const supportLabelSchema = z.object({
   id: z.string().min(1),
   tenantId: z.string().min(1),
