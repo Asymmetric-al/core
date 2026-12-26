@@ -4,7 +4,7 @@ import { ApiHttpError } from "../../shared/api-http-error";
 import type { SafeOutcome } from "../../shared/api-http-error";
 import type { StaffRefusal } from "../../identity/staff-refusal-codes";
 import { isText } from "../../shared/json-coerce";
-import { SIGNED_OUT } from "./import-words";
+import { SIGNED_OUT } from "./data-tools-words";
 
 export interface Outcome {
   readonly status: number;
