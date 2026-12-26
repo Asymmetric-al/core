@@ -1,16 +1,7 @@
 import { randomUUID } from "node:crypto";
 
 import { Client } from "pg";
-import {
-  afterAll,
-  assert,
-  beforeAll,
-  describe,
-  expect,
-  it,
-  test,
-  vi,
-} from "vitest";
+import { afterAll, beforeAll, describe, expect, it, test, vi } from "vitest";
 import { z } from "zod";
 
 import {
@@ -30,6 +21,7 @@ import {
   inOrder,
 } from "./agent-reads-harness";
 import type { AgentWithBooks } from "./agent-reads-harness";
+import { requireLocalStack } from "./local-stack";
 
 const url = process.env.WP3_TENANT_IT_URL;
 
@@ -57,17 +49,7 @@ describe.skipIf(![url, database, service].every(Boolean))(
     let server: typeof import("../../../../packages/api/src/agents/database");
 
     beforeAll(async () => {
-      assert(url && database);
-
-      for (const address of [url, database]) {
-        assert(
-          ["localhost", "127.0.0.1", "[::1]"].includes(
-            new URL(address).hostname,
-          ),
-          "A disposable local Supabase stack is required",
-        );
-      }
-
+      requireLocalStack(url, db);
       vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", url);
       vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", service);
       server = await import("../../../../packages/api/src/agents/database");
