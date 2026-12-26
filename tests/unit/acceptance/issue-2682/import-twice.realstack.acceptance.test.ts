@@ -373,7 +373,7 @@ describe.skipIf(!ADMIN_URL)("#2682 story 16: an old export, twice", () => {
       [tenant],
     );
 
-    return rows;
+    return z.array(z.object({ area: z.string() })).parse(rows);
   };
 
   it("adds no person and no gift again, sends nothing, and leaves the unclear rows to a person both times", async () => {
