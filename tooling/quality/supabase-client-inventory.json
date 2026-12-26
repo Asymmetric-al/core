@@ -24721,7 +24721,7 @@
   {
     "file": "tests/unit/packages/api/wp13-1/storage.test.ts",
     "scope": "test",
-    "line": 192,
+    "line": 194,
     "column": 24,
     "kind": "call",
     "name": "getAdminClient",
