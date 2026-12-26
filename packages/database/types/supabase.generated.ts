@@ -19691,14 +19691,16 @@ export type Database = {
         };
         Returns: boolean;
       };
-      check_posted_gifts_contract: {
-        Args: { p_legal_entity_id: string | null };
       check_crm_people: {
         Args: {
           p_expected_tenant_id: string;
           p_import_id: string | null;
           p_rows: Json | null;
         };
+        Returns: Json;
+      };
+      check_posted_gifts_contract: {
+        Args: { p_legal_entity_id: string | null };
         Returns: Json;
       };
       check_staff_session: {
