@@ -19,7 +19,7 @@ import { AlertCircle } from "lucide-react";
 import type { ReactNode } from "react";
 
 import { runDetached } from "../_lib/route-guards";
-import { tellApart } from "../accounting/fund-mapping-words";
+import { tellApart } from "../_lib/tell-apart";
 import { isNoAccess } from "./field-accounts-api";
 import { kindInWords } from "./support-source-words";
 

@@ -15,7 +15,7 @@ import { Item, ItemContent, ItemGroup } from "@asym/ui/components/shadcn/item";
 import { useEffect, useId, useRef, useState } from "react";
 import type { KeyboardEvent, SubmitEvent } from "react";
 
-import { tellApart } from "../accounting/fund-mapping-words";
+import { tellApart } from "../_lib/tell-apart";
 import { SaveProblem } from "./save-problem";
 import { SourcesReading } from "./support-source-list";
 import {
