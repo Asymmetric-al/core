@@ -15,6 +15,7 @@ import { Button } from "@asym/ui/components/shadcn/button";
 import { Badge } from "@asym/ui/components/shadcn/badge";
 import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import type { QueryClient } from "@tanstack/react-query";
 import {
   useCallback,
   useEffect,
@@ -29,6 +30,7 @@ import { ChooseFile } from "./choose-file";
 import { ColumnsNotice } from "./columns-notice";
 import { ColumnsStep } from "./columns-step";
 import { UnsavedCorrection, useCorrectionDraft } from "./correction-draft";
+import type { CorrectionDraft } from "./correction-draft";
 import { HeaderRow } from "./header-row";
 import { checkRows, importKey, importScope, refusalOf } from "./import-api";
 import { nextTurn, readInTurn } from "./import-turns";
@@ -283,6 +285,7 @@ function LoadingImport() {
 function OpenImport({
   view,
   kept,
+  correction,
   current,
   reading,
   revalidate,
@@ -294,9 +297,10 @@ function OpenImport({
 }: {
   view: ImportAnswer;
   kept: KeptStep;
+  correction: CorrectionDraft;
   current: boolean;
   reading: boolean;
-  revalidate: (source: "step" | "preview") => void;
+  revalidate: (source: "step" | "preview" | "confirm") => void;
   counted: boolean;
   hold: () => void;
   refresh: () => Promise<void>;
@@ -308,6 +312,7 @@ function OpenImport({
   const change = useImportChange({
     importId: view.id,
     onRowAccess,
+    onRunRefused: () => revalidate("confirm"),
     onSaved: async ({ revision }) => {
       kept.ownSave(revision);
       await refresh();
@@ -336,7 +341,6 @@ function OpenImport({
 
   const { plan } = view;
   const prepared = current ? view.prepared : null;
-  const correction = useCorrectionDraft(view);
   const { draft } = correction;
 
   const inGrid =
@@ -462,6 +466,17 @@ interface ImportProps {
   hidden: boolean;
 }
 
+function clearImport(client: QueryClient, importId: string) {
+  const scope = importScope(importId);
+  const mutations = client.getMutationCache();
+
+  client.removeQueries({ queryKey: scope });
+
+  for (const mutation of mutations.findAll({ mutationKey: scope })) {
+    mutations.remove(mutation);
+  }
+}
+
 function CurrentImport({
   importId,
   hidden,
@@ -480,7 +495,9 @@ function CurrentImport({
   });
 
   const kept = useKeptStep(found.data?.view);
-  const withdrawn = isWithdrawn(found.error) && found.data !== undefined;
+  const refused = isWithdrawn(found.error);
+  const withdrawn = refused && found.data !== undefined;
+  const correction = useCorrectionDraft(found.data?.view, refused);
 
   useLayoutEffect(() => {
     if (withdrawn) {
@@ -492,7 +509,7 @@ function CurrentImport({
     return <LoadingImport />;
   }
 
-  if (found.data === undefined || kept === null || isWithdrawn(found.error)) {
+  if (found.data === undefined || kept === null || refused) {
     return (
       <Problem error={found.error} otherwise={PAGE_WORDS.notLoaded}>
         <TryAgain query={found} />
@@ -527,13 +544,18 @@ function CurrentImport({
           key={`${view.id}/${view.hidden}/${view.prepared !== null}`}
           view={view}
           kept={kept}
+          correction={correction}
           current={
             turn >= visibleFrom && (kept.place !== "row" || found.isSuccess)
           }
           reading={found.fetchStatus !== "idle"}
           revalidate={(source) => {
-            if (source === "step") {
+            if (source !== "preview") {
               setVisibleFrom(nextTurn());
+            }
+
+            if (source === "confirm") {
+              clearImport(client, importId);
             }
 
             runDetached(found.refetch());
@@ -567,14 +589,7 @@ export function ImportSteps({ importId, hidden }: ImportProps) {
         return;
       }
 
-      const scope = importScope(importId);
-      const mutations = client.getMutationCache();
-
-      client.removeQueries({ queryKey: scope });
-
-      for (const mutation of mutations.findAll({ mutationKey: scope })) {
-        mutations.remove(mutation);
-      }
+      clearImport(client, importId);
 
       if (refreshing.current) {
         setAttempt(null);

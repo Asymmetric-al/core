@@ -26,12 +26,14 @@ export function useImportChange<Answer extends SavedAnswer = SavedAnswer>({
   onOutOfDate,
   onFailed,
   onRowAccess,
+  onRunRefused,
 }: {
   importId?: string;
   onSaved?: (saved: Answer) => Promise<void> | void;
   onOutOfDate?: () => Promise<void>;
   onFailed?: () => void;
   onRowAccess?: (current: boolean) => void;
+  onRunRefused?: () => void;
 }) {
   const known = useRef<{ readonly same: string; readonly ids: string[] }>(null);
 
@@ -56,10 +58,17 @@ export function useImportChange<Answer extends SavedAnswer = SavedAnswer>({
         known.current = null;
       }
 
-      const runRefused =
-        requiresRun && refusalOf(error)?.code === "access_refused";
+      if (
+        requiresRun &&
+        refusalOf(error)?.code === "access_refused" &&
+        onRunRefused
+      ) {
+        onRunRefused();
 
-      if (isWithdrawn(error) && onRowAccess && !runRefused) {
+        return;
+      }
+
+      if (isWithdrawn(error) && onRowAccess) {
         onRowAccess(false);
 
         return;

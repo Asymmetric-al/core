@@ -1073,6 +1073,7 @@ describe("#2567 correction recovery", () => {
   const conflict = async (
     page = pageOf([surname(4, "Reyes")]),
     next?: ReturnType<typeof importWith>,
+    hiddenAtEntry = false,
   ) => {
     const view = importWith({ needs_fixing: 1, new: 2 }, { prepared });
     server.shows(view);
@@ -1091,7 +1092,7 @@ describe("#2567 correction recovery", () => {
         { status: 409 },
       );
     });
-    await openReview(server, "?group=needs_fixing");
+    await openReview(server, "?group=needs_fixing", hiddenAtEntry);
     enter();
     await pass();
   };
@@ -1138,6 +1139,15 @@ describe("#2567 correction recovery", () => {
       seen: "Reyes",
       value: "Chen",
     });
+  });
+
+  it("keeps a correction when the current read has lifted Hide values since page entry", async () => {
+    await conflict(undefined, undefined, true);
+    expect(screen.getByText("Chen")).toBeDefined();
+    await readAgain();
+    expect(screen.getByText("Chen")).toBeDefined();
+    expect(button("Save my value")).toBeDefined();
+    expect(server.askedFor("POST edits")).toHaveLength(1);
   });
 
   it("clears a conflicting edit on dismissal", async () => {
@@ -1412,12 +1422,14 @@ describe("#2567 correction recovery", () => {
       await pickStep(/^File/);
       expect(server.askedFor("GET file")).toHaveLength(1);
       expect(document.body.textContent).not.toMatch(/people\.csv|Chen/u);
+      const before = server.askedFor("GET").length;
       server.on("GET", async () => await reload.promise);
       preview.resolve(
         outcome === "refused" ? refuse("access_refused") : fileStart(null),
       );
       await pass();
       expectCleared();
+      expect(server.askedFor("GET")).toHaveLength(before + 1);
       reload.resolve(
         answer(importWith({ needs_fixing: 1 }, { prepared: null })),
       );
@@ -1498,7 +1510,84 @@ describe("#2567 correction recovery", () => {
     expect(screen.getByText("File name hidden")).toBeDefined();
   });
 
-  it("keeps the preparer's recovery when only Run is refused", async () => {
+  it("waits for current filename access when the file check finishes before the import poll", async () => {
+    server.shows(checking(true));
+    server.on("GET file", () => refuse("file_being_checked"));
+    await openReview(server);
+    await pickStep(/^File/);
+    expect(screen.queryByText("people.csv")).toBeNull();
+    const latest = Promise.withResolvers<Response>();
+    server.on("GET", async () => await latest.promise);
+    server.on("GET file", () => fileStart(["Surname"]));
+    await pass(3000);
+    expect(server.askedFor("GET file")).toHaveLength(2);
+    expect(document.body.textContent).not.toMatch(/people\.csv|Surname/u);
+    latest.resolve(
+      answer({
+        ...checking(true),
+        prepared: { ...PREPARED, file: { name: null } },
+      }),
+    );
+    await pass();
+    expect(screen.getByText("Surname")).toBeDefined();
+    expect(screen.getByText("File name hidden")).toBeDefined();
+  });
+
+  it("keeps a failed filename check private until a successful retry", async () => {
+    server.shows(currentImport("people.csv"));
+    server.on("GET file", () => refuse("file_being_checked"));
+    await openReview(server);
+    await pickStep(/^File/);
+    server.on("GET", () => refuse("temporarily_unavailable"));
+    server.on("GET file", () => fileStart(["Surname"]));
+    await pass(3000);
+    expect(document.body.textContent).not.toMatch(/people\.csv|Surname/u);
+    server.shows(currentImport("current.csv"));
+    await press(button("Try again"));
+    expect(screen.getByText("current.csv")).toBeDefined();
+    expect(screen.getByText("Surname")).toBeDefined();
+  });
+
+  it("checks the filename again on a transport retry of the preview", async () => {
+    server.shows(currentImport("people.csv"));
+    server.on("GET file", () => {
+      throw new Error("offline");
+    });
+    await openReview(server);
+    await pickStep(/^File/);
+    server.shows(currentImport(null));
+    server.on("GET file", () => fileStart(["Surname"]));
+    await pass(1000);
+    expect(screen.getByText("Surname")).toBeDefined();
+    expect(screen.getByText("File name hidden")).toBeDefined();
+  });
+
+  it("ignores a late automatic preview after leaving File and coming back", async () => {
+    await conflict();
+    server.on("GET file", () => refuse("file_being_checked"));
+    await pickStep(/^File/);
+    const earlier = Promise.withResolvers<Response>();
+    server.on("GET file", async () => await earlier.promise);
+    await pass(3000);
+    expect(server.askedFor("GET file")).toHaveLength(2);
+    await pickStep(/^Review/);
+    expect(screen.getByText("Chen")).toBeDefined();
+    server.shows(currentImport(null));
+    server.on("GET file", () => fileStart(["Surname"]));
+    await pickStep(/^File/);
+    expect(screen.getByText("Surname")).toBeDefined();
+    earlier.resolve(fileStart(["Old column"]));
+    await pass();
+    expect(document.body.textContent).not.toMatch(
+      /Old column|people\.csv|Chen/u,
+    );
+    expect(screen.getByText("Surname")).toBeDefined();
+    await pickStep(/^Review/);
+    expect(button("Save my value")).toBeDefined();
+    expect(server.askedFor("POST edits")).toHaveLength(1);
+  });
+
+  const conflictAtConfirm = async () => {
     const next = importWith(
       { new: 3 },
       { revision: 10, prepared, confirm: "Add 3 people" },
@@ -1507,12 +1596,104 @@ describe("#2567 correction recovery", () => {
     await conflict(pageOf([]), next);
     expect(screen.getByText("Chen")).toBeDefined();
     server.on("POST confirm", () => refuse("access_refused"));
+
+    return next;
+  };
+
+  it("keeps the preparer's recovery when only Run is refused", async () => {
+    const next = await conflictAtConfirm();
     server.shows({ ...next, confirm: null });
     await press(button("Add 3 people"));
     expect(screen.getByText("Chen")).toBeDefined();
     expect(screen.queryByRole("button", { name: "Add 3 people" })).toBeNull();
     expect(server.askedFor("POST confirm")).toHaveLength(1);
     expect(server.askedFor("POST edits")).toHaveLength(1);
+  });
+
+  it("conceals Review on refused Confirm, even when an older read arrives before View-only counts", async () => {
+    const next = await conflictAtConfirm();
+    server.on("GET rows", () => answer(pageOf([plainRow(4, "new")])));
+    await press(link(/^New/));
+    expect(screen.getByText("Chen")).toBeDefined();
+    expect(rowNamed(4).textContent).toContain("row4@example.org");
+    const earlier = Promise.withResolvers<Response>();
+    const reload = Promise.withResolvers<Response>();
+    server.on("GET", async () => await earlier.promise);
+    await readAgain();
+    server.on("GET", async () => await reload.promise);
+    await press(button("Add 3 people"));
+    expectCleared();
+    earlier.resolve(answer(next));
+    await pass();
+    expectCleared();
+    reload.resolve(answer({ ...next, prepared: null, confirm: null }));
+    await pass();
+    expectCleared();
+    expect(screen.getByRole("region", { name: COUNTS })).toBeDefined();
+    expect(screen.queryAllByRole("link")).toEqual([]);
+    server.shows(next);
+    await readAgain();
+    expect(screen.queryByText("Chen")).toBeNull();
+    expect(server.askedFor("POST confirm")).toHaveLength(1);
+    expect(server.askedFor("POST edits")).toHaveLength(1);
+  });
+
+  it("restores a draft only after retry proves Prepare following a refused Confirm", async () => {
+    const next = await conflictAtConfirm();
+    server.on("GET", () => refuse("temporarily_unavailable"));
+    await press(button("Add 3 people"));
+    expectCleared();
+    const reload = Promise.withResolvers<Response>();
+    server.on("GET", async () => await reload.promise);
+    await press(button("Try again"));
+    expectCleared();
+    reload.resolve(answer({ ...next, confirm: null }));
+    await pass();
+    expect(screen.getByText("Chen")).toBeDefined();
+    expect(screen.queryByRole("button", { name: "Add 3 people" })).toBeNull();
+    expect(server.askedFor("POST confirm")).toHaveLength(1);
+    expect(server.askedFor("POST edits")).toHaveLength(1);
+  });
+
+  it("lets a preparer put an excluded row back only after the refused Confirm is rechecked", async () => {
+    const next = importWith(
+      { new: 2, left_out: 1 },
+      { confirm: "Add 2 people" },
+    );
+
+    server.shows(next);
+    server.on("GET rows", () =>
+      answer(pageOf([plainRow(4, "left_out", { excluded: true })])),
+    );
+    await openReview(server, "?group=left_out");
+    expect(button("Put row 4 back")).toBeDefined();
+    const reload = Promise.withResolvers<Response>();
+    server.on("POST confirm", () => refuse("access_refused"));
+    server.on("GET", async () => await reload.promise);
+    await press(button("Add 2 people"));
+    expect(screen.queryByRole("button", { name: "Put row 4 back" })).toBeNull();
+    expectCleared();
+    server.shows({ ...next, confirm: null });
+    reload.resolve(answer({ ...next, confirm: null }));
+    await pass();
+    server.on("POST edits", () => {
+      server.shows(importWith({ new: 3 }, { revision: 8 }));
+      server.on("GET rows", () => answer(pageOf([])));
+
+      return Response.json({ ...saved(), changed: 1 });
+    });
+    await press(button("Put row 4 back"));
+    expect(server.askedFor("POST edits")).toMatchObject([
+      {
+        sent: {
+          action: "restore",
+          row: 4,
+          planRevision: 2,
+          expectedRevision: 7,
+        },
+      },
+    ]);
+    expect(server.askedFor("POST confirm")).toHaveLength(1);
   });
 
   it("purges values on a refused recheck before either follow-up read can answer", async () => {

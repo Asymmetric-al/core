@@ -13,13 +13,17 @@ interface Draft extends Pick<Fix, "row" | "column" | "value"> {
   planRevision: number;
 }
 
-export function useCorrectionDraft(view: ImportAnswer) {
+export function useCorrectionDraft(
+  view: ImportAnswer | undefined,
+  clear: boolean,
+) {
   const [draft, setDraft] = useState<Draft>();
-  const mapping = view.prepared?.mapping;
+  const mapping = view?.prepared?.mapping;
   const fileId = mapping?.fileId;
   const mappingVersion = mapping?.version;
 
   const visible = (column: number) =>
+    view !== undefined &&
     !view.hidden &&
     !view.confirmed &&
     view.prepared?.file &&
@@ -32,20 +36,26 @@ export function useCorrectionDraft(view: ImportAnswer) {
         !item.doubt,
     );
 
-  if (
+  const fits =
     draft &&
-    (fileId !== draft.fileId ||
-      mappingVersion !== draft.mappingVersion ||
-      !visible(draft.column))
-  ) {
+    fileId === draft.fileId &&
+    mappingVersion === draft.mappingVersion &&
+    visible(draft.column);
+
+  if (draft && (clear || (view !== undefined && !fits))) {
     setDraft(undefined);
   }
 
   return {
-    draft,
+    draft: fits && !clear ? draft : undefined,
     dismiss: () => setDraft(undefined),
     keep: ({ row, column, value }: Fix) => {
-      if (fileId && mappingVersion && view.plan && visible(column)) {
+      if (
+        fileId &&
+        mappingVersion !== undefined &&
+        view?.plan &&
+        visible(column)
+      ) {
         setDraft({
           row,
           column,

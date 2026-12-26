@@ -86,6 +86,15 @@ export function HeaderRow({
   const needsReview = mapping?.hasEdits === true && !resetEdits;
 
   const [missing, setMissing] = useState(false);
+  const previewed = useRef(false);
+
+  const checkPreviewAccess = () => {
+    if (previewed.current) {
+      revalidate();
+    }
+
+    previewed.current = true;
+  };
 
   const start = useQuery({
     queryKey: [
@@ -94,7 +103,11 @@ export function HeaderRow({
       view.revision,
       chosen,
     ],
-    queryFn: async ({ signal }) => await readFileStart(view.id, chosen, signal),
+    queryFn: async ({ signal }) => {
+      checkPreviewAccess();
+
+      return await readFileStart(view.id, chosen, signal);
+    },
     refetchOnMount: "always",
     gcTime: 0,
     retry: askAgain,
@@ -110,6 +123,10 @@ export function HeaderRow({
   const current = start.isSuccess && start.fetchStatus === "idle" && !withdrawn;
 
   useLayoutEffect(() => {
+    if (withdrawn) {
+      previewed.current = false;
+    }
+
     if (withdrawn || current) {
       onRowAccess(!withdrawn);
     }
@@ -120,12 +137,6 @@ export function HeaderRow({
   const found = current ? start.data.rows : undefined;
   const hide = view.hidden || reading;
   const name = current && !hide ? file?.name : null;
-
-  const retry = () => {
-    revalidate();
-
-    return start.refetch();
-  };
 
   return (
     <div className="flex max-w-2xl flex-col gap-6">
@@ -153,7 +164,7 @@ export function HeaderRow({
       ) : (
         <Problem error={start.error} otherwise={PAGE_WORDS.notLoaded}>
           {start.error !== null && isOutage(start.error) ? (
-            <TryAgain query={{ refetch: retry }} />
+            <TryAgain query={start} />
           ) : null}
         </Problem>
       )}
@@ -203,7 +214,6 @@ export function HeaderRow({
               aria-labelledby={`${id}-separator`}
               value={separator}
               onValueChange={(value: string) => {
-                revalidate();
                 onKeep({
                   separator: separatorSchema.parse(value),
                   headerRow: undefined,
