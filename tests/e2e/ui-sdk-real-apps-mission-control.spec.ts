@@ -410,7 +410,6 @@ const LABELS = [
   },
 ];
 
-// The demo session matches the second agent by ID, including when the profile has no email.
 const AGENTS = [
   {
     id: "agent-morgan",
@@ -1833,7 +1832,6 @@ test.describe("UI SDK flows in the real Mission Control", () => {
       });
 
       await openMissionControl(page, "/support", viewport, card);
-      // Exercise the unlinked agent even when a user ID alone can identify a linked one.
       await expect(page.getByText("Support agent setup")).toBeVisible();
 
       const setupToasts = page.locator("[data-sonner-toast]").filter({
