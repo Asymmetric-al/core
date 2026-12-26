@@ -52,12 +52,42 @@ const FIELD_ACCOUNT_CALLS = {
       "p_correlation_id",
     ],
   },
+  read_field_support_sources: {
+    sql: `SELECT public.read_field_support_sources(
+            p_tenant_id => $1, p_legal_entity_id => $2, p_list => $3,
+            p_support_assignment_id => $4, p_search => $5,
+            p_after_kind => $6, p_after_id => $7) AS r`,
+    names: [
+      "p_tenant_id",
+      "p_legal_entity_id",
+      "p_list",
+      "p_support_assignment_id",
+      "p_search",
+      "p_after_kind",
+      "p_after_id",
+    ],
+  },
+  set_field_support_source: {
+    sql: `SELECT public.set_field_support_source(
+            p_tenant_id => $1, p_legal_entity_id => $2, p_support_assignment_id => $3,
+            p_sources => $4, p_command_id => $5, p_correlation_id => $6) AS r`,
+    names: [
+      "p_tenant_id",
+      "p_legal_entity_id",
+      "p_support_assignment_id",
+      "p_sources",
+      "p_command_id",
+      "p_correlation_id",
+    ],
+  },
 } as const;
 
 const fieldAccountCall = z.enum([
   "read_field_accounts_doorway",
   "read_field_support_assignments",
   "create_field_support_assignment",
+  "read_field_support_sources",
+  "set_field_support_source",
 ]);
 
 export async function callFieldAccounts(
@@ -76,7 +106,11 @@ export async function callFieldAccounts(
     db,
     who,
     sql,
-    names.map((key) => args[key] ?? null),
+    names.map((key) => {
+      const value = args[key] ?? null;
+
+      return Array.isArray(value) ? JSON.stringify(value) : value;
+    }),
   );
 
   return answer.ok
