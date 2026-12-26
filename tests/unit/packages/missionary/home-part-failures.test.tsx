@@ -382,3 +382,40 @@ describe("one part of Home that couldn’t load", () => {
     },
   );
 });
+
+describe("Home giving chart with current USD commitments", () => {
+  it.each([
+    ["USD", "$0.00"],
+    ["JPY", "¥0"],
+  ])(
+    "shows only the period when the last %s gift is older than the chart",
+    async (currency, zero) => {
+      await home(
+        () => Response.json({ portal: { ...everyPart, recentGifts: [] } }),
+        () =>
+          Response.json({
+            currency,
+            donations: [
+              {
+                id: "older-gift",
+                amount: 5000,
+                currency,
+                created_at: daysAgo(450),
+                donation_type: "one_time",
+                status: "completed",
+              },
+            ],
+          }),
+      );
+      const chart = within(await card("Giving by month"));
+
+      await expect(
+        chart.findByText("No gifts in the last 13 months yet."),
+      ).resolves.toBeTruthy();
+      expect(chart.getByText("The last 13 months.")).toBeTruthy();
+      expect(stat(await card("Monthly support"), "This month so far")).toBe(
+        zero,
+      );
+    },
+  );
+});
