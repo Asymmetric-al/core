@@ -24039,6 +24039,18 @@ export type Database = {
         Args: { p_before: string | null; p_tenant_id: string };
         Returns: Json;
       };
+      read_field_support_sources: {
+        Args: {
+          p_after_id: string | null;
+          p_after_kind: string | null;
+          p_legal_entity_id: string | null;
+          p_list: string | null;
+          p_search: string | null;
+          p_support_assignment_id: string | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
       read_import_batch: {
         Args: { p_after: number | null; p_batch_id: string | null };
         Returns: Json;
@@ -25403,6 +25415,53 @@ export type Database = {
           updated_at: string;
         }[];
       };
+      search_donor_ids: {
+        Args: {
+          p_limit: number | null;
+          p_tenant_id: string;
+          p_term: string | null;
+        };
+        Returns: {
+          id: string;
+        }[];
+      };
+      search_support_tickets: {
+        Args: {
+          p_after_id: string | null;
+          p_limit: number | null;
+          p_queue_id: string | null;
+          p_status: string | null;
+          p_tags: string[] | null;
+          p_tenant_id: string;
+          p_term: string | null;
+        };
+        Returns: {
+          assigned_to_profile_id: string | null;
+          channel: string;
+          contact_email_snapshot: string | null;
+          contact_id: string | null;
+          contact_name_snapshot: string | null;
+          created_at: string;
+          created_by: string;
+          follow_up_at: string | null;
+          id: string;
+          priority: string;
+          public_id: string;
+          queue_id: string;
+          status: string;
+          subject: string;
+          summary: string;
+          tags: string[];
+          tenant_id: string;
+          updated_at: string;
+        }[];
+        SetofOptions: {
+          from: "*";
+          to: "support_tickets";
+          isOneToOne: false;
+          isSetofReturn: true;
+        };
+      };
       set_account_brand: {
         Args: { p_display_name: string | null; p_tenant_id: string };
         Returns: Json;
@@ -25571,6 +25630,17 @@ export type Database = {
           p_reason: string | null;
           p_scope_type: string | null;
           p_target_id: string | null;
+        };
+        Returns: Json;
+      };
+      set_field_support_source: {
+        Args: {
+          p_command_id: string | null;
+          p_correlation_id: string | null;
+          p_legal_entity_id: string | null;
+          p_sources: Json | null;
+          p_support_assignment_id: string | null;
+          p_tenant_id: string;
         };
         Returns: Json;
       };
