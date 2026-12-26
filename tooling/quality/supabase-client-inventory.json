@@ -11528,7 +11528,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-3-p8a-snapshot-retirement.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 77,
+    "line": 74,
     "column": 30,
     "kind": "wrapper",
     "name": "createServerClient",
@@ -11537,7 +11537,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-3-p8a-snapshot-retirement.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 83,
+    "line": 80,
     "column": 14,
     "kind": "factory",
     "name": "createServerClient",
@@ -11547,7 +11547,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-3-p8a-snapshot-retirement.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 670,
+    "line": 562,
     "column": 24,
     "kind": "call",
     "name": "receiptClient",
@@ -11556,7 +11556,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-3-p8a-snapshot-retirement.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 741,
+    "line": 633,
     "column": 24,
     "kind": "call",
     "name": "receiptClient",
@@ -11565,7 +11565,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-3-p8a-snapshot-retirement.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 754,
+    "line": 646,
     "column": 11,
     "kind": "call",
     "name": "mailClient",
@@ -11574,7 +11574,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-3-p8a-snapshot-retirement.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 785,
+    "line": 677,
     "column": 26,
     "kind": "call",
     "name": "receiptClient",

@@ -1,13 +1,3 @@
-/**
- * Acceptance tests for #2153 done criteria 7-9: `.github/CODEOWNERS` is the
- * single source, covers the protected paths and preserves rule precedence.
- * docs/ci.md documents the check and the ownership rules. Uses the
- * same CODEOWNERS semantics (last match wins) as issue-2067's harness.
- * Owned by Acceptance; implementers must not edit this file to satisfy their PR.
- * Spec: https://github.com/Asymmetric-al/core/issues/2153#issuecomment-6367102223
- * Addendum 1 A3 (S-1 dropped: no promise it becomes required):
- * https://github.com/Asymmetric-al/core/issues/2153#issuecomment-6367610407
- */
 import { existsSync, readFileSync } from "node:fs";
 
 import { assert, describe, expect, it } from "vitest";

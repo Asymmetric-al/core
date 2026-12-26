@@ -1,11 +1,3 @@
-/**
- * Acceptance tests for #2153: docs/ci.md covers the acceptance job and
- * its failure cases (mutation gaps found at PR #2232/#2236). Check
- * the bullet following ci-gate (§8) and the full fail-closed list in the
- * `### acceptance-tests` subsection (§1.1, done criterion 3).
- * Owned by Acceptance; implementers must not edit this file to satisfy their PR.
- * Spec: https://github.com/Asymmetric-al/core/issues/2153#issuecomment-6367102223
- */
 import { readFileSync } from "node:fs";
 
 import { describe, expect, it } from "vitest";
