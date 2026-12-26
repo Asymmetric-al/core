@@ -37,6 +37,12 @@ export const CONTRIBUTIONS_PAGE_META: TablePageMeta = {
   density: "compact",
 };
 
+export const REPORTS_PAGE_META: TablePageMeta = {
+  title: "Reports",
+  description: "Net giving, after refunds and corrections.",
+  density: "compact",
+};
+
 export const SUPPORT_INBOX_PAGE_META = {
   title: "Support Hub",
   description: "Manage email conversations in shared inboxes.",

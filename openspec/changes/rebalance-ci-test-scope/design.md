@@ -625,7 +625,7 @@ charge each job the group's mean time outside Vitest (2:36 overall). This
 preserves measured test work while accounting for repeated setup. All 56 logs
 together cover 512 timed files. The opt-in bulk receipt resend benchmark
 stays assigned even though it has no CI timing. Bash expands both layouts to
-the same 513 files on this revision, each exactly once.
+the same 513 files at the time of measurement, each exactly once.
 
 | Program jobs     | Median slowest job | Mean total runner time per group | Program slots for three groups |
 | ---------------- | -----------------: | -------------------------------: | -----------------------------: |
@@ -633,12 +633,15 @@ the same 513 files on this revision, each exactly once.
 | Six, projected   |              13:08 |                            76:08 |                             18 |
 | Eight, projected |              11:28 |                            81:20 |                             24 |
 
-The six jobs have 74, 119, 91, 85, 83 and 61 files, with projected mean
+The model uses 74, 119, 91, 85, 83 and 61 files, with projected mean
 durations of 12:47, 12:41, 12:38, 12:54, 12:35 and 12:33. The split keeps
 whole directories together except for issue 2681. Its last filename character
 before `.realstack` spreads the many `wp8` files across jobs. Each job still
 seeds a separate database and runs files serially. The gate checks every
 result in order and fails on anything other than success.
+
+After #3924 added the imports list suite, shard 3 kept issue 2562 and grew
+from 91 to 92 files. The projections above use the original timing sample.
 
 Eight would save another 1:40 on program jobs but take six more of the 60
 shared slots across three groups. The last other smoke-gate prerequisite

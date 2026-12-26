@@ -13,9 +13,12 @@ export function ContributionsBoneyardFallback() {
         Loading contributions
       </p>
 
-      <div aria-hidden="true" className="flex flex-col gap-3">
+      <div
+        aria-hidden="true"
+        className="@container/gift-summary flex flex-col gap-3"
+      >
         <Skeleton className="h-5 w-36" />
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <div className="grid grid-cols-2 gap-2 sm:gap-4 @max-xs/gift-summary:grid-cols-1 lg:grid-cols-4">
           {Array.from({ length: 4 }, (_, index) => (
             <Card key={index} className="gap-3 px-4">
               <Skeleton className="h-4 w-20" />
