@@ -252,14 +252,58 @@ function releasedDocument(where: Where | undefined): EditedDocument | null {
     : null;
 }
 
-export const noteLeftEditor: CollectionBeforeOperationHook = async ({
-  args,
-  req,
-}) => {
-  const left = readEditorCall(req.headers, EDITOR_LEFT_HEADER);
-  const document = "where" in args ? releasedDocument(args.where) : null;
+type LockDelete = Extract<
+  Parameters<CollectionBeforeOperationHook>[0],
+  { operation: "delete" }
+>;
 
-  if (!left || !document || !req.user) {
+function isLockDelete(hook: { operation: string }): hook is LockDelete {
+  return hook.operation === "delete";
+}
+
+export const noteLeftEditor: CollectionBeforeOperationHook = async (hook) => {
+  if (!isLockDelete(hook)) {
+    return;
+  }
+
+  const { args, req } = hook;
+  const document = releasedDocument(args.where);
+
+  if (!document || !req.user) {
+    return;
+  }
+
+  const left = readEditorCall(req.headers, EDITOR_LEFT_HEADER);
+
+  if (!left) {
+    const call = readEditorCall(req.headers, EDITOR_CALL_HEADER);
+
+    if (!call) {
+      return;
+    }
+
+    const key = leftEditorKey(req.user, document, call);
+
+    const lockedDeparture: unknown = await req.payload.db.updateOne({
+      collection: "payload-kv",
+      req,
+      where: { key: { equals: key } },
+      data: { key },
+      options: { atomic: true },
+    });
+
+    const note = isJsonBodyRecord(lockedDeparture)
+      ? lockedDeparture.data
+      : null;
+
+    if (
+      !isJsonBodyRecord(note) ||
+      !isNumber(note.order) ||
+      note.order <= call.order
+    ) {
+      args.where = { id: { exists: false } };
+    }
+
     return;
   }
 
@@ -285,13 +329,21 @@ async function hasLeftSince(
     return false;
   }
 
-  const note = await req.payload.kv.get(
-    leftEditorKey(req.user, document, call),
-  );
+  const key = leftEditorKey(req.user, document, call);
+  const note = await req.payload.kv.get(key);
 
-  return (
-    isJsonBodyRecord(note) && isNumber(note.order) && note.order > call.order
-  );
+  if (!isJsonBodyRecord(note) || !isNumber(note.order)) {
+    return false;
+  }
+
+  if (note.order < call.order) {
+    await req.payload.db.deleteMany({
+      collection: "payload-kv",
+      where: { key: { equals: key }, "data.order": { equals: note.order } },
+    });
+  }
+
+  return note.order > call.order;
 }
 
 async function releaseOwnLock(

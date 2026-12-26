@@ -142,6 +142,7 @@ type Written = { collection: string; data: JsonBodyObject };
 
 let created: string[] = [];
 let afterCreate = async () => {};
+let afterNoteRead = async () => {};
 
 const removeAsked = async ({ collection, where }: Asked) => {
   remove(collection, where);
@@ -163,9 +164,17 @@ const inMemory = {
   deleteOne: removeAsked,
   find: async ({ collection, where }: Asked) =>
     page(matching(collection, where)),
-  findOne: async ({ collection, where }: Asked) =>
+  findOne: async ({ collection, where }: Asked) => {
+    const row = matching(collection, where)[0] ?? null;
+
+    if (collection === "payload-kv" && row) {
+      await afterNoteRead();
+    }
+
+    return row;
+  },
+  updateOne: async ({ collection, where }: Asked) =>
     matching(collection, where)[0] ?? null,
-  updateOne: async () => null,
   upsert: async ({ collection, data, where }: Asked & Written) => {
     remove(collection, where);
 
@@ -195,6 +204,8 @@ beforeEach(() => {
   tables.clear();
   created = [];
   afterCreate = async () => {};
+
+  afterNoteRead = async () => {};
 });
 
 afterAll(async () => {
@@ -295,6 +306,26 @@ describe("a check still under way when its page is left (AL-2671 FR-183)", () =>
     await check("first", PAGE_ONE, 1);
     expect(created).toEqual([]);
     expect(holders()).toEqual([]);
+  });
+
+  it("keeps the new lock if the document reopens before the old check finishes", async () => {
+    await check("first", PAGE_ONE, 1, async () => {
+      await leave("first", PAGE_ONE, 2);
+      await check("first", PAGE_ONE, 3);
+    });
+    expect(holders()).toEqual(["first"]);
+  });
+
+  it("keeps a reopened lock even if the old check already saw the departure", async () => {
+    await check("first", PAGE_ONE, 1, async () => {
+      await leave("first", PAGE_ONE, 2);
+      afterNoteRead = async () => {
+        afterNoteRead = async () => {};
+
+        await check("first", PAGE_ONE, 3);
+      };
+    });
+    expect(holders()).toEqual(["first"]);
   });
 
   it("keeps the lock another person got meanwhile", async () => {

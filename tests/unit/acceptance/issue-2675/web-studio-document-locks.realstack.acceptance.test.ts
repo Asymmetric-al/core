@@ -501,6 +501,9 @@ describe.skipIf(!ADMIN_URL)(
       const { withOrganizationLocks } =
         await import("../../../../apps/admin/src/cms/document-locks");
 
+      const { buildFormStateHandler } =
+        await import("../../../../apps/admin/node_modules/@payloadcms/ui/dist/utilities/buildFormState.js");
+
       const page = randomUUID();
 
       const requestOf = async (
@@ -539,7 +542,7 @@ describe.skipIf(!ADMIN_URL)(
         await withOrganizationLocks(async (asked: typeof args) => {
           await meanwhile();
 
-          return await webStudioFormState(asked);
+          return await buildFormStateHandler(asked);
         })(args);
       };
 
@@ -579,12 +582,15 @@ describe.skipIf(!ADMIN_URL)(
       await check(1);
       await expect(locksOn(documentOfA)).resolves.toEqual([]);
 
-      await check(3);
+      await check(3, async () => {
+        await closeTab(4);
+        await check(5);
+      });
       const reopened = await locksOn(documentOfA);
       expect(reopened.map((row) => row.user_id)).toEqual([editorA2.id]);
-      await closeTab(4);
+      await closeTab(6);
 
-      await check(3, async () => {
+      await check(5, async () => {
         await formStateAs(editorA1, documentOfA);
       });
       const others = await locksOn(documentOfA);
