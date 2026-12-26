@@ -119,6 +119,7 @@ type ObservedDatabase = {
       Database["public"]["Functions"],
       | "get_user_post_interactions"
       | "feed_post_authors"
+      | "create_ministry_update"
       | "save_ministry_update"
       | "missionary_own_workspace_record"
       | "create_pdf_template"

@@ -7,6 +7,7 @@
     "./build-info": "./build-info.ts",
     "./utils": "./utils.ts",
     "./csv": "./csv.ts",
+    "./import/cells": "./import/cells/index.ts",
     "./search-text": "./search-text.ts",
     "./xlsx": "./xlsx/index.ts",
     "./import/profiles": "./import/profiles/index.ts",
@@ -51,6 +52,7 @@
     "./mission-control/types": "./mission-control/types.ts",
     "./view-transitions": "./view-transitions/index.ts",
     "./cms/public-media": "./cms/public-media.ts",
+    "./cms/public-menu": "./cms/public-menu.ts",
     "./cms/release-image": "./cms/release-image.ts",
     "./cms/public-page": "./cms/public-page.ts",
     "./cms/public-page-renderer": "./cms/public-page-renderer.tsx"

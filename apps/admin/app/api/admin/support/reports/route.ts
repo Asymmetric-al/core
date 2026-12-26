@@ -1,6 +1,6 @@
 import {
   listSupportConversationMessages,
-  listSupportConversations,
+  listSupportConversationWindow,
   withSupportHubAccess,
   toApiErrorResponse,
 } from "@asym/api/admin/support-hub";
@@ -45,7 +45,9 @@ export async function GET(request: Request) {
     try {
       const url = new URL(request.url);
       const conversationId = url.searchParams.get("conversationId");
-      const conversations = await listSupportConversations({});
+
+      const { conversations, truncated, limit } =
+        await listSupportConversationWindow({});
 
       const messages = conversationId
         ? await listSupportConversationMessages(conversationId)
@@ -53,7 +55,7 @@ export async function GET(request: Request) {
             conversations.map((conversation) => conversation.id),
           );
 
-      return Response.json({ conversations, messages });
+      return Response.json({ conversations, messages, truncated, limit });
     } catch (error) {
       return toApiErrorResponse(error, "Failed to load report data.");
     }

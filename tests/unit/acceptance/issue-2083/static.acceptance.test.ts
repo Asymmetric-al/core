@@ -15,7 +15,7 @@ const files = readdirSync(folder, { recursive: true, encoding: "utf-8" })
   }));
 
 describe("B5 purity", () => {
-  it("imports only its own files", () => {
+  it("imports only its own files and the rules for cells", () => {
     const imported = files.flatMap(({ text }) =>
       [
         ...text.matchAll(/(?:from|import|require)\s*\(?\s*["']([^"']+)["']/gu),
@@ -23,7 +23,11 @@ describe("B5 purity", () => {
     );
 
     expect(imported.length).toBeGreaterThan(0);
-    expect(imported.filter((target) => !target?.startsWith("./"))).toEqual([]);
+    expect(
+      imported.filter(
+        (target) => target !== "../cells" && !target?.startsWith("./"),
+      ),
+    ).toEqual([]);
   });
 
   it.each(files)("$name has no network, clock or named profile", ({ text }) => {

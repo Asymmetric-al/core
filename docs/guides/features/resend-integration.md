@@ -117,18 +117,21 @@ Sign-in links and their notices go through the same gateway, by
 `packages/api/src/identity/auth-mail-store.ts`, under the organization's auth
 sender. Each message is one `email_send_logs` record of its own purpose:
 `auth_recovery`, `auth_registration`, `auth_invitation`,
-`auth_address_change_current`, `auth_address_change_new` and
-`auth_account_claim` use source kind `auth_request`. The account-claim link
-adds the organization's giving history to the account. An invitation names
-the stored invitation as its source. Recovery, registration and the two
+`auth_address_change_current`, `auth_address_change_new`,
+`auth_account_claim` and `auth_monthly_gift_proof` use source kind
+`auth_request`. The account-claim link adds the organization's giving history
+to the account. The monthly gift proof link lets a donor show that a monthly
+gift matched only by its email address is their own (AL-3339). Its mail names
+the login and the issued link, and opens only while that proof is still open.
+No screen sends it yet. An invitation names the stored invitation as its source. Recovery, registration and the two
 address-change links name their respective issued links. A refusal before
 an address-change link is issued names the requesting membership. Each call
 keeps its own nonce in the provider key, so two intentional mailings of one
 invitation remain separate. The notice to the former address,
 `auth_address_changed`, uses the applied change as both its source and the
 stored part of its key. Recovery, registration, the account claim, the
-current address of a change and the notice name the login. An invitation
-names the inviting staff member,
+monthly gift proof, the current address of a change and the notice name the
+login. An invitation names the inviting staff member,
 and the new address of a change the person asking, as `typed` recipients: the
 address lives only for the send and no record, stored error text or log line
 holds it. The mail schedule never takes up an auth record.
@@ -706,14 +709,14 @@ The transaction that opens a delivery record also writes one row to
 `communication_events`, and to `communication_event_relations` the gift, when
 the delivery record names one. The receipt version is reachable through the
 delivery record until #558 adds the relation. The row names the donor's Party.
-For password recovery and address-change mail it names the login's Party, or the
-login when no Party is linked. For staff alerts it always names the login. It
-holds no address. These mails leave no row:
+For password recovery, monthly gift proof and address-change mail it names the
+login's Party, or the login when no Party is linked. For staff alerts it always
+names the login. It holds no address. These mails leave no row:
 
 - test sends;
 - registration, invitation and account-claim mail;
-- password recovery and address-change mail to a login with neither a Party nor
-  a live membership in the organization;
+- password recovery, monthly gift proof and address-change mail to a login with
+  neither a Party nor a live membership in the organization;
 - staff alerts to a login without a live membership in the organization, whatever
   its Party.
 
@@ -763,6 +766,25 @@ a delivery, the record and the gift's receipt say `sent`, while the row says
 `email_events`. Facts recorded before this rule was installed, or while it is
 rolled back, are not applied to the row, and a contradiction across that gap
 opens no case.
+
+A support message has its own row, written by
+`private.record_support_communication` in the transaction that stores the
+message. It names the conversation and the message and holds no content. A mail
+that came in is `inbound`, a note is `internal`, and a draft has no row.
+A reply that staff record in the Support Hub is `not_sent`, although the message
+itself still says `queued`, because no mail goes out.
+
+A support reply that is mailed must have exactly one row, and the delivery record
+owns it, because only that row receives the delivery facts. The message trigger
+therefore skips a message with `outbound_send_log_id`. No code sets that column
+yet. The code that will (#1743) must follow two rules:
+
+- It opens the delivery record first and stores the message with its ID in the
+  same transaction. Linking the record to a stored message afterwards leaves two
+  rows, and the message's own row stays `not_sent`.
+- `private.record_mail_communication` must know the new purpose and accept the
+  support conversation as recipient. For a recipient it can't place, it writes no
+  row and raises no error, so the reply would have none.
 
 A new mail purpose must be added to `private.record_mail_communication`; until
 then, opening its record fails. Business code cannot import the provider's send

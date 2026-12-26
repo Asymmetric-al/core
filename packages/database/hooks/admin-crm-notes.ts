@@ -12,6 +12,7 @@ import { readErrorText } from "../http/parse-json-response";
 import { readLoadFailure, useListLoadOptions } from "../load-failure";
 
 import { useCrmNoteSubmission } from "./crm-note-submission";
+import { useShownListKey } from "./use-shown-list-key";
 
 import type { CrmNoteRow, CrmNoteSortField } from "@asym/database/types";
 import type { SortingState } from "@tanstack/react-table";
@@ -172,11 +173,16 @@ export function useAdminCrmNotesGrid() {
 
   const debouncedSearch = useDebouncedValue(search, 250);
 
+  const queryKey = [
+    ...CRM_NOTES_QUERY_KEY,
+    { search: debouncedSearch, sorting },
+  ];
+
   // Pages follow the API's cursor so the grid can continue past the first
   // 50 notes ("Load more").
   const notesQuery = useInfiniteQuery({
     ...useListLoadOptions(CRM_NOTES_QUERY_KEY),
-    queryKey: [...CRM_NOTES_QUERY_KEY, { search: debouncedSearch, sorting }],
+    queryKey,
     queryFn: ({
       signal,
       pageParam,
@@ -207,6 +213,7 @@ export function useAdminCrmNotesGrid() {
     },
   });
 
+  const listKey = useShownListKey(queryKey, notesQuery.isPlaceholderData);
   const firstPage = notesQuery.data?.pages[0];
 
   const grid = React.useMemo(() => {
@@ -228,11 +235,13 @@ export function useAdminCrmNotesGrid() {
 
   const { fetchNextPage, hasNextPage, isFetchingNextPage } = notesQuery;
 
+  const isUpdating = notesQuery.isPlaceholderData || search !== debouncedSearch;
+
   const loadMore = React.useCallback(() => {
-    if (hasNextPage && !isFetchingNextPage) {
+    if (hasNextPage && !isFetchingNextPage && !isUpdating) {
       runDetached(fetchNextPage());
     }
-  }, [fetchNextPage, hasNextPage, isFetchingNextPage]);
+  }, [fetchNextPage, hasNextPage, isFetchingNextPage, isUpdating]);
 
   return {
     configured: firstPage?.configured ?? true,
@@ -240,9 +249,12 @@ export function useAdminCrmNotesGrid() {
     createNoteError:
       createMutation.error instanceof Error ? createMutation.error : null,
     isCreatingNote: createMutation.isPending,
+    dataUpdatedAt: notesQuery.dataUpdatedAt,
     hasMore: hasNextPage,
     isFetchingMore: isFetchingNextPage,
     isLoading: notesQuery.isPending,
+    isUpdating,
+    listKey,
     loadMore,
     missing: firstPage?.missing ?? [],
     mode: firstPage?.mode ?? "local",

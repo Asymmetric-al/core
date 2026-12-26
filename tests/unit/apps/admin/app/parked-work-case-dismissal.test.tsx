@@ -185,11 +185,30 @@ test("a case from a signed event other than a payment contradiction still waits 
   expect(row.getByText("Waiting for verified payment evidence.")).toBeTruthy();
 });
 
+test("a signed unmatched payment the server marks as dismissable offers dismissal only", async () => {
+  const { rows } = await rowsOf([
+    {
+      ...reconciliationCase,
+      provenance: "event",
+      state: "unmatched_payment",
+      canDismiss: true,
+    },
+  ]);
+
+  const row = rowAt(rows, 0);
+  expect(row.getByRole("button", { name: "Dismiss case" })).toBeTruthy();
+  expect(
+    row.queryByRole("button", { name: "Record verified payment as a gift" }),
+  ).toBeNull();
+  expect(row.queryByText("Waiting for verified payment evidence.")).toBeNull();
+});
+
 test("a case linked to its payment operation is still decided there", async () => {
   const { rows } = await rowsOf([
     {
       ...reconciliationCase,
       state: "unmatched_payment",
+      canDismiss: true,
       decisionOperationId: "33333333-3333-4333-8333-333333333333",
     },
   ]);

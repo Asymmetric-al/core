@@ -627,10 +627,13 @@ export default function CrmRelationshipsPageClient() {
   const {
     clearDomains,
     configured,
+    dataUpdatedAt,
     domains,
     hasMore,
     isFetchingMore,
     isLoading,
+    isUpdating,
+    listKey,
     loadMore,
     missing,
     mode,
@@ -650,6 +653,7 @@ export default function CrmRelationshipsPageClient() {
   } = useAdminCrmRelationshipsGrid();
 
   const relationships = hasIncompleteRows ? NO_RELATIONSHIPS : loadedRows;
+  const listLoading = isLoading || (isUpdating && relationships.length === 0);
 
   const tableError =
     queryError ??
@@ -716,7 +720,10 @@ export default function CrmRelationshipsPageClient() {
 
   const desktopActions = (
     <div className="ms-auto flex items-center gap-2">
-      <CrmRefreshButton refreshing={isLoading} onRefresh={onRefresh} />
+      <CrmRefreshButton
+        refreshing={isLoading || isUpdating}
+        onRefresh={onRefresh}
+      />
       {/* Columns only exist in the table layout. */}
       <DataGridViewOptions table={table} />
     </div>
@@ -726,7 +733,11 @@ export default function CrmRelationshipsPageClient() {
 
   if (isMobile) {
     searchAction = (
-      <CrmRefreshButton compact refreshing={isLoading} onRefresh={onRefresh} />
+      <CrmRefreshButton
+        compact
+        refreshing={isLoading || isUpdating}
+        onRefresh={onRefresh}
+      />
     );
   } else if (actionsBesideSearch) {
     searchAction = desktopActions;
@@ -757,7 +768,13 @@ export default function CrmRelationshipsPageClient() {
 
   let footerSummary: ReactNode = null;
 
-  if (relationships.length > 0) {
+  if (isUpdating) {
+    footerSummary = (
+      <p role="status" className="text-xs text-muted-foreground">
+        Updating relationships…
+      </p>
+    );
+  } else if (relationships.length > 0) {
     footerSummary = (
       <p className="text-xs text-muted-foreground tabular-nums">
         {hasMore
@@ -847,19 +864,18 @@ export default function CrmRelationshipsPageClient() {
             table={table}
             recordCount={relationships.length}
             label="CRM relationships"
-            isLoading={isLoading}
+            isLoading={listLoading}
             tableLayout={{ width: "fixed" }}
             // Long lists scroll inside the panel and load the next page near
             // the end; phones get a "Load more" button.
             virtual={crmVirtualOptions({
-              rowCount:
-                isLoading && relationships.length === 0
-                  ? null
-                  : relationships.length,
+              rowCount: listLoading ? null : relationships.length,
               rowHeight: RELATIONSHIP_ROW_HEIGHT,
               hasMore,
               isFetchingMore,
               loadMore,
+              listKey,
+              dataUpdatedAt,
               noun: ["relationship", "relationships"],
               allowance: virtualAllowance,
               // The summary strip, a wrapping toolbar and the sources footer

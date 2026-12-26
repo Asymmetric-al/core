@@ -714,4 +714,98 @@ describe("CRM notes workspace", () => {
       expect.anything(),
     );
   });
+
+  describe("while a new search loads over the previous results (ISM-05)", () => {
+    it("never counts the previous results as matches of the new search", async () => {
+      render(<NotesPage />, { wrapper: QueryProvider });
+      expect(screen.getByText("50 notes")).toBeTruthy();
+
+      fireEvent.change(
+        screen.getByRole("searchbox", { name: "Search CRM notes" }),
+        { target: { value: "zzz" } },
+      );
+
+      expect(screen.queryByText(/match this search/)).toBeNull();
+      await waitFor(() =>
+        expect(transport).toHaveBeenCalledWith(
+          "/api/admin/crm/notes?limit=50&sort=updatedAt&dir=desc&q=zzz",
+          expect.anything(),
+        ),
+      );
+      expect(screen.queryByText(/match this search/)).toBeNull();
+      expect(screen.queryByText("50 notes")).toBeNull();
+      expect(screen.getByText("Updating notes…").getAttribute("role")).toBe(
+        "status",
+      );
+      expect(
+        screen
+          .getByRole("button", { name: /Refresh$/ })
+          .hasAttribute("disabled"),
+      ).toBe(true);
+      expect(
+        screen.getAllByRole("button", { name: /^Follow-up note \d+/ }),
+      ).toHaveLength(50);
+
+      seed(notesState({ notes: FIFTY_NOTES.slice(0, 2), search: "zzz" }));
+      pending.resolve(response.clone());
+      await screen.findByText("2 notes match this search");
+      expect(screen.queryByText("Updating notes…")).toBeNull();
+    });
+
+    it("does not say there are no notes while clearing a search that found none", async () => {
+      seed(notesState({ notes: [], search: "zzz" }));
+      render(<NotesPage />, { wrapper: QueryProvider });
+
+      const searchBox = screen.getByRole("searchbox", {
+        name: "Search CRM notes",
+      });
+
+      fireEvent.change(searchBox, { target: { value: "zzz" } });
+      await screen.findByText("No notes match this search.");
+
+      client.removeQueries({
+        queryKey: ["admin", "crm", "notes", { search: "" }],
+      });
+      fireEvent.change(searchBox, { target: { value: "" } });
+
+      await waitFor(() =>
+        expect(transport).toHaveBeenCalledWith(
+          "/api/admin/crm/notes?limit=50&sort=updatedAt&dir=desc",
+          expect.anything(),
+        ),
+      );
+      expect(screen.queryByText("Notes you save appear here.")).toBeNull();
+      expect(screen.queryByText("No CRM notes")).toBeNull();
+    });
+  });
+
+  it("starts at the first note and can load more after a sort returns the same rows mid-load", async () => {
+    vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(480);
+    seed(notesState({ hasMore: true }));
+    render(<NotesPage />, { wrapper: QueryProvider });
+
+    const table = screen.getByRole("table");
+    const scroller = table.closest('div[style*="overflow: auto"]');
+    assert.isNotNull(scroller);
+
+    const nextPages = () =>
+      transport.mock.calls.filter(([path]) => path.includes("after="));
+
+    const scrollToEnd = () =>
+      fireEvent.scroll(scroller, { target: { scrollTop: 100_000 } });
+
+    scrollToEnd();
+    expect(nextPages()).toHaveLength(1);
+
+    const header = within(table).getByRole("button", { name: /^Updated/ });
+    header.focus();
+    fireEvent.click(header);
+    pending.resolve(response.clone());
+    await waitFor(() => expect(scroller.scrollTop).toBe(0));
+    expect(document.activeElement).toBe(header);
+    expect(nextPages()).toHaveLength(1);
+
+    scrollToEnd();
+    expect(nextPages()).toHaveLength(2);
+  });
 });

@@ -1,6 +1,10 @@
 import { NextResponse } from "next/server";
+import { z } from "zod";
 
-import type { EveModelPolicyAnswer } from "./answer";
+import type {
+  EveModelPolicyAnswer,
+  EveModelPolicyVersionsAnswer,
+} from "./answer";
 import {
   activateEveModelPolicy,
   createEveModelBudgetOverride,
@@ -13,12 +17,17 @@ import {
   createEveModelPolicyDraftSchema,
   mutateEveModelPolicySchema,
 } from "./schema";
-import { loadEveModelPolicyCatalog } from "./store";
+import { loadEveModelPolicyCatalog, loadEveModelPolicyVersions } from "./store";
 import { ensureJsonBody, toErrorResponse } from "../../shared/http-errors";
 import { withOperation } from "../../shared/with-operation";
 
 import type { RequestSessionClient } from "../../shared/request-session-client";
 import type { AuthenticatedContext } from "@asym/auth/context";
+
+const olderVersionsCursorSchema = z
+  .string()
+  .regex(/^[1-9]\d{0,8}$/, "beforeVersion must be a positive version.")
+  .transform(Number);
 
 const modelPolicyOperations = {
   canManageEveModelPolicy,
@@ -48,15 +57,28 @@ export function createEveModelPolicyRoutes(
     return {
       canManage,
       policies: catalog.policies,
+      nextBeforeVersion: catalog.nextBeforeVersion,
       budgetOverrides: catalog.budgetOverrides,
       activePolicy: catalog.activePolicy ?? undefined,
     };
   }
 
   const GET = withOperation(
-    async ({ auth, sessionClient, requestId, isPlatformOperator }) => {
+    async ({ auth, request, sessionClient, requestId, isPlatformOperator }) => {
       try {
         const platformOperator = await isPlatformOperator();
+        const beforeVersion = request.nextUrl.searchParams.get("beforeVersion");
+
+        if (beforeVersion !== null) {
+          return NextResponse.json({
+            ...(await loadEveModelPolicyVersions({
+              sessionClient,
+              tenantId: auth.tenantId,
+              beforeVersion: olderVersionsCursorSchema.parse(beforeVersion),
+            })),
+            requestId,
+          } satisfies EveModelPolicyVersionsAnswer);
+        }
 
         return NextResponse.json({
           ...(await loadAdminView({ auth, sessionClient, platformOperator })),
