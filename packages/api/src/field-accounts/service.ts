@@ -16,6 +16,7 @@ import {
   supportPeopleRow,
   supportPersonRow,
 } from "./support-people-rows";
+import { supportSourceOperations } from "./support-source-operations";
 
 import type { Json } from "@asym/database/types";
 import type { RequestSessionClient } from "../shared/request-session-client";
@@ -198,6 +199,8 @@ export function createFieldAccountOperationsService(
   database: FieldAccountsDatabase,
 ) {
   return {
+    ...supportSourceOperations(context, database),
+
     async getDoorway(input: Json): Promise<FieldAccountsDoorwayResult> {
       const scope = scopeSchema.safeParse(input);
 

@@ -32,7 +32,7 @@ afterEach(() => {
 });
 
 describe("Labels report", () => {
-  it("offers only the filters the label mix applies: scope, no Group by, no Business hours", () => {
+  it("explains how labels count in the selected range and offers only applicable filters", () => {
     const { client, wrapper } = supportQueries();
 
     for (const key of [
@@ -55,10 +55,52 @@ describe("Labels report", () => {
       </NuqsTestingAdapter>,
       { wrapper },
     );
+    expect(
+      screen.getByText(
+        "Conversations created in this range count toward each label they carry.",
+      ),
+    ).toBeTruthy();
     expect(screen.getByRole("combobox", { name: "Scope" })).toBeTruthy();
     expect(screen.queryByRole("combobox", { name: /Group by/ })).toBeNull();
     expect(screen.queryByRole("switch", { name: /Business hours/ })).toBeNull();
     expect(screen.queryByText("Group by")).toBeNull();
     expect(screen.queryByText("Business hours only")).toBeNull();
+  });
+
+  it.each([
+    [
+      "shows no window notice for a whole answer",
+      { truncated: false, limit: 2000 },
+      0,
+    ],
+    ["shows no window notice for an older server's answer", {}, 0],
+    [
+      "says the figures cover only the window the server cut",
+      { truncated: true, limit: 2000 },
+      1,
+    ],
+  ])("%s", async (_, window, notices) => {
+    const { client, wrapper, fetchSupport } = supportQueries();
+
+    for (const key of [keys.teams, keys.labels, keys.businessHours]) {
+      client.setQueryData(key, []);
+    }
+
+    fetchSupport.mockResolvedValueOnce(
+      Response.json({ conversations: [], messages: [], ...window }),
+    );
+    render(
+      <NuqsTestingAdapter>
+        <LabelsReport />
+      </NuqsTestingAdapter>,
+      { wrapper },
+    );
+    await screen.findByRole("heading", { name: "Conversations per label" });
+
+    expect(
+      screen.queryAllByText(
+        "This report counts only the 2,000 most recently updated conversations",
+      ),
+    ).toHaveLength(notices);
   });
 });

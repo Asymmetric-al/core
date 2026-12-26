@@ -1,7 +1,11 @@
 import type { EvePolicyConsultResult } from "../approval-budget/types";
 import type { EveAuditStore, EveVerifiedAuditIdentity } from "../audit/types";
 import type { EveGithubProtectedArea } from "../github-review/types";
-import type { EveGovernanceStore } from "../governance/types";
+import type { EveGovernanceEvaluation } from "../governance/kernel";
+import type {
+  EveGovernanceBlockReason,
+  EveGovernanceStore,
+} from "../governance/types";
 
 export const EVE_STRICT_AUTO_MERGE_BLOCK_REASONS = [
   "active_ruleset_unverified",
@@ -115,6 +119,10 @@ export interface EveStrictAutoMergeResult {
   resourceUrl?: string;
 }
 
+export type EveStrictAutoMergeEscalation =
+  | { escalated: true }
+  | { escalated: false; reason: EveGovernanceBlockReason };
+
 export interface EveStrictAutoMergeDependencies {
   auditStore: EveAuditStore;
   consultPolicy: (input: {
@@ -124,7 +132,8 @@ export interface EveStrictAutoMergeDependencies {
   escalate: (input: {
     evidence: EveStrictAutoMergeEvidence;
     reasons: readonly string[];
-  }) => Promise<void>;
+    recheckGovernance: () => Promise<EveGovernanceEvaluation>;
+  }) => Promise<EveStrictAutoMergeEscalation>;
   governanceStore: EveGovernanceStore;
   inspect: (
     input: EveStrictAutoMergeInput,

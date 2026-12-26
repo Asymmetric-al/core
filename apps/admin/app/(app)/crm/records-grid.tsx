@@ -551,9 +551,11 @@ export function CrmRecordsGrid({
 }) {
   const {
     columnFilters,
+    dataUpdatedAt,
     hasMore,
     isFetchingMore,
     isLoading,
+    listKey,
     loadMore,
     onFiltersChange,
     onRefresh,
@@ -684,6 +686,8 @@ export function CrmRecordsGrid({
                   allowance: virtualAllowance,
                   statusRow: hasMore,
                 }),
+                listKey,
+                dataUpdatedAt,
                 hasMore,
                 isFetchingMore,
                 // Only while pages remain: once all are loaded the toolbar

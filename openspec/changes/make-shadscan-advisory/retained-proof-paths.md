@@ -10,7 +10,9 @@ Every complete assertion span (design D3) present in these files on that
 commit, and in every file under `tests/unit/apps`, `tests/unit/packages` and
 `tests/fixtures/base-ui-compliance`, must be structurally identical on the
 head. Non-test paths are listed because the ledger cited them; they hold no
-assertion spans unless they call `assert.`.
+assertion spans unless they call `assert.`. A file that another change has
+deleted since is out of scope. Ten of the 145 went with their application
+(#3528) and are not listed.
 
 ## Paths
 
@@ -39,15 +41,6 @@ assertion spans unless they call `assert.`.
 - `apps/donor/app/layout.tsx`
 - `apps/donor/features/donor/components/donor-portal-header.tsx`
 - `apps/donor/next.config.ts`
-- `apps/factory-console/README.md`
-- `apps/factory-console/src/app/layout.tsx`
-- `apps/factory-console/src/components/chat.tsx`
-- `apps/factory-console/src/components/console.tsx`
-- `apps/factory-console/src/components/controls.tsx`
-- `apps/factory-console/src/components/issue-detail.tsx`
-- `apps/factory-console/src/components/ledger.tsx`
-- `apps/factory-console/src/components/shared.tsx`
-- `apps/factory-console/tests/shell.test.ts`
 - `apps/missionary/app/_providers/missionary-layout-shell.tsx`
 - `apps/missionary/app/donors/donor-tasks.tsx`
 - `apps/missionary/app/donors/donors-page-dialogs.tsx`
@@ -133,7 +126,6 @@ assertion spans unless they call `assert.`.
 - `tests/unit/apps/donor/donor-navigation-search.test.tsx`
 - `tests/unit/apps/donor/shadscan-settings-feedback.test.tsx`
 - `tests/unit/apps/donor/static-shell-contract.test.ts`
-- `tests/unit/apps/factory-console/shadscan-console-contracts.test.tsx`
 - `tests/unit/apps/global-boundary-contracts.test.ts`
 - `tests/unit/apps/missionary/donor-task-delete-confirmation.test.tsx`
 - `tests/unit/apps/missionary/donors-detail-actions-focus.test.tsx`

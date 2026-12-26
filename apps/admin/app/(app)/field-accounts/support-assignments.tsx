@@ -31,6 +31,7 @@ import {
 import { ReadProblem } from "./read-problem";
 import { useShowMore } from "./show-more";
 import { SupportPeople } from "./support-people";
+import { SupportSources, UncountedSources } from "./support-sources";
 
 import type { SupportAssignment } from "@asym/api/field-accounts/answer";
 
@@ -41,11 +42,13 @@ function SupportAssignmentItem({
   open,
   canManagePeople,
   onToggle,
+  canChange,
 }: {
   item: SupportAssignment;
   open: boolean;
   canManagePeople: boolean;
   onToggle: () => void;
+  canChange: boolean;
 }) {
   const panelId = useId();
 
@@ -81,6 +84,7 @@ function SupportAssignmentItem({
           canManage={canManagePeople}
         />
       ) : null}
+      <SupportSources assignment={item} canChange={canChange} />
     </Item>
   );
 }
@@ -236,6 +240,7 @@ export function SupportAssignments({
                     : item.supportAssignmentId,
                 )
               }
+              canChange={canCreate}
             />
           ))}
         </ItemGroup>
@@ -256,6 +261,9 @@ export function SupportAssignments({
         >
           Show more
         </Button>
+      ) : null}
+      {latest && assignments.length > 0 ? (
+        <UncountedSources legalEntities={latest.legalEntities} />
       ) : null}
       {latest ? (
         <p role="status" className="text-sm text-muted-foreground">

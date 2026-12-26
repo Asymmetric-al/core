@@ -17,6 +17,7 @@ import {
   SUPPORT_HUB_DEMO_TENANT_ID,
 } from "./fixtures";
 import { getSupportHubRequestTenantId } from "../request-context";
+import { SUPPORT_CONVERSATION_WINDOW_LIMIT } from "./types";
 
 import type {
   AddPrivateNoteInput,
@@ -38,7 +39,6 @@ import type {
   SnoozeConversationInput,
   SupportConversationFilter,
   SupportHubAdapter,
-  ToggleAutomationRuleInput,
   ToggleConversationLabelInput,
   UnsnoozeConversationInput,
 } from "./types";
@@ -349,6 +349,14 @@ export const inMemorySupportHubAdapter: SupportHubAdapter = {
           matchesConversationFilter(conversation, filter),
         ),
       );
+    },
+    async listWindow(filter) {
+      return {
+        conversations:
+          await inMemorySupportHubAdapter.conversations.list(filter),
+        truncated: false,
+        limit: SUPPORT_CONVERSATION_WINDOW_LIMIT,
+      };
     },
     async get(id) {
       const row = findConversationInTenant(id);
@@ -1128,16 +1136,6 @@ export const inMemorySupportHubAdapter: SupportHubAdapter = {
       };
 
       store.automationRules.push(row);
-
-      return clone(row);
-    },
-    async toggle(input: ToggleAutomationRuleInput) {
-      assertWritableTenantScope();
-
-      const row = patchTenantById(store.automationRules, input.id, (entry) => {
-        entry.enabled = input.enabled;
-        entry.updatedAt = nowIso();
-      });
 
       return clone(row);
     },

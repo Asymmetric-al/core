@@ -673,6 +673,7 @@ function serializeBlock(
 const ADDRESS_FIELDS: ReadonlySet<string> = new Set([
   "primaryCtaHref",
   "buttonHref",
+  "href",
   "url",
 ]);
 

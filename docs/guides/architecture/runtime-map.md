@@ -200,6 +200,7 @@ a 4,000,000-byte file and at most 65,536 more bytes for multipart framing.
 | admin      | `/api/admin/field-accounts`                                    | Node.js (no `runtime` segment export) | Caller-session Field Accounts start status, read only (`withOperation`) |
 | admin      | `/api/admin/field-accounts/people`                             | Node.js (no `runtime` segment export) | People on a Support Assignment and their access, caller session         |
 | admin      | `/api/admin/field-accounts/support-assignments`                | Node.js (no `runtime` segment export) | Caller-session Support Assignment list and create (`withOperation`)     |
+| admin      | `/api/admin/field-accounts/support-sources`                    | Node.js (no `runtime` segment export) | Caller-session Support Source list and change (`withOperation`)         |
 | admin      | `/api/admin/recurring`                                         | Node.js (no `runtime` segment export) | Caller-token monthly gift list (`withOperation`)                        |
 | admin      | `/api/admin/recurring/[groupId]/cancel`                        | Node.js (no `runtime` segment export) | Caller-token monthly gift staff cancel (`withOperation`)                |
 | admin      | `/api/admin/recurring/invoice-cases/[caseId]/adopt`            | Node.js (no `runtime` segment export) | Caller-token invoice case adoption (`withOperation`)                    |
@@ -429,6 +430,7 @@ a 4,000,000-byte file and at most 65,536 more bytes for multipart framing.
 | donor      | `/api/auth/sign-in`                                            | Node.js (no `runtime` segment export) | Core's sign-in, with its limits                                         |
 | donor      | `/api/auth/signout`                                            | Node.js (no `runtime` segment export) | Auth/session cleanup                                                    |
 | donor      | `/api/checkout/config`                                         | Node.js (no `runtime` segment export) | Anonymous giving config read (`W8-R18`), anon client                    |
+| donor      | `/api/checkout/restart`                                        | Node.js (no `runtime` segment export) | Own stopped monthly gift, what the checkout suggests, service client    |
 | donor      | `/api/csp-report`                                              | Node.js (no `runtime` segment export) | Content policy reports: one bounded log line, stores nothing            |
 | donor      | `/api/donate`                                                  | Node.js (no `runtime` segment export) | Stripe SDK, admin client                                                |
 | donor      | `/api/donate/recurring`                                        | Node.js (no `runtime` segment export) | Monthly gift intake, admin client, Stripe invoice                       |

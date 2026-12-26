@@ -31,6 +31,10 @@ export const LARGE_TABLES = Object.freeze({
     "one row per line of every imported bank statement, kept for good",
   "private.bank_statement_repeats":
     "one row per statement line that was already here, kept for good",
+  "private.processor_payouts":
+    "one or more rows per payout of every connected account, kept for good",
+  "private.settlement_components":
+    "one or more rows per balance movement of every connected account, kept for good",
   "public.donors":
     "one row per donor in every tenant, added by giving, imports and merges",
   "public.parties":

@@ -193,7 +193,7 @@ type ReversalKind = (typeof REVERSAL_KINDS)[number];
 
 type Bounded<T> = { timedOut: true } | { timedOut: false; value: T };
 
-async function withinDeadline<T>(
+export async function withinDeadline<T>(
   call: (signal: AbortSignal) => Promise<T>,
   deadlineMs: number,
 ): Promise<Bounded<T>> {

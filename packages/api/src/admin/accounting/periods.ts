@@ -1,5 +1,7 @@
 import { NextResponse } from "next/server";
 
+import { ACCOUNTING_MONTH_CHANGE } from "../../command-registry/accounting";
+import { accessOf } from "../../command-registry/entry";
 import { ensureJsonBody } from "../../shared/http-errors";
 import { withOperation } from "../../shared/with-operation";
 import { BLOCKED } from "./answer";
@@ -7,7 +9,9 @@ import { PERIODS_CHANGED, PERIOD_REFUSED } from "./periods-answer";
 import { NO_STORE, answerChange, failed, notFound, scopeOf } from "./responses";
 import { createAccountingOperationsService } from "./service";
 
-import type { AccountingPeriodsAnswer } from "./periods-answer";
+import type { AnswerOf } from "../../command-registry/entry";
+import type { AccountingPeriodsAnswer, PeriodRefusal } from "./periods-answer";
+import type { ChangeResult } from "./service-answers";
 
 const WORDS = {
   refused: PERIOD_REFUSED,
@@ -68,11 +72,12 @@ export const POST = withOperation(
       sessionClient,
     );
 
-    return answerChange(
-      "admin.accounting.change_period",
-      await service.changePeriod(await ensureJsonBody(request)),
-      WORDS,
-    );
+    const result: ChangeResult<
+      AnswerOf<typeof ACCOUNTING_MONTH_CHANGE>,
+      PeriodRefusal
+    > = await service.changePeriod(await ensureJsonBody(request));
+
+    return answerChange("admin.accounting.change_period", result, WORDS);
   },
-  { capability: "accounting.manage_setup", roleClasses: ["staff"] },
+  accessOf(ACCOUNTING_MONTH_CHANGE),
 );

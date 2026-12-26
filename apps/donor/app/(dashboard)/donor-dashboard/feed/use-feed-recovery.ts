@@ -17,6 +17,20 @@ export function updateAnchor(id: string | number) {
   return `update-${id}`;
 }
 
+export type FeedDenial = "session" | "account" | null;
+
+function denialOf(feedQuery: FeedPages): FeedDenial {
+  if (!feedQuery.accessDenied) {
+    return null;
+  }
+
+  const { error } = feedQuery;
+
+  return error && "status" in error && error.status === 401
+    ? "session"
+    : "account";
+}
+
 /**
  * Where focus can land once a press is answered. The page attaches these, so
  * the hook's result holds only render values and handlers.
@@ -82,7 +96,7 @@ export function useFeedRecovery(
   // effect below still decides where focus lands.
   const [reload, setReload] = useState<{
     from: unknown;
-    accessDenied: boolean;
+    denial: FeedDenial;
   } | null>(null);
 
   if (
@@ -97,7 +111,7 @@ export function useFeedRecovery(
   const reloading = reload !== null;
   // With nothing cached, the error clears while the reload runs; the view
   // keeps saying why until the reload answers.
-  const accessDenied = reload ? reload.accessDenied : feedQuery.accessDenied;
+  const denial = reload ? reload.denial : denialOf(feedQuery);
   // Try again under loaded updates is busy until its fetch answers: a page
   // load, or a refresh, which is neither a first load nor a page load.
   const retryBusy = feedQuery.isFetching || feedQuery.isPaused;
@@ -195,7 +209,7 @@ export function useFeedRecovery(
     pendingFocus.current = { kind: "reload" };
     setReload({
       from: feedQuery.error,
-      accessDenied: feedQuery.accessDenied,
+      denial: denialOf(feedQuery),
     });
     feedQuery.retry();
   };
@@ -223,7 +237,7 @@ export function useFeedRecovery(
     loading,
     loadFailed,
     reloading,
-    accessDenied,
+    denial,
     /** Keys the failure alerts, so each new failure is announced. */
     failureCount: failure.count,
     retryBusy,

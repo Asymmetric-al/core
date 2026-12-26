@@ -621,6 +621,8 @@ describe("AL-2681 WP8a part 2 rest, PR 1: what a person reads of a line-based gi
           donation_id: null,
           posted_gift_id: "import",
           effective_amount_cents: 0,
+          given_amount_cents: 11_400,
+          fee_cover_given_cents: 200,
           recorded_outside_asym: true,
         },
         {
@@ -652,9 +654,11 @@ describe("AL-2681 WP8a part 2 rest, PR 1: what a person reads of a line-based gi
     });
     expect.soft(byId.import).toMatchObject({
       status: "Voided",
-      amountCents: 0,
+      amountCents: 11_600,
+      amount: 116,
       refundedAmountCents: 0,
     });
+    expect.soft(byId.import).not.toHaveProperty("reversedAmountCents");
     expect.soft(byId["intake-0"]).toMatchObject({
       status: "Paid",
       amountCents: 10_000,

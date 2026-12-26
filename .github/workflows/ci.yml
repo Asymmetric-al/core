@@ -29,6 +29,7 @@ jobs:
       apps: ${{ steps.plan.outputs.apps }}
       tests-deferred: ${{ steps.plan.outputs.tests-deferred }}
       database: ${{ steps.plan.outputs.database }}
+      cms: ${{ steps.plan.outputs.cms }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -181,6 +182,8 @@ jobs:
 
       - name: CMS public sole-entry check
         run: bun run verify:cms-public-sole-entry
+      - name: Message inventory
+        run: bun run verify:message-census
       - name: CMS override inventory
         run: bun run verify:cms-override-inventory
       - run: bun run verify:workspace-contract
@@ -370,6 +373,120 @@ jobs:
           CI_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: node scripts/verify/database-suites-for-change.mjs --base "$CI_BASE_SHA" --head "$CI_HEAD_SHA"
 
+  # The two Web Studio browser steps of CI Integration's test-e2e, which the
+  # merge queue leaves to the push on develop, for a same-repository pull
+  # request that can break them (scripts/verify/cms-browser-scope.mjs). ci-gate
+  # accepts a skip only when the plan did not ask for it.
+  affected-cms:
+    needs: [compilation-plan]
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      needs.compilation-plan.outputs.cms == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      packages: read
+    services:
+      postgres:
+        image: ghcr.io/asymmetric-al/core-ci-postgres:17.11-alpine@sha256:b0f9560a2de083e2cc7382e75f808c7381a32852a7ec49117deedb300e552b24
+        credentials:
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres # pragma: allowlist secret
+          POSTGRES_DB: asymmetrical_test
+          POSTGRES_INITDB_ARGS: "--locale-provider=icu --icu-locale=en-US --locale=en_US.UTF-8"
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/asymmetrical_test
+      PAYLOAD_DATABASE_URI: postgresql://postgres:postgres@localhost:5432/asymmetrical_test
+      PAYLOAD_SECRET: ci-payload-secret
+      SKIP_ENV_VALIDATION: "1"
+      E2E_AUTH_BYPASS: "true"
+      E2E_AUTH_TENANT_ID: "00000000-0000-0000-0000-000000000001"
+      PLAYWRIGHT_BASE_URL: "http://localhost:3005"
+      CMS_BASE_URL: "http://127.0.0.1:3030"
+      PLAYWRIGHT_ADMIN_BASE_URL: "http://127.0.0.1:3030"
+      PLAYWRIGHT_INCLUDE_ADMIN: "1"
+      PLAYWRIGHT_REUSE_EXISTING_SERVER: "1"
+      NEXT_PUBLIC_SUPABASE_URL: https://example.supabase.co
+      NEXT_PUBLIC_SUPABASE_ANON_KEY: example-anon-key
+      ASYM_E2E_REQUIRE_HERMETIC_SUPABASE: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ./.github/actions/setup-migration-database
+      # From here to the tenant step, each step is test-e2e's own, in its order:
+      # the tenant step has no retries and needs the CMS step to have compiled
+      # Web Studio's views. tests-once-in-merge-queue.test.ts keeps them equal.
+      - name: Apply demo seed
+        run: psql "$DATABASE_URL" -f supabase/seed.sql -v ON_ERROR_STOP=1
+      - name: Seed CMS fixtures (loopback)
+        run: bun run cms:fixtures
+      - name: Install Playwright Chromium
+        id: chromium
+        run: bash scripts/github/install-chromium.sh
+      - name: Start donor app
+        run: bash scripts/github/e2e-dev-server.sh donor start 3005
+      - name: Wait for donor health endpoint
+        id: donor-ready
+        run: bash scripts/github/e2e-dev-server.sh donor wait 3005
+      - name: Start admin app
+        run: bash scripts/github/e2e-dev-server.sh admin start 3030
+      - name: Wait for admin health endpoint
+        id: admin-ready
+        run: bash scripts/github/e2e-dev-server.sh admin wait 3030
+      - name: Run Playwright CMS E2E
+        if: ${{ !cancelled() && steps.donor-ready.outcome == 'success' && steps.admin-ready.outcome == 'success' }}
+        timeout-minutes: 10
+        env:
+          PLAYWRIGHT_REPORT_DIR: "playwright-report/cms"
+          CI: "1"
+          PLAYWRIGHT_BASE_URL: "http://localhost:3005"
+          PLAYWRIGHT_INCLUDE_ADMIN: "1"
+          ASYM_E2E_REQUIRE_CMS_FIXTURES: "1"
+        run: bun run test:e2e:cms --project=chromium
+      - name: Web Studio tenant (admin app)
+        if: ${{ !cancelled() && steps.donor-ready.outcome == 'success' && steps.admin-ready.outcome == 'success' }}
+        timeout-minutes: 20
+        env:
+          PLAYWRIGHT_REPORT_DIR: "playwright-report/web-studio-tenant"
+          CI: "1"
+          PLAYWRIGHT_BASE_URL: "http://localhost:3005"
+          PLAYWRIGHT_INCLUDE_ADMIN: "1"
+        run: bun run test:e2e:web-studio-tenant
+      # Also when the job reaches its time limit, which GitHub reports as cancelled.
+      - name: Show dev server logs on failure
+        if: ${{ failure() || cancelled() }}
+        run: |
+          echo "--- donor dev log (tail) ---"
+          tail -n 150 "${RUNNER_TEMP:-/tmp}/donor-dev.log" || true
+          echo "--- admin dev log (tail) ---"
+          tail -n 150 "${RUNNER_TEMP:-/tmp}/admin-dev.log" || true
+      - name: Upload the report and server logs on failure
+        if: ${{ failure() || cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: affected-cms-report
+          path: |
+            playwright-report/
+            test-results/
+            ${{ runner.temp }}/donor-dev.log
+            ${{ runner.temp }}/admin-dev.log
+          if-no-files-found: ignore
+          retention-days: 7
+
   # Every unit test on every event that runs the long tests, split across
   # shards to cut wall time (Vitest --shard: equal file counts, assigned by
   # path hash). In the merge queue the first red shard stops the others, so the
@@ -462,6 +579,7 @@ jobs:
         build,
         affected-tests,
         affected-database,
+        affected-cms,
         test-unit,
         acceptance-tests,
       ]
@@ -478,8 +596,9 @@ jobs:
           CI_BUILD_REQUESTED: ${{ needs.compilation-plan.outputs.requested }}
           CI_TESTS_DEFERRED: ${{ needs.compilation-plan.outputs.tests-deferred }}
           CI_DATABASE_REQUESTED: ${{ needs.compilation-plan.outputs.database }}
+          CI_CMS_REQUESTED: ${{ needs.compilation-plan.outputs.cms }}
           CI_RESULTS: >-
-            {"plan":"${{ needs.compilation-plan.result }}","format":"${{ needs.format.result }}","integrity":"${{ needs.integrity.result }}","lint":"${{ needs.lint.result }}","typecheck":"${{ needs.typecheck.result }}","unit":"${{ needs.test-unit.result }}","build":"${{ needs.build.result }}","affected":"${{ needs.affected-tests.result }}","database":"${{ needs.affected-database.result }}","acceptance":"${{ needs.acceptance-tests.result }}"}
+            {"plan":"${{ needs.compilation-plan.result }}","format":"${{ needs.format.result }}","integrity":"${{ needs.integrity.result }}","lint":"${{ needs.lint.result }}","typecheck":"${{ needs.typecheck.result }}","unit":"${{ needs.test-unit.result }}","build":"${{ needs.build.result }}","affected":"${{ needs.affected-tests.result }}","database":"${{ needs.affected-database.result }}","cms":"${{ needs.affected-cms.result }}","acceptance":"${{ needs.acceptance-tests.result }}"}
         run: node scripts/verify/ci-build-policy.mjs --gate
 
   ci-gate-comment:

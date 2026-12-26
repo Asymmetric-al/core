@@ -38,7 +38,7 @@ import {
   target,
   turnOn,
 } from "../../unit/acceptance/issue-2557/harness";
-import { memoryWorld } from "../../unit/acceptance/issue-2557/memory-world";
+import { cellWorld } from "../../unit/acceptance/issue-2559/harness";
 import { setScenario, signedInPerson } from "./data-tools";
 import type { Persona } from "./data-tools";
 import { TENANTS } from "./tenant-address";
@@ -179,7 +179,7 @@ export async function serveImports(
   persona: Persona,
 ) {
   const s = stage(
-    memoryWorld(TENANTS.demo, PROFILE, {
+    cellWorld(TENANTS.demo, PROFILE, {
       assignmentId: ASSIGNMENT,
       userId: USER,
     }),

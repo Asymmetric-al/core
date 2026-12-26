@@ -23,7 +23,6 @@ import { Button, buttonVariants } from "@asym/ui/components/shadcn/button";
 import {
   Card,
   CardContent,
-  CardDescription,
   CardHeader,
   CardTitle,
 } from "@asym/ui/components/shadcn/card";
@@ -118,6 +117,7 @@ const CRM_NOTE_SORT_LABELS = {
 } satisfies Record<string, string>;
 
 const TITLE_MAX = 160;
+const NOTE_SAVE_TOAST_ID = "crm-note-save";
 const NOTE_TITLE_FIELD_ID = "crm-note-title";
 
 /** The notes list's box: the "Skip to notes" link's target. */
@@ -311,6 +311,16 @@ function RequiredMark() {
   );
 }
 
+function crmNoteInputBlocker(title: string, body: string): string | null {
+  if (!title.trim()) {
+    return body.trim()
+      ? "Add a title to save."
+      : "Add a title and note to save.";
+  }
+
+  return body.trim() ? null : "Add the note body to save.";
+}
+
 function CrmNoteComposer({
   createNote,
   isCreatingNote,
@@ -322,18 +332,18 @@ function CrmNoteComposer({
 }) {
   const [title, setTitle] = useState("");
   const [body, setBody] = useState("");
-  const hasInput = title.trim().length > 0 && body.trim().length > 0;
-  const canSubmit = hasInput && !writeBlocker;
+  const saveBlocker = writeBlocker ?? crmNoteInputBlocker(title, body);
   const saveHintId = useId();
 
   const saveHint =
-    writeBlocker ?? (hasInput ? null : "Add a title and note to save.");
+    saveBlocker ??
+    "Staff with CRM access in your organization can read this note as soon as you save it.";
 
   const formRef = useRef<HTMLFormElement>(null);
   const titleRef = useRef<HTMLInputElement>(null);
   const saveRef = useRef<HTMLButtonElement>(null);
   const parkedRef = useRef(false);
-  const saveDisabled = !canSubmit || isCreatingNote;
+  const saveDisabled = !!saveBlocker || isCreatingNote;
   // A disabled submit button drops focus to the page, so focus waits on the
   // busy form, then goes to Save, or to Title once a saved note clears it.
   // Only parked focus moves on: Safari focuses the form on a button click.
@@ -366,7 +376,7 @@ function CrmNoteComposer({
   }, [isCreatingNote, saveDisabled, writeBlocker]);
 
   async function submitNote() {
-    if (!canSubmit) {
+    if (saveDisabled) {
       return;
     }
 
@@ -378,10 +388,12 @@ function CrmNoteComposer({
       setBody("");
       setTitle("");
       toast.success("CRM note saved", {
+        id: NOTE_SAVE_TOAST_ID,
         description: "Everyone with CRM access can read it now.",
       });
     } catch (error) {
       toast.error("CRM note was not saved", {
+        id: NOTE_SAVE_TOAST_ID,
         description:
           error instanceof Error ? error.message : "Unexpected CRM error.",
       });
@@ -399,9 +411,6 @@ function CrmNoteComposer({
         <CardTitle>
           <h2>New note</h2>
         </CardTitle>
-        <CardDescription>
-          Saved to your organization&apos;s CRM right away.
-        </CardDescription>
       </CardHeader>
       <CardContent>
         <form
@@ -420,6 +429,7 @@ function CrmNoteComposer({
                 ref={titleRef}
                 id={NOTE_TITLE_FIELD_ID}
                 required
+                readOnly={isCreatingNote}
                 disabled={!!writeBlocker}
                 maxLength={TITLE_MAX}
                 aria-describedby="crm-note-title-count"
@@ -438,6 +448,7 @@ function CrmNoteComposer({
               <Textarea
                 id="crm-note-body"
                 required
+                readOnly={isCreatingNote}
                 disabled={!!writeBlocker}
                 rows={6}
                 maxLength={BODY_MAX}
@@ -458,16 +469,14 @@ function CrmNoteComposer({
               className="w-full"
               disabled={saveDisabled}
               focusableWhenDisabled={isCreatingNote}
-              aria-describedby={saveHint ? saveHintId : undefined}
+              aria-describedby={saveHintId}
             >
               {isCreatingNote ? <Spinner /> : null}
               {isCreatingNote ? "Saving..." : "Save note"}
             </Button>
-            {saveHint ? (
-              <p id={saveHintId} className="text-sm text-muted-foreground">
-                {saveHint}
-              </p>
-            ) : null}
+            <p id={saveHintId} className="text-sm text-muted-foreground">
+              {saveHint}
+            </p>
           </div>
         </form>
       </CardContent>
@@ -485,10 +494,12 @@ export function CrmNotesWorkspace({
   const {
     configured,
     createNote,
+    dataUpdatedAt,
     hasMore,
     isCreatingNote,
     isFetchingMore,
     isLoading,
+    listKey,
     loadMore,
     missing,
     mode,
@@ -529,7 +540,7 @@ export function CrmNotesWorkspace({
   // bottom of the note just opened, so opening a note clears it.
   const setOpenNote = useCallback((note: CrmNoteRow | null) => {
     if (note) {
-      toast.dismiss();
+      toast.dismiss(NOTE_SAVE_TOAST_ID);
     }
 
     setOpenNoteState(note);
@@ -652,6 +663,8 @@ export function CrmNotesWorkspace({
                 hasMore,
                 isFetchingMore,
                 loadMore,
+                listKey,
+                dataUpdatedAt,
                 noun: ["note", "notes"],
                 allowance: virtualAllowance,
               })}

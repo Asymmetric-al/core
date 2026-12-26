@@ -387,13 +387,15 @@ describe.skipIf(!ADMIN_URL)(
         [TA, post, id("UFC"), roots],
       );
       await db.query(
-        `INSERT INTO public.post_comments (tenant_id, post_id, user_id, content, created_at)
-         SELECT tenant_id, post_id, $3, 'Other', created_at
+        `INSERT INTO public.post_comments (id, tenant_id, post_id, user_id, parent_id, content, created_at)
+         SELECT id, tenant_id, post_id, $3, parent_id, 'Other', created_at
            FROM (
-             SELECT tenant_id, post_id,
+             SELECT id, tenant_id, post_id,
+                    CASE WHEN tenant_id = $4 AND g < $2::int
+                         THEN first_value(id) OVER (PARTITION BY post_id ORDER BY g DESC) END AS parent_id,
                     now() - make_interval(secs => n * 2592000.0 / count(*) OVER (PARTITION BY tenant_id)) AS created_at
                FROM (
-                 SELECT p.tenant_id, p.id AS post_id,
+                 SELECT gen_random_uuid() AS id, p.tenant_id, p.id AS post_id, g,
                         row_number() OVER (PARTITION BY p.tenant_id ORDER BY g, p.id) AS n
                    FROM public.posts AS p
                   CROSS JOIN generate_series(1, $2::int) AS g

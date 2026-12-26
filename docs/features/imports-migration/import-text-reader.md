@@ -5,7 +5,8 @@ plan. It is the one shared text reader for imports (issue #2347, Phase 30
 decision 45). It is pure: it has no storage, database, network or clock, and it
 names no profile. The caller supplies the bytes, the profile and the revisions,
 and stores the plan. The bytes come as one array, or in parts for a file too
-large to hold in memory (#3649). One parser reads both.
+large to hold in memory (#3649). One parser reads both. A workbook has its own
+[XLSX reader](xlsx-reader.md), which gives rows in the same way.
 
 ## Functions
 
@@ -110,7 +111,8 @@ Phase 30 owns the schema and extends it through `schemaVersion`.
 A row is `proposed` with its effects, or `needs_correction` with its problems and
 no effects:
 
-- `conflicting_value`: two columns give one single-value field different values.
+- `conflicting_value`: two columns give one single-value field different values, or
+  read the same text as different dates or with different countries.
 - `extra_cell`: the row has data beyond the last header column.
 - `merged_cell`: one email or phone cell holds more than one address or number.
   For a phone, that is two or more parts of at least seven digits, or one run of
@@ -124,12 +126,14 @@ A row with fewer cells than the header is accepted, and its missing cells count
 as blank.
 
 Values are kept as typed. Nothing is trimmed, split, filled down or completed.
+Version 2 adds the reading of a date beside the typed value: see "How a cell is
+read".
 A warning does not stop a row: `scientific_notation`, `decimal_whole_number`
 (such as `94105.0`) and `shorter_than_column` (a digits-only phone or postal
 value shorter than the longest value in its column, excluded rows included).
 
-The reader gives a meaning to three field kinds: `email`, `phone` and
-`postal_code`. Any other kind is plain text.
+Version 1 gives a meaning to three field kinds: `email`, `phone` and
+`postal_code`. Any other kind is plain text there.
 
 ## Plan, version 2
 
@@ -150,7 +154,132 @@ A row is planned as in version 1, with one more problem:
 - `missing_value`: every column of a required field is blank. `column` is the
   first of those columns.
 
-A required field that no column gives is `columns_unresolved`.
+A required field that no column gives is `columns_unresolved`. So is a matched
+column that still needs a date format or a country.
+
+## How a cell is read
+
+`@asym/lib/import/cells` decides how a cell becomes text, a blank, a date or
+nothing (#2559). `planInParts` asks it for every cell. People import uses it, and
+Gift files and Switch call it the same way. It is pure, and it is the only place
+with such rules: `tests/unit/acceptance/issue-2559/static.acceptance.test.ts`
+refuses a second one in any import module. The bank statement reader is a named
+exception, because the money modules own its rules.
+
+A decision for a column can hold `rules`. They are part of the plan's inputs, so a
+plan is out of date when one of them changes. A plan without rules has the same
+inputs as before. People import also stores `CELL_RULES_VERSION` with each plan. A
+stored plan with another version, or with none, has to be checked again, and a
+decision about a row with a date or a country is asked again. Raise the version
+with every change of a rule: a test compares it with a digest of the files.
+
+| Rule          | Kind of field | Effect                                                                                         |
+| ------------- | ------------- | ---------------------------------------------------------------------------------------------- |
+| `dateFormat`  | `date`        | Reads the cell as a date and adds it to the effect as `date`, next to the typed value          |
+| `country`     | `phone`       | Is added to the effect of a number without `+`. The owner of phones uses it. The cell stays    |
+| `blankTokens` | every kind    | A cell that is one of these, trimmed and without regard to case, is blank before anything else |
+| `override`    | every kind    | The reason, person and time of whoever said that a doubtful column holds something else        |
+
+**Dates.** The formats are year first, day first, month first and the month as a
+word. The module proposes a format only when it reads every readable cell of the
+column and no cell reads differently in another format. Otherwise the person
+chooses, and until then the column is not planned. The example is a real cell that
+differs between the formats, and each format says how many dates it can't read. A
+two-digit year, a day that doesn't exist and a date without a day or a month are
+never completed: they are `date_not_read` or `partial_date`. A time after the date
+must be a real time. A date with a time zone is read as written when its time is
+exactly midnight. At any other time the day depends on the place, so it is
+`date_with_zone`.
+
+**IDs.** A field of the kind `source_id`, or before the match a header from a short
+list, is an ID column. `scientific_id` is an ID that a spreadsheet program wrote as
+`1.23E+05`: it has a sign in its exponent or a decimal part, so `12E4` stays an ID.
+`lost_zeros` is an ID shorter than the others of its column when the column proves
+that its IDs have leading zeros and one length. Without that proof nothing is said.
+`decimal_id` is every ID of a column in which each one ends in `.0`; one other ID is
+enough to leave them alone, because `1001.0` and `1001.1` can be household numbers. A
+phone or a postal code in scientific notation is `scientific_number`.
+The report names up to five rows and the count.
+
+**Refused columns.** `refusedColumns` judges the header row together with the rows
+above it (at most `HEADER_ROWS_OFFERED`) and gives the refused kind of each column: a
+Social Security number, a Social Insurance Number, a card number, a card security code,
+a bank account or a passport number. The reader puts it on the column, and the plan and
+the Columns step use that answer. A column is refused for one of three reasons:
+
+- `name`: its own heading names such a number. A heading is read in full.
+- `above`: such a name stands straight above it, in a row with two filled cells or more.
+  With one filled cell the row is a title.
+- `around`: its heading is bare, and a name stands in the header row or in a row above.
+  Bare are a blank, `Number`, `#`, `last 4` and a heading with five digits or more: they
+  take the kind of any refused name, or a bank account for a bank word. `Account number`
+  and `RT #` take a bank account only. `CID`, `CVD`, `Card code` and `Verification code`
+  take a card security code beside the name of a card, a brand or `Credit card`. Alone,
+  each of these is free.
+
+A refused column matches no field. Nobody can change that, also not with a reason. The
+Columns step lists it with its reason and its next step, also when it holds nothing. A
+blank heading without a value below it is not refused for what stands around it. A cell
+above that is longer than 500 characters is not read as a name.
+
+**Doubtful columns.** A cell that holds a card number (14 to 19 digits, an issuer's
+prefix and length, a right check digit), also beside other digits or with other
+separators, or a Social Security number puts its column in doubt. Such a number is
+written 3-2-4 with dashes, single spaces or both, or as nine digits straight after `SSN`
+or `Social Security`. Digits of every script count. One such cell is enough
+(`VALUES_THAT_HOLD_A_COLUMN`): one real card number in a column of notes does the damage,
+and a false match costs a person one sentence. Only a value puts a column in doubt.
+
+The column is planned only after somebody gives a reason. The database writes the
+person and the time of that reason, and a reason that is carried on keeps its first
+author. Everybody who may open the plan sees that there is a reason, from whom and
+when. The reason itself is only for people who may prepare the import, and not with
+Hide values. Owners of a later step that changes a cell (#2567): check a changed
+cell again, although its column has a reason.
+
+A matched column that is refused or doubtful when the file is planned gives
+`columns_unresolved` with `isProtected`: the rules changed after the columns were confirmed. The person
+chooses the row of names again.
+
+**Rows of a file with a protected column.** A refused column, or a doubtful one without a
+reason, is protected. No value of it leaves the module: findings hold rows and counts,
+and a row that needs fixing shows none of them. The other cells of such a file follow
+these rules:
+
+- A row has exactly as many cells as the header row, blank cells included. Any other row
+  is `shifted_row` and shows no cell.
+- A number that stands in a field for words (`text`, `email`, `yes_no`) means that the
+  cells moved: `number_for_word`, and the row shows no cell. A number is five digits or
+  more without a letter. A date or a part of one, with separators, is not. Three digits
+  are enough beside a card security code. Beside a passport number a text such as
+  `AB7654321` counts too, and beside a bank account an IBAN does.
+- In a row that needs fixing for another reason, such a number is shown only in a phone,
+  a postal code or an ID.
+- A row with a misplaced quotation mark shows no cell. No example of a date is shown for
+  a file with such a row or with a row of another width.
+- The next step of a moved row names the protected columns by heading: take a column out,
+  or rename it when only the names around or above it refuse it. With Hide values on it
+  gives their numbers.
+
+**The first rows.** `hideLongNumbers` shows each digit of a cell with five digits or more
+as a dot. Three digits are enough with a refused name or a bank word in one of these
+rows, or with `CID`, `CVD`, `Card code` or `Verification code` beside the name of a card.
+Beside the name of a passport a passport number is hidden whole, and beside a bank word
+an IBAN is. Nothing else is withheld. A heading with that many digits is not kept: `keptHeadings` gives `null`,
+and the column is called by its number.
+
+These cases stay open:
+
+- a number that moved into a field for numbers (a phone, a postal code, an ID) in a row
+  with the right number of cells
+- a moved passport number with letters in other places, or with a space
+- a name split over two rows (`Sort` above `Code`)
+- names below the chosen row, and a second table further down in the same file: both are
+  read as data
+- nine digits without separators in a text, unless they follow `SSN` or `Social Security`
+
+One reading of the file collects the findings. The work per cell grows with the
+length of that cell only, and the memory per column has a fixed limit.
 
 ## Left to the caller
 

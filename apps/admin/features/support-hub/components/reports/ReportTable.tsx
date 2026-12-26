@@ -15,6 +15,7 @@ import { Label } from "@asym/ui/components/shadcn/label";
 import { Switch } from "@asym/ui/components/shadcn/switch";
 import { useId, useMemo, useState } from "react";
 
+import { useReportPeriodLabel } from "../../hooks/use-report-period-label";
 import type {
   SupportReportBucket,
   SupportReportGroupBy,
@@ -45,6 +46,7 @@ function defaultFormatValue(bucket: SupportReportBucket) {
 function reportColumns(
   labelTitle: string,
   valueTitle: string,
+  formatLabel: (bucket: SupportReportBucket) => string,
   formatValue: (bucket: SupportReportBucket) => string,
 ): DataGridColumnDef<SupportReportBucket>[] {
   return [
@@ -53,7 +55,9 @@ function reportColumns(
       header: ({ column }) => (
         <DataGridColumnHeader column={column} title={labelTitle} />
       ),
-      cell: ({ row }) => <span className="text-sm">{row.original.label}</span>,
+      cell: ({ row }) => (
+        <span className="text-sm">{formatLabel(row.original)}</span>
+      ),
       size: 260,
       meta: { headerTitle: labelTitle },
     },
@@ -117,9 +121,13 @@ export function ReportTable({
   const [sorting, setSorting] = useState<SortingState>([]);
   const [labelTitle, valueTitle] = columns;
 
+  const formatLabel = useReportPeriodLabel(
+    periodUnit && series.request?.groupBy,
+  );
+
   const columnDefs = useMemo(
-    () => reportColumns(labelTitle, valueTitle, formatValue),
-    [labelTitle, valueTitle, formatValue],
+    () => reportColumns(labelTitle, valueTitle, formatLabel, formatValue),
+    [labelTitle, valueTitle, formatLabel, formatValue],
   );
 
   const table = useTable({

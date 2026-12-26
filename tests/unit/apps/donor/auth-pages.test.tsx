@@ -43,6 +43,8 @@ describe("registering starts from the organization's website (FR-96)", () => {
   it("offers the form when the website handed the visitor over", async () => {
     await expect(propsOf(RegisterPage)).resolves.toMatchObject({
       enabled: true,
+      title: "Create donor account",
+      subtitle: "Request a link by email to set your password.",
     });
   });
 
@@ -50,9 +52,27 @@ describe("registering starts from the organization's website (FR-96)", () => {
     portal.state.entry = false;
     const props = await propsOf(RegisterPage);
     expect(props.enabled).toBe(false);
+    expect(props.title).toBe("Create donor account");
+    expect(props.subtitle).toBe("");
     expect(props.disabledNote).toMatch(
       /start from your organization’s website/,
     );
+  });
+
+  it("shows registration unavailable with no email-link subtitle when demo-only login is enabled", async () => {
+    vi.resetModules();
+    vi.stubEnv("DEMO_ONLY_LOGIN", "true");
+    vi.stubEnv("SKIP_ENV_VALIDATION", "0");
+
+    const { default: ClosedRegisterPage } =
+      await import("../../../../apps/donor/app/(auth)/register/page");
+
+    const props = await propsOf(ClosedRegisterPage);
+    expect(props.enabled).toBe(false);
+    expect(props.title).toBe("Registration unavailable");
+    expect(props.subtitle).toBe("");
+    expect(props.disabledNote).toBeUndefined();
+    vi.resetModules();
   });
 });
 

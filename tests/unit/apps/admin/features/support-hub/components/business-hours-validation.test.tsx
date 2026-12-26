@@ -172,3 +172,32 @@ test("moves focus to the next holiday, the previous one, then Add as holidays ar
     screen.getByRole("button", { name: "Add" }),
   );
 });
+
+test("shows each weekday name once per row while every time field keeps its day in its name", () => {
+  renderHours();
+
+  const rows = screen
+    .getByText("Weekly schedule")
+    .parentElement?.querySelectorAll(":scope > ul > li");
+
+  assert.isDefined(rows);
+  expect(rows).toHaveLength(7);
+
+  for (const [index, day] of [
+    "Monday",
+    "Tuesday",
+    "Wednesday",
+    "Thursday",
+    "Friday",
+    "Saturday",
+    "Sunday",
+  ].entries()) {
+    const row = rows.item(index);
+    expect(row.textContent?.split(day)).toHaveLength(2);
+    expect(row.textContent).toContain("Opening time");
+    expect(row.textContent).toContain("Closing time");
+    expect(screen.getByLabelText(`${day} opening time`)).toBeTruthy();
+    expect(screen.getByLabelText(`${day} closing time`)).toBeTruthy();
+    expect(screen.getByRole("switch", { name: `Open on ${day}` })).toBeTruthy();
+  }
+});

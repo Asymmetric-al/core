@@ -13,8 +13,8 @@ import {
 import type { Metadata } from "next";
 
 export const metadata: Metadata = {
-  title: "Not Found | Missionary Dashboard",
-  description: "The requested missionary dashboard page does not exist.",
+  title: "Not Found | Missionary Workspace",
+  description: "The requested Missionary Workspace page does not exist.",
 };
 
 export default function GlobalNotFound() {

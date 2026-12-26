@@ -345,6 +345,30 @@ describe("Support tickets, detail, and contacts outage vs empty states", () => {
     expect(screen.queryByText("Latest activity")).toBeNull();
   });
 
+  it("shows each ticket detail once with its label and keeps the ticket number visible", async () => {
+    assignment = { assignedTo: null, assignedToName: null };
+    render(
+      await page(() =>
+        SupportTicketDetailPage({
+          params: Promise.resolve({ id: "SUP-1" }),
+        }),
+      ),
+    );
+
+    expect(screen.getByText(/SUP-1/)).toBeTruthy();
+
+    for (const [label, value] of [
+      ["Status", "Open"],
+      ["Priority", "Normal"],
+      ["Track", "Donor Care"],
+      ["Follow-up", "Not scheduled"],
+    ] as const) {
+      expect(screen.getByText(value, { exact: false })).toBe(
+        screen.getByText(label).nextElementSibling,
+      );
+    }
+  });
+
   it.each([
     ["staff-1", "Ada", "Assigned to Ada."],
     ["staff-1", null, "A teammate is assigned. Name unavailable."],
@@ -364,6 +388,35 @@ describe("Support tickets, detail, and contacts outage vs empty states", () => {
       expect(screen.getByText(`${message} Tags: none.`)).toBeTruthy();
     },
   );
+
+  it("says once that no ticket with that number was found in this organization, and leads back to the tickets", async () => {
+    render(
+      await page(() =>
+        SupportTicketDetailPage({
+          params: Promise.resolve({ id: "SUP-404" }),
+        }),
+      ),
+    );
+
+    expect(
+      screen.getByRole("heading", {
+        level: 1,
+        name: "Support ticket not found",
+      }),
+    ).toBeTruthy();
+    expect(
+      screen.getAllByText("No ticket SUP-404 was found in this organization."),
+    ).toHaveLength(1);
+    expect(document.body.textContent).not.toMatch(
+      /data set|Missing ticket|does not exist|could not be found/i,
+    );
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(
+      screen
+        .getByRole("link", { name: "Back to tickets" })
+        .getAttribute("href"),
+    ).toMatch(/\/support\/tickets$/);
+  });
 
   it("renders a retryable error state on SupportTicketDetailPage instead of Not found when loading fails", async () => {
     failure = new ApiHttpError(

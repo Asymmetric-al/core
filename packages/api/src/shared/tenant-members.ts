@@ -191,14 +191,3 @@ export async function tenantMemberProfileIds(
 
   return [...new Set(members.map((member) => member.profileId))];
 }
-
-/** Whether the profile's login holds a live membership in the tenant. */
-export async function isTenantMemberProfile(
-  client: TenantMemberClient,
-  tenantId: string,
-  profileId: string,
-): Promise<boolean> {
-  return (
-    (await tenantMemberProfileIds(client, tenantId, [profileId])).length > 0
-  );
-}

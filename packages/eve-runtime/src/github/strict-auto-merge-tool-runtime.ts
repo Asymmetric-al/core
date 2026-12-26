@@ -103,13 +103,14 @@ export async function runEveStrictAutoMergeTool(input: {
         supabaseAdmin: workerClient,
         targetKey,
       }),
-    escalate: ({ evidence, reasons }) =>
+    escalate: ({ evidence, reasons, recheckGovernance }) =>
       escalateEveStrictAutoMerge({
         accountableLogin: mergeInput.accountableLogin,
         evidence,
         installationId: mergeInput.installationId,
         owner: mergeInput.owner,
         reasons,
+        recheckGovernance,
         repo: mergeInput.repo,
       }),
     governanceStore: createWorkerEveGovernanceStore(workerClient),

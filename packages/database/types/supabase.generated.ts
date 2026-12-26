@@ -21591,6 +21591,15 @@ export type Database = {
         Args: { p_donor_ids?: string[] | null };
         Returns: Json;
       };
+      missionary_named_partners: {
+        Args: { p_donor_ids: string[] | null };
+        Returns: {
+          avatar_url: string;
+          email: string;
+          id: string;
+          name: string;
+        }[];
+      };
       missionary_own_donor_activities: {
         Args: { p_donor_ids: string[] | null };
         Returns: {
@@ -21951,6 +21960,17 @@ export type Database = {
           posted_gift_line_id: string;
           recorded_outside_asym: boolean;
           tenant_id: string;
+        }[];
+      };
+      missionary_recent_gifts: {
+        Args: Record<PropertyKey, never>;
+        Returns: {
+          amount_cents: number;
+          currency: string;
+          donor_id: string;
+          gift_date: string;
+          is_recurring: boolean;
+          posted_gift_id: string;
         }[];
       };
       missionary_recurring_support: {
@@ -23077,6 +23097,18 @@ export type Database = {
         };
         Returns: Json;
       };
+      read_field_support_sources: {
+        Args: {
+          p_after_id: string | null;
+          p_after_kind: string | null;
+          p_legal_entity_id: string | null;
+          p_list: string | null;
+          p_search: string | null;
+          p_support_assignment_id: string | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
       read_import_batch: {
         Args: { p_after: number | null; p_batch_id: string | null };
         Returns: Json;
@@ -23526,6 +23558,23 @@ export type Database = {
         };
         Returns: Json;
       };
+      record_settlement_failure: {
+        Args: {
+          p_account_id: string | null;
+          p_class: string | null;
+          p_object_id: string | null;
+          p_ticket: string | null;
+        };
+        Returns: Json;
+      };
+      record_settlement_page: {
+        Args: {
+          p_account_id: string | null;
+          p_page: Json | null;
+          p_ticket: string | null;
+        };
+        Returns: Json;
+      };
       record_staff_proof: {
         Args: {
           p_method: string | null;
@@ -23591,6 +23640,10 @@ export type Database = {
       recurring_event_types: {
         Args: Record<PropertyKey, never>;
         Returns: string[];
+      };
+      recurring_restart_terms: {
+        Args: { p_actor: Json | null; p_group: string | null };
+        Returns: Json;
       };
       redeem_account_claim: {
         Args: { p_tenant_id: string; p_token: string | null };
@@ -24419,6 +24472,17 @@ export type Database = {
         };
         Returns: Json;
       };
+      set_field_support_source: {
+        Args: {
+          p_command_id: string | null;
+          p_correlation_id: string | null;
+          p_legal_entity_id: string | null;
+          p_sources: Json | null;
+          p_support_assignment_id: string | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
       set_fund_deductibility: {
         Args: {
           p_answer: Json | null;
@@ -24594,6 +24658,13 @@ export type Database = {
           p_window: string | null;
         };
         Returns: undefined;
+      };
+      settlement_due_work: {
+        Args: { p_limit: number | null };
+        Returns: {
+          id: string;
+          tenant_id: string;
+        }[];
       };
       signed_in_gift_for_fund: {
         Args: {
@@ -24861,6 +24932,73 @@ export type Database = {
         Args: { p_donation_id: string | null };
         Returns: Json;
       };
+      staff_gift_list: {
+        Args: {
+          p_after_id?: string | null;
+          p_after_value?: string | null;
+          p_amount_max?: number | null;
+          p_amount_min?: number | null;
+          p_anonymous_only?: boolean | null;
+          p_descending?: boolean | null;
+          p_donation_ids?: string[] | null;
+          p_donation_types?: string[] | null;
+          p_fund_ids?: string[] | null;
+          p_gift_date_from?: string | null;
+          p_gift_date_to?: string | null;
+          p_limit?: number | null;
+          p_missionary_ids?: string[] | null;
+          p_payment_methods?: string[] | null;
+          p_receipt_statuses?: string[] | null;
+          p_search_donor_ids?: string[] | null;
+          p_search_pattern?: string | null;
+          p_sort?: string | null;
+          p_sources?: string[] | null;
+          p_statuses?: string[] | null;
+        };
+        Returns: {
+          amount: number;
+          campaign_id: string;
+          completed_at: string;
+          created_at: string;
+          currency: string;
+          donation_type: string;
+          donor_id: string;
+          error_code: string;
+          error_message: string;
+          failed_at: string;
+          fund_id: string;
+          gift_date: string;
+          giver_withheld: boolean;
+          has_provider_charge: boolean;
+          id: string;
+          intake_email: string;
+          intake_first_name: string;
+          intake_format: string;
+          intake_last_name: string;
+          is_anonymous: boolean;
+          is_recurring: boolean;
+          livemode: boolean;
+          missionary_id: string;
+          notes: string;
+          payment_method: string;
+          pledge_id: string;
+          pledge_linked: boolean;
+          posted_only: boolean;
+          processed_at: string;
+          provider_account_ref: string;
+          recorded_outside_asym: boolean;
+          recurring_interval: string;
+          refund_amount: number;
+          refunded_at: string;
+          source: string;
+          status: string;
+          stripe_charge_id: string;
+          stripe_payment_intent_id: string;
+          stripe_refund_ids: string[];
+          tenant_id: string;
+          updated_at: string;
+        }[];
+      };
       staff_gift_receipt_attempt: {
         Args: {
           p_attempt_id?: string | null;
@@ -24935,6 +25073,18 @@ export type Database = {
           active_fund_count: number;
           crm_record_count: number;
           missionary_count: number;
+        }[];
+      };
+      staff_monthly_gifts: {
+        Args: Record<PropertyKey, never>;
+        Returns: {
+          commitment_status: string;
+          created_at: string;
+          currency: string;
+          donor_id: string;
+          group_id: string;
+          monthly_cents: number;
+          needs_proof: boolean;
         }[];
       };
       staff_organization_funds_awaiting_review: {
@@ -25259,6 +25409,10 @@ export type Database = {
           p_reason: string | null;
           p_request_id: string | null;
         };
+        Returns: Json;
+      };
+      start_settlement_read: {
+        Args: { p_account_id: string | null };
         Returns: Json;
       };
       stash_protected_landing_session: {

@@ -14,7 +14,11 @@ import ts from "typescript";
 import { z } from "zod";
 
 import { invokedDirectly } from "../lib/invoked-directly.mjs";
-import { manualTestsFile, testRunnerProblems } from "./test-runners.mts";
+import {
+  manualTestsFile,
+  skippedTestProblems,
+  testRunnerProblems,
+} from "./test-runners.mts";
 
 export const root = fileURLToPath(new URL("../../", import.meta.url));
 
@@ -862,8 +866,7 @@ export async function buildInventory() {
       "compiled-elsewhere": "In a program another gate compiles.",
       "negative-fixture": "In a program that is meant to fail.",
       evidence: "In a documentation evidence program no gate compiles.",
-      "lint-context":
-        "In the central typed lint context only: the native Codex setup tests.",
+      "lint-context": "In the central typed lint context only.",
       none: "In no program; `kind` names why.",
     },
     kinds: Object.fromEntries(
@@ -1041,12 +1044,16 @@ async function checkPolicy() {
 
   const problems = programPolicyProblems(scopes, entries);
 
-  const unrun = testRunnerProblems(
-    listProgramInputs().filter(
-      (file) => !noProgramRules.some(({ prefix }) => file.startsWith(prefix)),
-    ),
-    (file) => readFileSync(path.join(root, file), "utf-8"),
+  const tests = listProgramInputs().filter(
+    (file) => !noProgramRules.some(({ prefix }) => file.startsWith(prefix)),
   );
+
+  const read = (file: string) => readFileSync(path.join(root, file), "utf-8");
+
+  const unrun = [
+    ...testRunnerProblems(tests, read),
+    ...skippedTestProblems(tests, read),
+  ];
 
   if (unrun.length) {
     console.error(unrun.join("\n"));

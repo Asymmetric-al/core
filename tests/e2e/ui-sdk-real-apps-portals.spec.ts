@@ -1190,7 +1190,7 @@ test.describe("Donor portal keyboard and forms in the running app", () => {
       await expect(menu).toBeHidden();
       await expect(typeTrigger).toBeFocused();
       await expect(typeTrigger).toHaveAccessibleName("Type: Monthly gift");
-      await expect(typeTrigger).toHaveText("Monthly gift");
+      await expect(typeTrigger).toHaveText("Monthly");
 
       // The Status menu, opened with the arrow key.
       await page.keyboard.press("Tab");

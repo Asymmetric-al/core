@@ -1,16 +1,7 @@
 export type {
   UnlayerAppearance,
   UnlayerDesignJSON,
-  UnlayerDesignTag,
-  UnlayerDesignTagsConfig,
-  UnlayerEditorConfig,
   UnlayerExportHTML,
-  UnlayerFeaturesConfig,
   UnlayerMergeTags,
-  UnlayerSpecialLink,
-  UnlayerStockImagesConfig,
   UnlayerTextEditorFeatures,
-  UnlayerToolConfig,
-  UnlayerToolProperty,
-  UnlayerUserConfig,
 } from "./legacy/unlayer-types";

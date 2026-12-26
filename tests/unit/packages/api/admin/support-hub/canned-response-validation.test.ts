@@ -43,7 +43,7 @@ function save(input: Parameters<typeof saveSupportCannedResponse>[0]) {
       throw new Error("Wrong tenant");
     }
 
-    return Response.json(existing);
+    return Response.json(existing.slice(Number(searchParams.get("offset"))));
   });
 
   return runWithSupportHubRequestContext({ tenantId, sessionClient }, () =>

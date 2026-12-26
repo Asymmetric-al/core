@@ -38,7 +38,7 @@ export function HistoryFilterBar({
     <div className="flex flex-wrap items-center gap-3">
       <div className="w-full min-w-0 lg:w-auto lg:flex-1">{search}</div>
       <div className="flex w-full gap-2 md:w-auto">
-        <div className="w-28 shrink-0">{type}</div>
+        <div className="w-32 shrink-0">{type}</div>
         <div className="min-w-0 flex-1 md:w-54 md:flex-none">{status}</div>
       </div>
       <div className="flex w-full items-center justify-between gap-2 md:ml-auto md:w-auto">

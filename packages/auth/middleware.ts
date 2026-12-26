@@ -860,7 +860,12 @@ export function createAuthMiddleware(options: AuthMiddlewareOptions = {}) {
 
     const confirmedEnd =
       !user && carriesSession && !endReason && writesCookies
-        ? await confirmedSessionEnd(userError, { pathname, policy, carried })
+        ? await confirmedSessionEnd(userError, {
+            method: request.method,
+            pathname,
+            policy,
+            carried,
+          })
         : null;
 
     if (confirmedEnd) {

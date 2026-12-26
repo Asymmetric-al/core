@@ -257,6 +257,13 @@ Every discovered item receives exactly one disposition:
 
 ## Current Runtime Send, Binding, and History Census
 
+> **Note of 2026-12-25 (#874):** the table below is the record of July 19 and is
+> not updated. The current state of the `RUN` rows, with their places in the
+> code, owners, dispositions and closures, is the list in
+> `scripts/lib/message-census-rows.mts`. `bun run verify:message-census` holds
+> it against the code. The IDs keep their meaning, and new places start at
+> `RUN-024`.
+
 The dated search covered Resend construction and send methods, `sendEmail` imports and callers, receipt/correction/approval writers, template and binding readers, provider webhooks, Supabase Auth email-hook configuration, scheduled/background senders, `notification_queue`, and outbound/inbound history tables. Tests are retained as explicit operational rows rather than silently discarded.
 
 | Row       | Exact baseline repository anchor and symbol                                                                                                                                                                                                                                            | Observed role                                                                                                 | Disposition               | Required closure                                                                                                                                                                                                                                                                                                                                                                         |

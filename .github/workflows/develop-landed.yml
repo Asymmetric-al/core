@@ -38,12 +38,21 @@ jobs:
     steps:
       - name: Require a green merge queue result, or test the commit now
         run: |
-          passed=$(for run in $(gh api "repos/$GH_REPO/actions/runs?head_sha=$SHA&event=merge_group&per_page=50" --jq '.workflow_runs[].id'); do
-            gh api --paginate "repos/$GH_REPO/actions/runs/$run/jobs?per_page=100" --jq '.jobs[] | select(.conclusion == "success") | .name'
-          done) || passed=''
-          missing=''
-          for check in $REQUIRED; do grep -qxF "$check" <<< "$passed" || missing="$missing $check"; done
-          [ -z "$missing" ] && exit 0
+          for attempt in 1 2 3 4 5; do
+            # GitHub can list a run some seconds after it finished, and a read
+            # can fail, so a missing result is asked for again. A failed read
+            # proves nothing.
+            [ "$attempt" = 1 ] || sleep 15
+            passed=$(
+              runs=$(gh api "repos/$GH_REPO/actions/runs?head_sha=$SHA&event=merge_group&per_page=50" --jq '.workflow_runs[].id') || exit 1
+              for run in $runs; do
+                gh api --paginate "repos/$GH_REPO/actions/runs/$run/jobs?per_page=100" --jq '.jobs[] | select(.conclusion == "success") | .name' || exit 1
+              done
+            ) || passed=''
+            missing=''
+            for check in $REQUIRED; do grep -qxF "$check" <<< "$passed" || missing="$missing $check"; done
+            [ -z "$missing" ] && exit 0
+          done
           refused=''
           for workflow in ci.yml local-supabase.yml api-contract.yml; do gh workflow run "$workflow" --ref develop || refused="$refused $workflow"; done
           echo "::error::The merge queue did not prove$missing on $SHA. The full checks were started on develop${refused:+, except$refused: start them by hand}."

@@ -207,6 +207,12 @@ opens the account; both are needed. Giving and withdrawing access ask for a
 fresh sign-in proof, because they change what a person may see; recording who
 takes part does not.
 
+Since AL-1144 (`20270357365535_al1144_support_sources.sql`)
+`field_accounts.view_assignments` also reads which missionaries and funds count
+for each support assignment and which count for none, and
+`field_accounts.manage_assignments` also sets that. A protected worker shows by
+public name only. Neither shows an amount or changes a gift.
+
 AL-2145 added `workspace_resources.manage` (prepare, publish, correct and
 withdraw the resources in the organization's library), with
 `20270357296000_al2145_resource_library.sql`. Tenant administrators hold it. A

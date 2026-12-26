@@ -116,14 +116,14 @@ These go beyond what Core had accepted. Each is an addition. What stands beside 
 An agent's rights are its own grants limited by what its owner may do at that moment (`authz.assignment_capabilities`). #2310 builds
 that rule and two empty, closed tables. It adds no database role.
 
-An earlier version of this plan gave agents a database role of their own, together with #2310. ADR-0224, ADR-0225 and ADR-0238 allow
-none today: an agent acts through the caller's token and has no lane of its own. If a role is still wanted when the first agent reader
-is built, #2898 proposes it with its own changes to those three records. Until then the accepted text stands.
+An earlier version of this plan gave agents a database role of their own. They get none. An agent outside the app proves itself
+with a stored credential, which the database checks on every request (the owner's decision of 25 December 2026, recorded in
+ADR-0224). ADR-0225 and ADR-0238 keep their rules: no new role, and no lane with rights of its own.
 
 ### 4.3 A donor or missionary confirms what their own agent prepared
 
 ADR-0240 names Mission Control and the agent client as places to confirm. A donor confirms in the donor portal and a missionary
-in the missionary workspace. Staff cannot confirm for them. This needs one dated line in ADR-0240, tracked on #2898.
+in the missionary workspace. Staff cannot confirm for them. ADR-0240 says so since 25 December 2026.
 
 ### 4.4 Entity scope rows
 

@@ -56,18 +56,20 @@ test("responsive toolbar keeps column and export names when visible text is hidd
   expect(axe.violations).toEqual([]);
 });
 
-test("actual mobile filter drawer keeps nested search, selection and focus usable", async ({
+test("mobile filters apply before dismissal and stay selected on Escape and Close", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const scope = page.locator("#toolbar-contracts");
   const trigger = scope.getByRole("button", { name: /^Filters/ });
-  await trigger.click();
+  const selection = scope.getByLabel("Active people filter");
+  await trigger.press("Enter");
   const drawer = page.getByRole("dialog", { name: "Filters", exact: true });
   await expect(drawer).toHaveAccessibleDescription(
-    "Refine your results with filters",
+    "Filters apply automatically.",
   );
-  await drawer.getByRole("combobox", { name: "People", exact: true }).click();
+  const people = drawer.getByRole("combobox", { name: "People", exact: true });
+  await people.press("Enter");
 
   const search = page.getByRole("combobox", {
     name: "Search people",
@@ -77,22 +79,34 @@ test("actual mobile filter drawer keeps nested search, selection and focus usabl
   await expect(search).toBeFocused();
   await search.fill("Ada");
   const ada = page.getByRole("option", { name: /^Ada/ });
-  await ada.click();
+  await search.press("ArrowDown");
+  await search.press("Enter");
   await expect(ada).toHaveAttribute("aria-selected", "true");
   await search.press("Escape");
-  await expect(
-    drawer.getByRole("combobox", { name: "People", exact: true }),
-  ).toBeFocused();
+  await expect(people).toBeFocused();
+  await expect(selection).toHaveText('["Ada"]');
+
+  const close = drawer.getByRole("button", { name: "Close", exact: true });
+  await page.keyboard.press("Tab");
+  await expect(drawer.getByRole("button", { name: "Clear All" })).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(close).toBeFocused();
+  await expect(close).toBeInViewport();
+  await expect(drawer.getByRole("button", { name: "Apply" })).toHaveCount(0);
 
   const axe = await new AxeBuilder({ page })
     .include('[data-slot="drawer-content"]')
     .analyze();
 
   expect(axe.violations).toEqual([]);
-  await drawer.getByRole("button", { name: "Apply", exact: true }).click();
+  await page.keyboard.press("Escape");
   await expect(drawer).toBeHidden();
   await expect(trigger).toBeFocused();
-  await expect(
-    scope.getByRole("status", { name: "Active people filter" }),
-  ).toHaveText('["Ada"]');
+  await expect(selection).toHaveText('["Ada"]');
+
+  await trigger.tap();
+  await close.tap();
+  await expect(drawer).toBeHidden();
+  await expect(trigger).toBeFocused();
+  await expect(selection).toHaveText('["Ada"]');
 });

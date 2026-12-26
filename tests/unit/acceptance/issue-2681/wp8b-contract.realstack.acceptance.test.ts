@@ -82,6 +82,18 @@ const manifest = readRow(
   ),
 );
 
+const LOCKED_TABLES = [
+  "public.donation_saga_outbox",
+  "public.donations",
+  "public.staged_gifts",
+  "public.donors",
+  "public.account_links",
+  "public.stripe_raw_events",
+  "public.tenants",
+  "public.parties",
+  "auth.users",
+].join(", ");
+
 const DROPPED = [
   "public.begin_donation_saga(uuid,uuid,uuid,bigint,text,uuid,uuid,text,text,text,jsonb)",
   "public.atomic_create_donation_with_audit(uuid,uuid,uuid,uuid,bigint,text,uuid,text,text,jsonb,text,text)",
@@ -150,6 +162,8 @@ describe.skipIf(!ADMIN_URL)(
 
     async function runBody() {
       await role(db, null);
+      await db.query("SET LOCAL lock_timeout = '10s'");
+      await db.query(`LOCK TABLE ${LOCKED_TABLES} IN EXCLUSIVE MODE`);
       await db.query("SAVEPOINT wp8b_body");
 
       try {

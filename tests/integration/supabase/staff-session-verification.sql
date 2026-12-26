@@ -95,13 +95,27 @@ SELECT pg_temp.check_result(public.check_staff_session(null)->>'state' = 'active
 RESET ROLE;
 UPDATE auth.sessions SET created_at = now() - interval '12 hours' WHERE id = :'s1';
 SET LOCAL ROLE authenticated;
-SELECT pg_temp.check_result(public.check_staff_session(null)->>'state' = 'expired', 'absolute cutoff');
+SELECT pg_temp.check_result(public.check_staff_session(null) = '{"state":"expired","reason":"time_limit"}', 'absolute cutoff');
 RESET ROLE;
 
 UPDATE private.staff_sessions SET last_seen_at = now() - interval '60 minutes' WHERE session_id = :'s2';
 SET LOCAL ROLE authenticated;
 SELECT set_config('request.jwt.claims', jsonb_build_object('sub', :'staff', 'session_id', :'s2')::text, true) IS NOT NULL;
-SELECT pg_temp.check_result(public.check_staff_session(null)->>'state' = 'expired', 'idle cutoff');
+SELECT pg_temp.check_result(public.check_staff_session(null) = '{"state":"expired","reason":"time_limit"}', 'idle cutoff');
+RESET ROLE;
+
+UPDATE private.staff_sessions SET ended_at = null, last_seen_at = now() - interval '10 minutes' WHERE session_id = :'s2';
+UPDATE auth.sessions SET not_after = now() - interval '1 minute' WHERE id = :'s2';
+SET LOCAL ROLE authenticated;
+SELECT pg_temp.check_result(public.check_staff_session(null) = '{"state":"expired"}', 'the sign-in service''s own end is not Core''s limit');
+RESET ROLE;
+UPDATE private.staff_sessions SET ended_at = now() - interval '30 minutes', last_seen_at = now() - interval '80 minutes' WHERE session_id = :'s2';
+SET LOCAL ROLE authenticated;
+SELECT pg_temp.check_result(public.check_staff_session(null) = '{"state":"expired"}', 'a limit that passes after the end does not become its reason');
+RESET ROLE;
+DELETE FROM auth.sessions WHERE id = :'s2';
+SET LOCAL ROLE authenticated;
+SELECT pg_temp.check_result(public.check_staff_session(null) = '{"state":"expired"}', 'a session that is gone names no reason');
 SELECT set_config('request.jwt.claims', jsonb_build_object('sub', :'donor', 'session_id', :'ds')::text, true) IS NOT NULL;
 SELECT pg_temp.check_result(public.check_staff_session(null)->>'state' = 'unrestricted', 'donor-only session survives');
 RESET ROLE;

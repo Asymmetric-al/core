@@ -1,5 +1,6 @@
 import { createAuthRequests } from "../../auth/next-auth-request";
 import { NextRequest } from "next/server";
+import { z } from "zod";
 import {
   afterAll,
   afterEach,
@@ -10,6 +11,8 @@ import {
   it,
   vi,
 } from "vitest";
+
+import type { AssignmentRow } from "@asym/auth/principal";
 
 vi.hoisted(() => {
   vi.stubEnv("CORE_SERVE_UNDER_PATHS", "0");
@@ -25,6 +28,10 @@ vi.hoisted(() => {
 const requests = createAuthRequests();
 const unexpected: string[] = [];
 const tenant = "00000000-0000-0000-0000-000000000001";
+
+const spentLink = z.object({ auth_code: z.literal("spent") });
+
+let assignments: AssignmentRow[] = [];
 
 const session = {
   access_token: "fixture-access",
@@ -53,6 +60,20 @@ async function provider(input: RequestInfo | URL, init?: RequestInit) {
 
     if (key === "fixture-anon") {
       if (
+        endpoint === "POST /auth/v1/token?grant_type=pkce" &&
+        spentLink.safeParse(await request.clone().json()).success
+      ) {
+        return Response.json(
+          {
+            code: 403,
+            error_code: "flow_state_expired",
+            msg: "Link is used or expired",
+          },
+          { status: 403 },
+        );
+      }
+
+      if (
         endpoint === "POST /auth/v1/token?grant_type=pkce" ||
         endpoint === "POST /auth/v1/token?grant_type=password"
       ) {
@@ -65,7 +86,7 @@ async function provider(input: RequestInfo | URL, init?: RequestInit) {
         }
 
         if (endpoint === "POST /rest/v1/rpc/current_user_assignments") {
-          return Response.json([]);
+          return Response.json(assignments);
         }
 
         if (endpoint === "POST /rest/v1/rpc/accept_membership_invitation") {
@@ -89,14 +110,33 @@ async function provider(input: RequestInfo | URL, init?: RequestInit) {
   throw new Error("Unexpected clipboard provider request");
 }
 
-function callbackRequest(url: string) {
+function cookieValue(value: unknown) {
+  return `base64-${Buffer.from(JSON.stringify(value)).toString("base64url")}`;
+}
+
+const verifierCookie = `__Host-sb-example-auth-token-code-verifier=${cookieValue("fixture-verifier")}`;
+const sessionCookie = `__Host-sb-example-auth-token=${cookieValue({ ...session, expires_at: 4_102_444_800 })}`;
+
+function callbackRequest(url: string, extra: Record<string, string> = {}) {
   return new NextRequest(url, {
     headers: {
       host: "app.asymmetric.al",
-      cookie: `__Host-sb-example-auth-token-code-verifier=base64-${Buffer.from(JSON.stringify("fixture-verifier")).toString("base64url")}`,
+      cookie: verifierCookie,
+      ...extra,
     },
   });
 }
+
+const liveSession = { cookie: `${sessionCookie}; ${verifierCookie}` };
+
+const callbacks = {
+  signIn: async () =>
+    (await import("../../../../apps/admin/app/auth/callback/route")).GET,
+  recovery: async () =>
+    (
+      await import("../../../../apps/admin/app/(auth)/forgot-password/callback/route")
+    ).GET,
+};
 
 function submit(url: string, body?: Record<string, string>) {
   const headers = new Headers({
@@ -126,6 +166,7 @@ function markOf(response: Response) {
 }
 
 beforeEach(() => {
+  assignments = [];
   vi.stubGlobal("fetch", provider);
 });
 
@@ -266,6 +307,152 @@ describe("each way into or out of a session marks the browser, with no identifie
     });
     expect(markOf(refused)).toEqual([]);
   });
+
+  it.each([
+    [
+      "an invitation's acceptance with a malformed invitation",
+      async () =>
+        (
+          await import("../../../../apps/admin/app/api/invitations/accept/route")
+        ).POST,
+      () =>
+        submit("https://app.asymmetric.al/api/invitations/accept", {
+          selector: "invite",
+        }),
+    ],
+    [
+      "the demo account's sign-in for a role it does not know",
+      async () =>
+        (await import("../../../../apps/admin/app/api/auth/demo-account/route"))
+          .POST,
+      () =>
+        submit("https://app.asymmetric.al/api/auth/demo-account", {
+          role: "nobody",
+        }),
+    ],
+  ])(
+    "leaves the mark off a refusal of %s: it changes no session, so a copied block survives it (ISM-09)",
+    async (_label, load, makeRequest) => {
+      const handle = await load();
+      const request = makeRequest();
+      const refused = await requests.inRequest(request, () => handle(request));
+
+      expect(refused.status).toBe(400);
+      expect(markOf(refused)).toEqual([]);
+    },
+  );
+
+  const refusedLinks = [
+    [
+      "sign-in",
+      callbacks.signIn,
+      "https://app.asymmetric.al/auth/callback?code=spent",
+      "/login?error=Could%20not%20authenticate",
+    ],
+    [
+      "password-reset",
+      callbacks.recovery,
+      "https://app.asymmetric.al/forgot-password/callback?code=spent",
+      "/forgot-password/reset",
+    ],
+  ] as const;
+
+  it.each(refusedLinks)(
+    "leaves the mark off a refused %s link while someone is signed in: they stay signed in, so a copied block survives it (ISM-09)",
+    async (_label, load, url, location) => {
+      const handle = await load();
+      const request = callbackRequest(url, liveSession);
+      const refused = await requests.inRequest(request, () => handle(request));
+
+      expect(refused.status).toBe(307);
+      expect(refused.headers.get("location")).toBe(location);
+      expect(markOf(refused)).toEqual([]);
+    },
+  );
+
+  it.each(refusedLinks)(
+    "marks a refused %s link when nobody is signed in: the link's one-time verifier is not a session (ISM-09)",
+    async (_label, load, url, location) => {
+      const handle = await load();
+      const request = callbackRequest(url);
+      const refused = await requests.inRequest(request, () => handle(request));
+
+      expect(refused.status).toBe(307);
+      expect(refused.headers.get("location")).toBe(location);
+      expect(markOf(refused)).toHaveLength(1);
+    },
+  );
+
+  it.each([
+    [
+      "a sign-in link that names where to go",
+      callbacks.signIn,
+      "https://app.asymmetric.al/auth/callback?code=c&next=/people",
+      [],
+      "/people",
+    ],
+    [
+      "a sign-in link that names where to go, for staff",
+      callbacks.signIn,
+      "https://app.asymmetric.al/auth/callback?code=c&next=/people",
+      ["staff"],
+      "/people",
+    ],
+    [
+      "a sign-in link that goes to the staff home",
+      callbacks.signIn,
+      "https://app.asymmetric.al/auth/callback?code=c",
+      ["staff"],
+      "/",
+    ],
+    [
+      "a sign-in link of a person who belongs to another app",
+      callbacks.signIn,
+      "https://app.asymmetric.al/auth/callback?code=c",
+      ["donor"],
+      "/no-access",
+    ],
+    [
+      "a sign-in link of a person with no membership",
+      callbacks.signIn,
+      "https://app.asymmetric.al/auth/callback?code=c",
+      [],
+      "/no-access",
+    ],
+    [
+      "a password-reset link",
+      callbacks.recovery,
+      "https://app.asymmetric.al/forgot-password/callback?code=c",
+      [],
+      "/forgot-password/reset",
+    ],
+  ])(
+    "marks %s when it replaces the session of someone signed in (ISM-09)",
+    async (_label, load, url, roles, location) => {
+      assignments = roles.map((role) => ({
+        id: `${role}-assignment`,
+        user_id: session.user.id,
+        tenant_id: tenant,
+        role,
+        staff_role: null,
+        is_tenant_admin: false,
+        updated_at: "2026-12-01T00:00:00Z",
+      }));
+
+      const handle = await load();
+
+      const request = callbackRequest(url, {
+        ...liveSession,
+        "x-asym-role-class": "staff",
+      });
+
+      const answer = await requests.inRequest(request, () => handle(request));
+
+      expect(answer.status).toBe(307);
+      expect(answer.headers.get("location")).toBe(location);
+      expect(markOf(answer)).toHaveLength(1);
+    },
+  );
 
   it("keeps the shared callbacks' redirects", async () => {
     const callback =

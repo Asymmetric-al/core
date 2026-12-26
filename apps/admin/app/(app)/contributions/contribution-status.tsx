@@ -1,6 +1,7 @@
 import {
   SHARED_GIFT_STATUS_LABELS,
   SHARED_RECEIPT_STATUS_LABELS,
+  SHARED_RECORDED_OUTSIDE_ASYM_LABEL,
   sharedDisputeLabel,
   sharedGiftDatePhrase,
   sharedGiftDateText,
@@ -111,6 +112,12 @@ export function ContributionDisputeState({
   ) : null;
 }
 
+export function RecordedOutsideAsymBadge({ shown }: { shown?: boolean }) {
+  return shown ? (
+    <Badge variant="secondary">{SHARED_RECORDED_OUTSIDE_ASYM_LABEL}</Badge>
+  ) : null;
+}
+
 export function useContributionDateText(
   shared: Pick<Contribution["shared"], "giftDate" | "giftDatePending">,
 ) {
@@ -151,7 +158,7 @@ export function ContributionReceiptStatus({
   const Icon = presentation.icon;
 
   return (
-    <span className="inline-flex items-center gap-1.5 text-sm whitespace-nowrap text-foreground">
+    <span className="inline-flex items-center gap-1.5 text-sm text-foreground">
       <Icon
         aria-hidden="true"
         className={cn("size-3.5 shrink-0", presentation.className)}

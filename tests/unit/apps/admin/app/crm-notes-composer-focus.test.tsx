@@ -42,6 +42,8 @@ function NotesPage() {
     <Workspace
       grid={{
         hasIncompleteRows: false,
+        dataUpdatedAt: 0,
+        listKey: "list",
         totalCount: null,
         configured: notes.configured,
         createNote: notes.createNote,
@@ -188,6 +190,29 @@ describe("CRM notes composer focus", () => {
     expect(document.activeElement).toBe(form);
     expect(form.getAttribute("aria-busy")).toBe("true");
     expectFocusKept();
+  });
+
+  it("protects the submitted text until the save settles and allows corrections after failure", async () => {
+    const { form, request, setPending, title } = startSave();
+
+    const body = within(form).getByRole<HTMLTextAreaElement>("textbox", {
+      name: "Body",
+    });
+
+    expect(title.readOnly).toBe(true);
+    expect(body.readOnly).toBe(true);
+    fireEvent.submit(form);
+    expect(notes.createNote).toHaveBeenCalledOnce();
+
+    await act(async () => {
+      request.reject(new Error("Network down"));
+    });
+    setPending(false);
+
+    expect(title.readOnly).toBe(false);
+    expect(body.readOnly).toBe(false);
+    expect(title.value).toBe("Gala follow-up");
+    expect(body.value).toBe("Thank the table hosts.");
   });
 
   it("returns focus to Save note when the save fails", async () => {

@@ -46,6 +46,7 @@ export function requiredFixture<T>(value: T | null | undefined): T {
 const pgFailure = z.object({
   code: z.string().optional(),
   message: z.string().optional(),
+  hint: z.string().optional(),
 });
 
 export function readFailure(error: unknown) {
@@ -62,6 +63,8 @@ const planNode = z.looseObject({
   "Actual Loops": z.number(),
   "Rows Removed by Filter": z.number().optional(),
   "Rows Removed by Index Recheck": z.number().optional(),
+  "Shared Hit Blocks": z.number().optional(),
+  "Shared Read Blocks": z.number().optional(),
   Filter: z.string().optional(),
   "Join Filter": z.string().optional(),
   Output: z.array(z.string()).optional(),

@@ -1,5 +1,8 @@
 import { sessionCookie, withRequestStore } from "./next-request-store";
 import { offlineFetch } from "./offline-supabase";
+import { loadFieldPolicies } from "../../src/field-policies/reader";
+import { toApiHttpError } from "../../src/shared/http-errors";
+import { createFakeSupabaseClient } from "../fixtures/fake-supabase-client";
 import type { AuthContext, AuthContextReader } from "@asym/auth/context";
 import type {
   OperationContext,
@@ -747,6 +750,44 @@ describe("withOperation", () => {
     },
   );
 
+  it.each([
+    { sent: "plain text", type: "text/plain", body: "Conflict" },
+    { sent: "unreadable JSON", type: "application/json", body: "{" },
+  ])("passes through a refusal that is $sent", async ({ type, body }) => {
+    mockedGetAuthContext.mockResolvedValue(authenticatedAdmin);
+
+    const response = await withOperation(
+      async () =>
+        new NextResponse(body, {
+          status: 409,
+          headers: { "content-type": type },
+        }),
+    )(createRequest());
+
+    expect(response.status).toBe(409);
+    await expect(response.text()).resolves.toBe(body);
+  });
+
+  it("drops the length of a refusal whose body it extends", async () => {
+    mockedGetAuthContext.mockResolvedValue(authenticatedAdmin);
+    const refusal = JSON.stringify({ error: "Conflict" });
+
+    const response = await withOperation(
+      async () =>
+        new NextResponse(refusal, {
+          status: 409,
+          headers: {
+            "content-type": "application/json",
+            "content-length": String(refusal.length),
+          },
+        }),
+    )(createRequest());
+
+    expect(response.status).toBe(409);
+    expect(response.headers.has("content-length")).toBe(false);
+    expectBodyHasRequestId(errorBodySchema.parse(await response.json()));
+  });
+
   it("passes through successful handler response when checks pass", async () => {
     mockedGetAuthContext.mockResolvedValue(authenticatedAdmin);
 
@@ -794,6 +835,36 @@ describe("withOperation", () => {
 
     await expect(handler(createRequest())).rejects.toBe(prerenderError);
   });
+
+  it.each([
+    {
+      mark: "the interrupted digest",
+      signal: Object.assign(new Error("interrupted"), {
+        digest: "NEXT_PRERENDER_INTERRUPTED",
+      }),
+    },
+    {
+      mark: "the hanging promise digest",
+      signal: Object.assign(new Error("hanging"), {
+        digest: "HANGING_PROMISE_REJECTION",
+      }),
+    },
+    {
+      mark: "the bailout message",
+      signal: new Error("needs to bail out of prerendering at this point"),
+    },
+  ])(
+    "rethrows a prerender signal that carries only $mark",
+    async ({ signal }) => {
+      mockedGetAuthContext.mockRejectedValue(signal);
+
+      await expect(
+        withOperation(async () => NextResponse.json({ ok: true }))(
+          createRequest(),
+        ),
+      ).rejects.toBe(signal);
+    },
+  );
 
   it.each(["handler failed", null, undefined, 7])(
     "answers a thrown primitive (%s) with 500 instead of rethrowing it",
@@ -883,5 +954,48 @@ describe("withOperation", () => {
     expect(captureError.mock.calls.at(-1)?.[0].stack).not.toContain("private");
     logged.mockRestore();
     expectBodyHasRequestId(body);
+  });
+
+  it("tells the error tracker when the field rules are refused, but not when the caller is", async () => {
+    const logged = vi.spyOn(console, "error").mockReturnValue(undefined);
+    mockedGetAuthContext.mockResolvedValue(authenticatedAdmin);
+    captureError.mockClear();
+
+    const refusal = { code: "42501", message: "private table" };
+
+    const answers = [
+      await withOperation(async () => {
+        await loadFieldPolicies({
+          sessionClient: createFakeSupabaseClient(async () =>
+            Response.json(refusal, { status: 403 }),
+          ),
+          surface: "missionary",
+          recordType: "donors",
+        });
+
+        return NextResponse.json(null);
+      })(createRequest()),
+      await withOperation(async () => {
+        throw toApiHttpError(refusal);
+      })(createRequest()),
+    ];
+
+    for (const answer of answers) {
+      expect(answer.status).toBe(403);
+      await expect(answer.json()).resolves.toMatchObject({
+        error: "You do not have permission to perform this action.",
+      });
+    }
+
+    expect(captureError).toHaveBeenCalledOnce();
+    expect(captureError.mock.calls[0]?.[1]).toMatchObject({
+      status: 403,
+      code: "42501",
+    });
+    expect(captureError.mock.calls[0]?.[0].stack).toContain(
+      "loadFieldPolicies",
+    );
+    expect(JSON.stringify(captureError.mock.calls)).not.toContain("private");
+    logged.mockRestore();
   });
 });

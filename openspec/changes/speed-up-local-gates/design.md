@@ -399,9 +399,7 @@ and exits 0.
   records trust against the hook definition; its documentation promises a
   new review after a script change only for plugin-bundled hooks, so a
   changed `after-edit.mjs` runs without one once the definition is trusted.
-  Pull-request review covers it, and the factory's scope validator protects
-  `scripts/agent-hooks/**`, `.codex/hooks.json` and `.cursor/hooks.json`
-  beside `.claude/**`; the factory does not load repository settings.
+  Pull-request review covers it.
 - [The Next.js managed-block test requires
   `next/dist/server/lib/generate-agent-files.js`, an internal module semver
   does not cover] → Intended, so a Next.js upgrade updates the five blocks; a
@@ -412,12 +410,4 @@ and exits 0.
 ## Migration Plan
 
 Merge normally. Developers get the fast profile on their next push; Codex
-users trust the new hook once with `/hooks`. The factory's pack carries the
-selector to the VM with its next installation (`installation/install.mjs`).
-Until then, a candidate based on this change, pushed by the old pack, runs
-the fast profile, prints no `==> PASS ci:preflight`, and the old
-`hookEvidence` refuses it as `hooks-unverified`: it fails closed, never
-accepted on a fast pass. Install the updated pack before the factory
-publishes such a candidate. Candidates based on older commits ignore the
-selector and run the full preflight as before. Rollback: revert the
-commits.
+users trust the new hook once with `/hooks`. Rollback: revert the commits.

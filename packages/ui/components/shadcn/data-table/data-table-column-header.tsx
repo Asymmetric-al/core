@@ -131,7 +131,7 @@ export function DataTableColumnHeader<TData extends RowData, TValue>({
               size="sm"
               className="-ml-3 h-8 gap-1.5 text-xs font-semibold text-muted-foreground hover:text-foreground aria-expanded:bg-accent aria-expanded:text-foreground"
             >
-              <span className="uppercase tracking-wide">{title}</span>
+              <span>{title}</span>
               <TriggerIcon
                 className={cn(
                   "size-3.5",

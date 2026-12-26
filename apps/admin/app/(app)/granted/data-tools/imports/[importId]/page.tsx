@@ -35,11 +35,7 @@ export default async function Page({ params }: ImportPageProps) {
             <h2 className="text-xl font-semibold wrap-anywhere">
               {hidden ? PAGE_WORDS.hiddenName : found.name}
             </h2>
-            <ImportSteps
-              key={hidden ? "hidden" : "shown"}
-              importId={found.id}
-              hidden={hidden}
-            />
+            <ImportSteps importId={found.id} hidden={hidden} />
           </section>
         );
       }}

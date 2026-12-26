@@ -323,6 +323,7 @@ export const FUNCTION_READS: FunctionRead[] = [
   ),
   read("member_care_directory_rows", organization, ["care"], WORKER_PHOTO),
   read("missionary_monthly_support", "", ["worker"], NOT_ZERO),
+  read("missionary_named_partners", list("donorRecord"), ["worker"]),
   read("missionary_own_donor_activities", list("donorRecord"), ["worker"]),
   read("missionary_own_follower_requests", "", ["worker"]),
   read("missionary_own_legacy_adjustments", list("legacyDonation"), ["worker"]),
@@ -339,6 +340,7 @@ export const FUNCTION_READS: FunctionRead[] = [
   read("missionary_posted_effective_lines", "", ["worker"]),
   read("missionary_posted_gift_history", "", ["worker"]),
   read("missionary_posted_lines_page", "", ["worker"]),
+  read("missionary_recent_gifts", "", ["worker"]),
   read("missionary_recurring_support", organization, ["worker"]),
   read("posted_gift_anonymity_for_staff", list("posted"), STAFF),
   read("posted_gift_effective_lines_for_staff", "", STAFF),
@@ -443,6 +445,7 @@ export const FUNCTION_READS: FunctionRead[] = [
     STAFF,
     /staged_gift_posted/,
   ),
+  read("staff_gift_list", "", STAFF),
   read("staff_gift_receipt_attempt", id("staged"), MONEY_STAFF),
   read("staff_gift_commitment", id("donation"), STAFF),
   read("staff_giving_months", "", STAFF, NOT_ZERO),
@@ -457,6 +460,7 @@ export const FUNCTION_READS: FunctionRead[] = [
     STAFF,
   ),
   read("staff_organization_funds_awaiting_review", "", STAFF),
+  read("staff_monthly_gifts", "", STAFF),
   read("staff_pledge_givers", "", STAFF),
   read(
     "staff_giving_report_snapshot",
@@ -557,6 +561,8 @@ export const NO_MONEY_OR_MEDIA_ANSWER = {
     "who approves refunds and corrections, and above which amount",
   read_field_accounts_doorway:
     "a legal entity's name and that its Field Accounts have not started",
+  read_field_support_sources:
+    "which missionaries and funds count for a legal entity's support assignments, a protected worker by public name only, never a gift or an amount",
   site_pages_withdrawn_for_safety:
     "the published pages a worker restriction took down, by document",
   staff_home_counts: "how many donors, workers and funds the caller may read",
@@ -671,6 +677,8 @@ export const CHANGES_SOMETHING = {
   save_ministry_update: "saves an update",
   set_assignment_legal_entity:
     "sets which legal entities a staff member may act in",
+  set_field_support_source:
+    "sets which support assignment a missionary or a fund counts for",
   set_contribution_approval_policy: "sets who approves corrections",
   set_deductibility_default:
     "sets what donors receive when a fund says nothing",

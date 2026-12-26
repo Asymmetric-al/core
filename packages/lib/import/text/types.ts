@@ -1,3 +1,5 @@
+import type { CellProblem, ColumnRules, RefusedColumn } from "../cells";
+
 export interface ImportTextSource {
   readonly sourceRef: string;
   readonly sourceDigest: string;
@@ -15,6 +17,24 @@ export interface ImportTextBounds {
   readonly maxColumns: number;
 }
 
+export interface ImportWorkbookBounds {
+  readonly maxFileBytes: number;
+  readonly maxMembers: number;
+  readonly maxExpandedBytes: number;
+  readonly maxExpansionRatio: number;
+  readonly maxHeldBytes: number;
+  readonly maxRowBytes: number;
+  readonly maxXmlDepth: number;
+  readonly maxXmlAttributes: number;
+  readonly maxXmlPrefixes: number;
+  readonly maxNameLength: number;
+  readonly maxFormatLength: number;
+  readonly maxMergedAreas: number;
+  readonly maxFormulaAreas: number;
+  readonly maxFilledSlots: number;
+  readonly maxTextBytes: number;
+}
+
 export interface ImportTargetField {
   readonly key: string;
   readonly cardinality: "single" | "multiple";
@@ -27,6 +47,7 @@ export interface ImportTargetProfile {
   readonly purpose: string;
   readonly fields: readonly ImportTargetField[];
   readonly bounds: ImportTextBounds;
+  readonly workbook?: ImportWorkbookBounds | undefined;
 }
 
 export interface PlanRevisions {
@@ -72,6 +93,7 @@ export interface ImportTextColumn {
   readonly ordinal: number;
   readonly header: string;
   readonly empty: boolean;
+  readonly refused?: RefusedColumn | undefined;
 }
 
 export interface ImportTextRow {
@@ -103,6 +125,7 @@ export type ImportTextGroup =
 export interface ImportColumnDecision {
   readonly column: number;
   readonly field: string | null;
+  readonly rules?: ColumnRules | undefined;
 }
 
 export interface ImportPlanMapping {
@@ -128,19 +151,25 @@ export interface ImportPlanEffect {
   readonly field: string;
   readonly column: number;
   readonly value: string;
+  readonly date?: string;
+  readonly country?: string;
 }
 
 export interface ImportPlanProblem {
   readonly code:
+    | CellProblem
     | "conflicting_value"
     | "extra_cell"
     | "malformed_quote"
     | "merged_cell"
     | "missing_value"
+    | "number_for_word"
+    | "shifted_row"
     | "totals_row";
   readonly column: number;
   readonly field: string | null;
   readonly value: string;
+  readonly cells?: { readonly found: number; readonly named: number };
 }
 
 export interface ImportPlanWarning {
@@ -188,6 +217,11 @@ export interface ImportStagedPlan extends ImportPlanInputs {
   readonly sourceRef: string;
   readonly requiredFields: readonly string[];
   readonly rowCount: number;
+}
+
+export interface ImportProtectedColumns extends ImportTextFailure {
+  readonly code: "columns_unresolved";
+  readonly isProtected: true;
 }
 
 export interface ImportPlanInParts {

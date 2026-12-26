@@ -4,11 +4,17 @@ import { cleanup, render, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { GiftHistoryRows } from "../../../../../apps/admin/app/(app)/crm/gift-history-rows";
-import { buildCrmGiftHistoryRow } from "../../../../../packages/api/src/admin/crm/detail/gift-history";
+import {
+  buildCrmGiftHistoryRow,
+  buildCrmPostedGiftHistoryRow,
+} from "../../../../../packages/api/src/admin/crm/detail/gift-history";
 import { crmRecordDetailSchema } from "../../../../../packages/database/hooks/crm-record-detail-schema";
 
 import type { BuildCrmGiftHistoryRowInput } from "../../../../../packages/api/src/admin/crm/detail/gift-history";
-import type { CrmGiftHistoryRow } from "@asym/database/types";
+import type {
+  CrmGiftHistoryRow,
+  SharedContributionCorrectionState,
+} from "@asym/database/types";
 
 const STARTED = "2026-12-22T12:00:00.000Z";
 
@@ -23,7 +29,7 @@ function gift({
   amount?: number;
 } & Pick<
   Partial<BuildCrmGiftHistoryRowInput>,
-  "dispute" | "isPostedLineBasedGift" | "isLineBasedGift"
+  "corrections" | "dispute" | "isPostedLineBasedGift" | "isLineBasedGift"
 >) {
   return buildCrmGiftHistoryRow({
     donation: {
@@ -34,7 +40,8 @@ function gift({
       amount,
       currency: "usd",
       status: "completed",
-      intake_format: overrides.isLineBasedGift === false ? null : "line_based",
+      intake_format:
+        overrides.isLineBasedGift === false ? "legacy_header" : "line_based",
       gift_date: STARTED,
       refund_amount: 0,
       refunded_at: null,
@@ -54,6 +61,47 @@ function gift({
       gift_date: staged.giftDate,
     },
     ...overrides,
+  });
+}
+
+function importedGift(
+  correctionState: SharedContributionCorrectionState,
+  currentCents = 5000,
+) {
+  const line = { fund_id: "fund-1", missionary_id: null };
+
+  return buildCrmPostedGiftHistoryRow({
+    gift: {
+      id: "posted-1",
+      donation_id: null,
+      gift_date: "2024-08-01",
+      posted_at: STARTED,
+      currency: "usd",
+      posted_cents: 5000,
+      current_cents: currentCents,
+      recorded_outside_asym: true,
+      lines: [{ ...line, cents: currentCents }],
+    },
+    posted: {
+      donationId: "posted-1",
+      correctionState,
+      lineCount: 1,
+      lines: [
+        {
+          ...line,
+          donation_id: "posted-1",
+          line_number: 1,
+          fund_name: "General Fund",
+          worker_public_name: null,
+          is_fee_cover: false,
+          amount: currentCents,
+        },
+      ],
+      correctionCents: 0,
+    },
+    donor: { id: "donor-1", name: "Ada Giver", email: null },
+    funds: new Map(),
+    missionaries: new Map(),
   });
 }
 
@@ -147,6 +195,49 @@ describe("AL-2671 FR-68, FR-77, FR-116: a gift's state in CRM gift history", () 
     ).toContain("Dispute open · $40.00 held");
   });
 
+  it.each([
+    { state: "pending" as const, words: "Correction pending" },
+    { state: "applied" as const, words: "Correction applied" },
+  ])(
+    "an online and an imported gift both print $words, as Contributions names it",
+    ({ state, words }) => {
+      const online = rowOf(
+        gift({
+          staged: POSTED,
+          isPostedLineBasedGift: true,
+          corrections: [{ status: state }],
+        }),
+      );
+
+      expect(online.getByText(words)).toBeTruthy();
+      expect(
+        describedBy(online.getByRole("button", { name: /^Open gift detail/ })),
+      ).toContain(words);
+      cleanup();
+
+      const imported = rowOf(importedGift(state));
+
+      expect(imported.getByText(words)).toBeTruthy();
+      expect(imported.getByText("Recorded outside Asym")).toBeTruthy();
+    },
+  );
+
+  it("a gift nobody corrected, or whose waiting request the reader may not see, names no correction", () => {
+    const online = rowOf(gift({ staged: POSTED, isPostedLineBasedGift: true }));
+
+    expect(online.queryByText(/correction/i)).toBeNull();
+    cleanup();
+
+    expect(rowOf(importedGift("none")).queryByText(/correction/i)).toBeNull();
+  });
+
+  it("a voided imported gift keeps Voided beside its applied correction", () => {
+    const row = rowOf(importedGift("applied", 0));
+
+    expect(row.getByText("Voided")).toBeTruthy();
+    expect(row.getByText("Correction applied")).toBeTruthy();
+  });
+
   it("an unposted gift for a worker whose name is withheld still shows only the public alias", () => {
     const row = rowOf(gift({ worker: "Field Worker 12" }));
 
@@ -154,13 +245,14 @@ describe("AL-2671 FR-68, FR-77, FR-116: a gift's state in CRM gift history", () 
     expect(row.getByText("Needs review")).toBeTruthy();
   });
 
-  it("a gift in the older format looks as it did", () => {
+  it("a gift in the older format has its date and says that no receipt is due (red: Receipt queued)", () => {
     const row = rowOf(gift({ isLineBasedGift: false }));
 
     expect(row.queryByText("Needs review")).toBeNull();
     expect(row.queryByText("No gift date yet")).toBeNull();
     expect(row.getByText("Dec 22, 2026")).toBeTruthy();
-    expect(row.getByText("Receipt queued")).toBeTruthy();
+    expect(row.getByText("Receipt not due")).toBeTruthy();
+    expect(row.queryByText(/queued/i)).toBeNull();
   });
 
   it("the browser's answer check keeps every new fact", () => {
