@@ -79,7 +79,14 @@ const send = callerFetch(
       }
 
       case "/rest/v1/rpc/missionary_own_follower_requests": {
-        return Response.json(fake.rows);
+        return Response.json(fake.rows, {
+          headers: {
+            "content-range":
+              fake.rows.length === 0
+                ? "*/0"
+                : `0-${fake.rows.length - 1}/${fake.rows.length}`,
+          },
+        });
       }
 
       case "/rest/v1/rpc/missionary_own_tasks": {

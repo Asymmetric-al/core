@@ -303,6 +303,22 @@ const tables = new Set([
   "field_policies",
 ]);
 
+function countedRange(req: Request, body: unknown) {
+  const headers = new Headers();
+
+  if (
+    Array.isArray(body) &&
+    (req.headers.get("prefer") ?? "").includes("count=exact")
+  ) {
+    headers.set(
+      "content-range",
+      body.length === 0 ? "*/0" : `0-${body.length - 1}/${body.length}`,
+    );
+  }
+
+  return headers;
+}
+
 async function workspaceReply(url: URL, req: Request) {
   const { pathname, searchParams } = url;
   const name = pathname.slice(pathname.lastIndexOf("/") + 1);
@@ -342,7 +358,10 @@ async function workspaceReply(url: URL, req: Request) {
   const body =
     scalar || single || data === null || Array.isArray(data) ? data : [data];
 
-  return Response.json(error ?? body, { status: error === null ? 200 : 400 });
+  return Response.json(error ?? body, {
+    status: error === null ? 200 : 400,
+    headers: countedRange(req, error === null ? body : null),
+  });
 }
 
 const RECORD = {

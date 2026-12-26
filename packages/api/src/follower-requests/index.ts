@@ -6,6 +6,8 @@ import type { FollowerRequestRow } from "./requester";
 import { ANONYMOUS_DONOR_LABEL } from "../missionary-portal/redaction";
 import { toApiHttpError } from "../shared/http-errors";
 import { missionaryScope } from "../shared/missionary-authority";
+import { readAllAfterId } from "../shared/read-all-pages";
+import type { RequestSessionClient } from "../shared/request-session-client";
 import { withOperation } from "../shared/with-operation";
 
 function getInitials(name: string): string {
@@ -17,6 +19,65 @@ function getInitials(name: string): string {
     .slice(0, 2);
 }
 
+function byNewestFirst(left: FollowerRequestRow, right: FollowerRequestRow) {
+  const byCreated = Date.parse(right.created_at) - Date.parse(left.created_at);
+
+  if (byCreated !== 0 && !Number.isNaN(byCreated)) {
+    return byCreated;
+  }
+
+  if (left.created_at !== right.created_at) {
+    return left.created_at < right.created_at ? 1 : -1;
+  }
+
+  if (left.id === right.id) {
+    return 0;
+  }
+
+  return left.id < right.id ? -1 : 1;
+}
+
+async function readFollowerRequests(
+  sessionClient: RequestSessionClient,
+  status: string,
+): Promise<FollowerRequestRow[]> {
+  let complete = false;
+
+  const rows = await readAllAfterId<FollowerRequestRow>(
+    async (afterId, pageSize) => {
+      if (complete) {
+        return { data: [], error: null };
+      }
+
+      let query = sessionClient
+        .rpc("missionary_own_follower_requests", undefined, { count: "exact" })
+        .select(
+          "id, donor_id, status, access_level, created_at, updated_at, donor_name, donor_avatar_url, donor_total_given, donor_named_to_worker",
+        )
+        .eq("status", status)
+        .order("id", { ascending: true })
+        .limit(pageSize);
+
+      if (afterId) {
+        query = query.gt("id", afterId);
+      }
+
+      const { data, error, count } = await query;
+
+      if (error) {
+        throw toApiHttpError(error, "Failed to load follower requests.");
+      }
+
+      const page = data ?? [];
+      complete = count !== null && page.length >= count;
+
+      return { data: page, error: null };
+    },
+  );
+
+  return rows.sort(byNewestFirst);
+}
+
 export const GET = withOperation(
   async ({ auth, request, sessionClient }) => {
     missionaryScope(auth);
@@ -24,19 +85,7 @@ export const GET = withOperation(
     const { searchParams } = new URL(request.url);
     const status = searchParams.get("status") || "pending";
 
-    const { data: requests, error } = await sessionClient
-      .rpc("missionary_own_follower_requests")
-      .select(
-        "id, donor_id, status, access_level, created_at, updated_at, donor_name, donor_avatar_url, donor_total_given, donor_named_to_worker",
-      )
-      .eq("status", status)
-      .order("created_at", { ascending: false });
-
-    if (error) {
-      throw toApiHttpError(error, "Failed to load follower requests.");
-    }
-
-    const requestRows: readonly FollowerRequestRow[] = requests ?? [];
+    const requestRows = await readFollowerRequests(sessionClient, status);
 
     const formattedRequests = requestRows.map((req) => {
       const requester = requesterOf(donorOfRequest(req));
