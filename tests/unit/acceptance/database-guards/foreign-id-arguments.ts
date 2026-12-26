@@ -141,6 +141,7 @@ const NAMED_ROW = new Map<string, string | null>(
     "assignment_legal_entities.assignment_id": "caller membership",
     "close_monthly_follow_up.item": "monthly follow-up",
     "close_monthly_follow_up.last_seen_at": "monthly follow-up:last_seen_at",
+    "release_import_legal_hold.hold_id": "standing legal hold",
     "crm_donor_giving_keys.after_id": "public.donors",
     "crm_donors_by_giving.after_id": "public.donors",
     "missionary_own_pledge_rows.after_id": "first pledge",
@@ -386,6 +387,10 @@ const NEW_ROW_ID = new Map(
       "public.imports_migration_import_steps:operation_id",
     "confirm_data_import.operation_id":
       "public.imports_migration_import_steps:operation_id",
+    "place_import_legal_hold.operation_id":
+      "public.imports_migration_legal_holds:id",
+    "release_import_legal_hold.operation_id":
+      "public.imports_migration_legal_hold_releases:operation_id",
   }),
 );
 
@@ -650,6 +655,9 @@ const VALUES = new Map<string, Json>(
     "parked_provider_work.before": "2100-01-01",
     "pause_recurring_gift.resumes_on": null,
     "pause_recurring_gift.starts_on": TODAY,
+    "place_import_legal_hold.reason": "audit",
+    "place_import_legal_hold.review_on": "2100-01-01",
+    "place_import_legal_hold.scope": "import",
     "preview_posted_gift_split.action": "amount_correction",
     "preview_posted_gift_split.revision": 0,
     "preview_recurring_pause.action": "pause",
@@ -677,6 +685,7 @@ const VALUES = new Map<string, Json>(
     "register_imports_source_namespace.installation": "sweep",
     "register_imports_source_namespace.mode": "live",
     "register_imports_source_namespace.source_system": "sweep_system",
+    "release_import_legal_hold.reason": "matter_ended",
     "request_contribution_change.action": "fund_correction",
     "resolve_parked_provider_work.kind": "event_case",
     "resolve_parked_provider_work.action": "adopt",

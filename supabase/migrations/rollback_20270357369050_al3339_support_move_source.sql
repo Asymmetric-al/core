@@ -14,7 +14,14 @@ DECLARE
   target regprocedure;
   definition text;
   prior constant text := 'AND a.id = v_conv.assignee_agent_id;';
-  revised constant text := 'AND a.id = v_conv.assignee_agent_id AND tenant_guard.support_move_staff_access(a.tenant_id, a.user_id);';
+  revised constant text := $check$AND a.id = v_conv.assignee_agent_id
+       AND EXISTS (
+         SELECT 1
+           FROM authz.memberships AS m
+          WHERE m.tenant_id = a.tenant_id AND m.user_id = a.user_id
+            AND m.role = 'staff' AND m.is_active AND m.revoked_at IS NULL
+          FOR SHARE OF m
+       );$check$;
 BEGIN
   FOREACH target IN ARRAY ARRAY[
     'tenant_guard.support_move_conversation(uuid,text,text,text,boolean)'::regprocedure,
@@ -30,7 +37,6 @@ BEGIN
 END;
 $moves$;
 
-DROP FUNCTION tenant_guard.support_move_staff_access(uuid, uuid);
 RESET ROLE;
 REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
 

@@ -73,6 +73,7 @@
     "./admin/imports-migration/import-list-words": "./src/admin/imports-migration/import-list-words.ts",
     "./admin/imports-migration/import-routes": "./src/admin/imports-migration/import-routes.ts",
     "./admin/imports-migration/import-words": "./src/admin/imports-migration/import-words.ts",
+    "./admin/imports-migration/legal-hold-routes": "./src/admin/imports-migration/legal-hold-routes.ts",
     "./admin/imports-migration/page-failure": "./src/admin/imports-migration/page-failure.ts",
     "./admin/imports-migration/activation-registry": "./src/admin/imports-migration/activation-registry.ts",
     "./admin/imports-migration/signed-in-switches": "./src/admin/imports-migration/signed-in-switches.ts",
