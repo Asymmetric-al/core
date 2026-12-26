@@ -254,7 +254,7 @@
       a median of 18.8 minutes (max 21.3), `-b-2` 20.1 (max 21.8), `-a` 19.0
       (max 19.9), and the gate passed after both halves.
 
-## 16. Balance the program database jobs (AL-3450)
+## 16. The program database jobs split into four shards (AL-3450)
 
 - [x] 16.1 Measure per-file medians across six passing merge-queue runs and
       whole-job durations across 15 passing merge-queue runs, and record them
@@ -273,6 +273,9 @@
       2026 pull request run 51898343411 skipped all five. Queue run 51898266807
       took 13:56, 22:43, 20:42 and 20:37 for shards 1–4. Gate job 160463622311
       reported success for each.
+
+### Six isolated databases (AL-3450)
+
 - [x] 16.5 Compare six and eight shards against four using the merge queue's
       per-file times, setup costs, runner capacity and other required jobs.
 - [x] 16.6 Pin each shard's inventory and gate behavior before changing the

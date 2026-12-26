@@ -571,7 +571,7 @@ longest runs after 18:00 UTC on 24 December.
 - **Rejected: a third part.** The longest job would then be `a`, so the queue
   would gain about nothing for three more jobs in its three groups.
 
-### 12. Balancing the program database jobs (AL-3450)
+### 12. The slow program database jobs are split into four shards (AL-3450)
 
 #### First split, 25 December 2026
 
