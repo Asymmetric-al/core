@@ -165,7 +165,9 @@ and 6.1.
       dismissed difference changes nothing in what Core has recorded. Decide before any
       books can start what happens to a gift, a refund or a dispute that Giving is
       writing at the moment of the approval: Giving takes no lock that the approval
-      could wait for, so the approval doesn't see it.
+      could wait for, so the approval doesn't see it. A gift that arrives after the
+      approval brings its refunds and disputes with it, also those that Giving had given
+      up on: book all of them in the current books.
 - [ ] 6.3 Add manual and reversing entries, with a preview. Book a gift in kind once,
       by an entry that names it. Record a promise as a journal entry with a
       workpaper. Add the two entries that move a posted gift's amount: from its

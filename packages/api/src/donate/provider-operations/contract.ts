@@ -130,6 +130,7 @@ export const listedRefund = z.object({
   ]),
   created: positiveInteger.optional(),
   balance_transaction: z.string().nullable().optional(),
+  balance_transaction_created: positiveInteger.optional(),
   failure_balance_transaction: z.string().nullable().optional(),
   livemode: z.literal(false).optional(),
   account: z.string().regex(CONNECTED_ACCOUNT).optional(),

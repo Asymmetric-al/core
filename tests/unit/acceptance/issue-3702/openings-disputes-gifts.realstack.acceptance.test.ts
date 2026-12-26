@@ -61,6 +61,7 @@ describe.skipIf(!ADMIN_URL)(
       listed,
       opening,
       withoutGift,
+      abandoned,
     } = disputesKit(db);
 
     beforeAll(() => db.connect());
@@ -427,14 +428,18 @@ describe.skipIf(!ADMIN_URL)(
         });
       });
 
-      it("isn't said for a payment without a gift in another currency, and nothing waits for one that began since the opening", async () => {
+      it("isn't said for a payment without a gift in another currency, and nothing waits for one that began since the opening once Giving gave up", async () => {
         await inTx(db, async () => {
           const org = await ready();
           await withoutGift(org, { ...waiting, currency: "eur" });
           await expect(findingsOf(db, org, simple(org.fund))).resolves.toEqual(
             [],
           );
-          await withoutGift(org, { ...waiting, at: FIRST_MOMENT });
+          await abandoned(org, {
+            ...waiting,
+            worked: true,
+            at: FIRST_MOMENT,
+          });
           await expect(findingsOf(db, org, simple(org.fund))).resolves.toEqual(
             [],
           );

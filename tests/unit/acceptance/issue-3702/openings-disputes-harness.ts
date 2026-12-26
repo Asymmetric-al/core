@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 
 import type { JsonObject } from "@asym/database/types";
 import type { Client } from "pg";
+import { expect } from "vitest";
 
 import type { UnvalidatedFields } from "../../../../packages/api/src/shared/json-coerce";
 import type { Books } from "../issue-1041/accounting-effects-harness";
@@ -108,6 +109,50 @@ export function disputesKit(db: Client) {
       told,
     );
 
+  async function givenUp(
+    kind: "refund" | "dispute",
+    event: string,
+    reason: string | null = "unmatched_payment",
+  ) {
+    for (let tries = 0; tries < 12; tries += 1) {
+      await role(db, null);
+      await db.query(
+        "UPDATE public.stripe_connect_events SET next_attempt_at = clock_timestamp() - interval '1 second' WHERE id = $1",
+        [event],
+      );
+
+      const job = await giving.machine(
+        `select public.claim_deferred_${kind}($1) r`,
+        [event],
+      );
+
+      if (job.claimed !== true) {
+        break;
+      }
+
+      await giving.machine(`select public.reduce_deferred_${kind}($1,$2) r`, [
+        event,
+        job.attempt,
+      ]);
+    }
+
+    await role(db, null);
+
+    const { rows } = await db.query(
+      "SELECT processing_outcome ->> 'reason' AS reason FROM public.stripe_connect_events WHERE id = $1",
+      [event],
+    );
+
+    expect(rows).toEqual([{ reason }]);
+  }
+
+  const abandoned = async (org: Books, told: Told) => {
+    const heard = await withoutGift(org, told);
+    await givenUp("dispute", heard.event);
+
+    return heard;
+  };
+
   return {
     giving,
     ready,
@@ -117,5 +162,7 @@ export function disputesKit(db: Client) {
     listed,
     opening,
     withoutGift,
+    givenUp,
+    abandoned,
   };
 }

@@ -59,8 +59,16 @@ describe.skipIf(!ADMIN_URL)(
   () => {
     const db = new Client({ connectionString: ADMIN_URL });
 
-    const { giving, ready, opening, withoutGift, holding, disputesOf } =
-      disputesKit(db);
+    const {
+      giving,
+      ready,
+      opening,
+      withoutGift,
+      givenUp,
+      abandoned,
+      holding,
+      disputesOf,
+    } = disputesKit(db);
 
     beforeAll(() => db.connect());
 
@@ -95,6 +103,7 @@ describe.skipIf(!ADMIN_URL)(
       type: string,
       at: string,
       object: JsonObject,
+      before?: JsonObject,
     ) {
       const event = await storeEvent(db, org, {
         type,
@@ -108,44 +117,14 @@ describe.skipIf(!ADMIN_URL)(
               livemode: false,
               ...object,
             },
+            ...(before && { previous_attributes: before }),
           },
         }),
       });
 
-      return await giving.workedOff(kind, event.id);
-    }
+      const outcome = await giving.workedOff(kind, event.id);
 
-    async function givenUp(kind: "refund" | "dispute", event: string) {
-      for (let tries = 0; tries < 12; tries += 1) {
-        await role(db, null);
-        await db.query(
-          "UPDATE public.stripe_connect_events SET next_attempt_at = clock_timestamp() - interval '1 second' WHERE id = $1",
-          [event],
-        );
-
-        const job = await giving.machine(
-          `select public.claim_deferred_${kind}($1) r`,
-          [event],
-        );
-
-        if (job.claimed !== true) {
-          break;
-        }
-
-        await giving.machine(`select public.reduce_deferred_${kind}($1,$2) r`, [
-          event,
-          job.attempt,
-        ]);
-      }
-
-      await role(db, null);
-
-      const { rows } = await db.query(
-        "SELECT processing_outcome ->> 'reason' AS reason FROM public.stripe_connect_events WHERE id = $1",
-        [event],
-      );
-
-      expect(rows).toEqual([{ reason: "unmatched_payment" }]);
+      return { event: event.id, outcome };
     }
 
     describe("a refund by staff", () => {
@@ -242,6 +221,28 @@ describe.skipIf(!ADMIN_URL)(
       );
 
       it.each([
+        ["since the opening", FIRST_MOMENT, [10_000], CHANGED],
+        ["before it", LAST_MOMENT_BEFORE, [7000], APPLIED],
+      ] as const)(
+        "that Asym found by asking counts from the day its money left, also when it had waited: %s",
+        async (_name, leftAt, left, answered) => {
+          await inTx(db, async () => {
+            const given = await withGift();
+            await found(given, "succeeded", {
+              created: secondsAt(EARLY),
+              balance_transaction: {
+                id: "txn_out",
+                object: "balance_transaction",
+                created: secondsAt(leftAt),
+              },
+            });
+            await expect(given.giftsBefore()).resolves.toEqual(left);
+            await expect(opening(given.org)).resolves.toMatchObject(answered);
+          });
+        },
+      );
+
+      it.each([
         [
           "had left and came back",
           {
@@ -283,6 +284,124 @@ describe.skipIf(!ADMIN_URL)(
         });
         await expect(opening(org)).resolves.toMatchObject(CHANGED);
       });
+    });
+
+    describe("a refund whose only message says that it succeeded", () => {
+      it.each([
+        [
+          "it was pending",
+          { status: "pending", balance_transaction: null },
+          "txn_out",
+          CHANGED,
+        ],
+        ["it needed an action", { status: "requires_action" }, null, CHANGED],
+        [
+          "no money had left",
+          { balance_transaction: null },
+          "txn_out",
+          CHANGED,
+        ],
+        [
+          "it was pending and its money had left at once",
+          { status: "pending" },
+          "txn_out",
+          APPLIED,
+        ],
+        ["only a reference changed", { reference: null }, "txn_out", APPLIED],
+        ["nothing changed", undefined, "txn_out", APPLIED],
+      ] as const)(
+        "counts from that message only when it had waited until then: %s",
+        async (_name, before, taken, answered) => {
+          await inTx(db, async () => {
+            const { org, stage, giftsBefore } = await withGift();
+            await told(
+              org,
+              "refund",
+              "refund.updated",
+              FIRST_MOMENT,
+              {
+                id: newId("re"),
+                status: "succeeded",
+                amount: 3000,
+                payment_intent: stage.pi,
+                created: secondsAt(LAST_MOMENT_BEFORE),
+                balance_transaction: taken,
+              },
+              before,
+            );
+            await expect(giftsBefore()).resolves.toEqual([
+              answered === CHANGED ? 10_000 : 7000,
+            ]);
+            await expect(opening(org)).resolves.toMatchObject(answered);
+          });
+        },
+      );
+    });
+
+    describe("a message about a payment without a PaymentIntent, which no gift of Core can have", () => {
+      it.each([
+        ["refund", "refund.created", UNFINISHED, "attempts_exhausted"],
+        ["refund", "charge.refunded", UNFINISHED, "attempts_exhausted"],
+        ["dispute", "charge.dispute.created", APPLIED, null],
+      ] as const)(
+        "stops the opening only until Giving gives up, at once for a dispute: a %s, %s",
+        async (kind, type, first, reason) => {
+          await inTx(db, async () => {
+            const { org } = await started();
+
+            const isCharge = type === "charge.refunded";
+
+            const { event } = await told(org, kind, type, FIRST_MOMENT, {
+              id: isCharge
+                ? newId("pi").replace("pi", "ch")
+                : newId(kind === "refund" ? "re" : "dp"),
+              object: isCharge ? "charge" : kind,
+              status: kind === "refund" ? "succeeded" : "needs_response",
+              amount: 2500,
+              amount_refunded: 2500,
+              payment_intent: null,
+              created: secondsAt(FIRST_MOMENT),
+            });
+
+            await role(db, null);
+            await db.query("SAVEPOINT looks");
+            await expect(opening(org)).resolves.toMatchObject(first);
+            await db.query("ROLLBACK TO SAVEPOINT looks");
+
+            await givenUp(kind, event, reason);
+            await expect(opening(org)).resolves.toMatchObject(APPLIED);
+          });
+        },
+      );
+
+      it.each(["refund", "dispute"] as const)(
+        "that names one still stops it when a %s only ran out of attempts",
+        async (kind) => {
+          await inTx(db, async () => {
+            const { org } = await started();
+
+            const { event } = await giving[kind](
+              org,
+              { pi: newId("pi") },
+              {
+                status: kind === "refund" ? "succeeded" : "needs_response",
+                cents: 2500,
+                at: FIRST_MOMENT,
+              },
+            );
+
+            await role(db, null);
+            await db.query(
+              `UPDATE public.stripe_connect_events
+                  SET processing_outcome = processing_outcome
+                      || '{"outcome":"needs_review","reason":"attempts_exhausted"}'
+                WHERE id = $1`,
+              [event],
+            );
+            await expect(opening(org)).resolves.toEqual(UNFINISHED);
+          });
+        },
+      );
     });
 
     describe("a refund of a payment that Core has no gift for", () => {
@@ -437,11 +556,21 @@ describe.skipIf(!ADMIN_URL)(
         ["that began since the opening", FIRST_MOMENT, APPLIED],
         ["that began before it", LAST_MOMENT_BEFORE, INCOMPLETE],
       ] as const)(
-        "%s, and that Core heard of since then",
+        "%s, and that Core heard of since then, waits for Giving first",
         async (_name, created, answered) => {
           await inTx(db, async () => {
             const { org } = await started();
-            await withoutGift(org, { ...disputed(1000), created, at: LATER });
+
+            const { event } = await withoutGift(org, {
+              ...disputed(1000),
+              created,
+              at: LATER,
+            });
+
+            await db.query("SAVEPOINT looks");
+            await expect(opening(org)).resolves.toMatchObject(UNFINISHED);
+            await db.query("ROLLBACK TO SAVEPOINT looks");
+            await givenUp("dispute", event);
             await expect(opening(org)).resolves.toMatchObject(answered);
           });
         },
@@ -451,12 +580,12 @@ describe.skipIf(!ADMIN_URL)(
         await inTx(db, async () => {
           const { org } = await started();
 
-          const { id } = await withoutGift(
+          const { id } = await abandoned(
             org,
             disputed(1000, "warning_needs_response"),
           );
 
-          await withoutGift(org, {
+          await abandoned(org, {
             ...disputed(1000),
             id,
             created: EARLY,
@@ -469,10 +598,10 @@ describe.skipIf(!ADMIN_URL)(
       it("stays over when the provider speaks of it again since the opening", async () => {
         await inTx(db, async () => {
           const { org } = await started();
-          const { id } = await withoutGift(org, disputed(1000));
+          const { id } = await abandoned(org, disputed(1000));
 
           for (const at of [LAST_MOMENT_BEFORE, FIRST_MOMENT]) {
-            await withoutGift(org, { ...disputed(1000, "won"), id, at });
+            await abandoned(org, { ...disputed(1000, "won"), id, at });
           }
 
           await expect(opening(org)).resolves.toMatchObject(APPLIED);

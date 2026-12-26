@@ -55,7 +55,7 @@ describe.skipIf(!ADMIN_URL)(
   "AL-3702: an opening goes by the day the provider's money moved",
   () => {
     const db = new Client({ connectionString: ADMIN_URL });
-    const { giving, ready, opening, withoutGift } = disputesKit(db);
+    const { giving, ready, opening, withoutGift, abandoned } = disputesKit(db);
 
     beforeAll(() => db.connect());
 
@@ -232,6 +232,59 @@ describe.skipIf(!ADMIN_URL)(
       });
     });
 
+    it("asks for a day only when nothing cheaper has answered", async () => {
+      await inTx(db, async () => {
+        const { org, stage } = await withGift(true);
+        const refund = { status: "succeeded", cents: 3000, at: EARLY };
+        await giving.refund(org, stage, refund);
+        await giving.chargeRefunded(org, stage, 4000, EARLY);
+        const { id } = await giving.dispute(org, stage, disputed(1000));
+        await giving.dispute(org, stage, { ...disputed(1000, "won"), id });
+        const unposted = await giving.given(org, GIVEN);
+        await giving.refund(org, unposted, refund);
+        await role(db, null);
+        await db.query("SET LOCAL track_functions = 'all'");
+        await db.query("SELECT set_config('app.current_tenant_id', $1, true)", [
+          org.tenant,
+        ]);
+
+        const calls = async () => {
+          const { rows } = await db.query(
+            `SELECT COALESCE(sum(calls) FILTER (WHERE funcname = 'gift_refund_made_at'), 0)::int AS refunds,
+                    COALESCE(sum(calls) FILTER (WHERE funcname = 'gift_dispute_days'), 0)::int AS disputes,
+                    COALESCE(sum(calls) FILTER (WHERE funcname = 'gift_refund_answers'), 0)::int AS answers
+               FROM pg_stat_xact_user_functions`,
+          );
+
+          const { refunds, disputes, answers } = readRow(rows[0]);
+
+          return [refunds, disputes, answers].map(readInteger);
+        };
+
+        const asking = async (question: string) => {
+          const before = await calls();
+          await db.query(question, [org.tenant, org.entity]);
+
+          return (await calls()).map(
+            (count, place) => count - (before[place] ?? 0),
+          );
+        };
+
+        const since =
+          "SELECT private.accounting_gift_changes_since($1, $2, '2999-01-01')";
+
+        await expect(asking(since)).resolves.toEqual([1, 0, 1]);
+
+        const unfinished = (from: string) =>
+          `SELECT * FROM private.accounting_gift_changes_unfinished($1, $2, ${from}, NULL)`;
+
+        await expect(asking(unfinished("'2999-01-01'"))).resolves.toEqual([
+          0, 0, 0,
+        ]);
+        await expect(asking(unfinished("NULL"))).resolves.toEqual([0, 0, 1]);
+      });
+    });
+
     it("doesn't forget the money of a refund that came back since the opening when the gift is posted after that", async () => {
       await inTx(db, async () => {
         const { org, stage } = await withGift(false);
@@ -359,20 +412,20 @@ describe.skipIf(!ADMIN_URL)(
 
     describe("a dispute of a payment that Core has no gift for", () => {
       it.each(["lost", "won", "prevented"])(
-        "stops the opening only while the provider holds the money: %s",
+        "stops the opening, once Giving gave up, only while the provider holds the money: %s",
         async (status) => {
           await inTx(db, async () => {
             const { org } = await withGift(true);
-            const { id } = await withoutGift(org, disputed(1000));
+            const { id } = await abandoned(org, disputed(1000));
             await db.query("SAVEPOINT held");
             await expect(opening(org)).resolves.toMatchObject(INCOMPLETE);
             await db.query("ROLLBACK TO SAVEPOINT held");
             const ended = { ...disputed(1000, status), id };
             await db.query("SAVEPOINT unended");
-            await withoutGift(org, { ...ended, at: FIRST_MOMENT });
+            await abandoned(org, { ...ended, at: FIRST_MOMENT });
             await expect(opening(org)).resolves.toMatchObject(INCOMPLETE);
             await db.query("ROLLBACK TO SAVEPOINT unended");
-            await withoutGift(org, { ...ended, at: LAST_MOMENT_BEFORE });
+            await abandoned(org, { ...ended, at: LAST_MOMENT_BEFORE });
             await expect(findingsOf(db, org, [])).resolves.toEqual([
               { reason: "lines_missing" },
             ]);
@@ -385,8 +438,8 @@ describe.skipIf(!ADMIN_URL)(
       it("isn't ended by the end of another one", async () => {
         await inTx(db, async () => {
           const { org } = await withGift(true);
-          await withoutGift(org, disputed(1000));
-          await withoutGift(org, {
+          await abandoned(org, disputed(1000));
+          await abandoned(org, {
             ...disputed(1000, "won"),
             at: LAST_MOMENT_BEFORE,
           });

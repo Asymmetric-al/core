@@ -708,7 +708,7 @@ describe.skipIf(!ADMIN_URL)(
           const [scans = 0, entries = 0] = await read();
 
           const { rows } = await db.query(
-            "SELECT opened_on::text AS day FROM private.accounting_gift_disputes($1, $2)",
+            "SELECT opened_on::text AS day FROM private.accounting_gift_disputes($1, $2, NULL)",
             [org.tenant, org.entity],
           );
 

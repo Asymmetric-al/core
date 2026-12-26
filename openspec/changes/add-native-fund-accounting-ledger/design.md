@@ -119,9 +119,12 @@ difference in a refund or a dispute that the comparison with the provider found,
 until staff settle it. No organization starts Native books before a person can
 settle two things with a reason and an audit row (task 6.2), because both can stop an
 opening for good: a provider message that Core could not finish recording, and a
-refund or a dispute whose last message never came. A dispute of a payment that Core
-has no gift for stops the opening while the provider held its money at the opening. A
-refund of such a payment does so only until Giving gives up looking for the gift.
+refund or a dispute whose last message never came. A refund or a dispute of a payment
+that Core has no gift for makes the opening wait until Giving gives up looking for the
+gift. After that a refund stops nothing, and a dispute only while the provider held its
+money at the opening. The gift can still come after the approval. It isn't in the opening
+either, so it is a late fact, and it brings its refunds and disputes with it to the
+current books (point 4).
 
 ## Security and privacy
 

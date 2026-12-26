@@ -531,9 +531,9 @@ describe.skipIf(!ADMIN_URL)(
       );
 
       it.each([
-        ["accounting_gift_disputes", "$1, $2"],
+        ["accounting_gift_disputes", "$1, $2, NULL"],
         ["accounting_gift_changes_since", "$1, $2, DATE '2026-01-01'"],
-        ["accounting_gift_changes_unfinished", "$1, $2"],
+        ["accounting_gift_changes_unfinished", "$1, $2, NULL, NULL"],
         ["accounting_staged_gifts_left", "$1, $2, DATE '2026-01-01', NULL"],
         ["accounting_gifts_left", "$1, $2, DATE '2026-01-01', NULL"],
       ])(
@@ -1163,10 +1163,10 @@ describe.skipIf(!ADMIN_URL)("AL-3702: work on top of an opening", () => {
   });
 
   const DISPUTES =
-    "(SELECT count(*) FROM private.accounting_gift_disputes($1, $2))::text";
+    "(SELECT count(*) FROM private.accounting_gift_disputes($1, $2, NULL))::text";
 
   const UNFINISHED =
-    "(SELECT count(*) FROM private.accounting_gift_changes_unfinished($1, $2))::text";
+    "(SELECT count(*) FROM private.accounting_gift_changes_unfinished($1, $2, NULL, NULL))::text";
 
   const SINCE =
     "private.accounting_gift_changes_since($1, $2, '2025-09-01')::text";
