@@ -137,9 +137,11 @@ function read<Answer extends { readonly tenant_id: string }>(
       throw new Error("crm_people_refused");
     }
 
-    throw new Error(
-      error.code === MOVED ? "crm_people_moved" : "crm_people_failed",
-    );
+    if (error.code === MOVED) {
+      throw new Error("crm_people_moved");
+    }
+
+    throw new Error("crm_people_failed");
   }
 
   if (unknownSchema.safeParse(data).success) {
