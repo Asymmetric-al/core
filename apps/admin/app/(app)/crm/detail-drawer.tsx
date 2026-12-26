@@ -925,6 +925,8 @@ export function RecordDrawer({
   onClosed,
   onOpenGift,
   onRowRefresh,
+  initialNote = "",
+  onNoteChange,
 }: {
   detailQuery: Pick<
     ReturnType<typeof useAdminCrmRecordDetail>,
@@ -943,8 +945,16 @@ export function RecordDrawer({
   onOpenGift: (donationId: string) => void;
   /** Notifies the host after an inline operation refreshes shared row data. */
   onRowRefresh?: () => void;
+  initialNote?: string;
+  onNoteChange?: (body: string) => void;
 }) {
-  const [noteBody, setNoteBody] = useState("");
+  const [noteBody, setNoteBody] = useState(initialNote);
+
+  const changeNote = (body: string) => {
+    setNoteBody(body);
+    onNoteChange?.(body);
+  };
+
   const noteFieldId = useId();
 
   const closeButtonRef = useRef<HTMLButtonElement | null>(null);
@@ -991,7 +1001,7 @@ export function RecordDrawer({
         title: `Donor care note: ${display}`,
         visibility: "standard",
       });
-      setNoteBody("");
+      changeNote("");
       // Same wording as the CRM notes page.
       toast.success("CRM note saved", {
         description: "Everyone with CRM access can read it now.",
@@ -1062,7 +1072,7 @@ export function RecordDrawer({
                   isSavingNote={createNoteMutation.isPending}
                   noteBody={noteBody}
                   noteFieldId={noteFieldId}
-                  onNoteBodyChange={setNoteBody}
+                  onNoteBodyChange={changeNote}
                   onOpenGift={onOpenGift}
                   onRefreshGifts={async () => {
                     const refreshed = await detailQuery.refetch();

@@ -1,6 +1,10 @@
 import { classifyEveAdminMemoryExclusions } from "../admin-memory";
 import { traceEveAuditEvent } from "../audit";
-import { runGovernedEveAction } from "../governance";
+import {
+  EVE_GITHUB_WRITE_DOMAINS,
+  recheckEveGovernance,
+  runGovernedEveAction,
+} from "../governance";
 
 import type { EvePolicyConsultResult } from "../approval-budget/types";
 import type {
@@ -8,7 +12,11 @@ import type {
   EveAuditStore,
   EveVerifiedAuditIdentity,
 } from "../audit/types";
-import type { EveGovernanceStore } from "../governance/types";
+import type { EveGovernanceEvaluation } from "../governance/kernel";
+import type {
+  EveGovernanceBlockReason,
+  EveGovernanceStore,
+} from "../governance/types";
 
 export interface EveGithubMonitorCommentInput {
   accountableTrigger: string;
@@ -23,6 +31,10 @@ export interface EveGithubMonitorCommentInput {
   runId: string;
 }
 
+export type EveGithubMonitorCommentOutcome =
+  | { posted: true; resourceId?: string; resourceUrl?: string }
+  | { posted: false; reason: EveGovernanceBlockReason };
+
 export interface EveGithubMonitorCommentDependencies {
   auditStore: EveAuditStore;
   consultPolicy: (input: {
@@ -32,10 +44,8 @@ export interface EveGithubMonitorCommentDependencies {
   governanceStore: EveGovernanceStore;
   postComment: (
     input: EveGithubMonitorCommentInput & { body: string },
-  ) => Promise<{
-    resourceId?: string;
-    resourceUrl?: string;
-  }>;
+    recheckGovernance: () => Promise<EveGovernanceEvaluation>,
+  ) => Promise<EveGithubMonitorCommentOutcome>;
 }
 
 function prepareBody(input: EveGithubMonitorCommentInput): string {
@@ -96,6 +106,27 @@ export async function publishEveGithubMonitorComment(
       toolName: "github.pull_request_comment",
     }) as const;
 
+  const refuseForGovernance = async (reason: EveGovernanceBlockReason) => {
+    await traceEveAuditEvent({
+      store: dependencies.auditStore,
+      event: {
+        ...auditBase(
+          { id: "eve-governance-kernel", status: "blocked" },
+          reason,
+        ),
+        result: "blocked",
+      },
+    }).catch(() => undefined);
+
+    return { published: false, reason } as const;
+  };
+
+  const recheckGovernance = () =>
+    recheckEveGovernance(
+      dependencies.governanceStore,
+      EVE_GITHUB_WRITE_DOMAINS,
+    );
+
   const governed = await runGovernedEveAction({
     accountableTrigger: input.accountableTrigger,
     action: "github.review.monitor_comment",
@@ -129,13 +160,25 @@ export async function publishEveGithubMonitorComment(
       });
 
       try {
-        const resource = await dependencies.postComment({ ...input, body });
+        const outcome = await dependencies.postComment(
+          { ...input, body },
+          recheckGovernance,
+        );
+
+        if (!outcome.posted) {
+          return await refuseForGovernance(outcome.reason);
+        }
+
         await traceEveAuditEvent({
           store: dependencies.auditStore,
           event: { ...policyAudit, result: "succeeded" },
         });
 
-        return { published: true, ...resource } as const;
+        return {
+          published: true,
+          resourceId: outcome.resourceId,
+          resourceUrl: outcome.resourceUrl,
+        } as const;
       } catch (error) {
         await traceEveAuditEvent({
           store: dependencies.auditStore,
@@ -146,20 +189,7 @@ export async function publishEveGithubMonitorComment(
     },
   });
 
-  if (!governed.executed) {
-    await traceEveAuditEvent({
-      store: dependencies.auditStore,
-      event: {
-        ...auditBase(
-          { id: "eve-governance-kernel", status: "blocked" },
-          governed.reason,
-        ),
-        result: "blocked",
-      },
-    }).catch(() => undefined);
-
-    return { published: false, reason: governed.reason } as const;
-  }
-
-  return governed.value;
+  return governed.executed
+    ? governed.value
+    : await refuseForGovernance(governed.reason);
 }

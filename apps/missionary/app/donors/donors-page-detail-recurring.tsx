@@ -1,8 +1,15 @@
 "use client";
 
-import { MissionarySupportLine } from "@asym/api/donate/recurring-contract";
+import {
+  MissionarySupportLine,
+  MONTHLY_SUPPORT_LIMIT,
+} from "@asym/api/donate/recurring-contract";
 import type { MissionarySupportRow } from "@asym/api/donate/recurring-contract";
 import { ownApiFetch } from "@asym/database/own-api";
+import {
+  isWorkerRecordNotSetUpError,
+  readRouteRefusal,
+} from "@asym/database/worker-record-state";
 import { formatGiftDay } from "@asym/lib/hooks/use-locale-format";
 import { motion } from "@asym/lib/motion";
 import {
@@ -34,7 +41,7 @@ import { useQuery } from "@tanstack/react-query";
 import { format, formatDistanceToNow } from "date-fns";
 import { z } from "zod";
 import { Calendar, ChevronRight, Clock, Repeat } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import { formatCurrency, getRecurringStatusBadge } from "./donors-model";
 import { parseDisplayDate } from "./donors-page-dates";
@@ -45,7 +52,10 @@ import {
 } from "./donors-page-motion";
 import { useDonorsPageViewFields } from "./use-donors-page-view";
 
-const supportAnswer = z.object({ support: z.array(MissionarySupportLine) });
+const supportAnswer = z.object({
+  support: z.array(MissionarySupportLine),
+  truncated: z.boolean().optional(),
+});
 
 const SUPPORT_STATUS: Record<MissionarySupportRow["status"], string> = {
   pending: "Starting",
@@ -62,7 +72,21 @@ async function loadMonthlySupport(donorId: string) {
   );
 
   if (!response.ok) {
-    throw new Error("Could not load monthly gifts.");
+    const refusal = await readRouteRefusal(
+      response,
+      "Could not load monthly gifts.",
+    );
+
+    const failure = { status: response.status, code: refusal.code };
+
+    throw Object.assign(
+      new Error(
+        isWorkerRecordNotSetUpError(failure)
+          ? refusal.error
+          : "Could not load monthly gifts.",
+      ),
+      failure,
+    );
   }
 
   const answer = supportAnswer.safeParse(await response.json());
@@ -71,7 +95,10 @@ async function loadMonthlySupport(donorId: string) {
     throw new Error("Could not read monthly gifts.");
   }
 
-  return answer.data.support;
+  return {
+    lines: answer.data.support,
+    truncated: answer.data.truncated === true,
+  };
 }
 
 function supportSchedule(line: MissionarySupportRow) {
@@ -113,10 +140,20 @@ function skippedGifts(line: MissionarySupportRow) {
 }
 
 function MonthlySupportLines({ donorId }: { donorId: string }) {
+  const { refusedNotSetUp } = useDonorsPageViewFields().status;
+
   const support = useQuery({
     queryKey: ["missionary", "monthly-support", donorId],
     queryFn: () => loadMonthlySupport(donorId),
   });
+
+  const refused = isWorkerRecordNotSetUpError(support.error);
+
+  useEffect(() => {
+    if (refused) {
+      refusedNotSetUp();
+    }
+  }, [refused, refusedNotSetUp]);
 
   if (support.isPending) {
     return <Skeleton className="h-16 w-full" />;
@@ -142,13 +179,19 @@ function MonthlySupportLines({ donorId }: { donorId: string }) {
     );
   }
 
-  if (support.data.length === 0) {
+  if (support.data.lines.length === 0) {
     return <p className="text-sm text-muted-foreground">No monthly gifts.</p>;
   }
 
   return (
     <div className="flex flex-col gap-3">
-      {support.data.map((line, index) => (
+      {support.data.truncated ? (
+        <p className="text-sm text-muted-foreground">
+          Showing the newest {MONTHLY_SUPPORT_LIMIT} monthly gifts. This partner
+          has more.
+        </p>
+      ) : null}
+      {support.data.lines.map((line, index) => (
         <Card key={`${line.status}-${line.amount_cents}-${index}`}>
           <CardContent className="flex flex-wrap items-center justify-between gap-2">
             <p className="text-sm font-semibold text-foreground">

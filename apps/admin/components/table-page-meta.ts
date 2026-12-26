@@ -37,6 +37,12 @@ export const CONTRIBUTIONS_PAGE_META: TablePageMeta = {
   density: "compact",
 };
 
+export const REPORTS_PAGE_META: TablePageMeta = {
+  title: "Reports",
+  description: "Net giving, after refunds and corrections.",
+  density: "compact",
+};
+
 export const SUPPORT_INBOX_PAGE_META = {
   title: "Support Hub",
   description: "Manage email conversations in shared inboxes.",
@@ -44,6 +50,7 @@ export const SUPPORT_INBOX_PAGE_META = {
 
 export const SUPPORT_TICKETS_PAGE_META: TablePageMeta = {
   title: "Support tickets",
-  description: "Requests for donor care, mobilization and missionary support.",
+  description:
+    "Requests for donor care, mobilization and missionary support. Find email in the Inbox.",
   density: "compact",
 };

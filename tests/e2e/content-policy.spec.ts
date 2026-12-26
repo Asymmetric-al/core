@@ -764,7 +764,7 @@ window.unlayer.createEditor = (options) => {
 
     await expect(moreActions).toBeVisible({ timeout: 60_000 });
     await moreActions.click();
-    await page.getByRole("menuitem", { name: "New native document" }).click();
+    await page.getByRole("menuitem", { name: "New native template" }).click();
 
     const sourceField = page.getByRole("textbox", {
       name: "PDF template source",

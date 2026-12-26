@@ -11,10 +11,12 @@ import {
   SEARCH_HEADER,
 } from "@asym/api/admin/imports-migration/import-answers";
 import type {
+  ImportColumnAnswer,
   RefusalAnswer,
   RowsAnswer,
   Separator,
 } from "@asym/api/admin/imports-migration/import-answers";
+import { listAnswer } from "@asym/api/admin/imports-migration/import-list-answer";
 import { PAGE_WORDS } from "@asym/api/admin/imports-migration/import-words";
 import { ownApiFetch } from "@asym/database/own-api";
 import type { z } from "zod";
@@ -38,6 +40,9 @@ export const importKey = (importId: string, hidden: boolean) =>
 
 export const rowsKey = (importId: string, hidden: boolean) =>
   [...importKey(importId, hidden), "rows"] as const;
+
+export const listKey = (query: string) =>
+  ["data-tools", "imports-list", query] as const;
 
 export const kindsKey = ["data-tools", "import-kinds"] as const;
 
@@ -70,13 +75,7 @@ const change = async (
   );
 
 type Body = Readonly<
-  Record<
-    string,
-    | string
-    | number
-    | null
-    | readonly { readonly column: number; readonly field: string | null }[]
-  >
+  Record<string, string | number | null | readonly ColumnChoice[]>
 >;
 
 const jsonOf = (body: Body) => ({
@@ -93,13 +92,26 @@ export interface Edit {
   readonly expectedRevision: number;
 }
 
+type ShownRules = NonNullable<ImportColumnAnswer["rules"]>;
+
+export interface GivenRules extends Omit<ShownRules, "override"> {
+  readonly override?:
+    | { readonly reason: string }
+    | { readonly kept: true }
+    | undefined;
+}
+
 export interface ColumnChoice {
   readonly column: number;
   readonly field: string | null;
+  readonly rules?: GivenRules;
 }
 
 export const readKinds = async (signal: AbortSignal) =>
   await read(`${ROUTE}/import-kinds`, kindsAnswer, signal);
+
+export const readImports = async (query: string, signal: AbortSignal) =>
+  await read(`${ROUTE}/imports${query}`, listAnswer, signal);
 
 export const readImport = async (importId: string, signal: AbortSignal) =>
   await read(importRoute(importId), importAnswer, signal);

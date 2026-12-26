@@ -216,8 +216,8 @@ export function InboxSettingsForm() {
               }
               aria-label="Donor panel"
             />
-            <span className="text-xs text-muted-foreground">
-              {draft.showContactSidecar ? "Shown" : "Hidden"}
+            <span aria-hidden="true" className="text-xs text-muted-foreground">
+              {draft.showContactSidecar ? "On" : "Off"}
             </span>
           </div>
         </SettingsRow>

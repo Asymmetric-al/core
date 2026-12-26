@@ -205,6 +205,13 @@ function click(name: string) {
   fireEvent.click(screen.getByRole("button", { name }));
 }
 
+function mobileReset() {
+  return within(screen.getByRole("dialog", { name: "Filters" })).getByRole(
+    "button",
+    { name: "Reset filters" },
+  );
+}
+
 function expectPendingControl(control: HTMLElement, onAction: () => void) {
   expect(document.activeElement).toBe(control);
   expect(control.getAttribute("aria-disabled")).toBe("true");
@@ -214,11 +221,11 @@ function expectPendingControl(control: HTMLElement, onAction: () => void) {
 
 describe("table chrome pending focus ownership", () => {
   it.each([
-    ["mobile search", "Reset", false, false],
-    ["mobile trigger", "Reset", true, false],
+    ["mobile search", "Reset filters", false, false],
+    ["mobile trigger", "Reset filters", true, false],
     ["desktop search", "Clear search", false, false],
     ["mobile search", "Clear search", true, false],
-    ["desktop search", "Reset", true, true],
+    ["desktop search", "Reset filters", true, true],
   ] as const)(
     "returns %s focus after %s (URL transition %s, facets %s)",
     async (layout, action, transition, facets) => {
@@ -287,7 +294,7 @@ describe("table chrome pending focus ownership", () => {
     },
   );
 
-  it.each(["Reset", "Clear search"])(
+  it.each(["Reset filters", "Clear search"])(
     "respects focus deliberately moved away from %s during a URL update",
     (action) => {
       render(<Harness kind="responsive" search facets={false} />);
@@ -305,7 +312,7 @@ describe("table chrome pending focus ownership", () => {
   it("omits the mobile filter drawer on a table without filter controls and keeps reset available", () => {
     render(<Harness kind="responsive" facets={false} />);
     expect(screen.queryByRole("button", { name: /^Filters/ })).toBeNull();
-    click("Reset");
+    click("Reset filters");
     expect(screen.queryByRole("button", { name: /^Filters/ })).toBeNull();
   });
 
@@ -393,8 +400,9 @@ describe("table chrome pending focus ownership", () => {
     (kind) => {
       const onAction = vi.fn<() => void>();
       render(<Harness kind={kind} onAction={onAction} />);
-      const label = kind === "standard" ? "Reset filters" : "Reset";
+      const label = "Reset filters";
       const reset = screen.getByRole("button", { name: label });
+      expect(reset.textContent).toBe(label);
       reset.focus();
       fireEvent.click(reset);
       expect(reset.isConnected).toBe(true);
@@ -418,8 +426,7 @@ describe("table chrome pending focus ownership", () => {
     async (kind) => {
       vi.useFakeTimers();
       render(<Harness kind={kind} delayPending />);
-      const label = kind === "standard" ? "Reset filters" : "Reset";
-      const reset = screen.getByRole("button", { name: label });
+      const reset = screen.getByRole("button", { name: "Reset filters" });
       reset.focus();
       fireEvent.click(reset);
       await act(async () => {
@@ -439,8 +446,7 @@ describe("table chrome pending focus ownership", () => {
       render(<Harness kind={kind} delayPending />);
       click("Unrelated URL transition");
       click("Finish");
-      const label = kind === "standard" ? "Reset filters" : "Reset";
-      const reset = screen.getByRole("button", { name: label });
+      const reset = screen.getByRole("button", { name: "Reset filters" });
       reset.focus();
       fireEvent.click(reset);
       await act(async () => {
@@ -453,10 +459,17 @@ describe("table chrome pending focus ownership", () => {
     },
   );
 
-  it("keeps mobile Clear All native-disabled during another transition and preserves its own pending focus", async () => {
-    render(<Harness kind="responsive" />);
+  it("keeps mobile Reset filters native-disabled during another transition and preserves its own pending focus", () => {
+    render(<Harness kind="responsive" search />);
+
+    const search = screen.getByRole<HTMLInputElement>("textbox", {
+      name: "Search partners",
+    });
+
+    expect(search.value).toBe("Ada");
     fireEvent.click(screen.getByRole("button", { name: /^Filters/ }));
-    const clear = await screen.findByRole("button", { name: "Clear All" });
+    const clear = mobileReset();
+    expect(clear.textContent).toBe("Reset filters");
     act(() => {
       screen
         .getByRole("button", { name: "Unrelated URL transition", hidden: true })
@@ -468,6 +481,7 @@ describe("table chrome pending focus ownership", () => {
     });
     clear.focus();
     fireEvent.click(clear);
+    expect(search.value).toBe("");
     expect(clear.hasAttribute("disabled")).toBe(false);
     expect(clear.getAttribute("aria-disabled")).toBe("true");
     expect(document.activeElement).toBe(clear);
@@ -483,11 +497,11 @@ describe("table chrome pending focus ownership", () => {
     expect(clear.hasAttribute("disabled")).toBe(true);
   });
 
-  it("preserves mobile Clear All focus when URL pending starts after filters clear", async () => {
+  it("preserves mobile Reset filters focus when URL pending starts after filters clear", async () => {
     vi.useFakeTimers();
     render(<Harness kind="responsive" delayPending />);
     fireEvent.click(screen.getByRole("button", { name: /^Filters/ }));
-    const clear = screen.getByRole("button", { name: "Clear All" });
+    const clear = mobileReset();
     clear.focus();
     fireEvent.click(clear);
     await act(async () => {
@@ -498,7 +512,7 @@ describe("table chrome pending focus ownership", () => {
     expect(clear.getAttribute("aria-disabled")).toBe("true");
   });
 
-  it("does not consume delayed mobile Clear All focus after an unrelated transition finishes", async () => {
+  it("does not consume delayed mobile Reset filters focus after an unrelated transition finishes", async () => {
     vi.useFakeTimers();
     render(<Harness kind="responsive" delayPending />);
     fireEvent.click(screen.getByRole("button", { name: /^Filters/ }));
@@ -511,7 +525,7 @@ describe("table chrome pending focus ownership", () => {
     fireEvent.click(
       screen.getByRole("button", { name: "Finish", hidden: true }),
     );
-    const clear = screen.getByRole("button", { name: "Clear All" });
+    const clear = mobileReset();
     clear.focus();
     fireEvent.click(clear);
     await act(async () => {

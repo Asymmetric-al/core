@@ -223,6 +223,27 @@ describe("AL-2678 r2b1: a worker's record in Mission Control", () => {
     ).toBe("/workers");
   });
 
+  it.each([
+    ["alias", "Workers who need a different alias"],
+    ["funds", "Funds that show a worker’s withheld name"],
+  ])(
+    "names the %s review list only to staff who may open it",
+    async (review, name) => {
+      state.search = `review=${review}`;
+      const allowed = show();
+      const queue = await screen.findByRole("link", { name });
+      expect(queue.getAttribute("href")).toBe(`/workers?review=${review}`);
+      allowed.unmount();
+      client.clear();
+
+      state.mc.capabilities = [];
+      show();
+      const plain = await screen.findByRole("link", { name: "Workers" });
+      expect(plain.getAttribute("href")).toBe("/workers");
+      expect(screen.queryByText(name)).toBeNull();
+    },
+  );
+
   it("with safety.restrict_publication shows the fields, the Legal name row, every control that applies and gate (e)'s text (AL-2680, WP7 pull request 1 and its fix round C5: a restriction or do-not-publish takes the worker's updates out of every feed but their own and a reviewer's, and off the public site)", async () => {
     current = worker({ doNotPublish: true });
     show();
@@ -253,6 +274,23 @@ describe("AL-2678 r2b1: a worker's record in Mission Control", () => {
     );
     expect(screen.queryByText(NOT_PERMITTED)).toBeNull();
     expect(document.body.textContent).not.toContain(SECRET);
+  });
+
+  it("shows Not linked instead of None on the Login row when no login is linked to the worker", async () => {
+    current = worker({ hasLogin: false });
+    const view = show();
+    await screen.findByRole("heading", { name: "Worker Kestrel" });
+    const login = screen.getByText("Login", { selector: "dt" });
+    expect(login.nextElementSibling?.textContent).toBe("Not linked");
+    view.unmount();
+    client.clear();
+    current = worker({ hasLogin: true });
+    show();
+    await screen.findByRole("heading", { name: "Worker Kestrel" });
+    expect(
+      screen.getByText("Login", { selector: "dt" }).nextElementSibling
+        ?.textContent,
+    ).toBe("Linked");
   });
 
   it("hides Confirm once reviewed, Lift at standard without do-not-publish, and Show legal name when none is recorded", async () => {
@@ -1160,7 +1198,7 @@ describe("AL-2678 r2b1: a worker's record in Mission Control", () => {
     current = worker({ hasLogin: false });
     state.mc = { capabilities: ["safety.restrict_publication"] };
     show();
-    expect((await screen.findAllByText("None")).length).toBeGreaterThan(0);
+    await expect(screen.findByText("Not linked")).resolves.toBeTruthy();
     expect(
       screen.queryByRole("button", {
         name: "Invite to sign in: Worker Kestrel",
@@ -1552,7 +1590,7 @@ describe("AL-2678 r2b1: a worker's record in Mission Control", () => {
         within(dialog).findByText(/invitation list cannot show which worker/i),
       ).resolves.toBeTruthy();
       expect(
-        within(dialog).queryByRole("button", { name: "Read again" }),
+        within(dialog).queryByRole("button", { name: "Reload invitations" }),
       ).toBeNull();
       expect(within(dialog).queryByText(/couldn’t be read either/i)).toBeNull();
       expect(
@@ -1566,18 +1604,26 @@ describe("AL-2678 r2b1: a worker's record in Mission Control", () => {
       );
     }
 
-    it("offers Read again after a failed invitation list read and keeps the hold when a retry succeeds", async () => {
+    it("reloads invitations without creating another when the list cannot identify the worker", async () => {
       let fails = true;
       const dialog = await inviteWithUnknownOutcome([], [], () => fails);
 
       const retry = await within(dialog).findByRole("button", {
-        name: "Read again",
+        name: "Reload invitations",
       });
 
       expect(within(dialog).getByText(/couldn’t be read either/i)).toBeTruthy();
+      expect(
+        within(dialog).getByText(
+          "Don’t send another invitation until you know whether this one was created.",
+        ),
+      ).toBeTruthy();
+      expect(within(dialog).queryByText(/reload this worker/i)).toBeNull();
+      const readsBeforeReload = invitationReads();
       fails = false;
       fireEvent.click(retry);
       await expectStillHeld(dialog);
+      expect(invitationReads()).toBeGreaterThan(readsBeforeReload);
       expect(dialogButton(dialog, "Create invitation").disabled).toBe(true);
     });
 
@@ -1631,7 +1677,7 @@ describe("AL-2678 r2b1: a worker's record in Mission Control", () => {
         within(dialog).findByText(/invitation list cannot show which worker/i),
       ).resolves.toBeTruthy();
       expect(
-        within(dialog).queryByRole("button", { name: "Read again" }),
+        within(dialog).queryByRole("button", { name: "Reload invitations" }),
       ).toBeNull();
       expect(within(dialog).queryByText(/couldn’t be read either/i)).toBeNull();
       expect(
@@ -1801,7 +1847,7 @@ describe("AL-2674: a worker's command reads its route's answer through the route
     },
   );
 
-  it("after an unknown Restrict whose read of the worker fails too, says in the dialog that the change is still not confirmed and offers Read again, which releases Restrict once the worker is read (red: Restrict held with no way to read again)", async () => {
+  it("keeps Restrict unavailable after an unknown outcome until worker details reload", async () => {
     let readable = true;
     fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
       if (init?.method === "POST") {
@@ -1831,7 +1877,9 @@ describe("AL-2674: a worker's command reads its route's answer through the route
     expect(restrictButton(dialog).disabled).toBe(true);
 
     readable = true;
-    fireEvent.click(within(alert).getByRole("button", { name: "Read again" }));
+    fireEvent.click(
+      within(alert).getByRole("button", { name: "Reload worker details" }),
+    );
 
     await waitFor(() => expect(restrictButton(dialog).disabled).toBe(false));
     expect(within(dialog).queryByText(READ_FAILED_TOO)).toBeNull();

@@ -170,6 +170,74 @@ test.each(["request", "decision"])(
   },
 );
 
+test("keeps typed request text and the saved list on a transient reread failure (ISM-04)", async () => {
+  let reads = 0;
+
+  const fetcher = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => {
+    if (init?.method === "POST" || init?.method === "PATCH") {
+      return Response.json({});
+    }
+
+    reads++;
+
+    if (reads === 1) {
+      return Response.json({ ...gift, requests: [] });
+    }
+
+    return Response.json({ error: "Transient" }, { status: 503 });
+  });
+
+  vi.stubGlobal("fetch", fetcher);
+  render(panel(giftId));
+
+  const amount = await screen.findByLabelText("Amount (USD)");
+  fireEvent.change(amount, { target: { value: "2.50" } });
+  fireEvent.change(screen.getByLabelText("Request reason"), {
+    target: { value: "Save me through 503" },
+  });
+
+  await act(async () => {
+    await getQueryClient().refetchQueries();
+  });
+
+  await screen.findByText(/may be out of date/i);
+  expect(screen.getByLabelText("Request reason")).toHaveProperty(
+    "value",
+    "Save me through 503",
+  );
+  expect(screen.getByLabelText("Amount (USD)")).toHaveProperty("value", "2.50");
+});
+
+test("withdraws the panel on a 403 reread (ISM-04)", async () => {
+  let reads = 0;
+
+  const fetcher = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => {
+    if (init?.method === "POST" || init?.method === "PATCH") {
+      return Response.json({});
+    }
+
+    reads++;
+
+    if (reads === 1) {
+      return Response.json({ ...gift, requests: [] });
+    }
+
+    return Response.json({ error: "Denied" }, { status: 403 });
+  });
+
+  vi.stubGlobal("fetch", fetcher);
+  render(panel(giftId));
+
+  await screen.findByLabelText("Request reason");
+  await act(async () => {
+    await getQueryClient().refetchQueries();
+  });
+
+  await waitFor(() => {
+    expect(screen.queryByLabelText("Request reason")).toBeNull();
+  });
+});
+
 test.each([
   [200, "Could not confirm whether the request was saved."],
   [502, "Could not save the request."],
@@ -1478,4 +1546,90 @@ test("tells a person who can neither act nor ask what to do, and who can change 
       .getByRole("button", { name: "Submit for approval" })
       .hasAttribute("disabled"),
   ).toBe(true);
+});
+
+const spent = {
+  ...governed,
+  directActions: ["amount_correction", "anonymity_correction", "refund"],
+  approval: { ...governed.approval, giftCents: 0, refundedCents: 0 },
+};
+
+test.each([
+  {
+    imported: true,
+    sentence: "This gift was voided, so it can’t be changed.",
+  },
+  {
+    imported: false,
+    sentence:
+      "This gift was refunded or reversed in full, so it can’t be changed.",
+  },
+])(
+  "offers no change on a gift with nothing left and says why (imported: $imported)",
+  async ({ imported, sentence }) => {
+    show(vi.fn(), { ...spent, imported, requests: [] });
+
+    await expect(screen.findByText(sentence)).resolves.toBeTruthy();
+    expect(screen.queryByLabelText("Proposed change")).toBeNull();
+    expect(screen.queryByRole("button")).toBeNull();
+  },
+);
+
+test("lets an approver only refuse a request that waits on a voided gift", async () => {
+  const fetcher = show(
+    vi.fn(async () => Response.json({ id: requestId, status: "refused" })),
+    { ...spent, imported: true },
+  );
+
+  await fillDecision();
+  expect(screen.queryByRole("button", { name: "Approve request" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Refuse request" }));
+
+  await waitFor(() => {
+    const sent = fetcher.mock.calls.find(
+      ([, init]) => init?.method === "PATCH",
+    );
+
+    expect(postedGiftBody(sent?.[1])).toMatchObject({
+      requestId,
+      decision: "reject",
+    });
+  });
+});
+
+test("puts the reason in place of the form once a void is applied", async () => {
+  const live = { ...spent, imported: true, requests: [], canRefund: false };
+  let voided = false;
+
+  const fetcher = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => {
+    if (init?.method === "POST") {
+      voided = true;
+
+      return Response.json({ id: requestId, status: "applied" });
+    }
+
+    return Response.json({
+      ...live,
+      directActions: ["imported_void"],
+      canRequest: false,
+      approval: { ...live.approval, giftCents: voided ? 0 : 1050 },
+    });
+  });
+
+  vi.stubGlobal("fetch", fetcher);
+  render(panel(giftId));
+
+  fireEvent.change(await screen.findByLabelText("Reason"), {
+    target: { value: "Listed twice in the file" },
+  });
+  fireEvent.click(
+    screen.getByRole("checkbox", { name: "Confirm this correction" }),
+  );
+  expect(screen.queryByText(/so it can’t be changed/)).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Apply correction" }));
+
+  await expect(
+    screen.findByText("This gift was voided, so it can’t be changed."),
+  ).resolves.toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Apply correction" })).toBeNull();
 });

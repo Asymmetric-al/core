@@ -348,6 +348,28 @@ describe("buildMissionaryDonorRows", () => {
     expect(row?.joined_date).toBe("2026-01-05");
   });
 
+  it("answers the day of a first gift known only from its activity, not the stored midnight, so no reader sees the month before", () => {
+    const [row] = buildMissionaryDonorRows({
+      workerId: missionaryProfileId,
+      monthlyDonorIds: [],
+      donors: [{ ...namedDonor, id: "donor-day", joined_date: "2026-05-02" }],
+      activities: [
+        {
+          id: "gift-day",
+          donor_id: "donor-day",
+          type: "gift",
+          date: "2026-03-01T00:00:00+00:00",
+          created_at: "2026-03-04T10:00:00+00:00",
+          title: "Gift",
+          amount: 5000,
+        },
+      ],
+      pledges: [],
+    });
+
+    expect(row?.joined_date).toBe("2026-03-01");
+  });
+
   it("keeps the record date when nothing came before it", () => {
     const [row] = buildMissionaryDonorRows({
       workerId: missionaryProfileId,
