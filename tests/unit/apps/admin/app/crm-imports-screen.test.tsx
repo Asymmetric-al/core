@@ -1320,6 +1320,21 @@ describe("AL-2671 FR-73: the import screen explains itself", () => {
     expect(screen.queryByText(/^Kept people/)).toBeNull();
   });
 
+  it("says that a reversed import's counts are not available, and never calls what it brought in the file's contents", () => {
+    show({ state: "reversed", actual: SUMMARY, reversal: null });
+
+    expect(
+      screen.getByText(
+        "This import was reversed. We can’t show what happened to its records right now. Reload the page in a few minutes.",
+      ),
+    ).toBeTruthy();
+    expect(
+      screen
+        .getAllByRole("table")
+        .map((table) => table.getAttribute("aria-label")),
+    ).toEqual(["What this import had brought in"]);
+  });
+
   it("has no reversal table before a reversal", () => {
     show(COMMITTED);
 
@@ -1328,6 +1343,7 @@ describe("AL-2671 FR-73: the import screen explains itself", () => {
         .getAllByRole("table")
         .map((table) => table.getAttribute("aria-label")),
     ).toEqual(["What the file holds"]);
+    expect(screen.queryByText(/This import was reversed/)).toBeNull();
   });
 });
 

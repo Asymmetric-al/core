@@ -7,6 +7,8 @@ import { studioDocumentEditViews } from "../../cms-ui/web-studio/shell/document-
 import { blankAsNull, navigationItemsRule } from "../tenancy/navigation-rules";
 import { tenantScoped } from "../tenancy/tenant-scoped";
 
+import { isString } from "../../../lib/value-guards";
+
 import type { JsonBodyValue } from "../../../lib/value-guards";
 import type { CollectionConfig } from "payload";
 
@@ -74,8 +76,13 @@ export const Navigation: CollectionConfig = tenantScoped(
           },
           {
             name: "openInNewTab",
+            label: "Open in a new tab",
             type: "checkbox",
             defaultValue: false,
+            admin: {
+              condition: (_data, siblingData) =>
+                isString(siblingData?.href) && siblingData.href.trim() !== "",
+            },
           },
         ],
       },
