@@ -1,0 +1,712 @@
+import { randomBytes, randomUUID } from "node:crypto";
+import { Client } from "pg";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
+
+import { readRows } from "../issue-2681/postgres-result";
+import {
+  ADMIN_URL,
+  IN_MIGRATE_JOB,
+  asCaller,
+  attempt,
+  enterAs,
+  inTx,
+  role,
+} from "../issue-2681/wp8a-rest1-harness";
+import {
+  CLIENT,
+  CODE,
+  REFRESH,
+  REVOKE_TOKEN,
+  allowed,
+  credential,
+  end,
+  exchange,
+  issued,
+  pair,
+  paused,
+  right,
+  rotate,
+} from "./agent-exchange-harness";
+import type { Allowed } from "./agent-exchange-harness";
+import {
+  addRow,
+  books,
+  connectionRow,
+  inMinutes,
+  otherOrganization,
+  refusedWith,
+  request,
+} from "./agent-proof-harness";
+import { exchangesForward, exchangesBackward, one } from "./nhi-harness";
+
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
+  expect(ADMIN_URL).not.toBe(""),
+);
+
+describe.skipIf(!ADMIN_URL)("AL-2898 credential exchanges", () => {
+  const db = new Client({ connectionString: ADMIN_URL });
+  beforeAll(() => db.connect());
+
+  afterAll(() => db.end());
+
+  const run = (work: (world: Allowed) => Promise<void>) =>
+    inTx(db, async () => await work(await allowed(db)));
+
+  const audit = async (w: Allowed) => {
+    await role(db, null);
+
+    return readRows(
+      (
+        await db.query(
+          `SELECT action, user_id, human_owner_id, acted_by_agent, token_id, details
+         FROM public.audit_logs WHERE tenant_id = $1 AND acted_by_agent = $2
+        ORDER BY cmin::text::int`,
+          [w.tenant, w.agent.id],
+        )
+      ).rows,
+    );
+  };
+
+  it("binds one connection to the code, rotates once and keeps both access tokens live", () =>
+    run(async (w) => {
+      const first = await exchange(db, w, {
+        address: w.website.host.toUpperCase(),
+      });
+
+      const expiry: unknown = expect.any(String);
+      expect(first).toEqual({
+        ...issued,
+        access_expires_at: expiry,
+      });
+      await expect(rotate(db, w)).resolves.toMatchObject(issued);
+
+      const rows = readRows(
+        (
+          await db.query(
+            `SELECT t.id, c.expires_at - c.created_at = interval '90 days' AS consent,
+          t.access_expires_at - t.created_at = interval '30 minutes' AS access,
+          t.refresh_expires_at - t.created_at = interval '35 days' AS refresh,
+          t.refresh_used_at IS NOT NULL AS used, t.tries,
+          t.access_digest = $2 AS original, t.refresh_digest = $3 AS rotated,
+          c.legal_entity_id, c.allowed_by_assignment_id, c.issued_for_host
+          FROM authz.agent_tokens t JOIN authz.agent_connections c ON t.connection_id = c.id
+          WHERE c.id = $1 ORDER BY t.refresh_used_at NULLS LAST`,
+            [w.id, w.first.access, w.next.refresh],
+          )
+        ).rows,
+      );
+
+      const common = {
+        consent: true,
+        access: true,
+        refresh: true,
+        tries: 1,
+        legal_entity_id: w.north,
+        allowed_by_assignment_id: w.anna.assignment,
+        issued_for_host: w.website.host,
+      };
+
+      expect(rows).toMatchObject([
+        { ...common, used: true, original: true, rotated: false },
+        { ...common, used: false, original: false, rotated: true },
+      ]);
+      await expect(audit(w)).resolves.toMatchObject([
+        {
+          action: "agent_connected",
+          user_id: w.anna.user,
+          human_owner_id: w.anna.user,
+          acted_by_agent: w.agent.id,
+          token_id: rows[0]?.id,
+          details: {
+            connection_id: w.id,
+            client_host: "client.example",
+          },
+        },
+      ]);
+
+      for (const { access } of [w.first, w.next]) {
+        await expect(request(db, w, { digest: access })).resolves.toMatchObject(
+          { rows: [{ refusal: null }] },
+        );
+      }
+    }));
+
+  it.each([
+    ["client", { client: "asym" }],
+    ["redirect", { redirect: "https://client.example/other" }],
+    ["challenge", { challenge: "B".repeat(43) }],
+    ["address", { address: "elsewhere.example" }],
+    ["not_issued", { judge: true }],
+  ] as const)(
+    "leaves the code usable after %s and records just its id",
+    (cause, ask) =>
+      run(async (w) => {
+        await expect(exchange(db, w, ask)).resolves.toEqual(credential);
+        await expect(audit(w)).resolves.toMatchObject([
+          {
+            action: "agent_request_refused",
+            token_id: w.id,
+            details: { step: "code", cause },
+          },
+        ]);
+        await expect(exchange(db, w)).resolves.toMatchObject(issued);
+      }),
+  );
+
+  it("gives nothing away for unknown digests and cross-tenant calls", () =>
+    run(async (w) => {
+      const south = await otherOrganization(db);
+      const digest = randomBytes(32);
+      await expect(exchange(db, w, { digest })).resolves.toEqual(credential);
+      await expect(rotate(db, w, { digest })).resolves.toEqual(credential);
+      await expect(end(db, digest)).resolves.toEqual({ outcome: "done" });
+      await enterAs(db, "service_role", south.tenant);
+      await expect(
+        one(
+          db,
+          "SELECT tenant_guard.exchange_agent_code($1,$2,NULL,NULL,NULL,NULL,NULL,NULL) AS r",
+          [south.tenant, w.code],
+        ),
+      ).resolves.toEqual({ r: credential });
+      await expect(audit(w)).resolves.toEqual([]);
+      await expect(exchange(db, w)).resolves.toMatchObject(issued);
+      await enterAs(db, "service_role", south.tenant);
+      await expect(
+        one(
+          db,
+          "SELECT tenant_guard.exchange_agent_refresh($1,$2,NULL,NULL,NULL,NULL) AS r",
+          [south.tenant, w.first.refresh],
+        ),
+      ).resolves.toEqual({ r: credential });
+      await enterAs(db, "service_role", south.tenant);
+      await expect(
+        one(
+          db,
+          "SELECT tenant_guard.end_agent_connection_by_token($1,$2,$3) AS r",
+          [south.tenant, w.first.access, CLIENT],
+        ),
+      ).resolves.toEqual({ r: { outcome: "done" } });
+      await expect(rotate(db, w)).resolves.toMatchObject(issued);
+    }));
+
+  it.each(["code", "refresh"] as const)(
+    "ends the entire grant before any other refusal on %s reuse",
+    (step) =>
+      run(async (w) => {
+        await exchange(db, w);
+        await rotate(db, w);
+
+        for (const [change, ask] of [
+          [
+            "DELETE FROM authz.service_account_capability_grants WHERE tenant_id=$1",
+            {},
+          ],
+          [
+            "UPDATE authz.assignment_legal_entity_grants SET withdrawn_at=now(),withdrawn_by=granted_by WHERE tenant_id=$1",
+            {},
+          ],
+          ["UPDATE public.tenants SET status='suspended' WHERE id=$1", {}],
+          [
+            "UPDATE public.sites SET primary_domain=NULL WHERE tenant_id=$1",
+            {},
+          ],
+          ["UPDATE authz.agent_tokens SET tries=25 WHERE tenant_id=$1", {}],
+          [
+            "UPDATE authz.agent_authorization_requests SET tries=25, code_expires_at=now() WHERE tenant_id=$1",
+            {},
+          ],
+          ["", { client: "other" }],
+          ["", { address: "elsewhere.example" }],
+          ["", { judge: true }],
+        ] as const) {
+          await db.query("SAVEPOINT reused");
+
+          if (change) {
+            await db.query(change, [w.tenant]);
+          }
+
+          await expect(
+            (step === "code" ? exchange : rotate)(db, w, ask),
+          ).resolves.toEqual(credential);
+          await expect(
+            one(
+              db,
+              "SELECT end_cause FROM authz.agent_connections WHERE id=$1",
+              [w.id],
+            ),
+          ).resolves.toEqual({ end_cause: "reuse" });
+
+          for (const { access } of [w.first, w.next]) {
+            await expect(request(db, w, { digest: access })).resolves.toEqual(
+              refusedWith("credential"),
+            );
+          }
+
+          await db.query("ROLLBACK TO SAVEPOINT reused");
+        }
+
+        await db.query(
+          "UPDATE authz.service_accounts SET credential_epoch=1 WHERE id=$1",
+          [w.agent.id],
+        );
+        await expect(
+          (step === "code" ? exchange : rotate)(db, w),
+        ).resolves.toEqual(credential);
+        await expect(audit(w)).resolves.toMatchObject([
+          { action: "agent_connected" },
+          { action: "agent_request_refused", details: { cause: "reuse" } },
+        ]);
+        await expect(
+          rotate(db, { ...w, next: pair() }, { digest: w.next.refresh }),
+        ).resolves.toEqual(credential);
+      }),
+  );
+
+  it("carries the count across rotation, skips tries above twenty, then refreshes in the next hour", () =>
+    run(async (w) => {
+      await exchange(db, w);
+
+      for (let i = 0; i < 19; i += 1) {
+        await expect(rotate(db, w, { client: "other" })).resolves.toEqual(
+          credential,
+        );
+      }
+
+      await expect(rotate(db, w)).resolves.toMatchObject(issued);
+      const next = { ...w, first: w.next, next: pair() };
+      const seconds: unknown = expect.any(Number);
+
+      for (let i = 0; i < 2; i += 1) {
+        await expect(rotate(db, next)).resolves.toEqual({
+          outcome: "wait",
+          because: "limit",
+          retry_after_seconds: seconds,
+        });
+      }
+
+      expect((await audit(w)).map(({ action }) => action)).toEqual([
+        "agent_connected",
+        ...Array.from({ length: 19 }, () => "agent_request_refused"),
+        "agent_refresh_limit_reached",
+      ]);
+      await expect(
+        one(
+          db,
+          "SELECT tries, refresh_used_at FROM authz.agent_tokens WHERE refresh_digest=$1",
+          [next.first.refresh],
+        ),
+      ).resolves.toEqual({ tries: 22, refresh_used_at: null });
+      await db.query(
+        "UPDATE authz.agent_tokens SET tries_since=now()-interval '1 hour' WHERE refresh_digest=$1",
+        [next.first.refresh],
+      );
+      await expect(rotate(db, next)).resolves.toMatchObject(issued);
+      await expect(
+        one(
+          db,
+          "SELECT tries FROM authz.agent_tokens WHERE refresh_digest=$1",
+          [next.next.refresh],
+        ),
+      ).resolves.toEqual({ tries: 1 });
+    }));
+
+  it("checks a code's own lifetime and attempt limit", () =>
+    run(async (w) => {
+      await db.query(
+        "UPDATE authz.agent_authorization_requests SET code_expires_at=clock_timestamp() WHERE id=$1",
+        [w.id],
+      );
+      await expect(exchange(db, w)).resolves.toEqual(credential);
+      await db.query(
+        "UPDATE authz.agent_authorization_requests SET code_expires_at=now()+interval '1 minute', tries=19 WHERE id=$1",
+        [w.id],
+      );
+      await expect(exchange(db, w, { judge: true })).resolves.toEqual(
+        credential,
+      );
+      await expect(exchange(db, w)).resolves.toEqual(credential);
+      expect((await audit(w)).map(({ action }) => action)).toEqual([
+        "agent_request_refused",
+        "agent_request_refused",
+        "agent_refresh_limit_reached",
+      ]);
+    }));
+
+  it("checks today's authority without consuming a usable refresh token", () =>
+    run(async (w) => {
+      await exchange(db, w);
+
+      for (const [change, answer, cause] of [
+        [
+          "UPDATE public.tenants SET status='suspended' WHERE id=$1",
+          paused,
+          "tenant_inactive",
+        ],
+        [
+          "UPDATE public.tenants SET status='closed' WHERE id=$1",
+          credential,
+          "tenant_inactive",
+        ],
+        [
+          "UPDATE authz.agent_connections SET host_generation=host_generation+1 WHERE tenant_id=$1",
+          credential,
+          "address",
+        ],
+        [
+          "DELETE FROM authz.assignment_legal_entity_grants WHERE tenant_id=$1",
+          right,
+          "entity",
+        ],
+        [
+          "DELETE FROM authz.service_account_capability_grants WHERE tenant_id=$1",
+          right,
+          "grant",
+        ],
+        [
+          "UPDATE authz.agent_tokens SET refresh_expires_at=clock_timestamp() WHERE tenant_id=$1",
+          credential,
+          "credential_expired",
+        ],
+        [
+          "UPDATE authz.agent_connections SET expires_at=clock_timestamp() WHERE tenant_id=$1",
+          credential,
+          "credential_expired",
+        ],
+      ] as const) {
+        await db.query("SAVEPOINT changed");
+        await db.query(change, [w.tenant]);
+        await expect(rotate(db, w)).resolves.toEqual(answer);
+        expect((await audit(w)).at(-1)).toMatchObject({
+          action: "agent_request_refused",
+          details: { cause },
+        });
+        await expect(
+          one(
+            db,
+            "SELECT refresh_used_at FROM authz.agent_tokens WHERE connection_id=$1",
+            [w.id],
+          ),
+        ).resolves.toEqual({ refresh_used_at: null });
+        await db.query("ROLLBACK TO SAVEPOINT changed");
+      }
+
+      await db.query(
+        "UPDATE authz.agent_tokens SET access_expires_at=now() WHERE connection_id=$1",
+        [w.id],
+      );
+      await expect(rotate(db, w)).resolves.toMatchObject(issued);
+    }));
+
+  it("requires only one live right and returns the whole scope, with both ends capped", () =>
+    run(async (w) => {
+      await db.query(
+        "UPDATE authz.agent_authorization_requests SET capabilities=ARRAY['accounting.release','accounting.view'] WHERE id=$1",
+        [w.id],
+      );
+      await expect(exchange(db, w)).resolves.toMatchObject({
+        outcome: "issued",
+        scope: ["accounting.release", "accounting.view"],
+      });
+      await db.query(
+        "UPDATE authz.agent_connections SET expires_at=now()+interval '5 minutes' WHERE id=$1",
+        [w.id],
+      );
+      await expect(rotate(db, w)).resolves.toMatchObject({ outcome: "issued" });
+      await expect(
+        one(
+          db,
+          `SELECT t.access_expires_at=c.expires_at AND t.refresh_expires_at=c.expires_at AS capped
+      FROM authz.agent_tokens t JOIN authz.agent_connections c ON t.connection_id=c.id WHERE t.refresh_digest=$1`,
+          [w.next.refresh],
+        ),
+      ).resolves.toEqual({ capped: true });
+    }));
+
+  it.each(["access", "refresh", "used"] as const)(
+    "revokes by %s only for its own program and never reopens",
+    (kind) =>
+      run(async (w) => {
+        await exchange(db, w);
+        await rotate(db, w);
+        const shown = kind === "used" ? w.first.refresh : w.next[kind];
+        await expect(end(db, shown, "other")).resolves.toEqual({
+          outcome: "done",
+        });
+        await expect(end(db, shown)).resolves.toEqual({ outcome: "done" });
+        await expect(end(db, shown)).resolves.toEqual({ outcome: "done" });
+        await expect(audit(w)).resolves.toMatchObject([
+          { action: "agent_connected" },
+          { action: "agent_request_refused", details: { cause: "client" } },
+          { action: "agent_connection_ended", details: { cause: "client" } },
+        ]);
+        await expect(
+          attempt(
+            db,
+            "UPDATE authz.agent_connections SET ended_at=NULL,end_cause=NULL WHERE id=$1",
+            [w.id],
+          ),
+        ).resolves.toMatchObject({ code: "23514" });
+        await expect(
+          rotate(db, w, { digest: w.next.refresh }),
+        ).resolves.toEqual(credential);
+      }),
+  );
+
+  it("fails closed for browser roles, even the signed-in owner, on every entry", () =>
+    run(async (w) => {
+      for (const [sql, args] of [
+        [CODE, [w.code, CLIENT, null, null, null, null, null]],
+        [REFRESH, [w.first.refresh, CLIENT, null, null, null]],
+        [REVOKE_TOKEN, [w.first.refresh, CLIENT]],
+        ["SELECT public.trim_agent_credentials($1)", [1]],
+        [
+          "SELECT tenant_guard.exchange_agent_code($1,$2,$3,NULL,NULL,NULL,NULL,NULL)",
+          [w.tenant, w.code, CLIENT],
+        ],
+        [
+          "SELECT tenant_guard.exchange_agent_refresh($1,$2,$3,NULL,NULL,NULL)",
+          [w.tenant, w.first.refresh, CLIENT],
+        ],
+        [
+          "SELECT tenant_guard.end_agent_connection_by_token($1,$2,$3)",
+          [w.tenant, w.first.access, CLIENT],
+        ],
+      ] as const) {
+        await expect(
+          asCaller(db, w.anna, sql, [...args]),
+        ).resolves.toMatchObject({ code: "42501" });
+
+        for (const who of ["anon", "authenticated"]) {
+          await enterAs(db, who, w.tenant);
+          await expect(attempt(db, sql, [...args])).resolves.toMatchObject({
+            code: "42501",
+          });
+        }
+      }
+
+      await enterAs(db, "service_role", w.tenant);
+
+      for (const sql of [
+        "SELECT * FROM authz.agent_authorization_requests",
+        "SELECT assignment_id FROM authz.agent_authorization_requests",
+        "SELECT refresh_expires_at FROM authz.agent_tokens",
+        "SELECT private.agent_client_host('asym')",
+      ]) {
+        await expect(attempt(db, sql)).resolves.toMatchObject({
+          code: "42501",
+        });
+      }
+    }));
+
+  it("keeps one unused refresh digest and refuses incomplete requests, malformed digests and cross-tenant anchors", () =>
+    run(async (w) => {
+      const south = await otherOrganization(db);
+      const constraintCode: unknown = expect.stringMatching(/^235(?:03|14)$/);
+
+      for (const values of [
+        { code_digest: randomBytes(31) },
+        { code_challenge: "x".repeat(43) },
+        { client_name: "x\u202E" },
+        { client_state: "\n" },
+        { client_read_at: null },
+        { decision: null },
+        { decision: "refused" },
+        { legal_entity_id: south.entity },
+        { tenant_id: south.tenant },
+        { capabilities: [] },
+        { code_expires_at: "infinity" },
+      ]) {
+        await db.query("SAVEPOINT invalid");
+        await expect(
+          addRow(db, "authz.agent_authorization_requests", {
+            ...w.row,
+            id: randomUUID(),
+            code_digest: randomBytes(32),
+            ...values,
+          }),
+        ).rejects.toMatchObject({
+          code: constraintCode,
+        });
+        await db.query("ROLLBACK TO SAVEPOINT invalid");
+      }
+
+      await exchange(db, w);
+
+      for (const [refresh, code] of [
+        [randomBytes(32), "23505"],
+        [randomBytes(31), "23514"],
+      ] as const) {
+        await db.query("SAVEPOINT invalid");
+        await expect(
+          addRow(db, "authz.agent_tokens", {
+            tenant_id: w.tenant,
+            connection_id: w.id,
+            access_digest: randomBytes(32),
+            access_expires_at: inMinutes(10),
+            refresh_digest: refresh,
+            refresh_expires_at: inMinutes(15),
+          }),
+        ).rejects.toMatchObject({ code });
+        await db.query("ROLLBACK TO SAVEPOINT invalid");
+      }
+    }));
+
+  it("keeps the evidence through the replay period and limits a batch across both tables", () =>
+    run(async (w) => {
+      await db.query("SAVEPOINT request");
+      await db.query(
+        "UPDATE authz.agent_authorization_requests SET expires_at=now()-interval '1 day' WHERE id=$1",
+        [w.id],
+      );
+
+      const trim = async (limit: number) => {
+        await enterAs(db, "service_role", "");
+
+        const { removed } = await one(
+          db,
+          "SELECT public.trim_agent_credentials($1) AS removed",
+          [limit],
+        );
+
+        await role(db, null);
+
+        return removed;
+      };
+
+      await expect(trim(1)).resolves.toBe(0);
+      await db.query(
+        "UPDATE authz.agent_authorization_requests SET expires_at=now()-interval '25 hours' WHERE id=$1",
+        [w.id],
+      );
+      await expect(trim(1)).resolves.toBe(1);
+      await db.query("ROLLBACK TO SAVEPOINT request");
+      await exchange(db, w);
+      await rotate(db, w);
+      await end(db, w.first.refresh);
+      await db.query(
+        "UPDATE authz.agent_authorization_requests SET expires_at=now()-interval '200 days' WHERE id=$1",
+        [w.id],
+      );
+      await expect(trim(100)).resolves.toBe(0);
+      await db.query("ROLLBACK TO SAVEPOINT request");
+      await exchange(db, w);
+      await rotate(db, w);
+      await db.query(
+        "UPDATE authz.agent_authorization_requests SET expires_at=now()-interval '200 days' WHERE id=$1",
+        [w.id],
+      );
+      await db.query(
+        "UPDATE authz.agent_connections SET expires_at=now()-interval '90 days' WHERE id=$1",
+        [w.id],
+      );
+      await expect(trim(100)).resolves.toBe(0);
+      await db.query(
+        "UPDATE authz.agent_connections SET expires_at=now()-interval '91 days' WHERE id=$1",
+        [w.id],
+      );
+      await expect(trim(2)).resolves.toBe(2);
+      await expect(trim(2)).resolves.toBe(1);
+      await expect(trim(2)).resolves.toBe(0);
+      await expect(
+        one(db, "SELECT id FROM authz.agent_connections WHERE id=$1", [w.id]),
+      ).resolves.toEqual({ id: w.id });
+    }));
+
+  it("propagates a missing grant and rolls back a bad replacement pair", () =>
+    run(async (w) => {
+      await exchange(db, w);
+      await db.query("SAVEPOINT missing");
+      await db.query(
+        "REVOKE EXECUTE ON FUNCTION tenant_guard.lock_live_agent(uuid,uuid,uuid,bigint,text) FROM tenant_guard",
+      );
+      await enterAs(db, "service_role", "");
+
+      const values = [
+        w.first.refresh,
+        CLIENT,
+        w.website.host,
+        w.next.access,
+        w.next.refresh,
+      ];
+
+      await expect(attempt(db, REFRESH, values)).resolves.toMatchObject({
+        ok: false,
+        code: "42501",
+      });
+      await db.query("ROLLBACK TO SAVEPOINT missing");
+      await enterAs(db, "service_role", "");
+      await expect(
+        attempt(db, REFRESH, [...values.slice(0, 4), w.next.access]),
+      ).resolves.toMatchObject({ ok: false, code: "22023" });
+      await expect(rotate(db, w)).resolves.toMatchObject(issued);
+    }));
+
+  it("refuses to destroy consent or issue records on rollback", () =>
+    run(async (w) => {
+      await expect(attempt(db, exchangesBackward())).resolves.toMatchObject({
+        code: "55000",
+      });
+      await exchange(db, w);
+      await db.query(
+        "DELETE FROM authz.agent_authorization_requests WHERE id=$1",
+        [w.id],
+      );
+      await expect(attempt(db, exchangesBackward())).resolves.toMatchObject({
+        code: "55000",
+      });
+    }));
+
+  it("restores the earlier proof and privileges, refuses legacy tokens, and replays on an empty table", () =>
+    inTx(db, async () => {
+      const functions = async () =>
+        readRows(
+          (
+            await db.query(`SELECT p.oid::regprocedure::text AS name, pg_get_functiondef(p.oid) AS body,
+      p.proowner::regrole::text AS owner, p.proacl::text AS grants, obj_description(p.oid,'pg_proc') AS comment
+      FROM pg_proc p WHERE p.pronamespace IN ('private'::regnamespace,'tenant_guard'::regnamespace,'public'::regnamespace,'authz'::regnamespace)
+      AND p.prokind='f' AND p.proname ~ 'agent' ORDER BY 1`)
+          ).rows,
+        );
+
+      const after = await functions();
+      await db.query(exchangesBackward());
+      await expect(
+        one(
+          db,
+          `SELECT to_regclass('authz.agent_authorization_requests') AS requests,
+      has_table_privilege('tenant_guard','authz.agent_tokens','INSERT') AS issue,
+      has_column_privilege('tenant_guard','authz.agent_connections','end_cause','UPDATE') AS close,
+      has_column_privilege('tenant_guard','authz.agent_connections','ended_at','UPDATE') AS lock`,
+        ),
+      ).resolves.toEqual({
+        requests: null,
+        issue: false,
+        close: false,
+        lock: true,
+      });
+      await db.query("SAVEPOINT old");
+      const w = await books(db);
+
+      const { id } = await addRow(
+        db,
+        "authz.agent_connections",
+        connectionRow(w),
+      );
+
+      await addRow(db, "authz.agent_tokens", {
+        tenant_id: w.tenant,
+        connection_id: id,
+        access_digest: randomBytes(32),
+        access_expires_at: inMinutes(5),
+      });
+      await expect(attempt(db, exchangesForward())).resolves.toMatchObject({
+        code: "55000",
+      });
+      await db.query("ROLLBACK TO SAVEPOINT old");
+      await db.query(exchangesForward());
+      await expect(functions()).resolves.toEqual(after);
+      await expect(exchange(db, await allowed(db))).resolves.toMatchObject(
+        issued,
+      );
+    }));
+});

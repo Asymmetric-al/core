@@ -1003,7 +1003,7 @@ select jsonb_build_object(
     join pg_namespace n on n.oid = p.pronamespace
     where p.prokind in ('f', 'p')
       and has_function_privilege('service_role', p.oid, 'EXECUTE')
-      and ${BODY} ~* 'agent_tokens'), '[]'::jsonb),
+      and ${BODY} ~* 'agent_(tokens|authorization_requests)'), '[]'::jsonb),
   'agent_token_relations', coalesce((
     select jsonb_agg(jsonb_build_object(
       'relation', n.nspname || '.' || c.relname,
@@ -1011,7 +1011,7 @@ select jsonb_build_object(
     from pg_rewrite r
     join pg_class c on c.oid = r.ev_class
     join pg_namespace n on n.oid = c.relnamespace
-    where pg_get_ruledef(r.oid) ~* 'agent_tokens'), '[]'::jsonb),
+    where pg_get_ruledef(r.oid) ~* 'agent_(tokens|authorization_requests)'), '[]'::jsonb),
   'anchor_functions', coalesce((
     select jsonb_agg(jsonb_build_object(
       'function', ${SIGNATURE},

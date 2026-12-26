@@ -63,6 +63,18 @@ const RUN_BY_WRITES = `
       WHERE r.ev_class = c.oid AND r.ev_type <> '1'
    ) AS ran(place, text)`;
 
+export const EXCHANGE_ENTRIES = [
+  "tenant_guard.exchange_agent_code(uuid,bytea,text,text,text,text,bytea,bytea)",
+  "tenant_guard.exchange_agent_refresh(uuid,bytea,text,text,bytea,bytea)",
+  "tenant_guard.end_agent_connection_by_token(uuid,bytea,text)",
+];
+
+export const END_LIVE =
+  "private.end_live_agent_connection(authz.agent_connections,text,uuid)";
+
+export const CLOSE_CONNECTION =
+  "private.close_agent_connection(uuid,uuid,text,uuid)";
+
 const LIVE_AGENT = "tenant_guard.lock_live_agent(";
 
 const FOLLOWED = {
@@ -231,12 +243,11 @@ const wordsFor = (place: string) => [
 
 function forbiddenIn({ place, text, path }: Text) {
   return wordsFor(place).flatMap(([meaning, words]) =>
-    [...new Set(text.match(words))].map((word) => ({
-      meaning,
-      word,
-      place,
-      path: path.join(" > "),
-    })),
+    [...new Set(text.match(words))].flatMap((word) =>
+      place === END_LIVE && word === "hold_agent_work"
+        ? []
+        : [{ meaning, word, place, path: path.join(" > ") }],
+    ),
   );
 }
 
@@ -333,6 +344,7 @@ export async function agentEntries(db: pg.Client) {
       ({ place, body }) =>
         place.startsWith(OPENING) ||
         place.startsWith(COUNTING) ||
+        EXCHANGE_ENTRIES.includes(place) ||
         /\bbegin_agent_command\b/i.test(body),
     )
     .map(({ place }) => place)

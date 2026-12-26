@@ -7,7 +7,13 @@ import {
   inTx,
 } from "../issue-2681/wp8a-rest1-harness";
 import { AGENT_ENTRIES, BEGIN_AGENT_COMMAND } from "./agent-proof-harness";
-import { agentEntries, reachOf } from "./agent-reach";
+import {
+  EXCHANGE_ENTRIES,
+  END_LIVE,
+  CLOSE_CONNECTION,
+  agentEntries,
+  reachOf,
+} from "./agent-reach";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "the migrate job sets TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
@@ -29,11 +35,17 @@ describe.skipIf(!ADMIN_URL)(
         const { asked, reached, written } = await reachOf(db, entries);
 
         expect(entries).toEqual(
-          [BEGIN_AGENT_COMMAND, ...AGENT_ENTRIES].toSorted(),
+          [
+            BEGIN_AGENT_COMMAND,
+            ...AGENT_ENTRIES,
+            ...EXCHANGE_ENTRIES,
+          ].toSorted(),
         );
         expect(asked).toEqual([]);
         expect(reached).toEqual(
           expect.arrayContaining([
+            END_LIVE,
+            CLOSE_CONNECTION,
             "tenant_guard.lock_live_agent(uuid,uuid,uuid,bigint,text)",
             "tenant_guard.lock_live_assignment(tenant_guard.command_context,text)",
             "authz.assignment_capabilities(uuid)",
@@ -44,6 +56,9 @@ describe.skipIf(!ADMIN_URL)(
           ]),
         );
         expect(written).toEqual([
+          "authz.agent_authorization_requests",
+          "authz.agent_connections",
+          "authz.agent_tokens",
           "private.agent_request_counts",
           "public.audit_logs",
         ]);

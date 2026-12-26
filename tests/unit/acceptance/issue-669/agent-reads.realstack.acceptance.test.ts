@@ -385,7 +385,7 @@ describe.skipIf(!ADMIN_URL)(
       });
     });
 
-    it("gives Core's server three columns of a token, and no inner function or count", async () => {
+    it("gives Core's server four columns of a token, and no inner function or count", async () => {
       await inTx(db, async () => {
         const world = await books(db);
         await connect(db, world);
@@ -394,12 +394,16 @@ describe.skipIf(!ADMIN_URL)(
           await asServer(db, text, []);
 
         await expect(
-          ask("SELECT id, access_digest, tenant_id FROM authz.agent_tokens"),
+          ask(
+            "SELECT id, access_digest, refresh_digest, tenant_id FROM authz.agent_tokens",
+          ),
         ).resolves.toMatchObject({ ok: true });
 
         for (const text of [
           "SELECT connection_id FROM authz.agent_tokens",
           "SELECT access_expires_at FROM authz.agent_tokens",
+          "SELECT refresh_expires_at FROM authz.agent_tokens",
+          "SELECT refresh_used_at FROM authz.agent_tokens",
           "SELECT 1 FROM authz.agent_connections",
           "SELECT 1 FROM private.agent_request_counts",
           "SELECT private.accounting_report(NULL, NULL, NULL, NULL)",

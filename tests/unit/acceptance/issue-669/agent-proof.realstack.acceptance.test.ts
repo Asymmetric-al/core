@@ -47,7 +47,9 @@ import type { Connected, World } from "./agent-proof-harness";
 import {
   accountOf,
   agentProofBackward,
+  exchangesBackward,
   agentProofForward,
+  exchangesForward,
   grantTo,
   offerToAgents,
   one,
@@ -274,6 +276,10 @@ const NOT_NULL = {
     "connection_id",
     "access_digest",
     "access_expires_at",
+    "refresh_digest",
+    "refresh_expires_at",
+    "tries",
+    "tries_since",
     "created_at",
   ],
 } as const;
@@ -540,12 +546,31 @@ describe.skipIf(!ADMIN_URL)(
         ]);
       }));
 
+    it.each(["ended_at", "end_cause"])(
+      "can still lock the connection after losing UPDATE on %s alone",
+      (column) =>
+        withBooks(async (world, connected) => {
+          await role(db, null);
+          await db.query(
+            `REVOKE UPDATE (${column}) ON authz.agent_connections FROM tenant_guard`,
+          );
+
+          const answer = await request(db, world, connected);
+
+          expect(answer).toMatchObject({
+            ok: true,
+            rows: [{ connection_id: connected.connection, refusal: null }],
+          });
+          await expect(refusals(db, world.tenant)).resolves.toEqual([]);
+        }),
+    );
+
     it.each([
       "SELECT ON authz.service_accounts",
       "UPDATE (credential_epoch, is_active, stop_cause, stopped_at, updated_at) ON authz.service_accounts",
       "SELECT ON authz.service_account_capability_grants",
       "SELECT ON authz.agent_connections",
-      "UPDATE (ended_at) ON authz.agent_connections",
+      "UPDATE (ended_at, end_cause) ON authz.agent_connections",
       "SELECT ON authz.agent_tokens",
       "SELECT ON public.site_domains",
       "EXECUTE ON FUNCTION tenant_guard.lock_live_assignment(tenant_guard.command_context, text)",
@@ -831,6 +856,9 @@ describe.skipIf(!ADMIN_URL)(
                 connection_id: connection,
                 access_digest: randomBytes(32),
                 access_expires_at: inMinutes(5),
+                refresh_digest: randomBytes(32),
+                refresh_expires_at: inMinutes(15),
+                refresh_used_at: new Date(),
               }
             : connectionRow(world);
 
@@ -1030,6 +1058,10 @@ describe.skipIf(!ADMIN_URL)(
           await db.query("ROLLBACK TO SAVEPOINT tried");
         }
 
+        await db.query(
+          "UPDATE authz.agent_tokens SET refresh_used_at=now() WHERE id=$1",
+          [connected.token],
+        );
         await expect(
           issueToken(db, south.tenant, connected.connection),
         ).rejects.toMatchObject({
@@ -1064,6 +1096,9 @@ describe.skipIf(!ADMIN_URL)(
               connection_id: connection,
               access_digest: randomBytes(32),
               access_expires_at: inMinutes(5),
+              refresh_digest: randomBytes(32),
+              refresh_expires_at: inMinutes(15),
+              refresh_used_at: new Date(),
               ...values,
             }),
           ).rejects.toMatchObject({ constraint });
@@ -1087,7 +1122,7 @@ describe.skipIf(!ADMIN_URL)(
         }
       }));
 
-    it("lets the guard read both tables and lock a connection, and the service key read three columns of a token", async () => {
+    it("limits the guard to issue, counting and endings and the server to identifiers and digests", async () => {
       const { rows } = await db.query(
         `SELECT c.oid::regclass::text AS name, c.relrowsecurity AND c.relforcerowsecurity AS forced,
                 ARRAY(SELECT format('%s %s', g.grantee, g.privilege_type)
@@ -1108,18 +1143,25 @@ describe.skipIf(!ADMIN_URL)(
         {
           name: "authz.agent_connections",
           forced: true,
-          whole: ["tenant_guard SELECT"],
-          columns: ["tenant_guard UPDATE ended_at"],
+          whole: ["tenant_guard INSERT", "tenant_guard SELECT"],
+          columns: [
+            "tenant_guard UPDATE end_cause",
+            "tenant_guard UPDATE ended_at",
+          ],
           policies: ["tenant_guard_isolation * {tenant_guard}"],
         },
         {
           name: "authz.agent_tokens",
           forced: true,
-          whole: ["tenant_guard SELECT"],
+          whole: ["tenant_guard INSERT", "tenant_guard SELECT"],
           columns: [
             "service_role SELECT access_digest",
             "service_role SELECT id",
+            "service_role SELECT refresh_digest",
             "service_role SELECT tenant_id",
+            "tenant_guard UPDATE refresh_used_at",
+            "tenant_guard UPDATE tries",
+            "tenant_guard UPDATE tries_since",
           ],
           policies: ["tenant_guard_isolation * {tenant_guard}"],
         },
@@ -1211,8 +1253,9 @@ describe.skipIf(!ADMIN_URL)(
     it("goes back only while no connection exists, and forward again to the same functions", () =>
       inTx(db, async () => {
         const world = await books(db);
+        await db.query(exchangesBackward());
         await db.query("SAVEPOINT connected");
-        await connect(db, world);
+        await addRow(db, "authz.agent_connections", connectionRow(world));
         await expect(attempt(db, agentProofBackward())).resolves.toMatchObject({
           ok: false,
           code: "55000",
@@ -1251,6 +1294,7 @@ describe.skipIf(!ADMIN_URL)(
         ).resolves.toEqual({ connections: null, tokens: null, answer: null });
         await db.query(agentProofForward());
         await expect(objects()).resolves.toEqual(after);
+        await db.query(exchangesForward());
         await role(db, null);
         const connected = await connect(db, world);
         await expect(request(db, world, connected)).resolves.toMatchObject({

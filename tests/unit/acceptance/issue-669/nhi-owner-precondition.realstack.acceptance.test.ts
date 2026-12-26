@@ -19,7 +19,9 @@ import {
   TOUCH,
   accountOf,
   agentProofBackward,
+  exchangesBackward,
   agentProofForward,
+  exchangesForward,
   backward,
   forward,
   limitStopBackward,
@@ -106,6 +108,7 @@ describe.skipIf(!ADMIN_URL)(
     it("are refused to a role that does not, before anything is made", () =>
       inTx(db, async () => {
         const weak = `al2310_${randomUUID().slice(0, 8)}`;
+        await db.query(exchangesBackward());
         await db.query(agentProofBackward());
         await db.query(queueAuditBackward());
         await db.query(limitStopBackward());
@@ -131,6 +134,7 @@ describe.skipIf(!ADMIN_URL)(
     it("go away with the rollback and come back the same, leaving the memberships index alone", () =>
       inTx(db, async () => {
         const before = await catalog();
+        await db.query(exchangesBackward());
         await db.query(agentProofBackward());
         await db.query(queueAuditBackward());
         await db.query(limitStopBackward());
@@ -142,6 +146,7 @@ describe.skipIf(!ADMIN_URL)(
         await db.query(limitStopForward());
         await db.query(queueAuditForward());
         await db.query(agentProofForward());
+        await db.query(exchangesForward());
         await expect(catalog()).resolves.toEqual(before);
       }));
 
@@ -226,6 +231,7 @@ describe.skipIf(!ADMIN_URL)(
       async (column) =>
         await inTx(db, async () => {
           const { tenant } = await organization(db);
+          await db.query(exchangesBackward());
           await db.query(agentProofBackward());
           await db.query(queueAuditBackward());
           await db.query(

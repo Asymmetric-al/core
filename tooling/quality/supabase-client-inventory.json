@@ -1028,6 +1028,15 @@
     "database": "generated"
   },
   {
+    "file": "packages/api/src/agents/database.ts",
+    "scope": "production",
+    "line": 96,
+    "column": 22,
+    "kind": "call",
+    "name": "getAdminClient",
+    "database": "generated"
+  },
+  {
     "file": "packages/api/src/auth/account-claim-request.ts",
     "scope": "production",
     "line": 273,

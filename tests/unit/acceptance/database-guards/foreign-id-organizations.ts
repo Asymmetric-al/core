@@ -315,6 +315,13 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
       assignment_id: holder.assignment,
       scope: "all_legal_entities",
     }),
+    "authz.agent_authorization_requests": ({ staff: maker, marker }) => ({
+      assignment_id: maker.assignment,
+      issued_for_host: `agents-${marker.toLowerCase()}.example.org`,
+      code_challenge: "A".repeat(43),
+      redirect_uri: "https://client.example/callback",
+      client_id: "https://client.example/metadata",
+    }),
     "authz.agent_connections": ({ staff: maker, marker }) => ({
       allowed_by_assignment_id: maker.assignment,
       capabilities: ["accounting.view"],

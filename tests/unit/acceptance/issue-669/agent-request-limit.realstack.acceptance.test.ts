@@ -57,6 +57,20 @@ async function newWorld(db: Client) {
 
 type World = Awaited<ReturnType<typeof newWorld>>;
 
+async function expiredToken(db: Client, { tenant, connected }: World) {
+  await db.query(
+    "UPDATE authz.agent_tokens SET refresh_used_at = now() WHERE id = $1",
+    [connected.token],
+  );
+
+  return await issueToken(
+    db,
+    tenant,
+    connected.connection,
+    new Date(Date.now() - 1000).toISOString(),
+  );
+}
+
 const take = async (
   db: Client,
   { website, connected }: Pick<World, "website" | "connected">,
@@ -167,12 +181,7 @@ describe.skipIf(!ADMIN_URL)(
 
     it("admits a live token while another token of the same agent has filled its own count, and the other way round", () =>
       withWorld(async (world) => {
-        const expired = await issueToken(
-          db,
-          world.tenant,
-          world.connected.connection,
-          new Date(Date.now() - 1000).toISOString(),
-        );
+        const expired = await expiredToken(db, world);
 
         await fill(db, world, "refused");
         await expect(
@@ -191,7 +200,7 @@ describe.skipIf(!ADMIN_URL)(
 
     it("answers every token that isn't live at its own address like an unknown one, past the limit", () =>
       withWorld(async (world) => {
-        const { tenant, ben, agent, connected } = world;
+        const { ben, agent } = world;
         const ended = await connect(db, world);
         const old = await connect(db, world, { host_generation: "1" });
         await role(db, null);
@@ -200,12 +209,7 @@ describe.skipIf(!ADMIN_URL)(
           [ended.connection],
         );
 
-        const expired = await issueToken(
-          db,
-          tenant,
-          connected.connection,
-          new Date(Date.now() - 1000).toISOString(),
-        );
+        const expired = await expiredToken(db, world);
 
         const shown = [
           { digest: ended.digest },

@@ -1,3 +1,6 @@
 {
-  "postgrest": "tenant"
+  "files": {
+    "agent-reads.postgrest.acceptance.test.ts": "tenant",
+    "agent-exchanges.postgrest.acceptance.test.ts": "tenant"
+  }
 }

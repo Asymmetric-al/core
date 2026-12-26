@@ -426,7 +426,32 @@ describe("AL-2898: service_role finds a token through the listed functions only"
     "public.take_agent_request",
   );
 
-  it("lists the two reads, the limit, and nobody else", () => {
+  it("lists only the reads, request counter, exchanges, revocation and bounded maintenance with their own limits", () => {
+    const limits = { statement_timeout: "8s", lock_timeout: "7s" };
+    const expected: Record<string, Limit> = {};
+
+    for (const [name, args] of [
+      [
+        "exchange_agent_code",
+        "p_code_digest bytea, p_client_id text, p_redirect_uri text, p_challenge text, p_address text, p_access_digest bytea, p_refresh_digest bytea",
+      ],
+      [
+        "exchange_agent_refresh",
+        "p_refresh_digest bytea, p_client_id text, p_address text, p_access_digest bytea, p_new_refresh_digest bytea",
+      ],
+      ["end_agent_connection_by_token", "p_digest bytea, p_client_id text"],
+    ] as const) {
+      expected[`public.${name}(${args})`] = limits;
+      expected[`tenant_guard.${name}(p_tenant_id uuid, ${args})`] = {
+        because:
+          "The public wrapper sets the limits on the outer statement. The guard schema is not exposed.",
+      };
+    }
+
+    expected["public.trim_agent_credentials(p_limit integer)"] = {
+      because:
+        "Maintenance deletes a bounded batch with SKIP LOCKED, outside the queues, and holds no live credential.",
+    };
     expect(AGENT_TOKEN_READERS).toEqual({
       "public.agent_read_accounting_report(p_access_digest bytea, p_address text, p_first_month date, p_last_month date)":
         LIMITS,
@@ -436,7 +461,19 @@ describe("AL-2898: service_role finds a token through the listed functions only"
         LIMITS,
       "tenant_guard.take_agent_request(p_tenant_id uuid, p_access_digest bytea, p_address text)":
         { because: LIMITED_BY_WRAPPER },
+      ...expected,
     });
+  });
+
+  it("also protects the table that holds the codes", () => {
+    expect(
+      judge({}, [
+        {
+          ...reader,
+          body: "SELECT code_digest FROM authz.agent_authorization_requests",
+        },
+      ]),
+    ).toEqual(["AGENT_TOKEN_READER"]);
   });
 
   it("fails a further reader, and not one that only mentions the table in a comment", () => {

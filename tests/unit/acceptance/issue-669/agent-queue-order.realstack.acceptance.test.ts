@@ -7,7 +7,14 @@ import {
   inTx,
 } from "../issue-2681/wp8a-rest1-harness";
 import { BEGIN_AGENT_COMMAND } from "./agent-proof-harness";
-import { agentEntries, reachOf, readFunctions } from "./agent-reach";
+import {
+  EXCHANGE_ENTRIES,
+  END_LIVE,
+  CLOSE_CONNECTION,
+  agentEntries,
+  reachOf,
+  readFunctions,
+} from "./agent-reach";
 
 const WRITES =
   /(?:insert\s+into|update|delete\s+from|merge\s+into)\s+(?:only\s+)?authz\.(?:memberships|assignment_legal_entity_grants)\b/i;
@@ -173,6 +180,7 @@ describe.skipIf(!ADMIN_URL)(
       expect(taken).toEqual({
         ...QUEUED,
         ...AGENT_COMMANDS,
+        [END_LIVE]: "agent",
         ...Object.fromEntries(
           CALLERS_OF_LOCK_TENANT.map((name) => [name, "organization"]),
         ),
@@ -184,6 +192,7 @@ describe.skipIf(!ADMIN_URL)(
       ...new Set([
         ...Object.keys(QUEUED),
         ...Object.keys(AGENT_COMMANDS),
+        END_LIVE,
         ...CALLERS_OF_LOCK_TENANT,
         "private.lock_tenant(uuid)",
       ]),
@@ -215,12 +224,61 @@ describe.skipIf(!ADMIN_URL)(
       ]);
     });
 
-    const alone = async () => {
-      const { texts } = await reachOf(db, await agentEntries(db));
-
-      return [...texts].flatMap(([place, text]) =>
-        LOCKS_ALONE.some((lock) => lock.test(text)) ? [place] : [],
+    it("knows every caller of lock_live_agent and every path to the exclusive queue", () => {
+      expect(named((body) => /\block_live_agent\s*\(/i.test(body))).toEqual([
+        "private.agent_exchange_refusal(authz.agent_connections,uuid,text)",
+        BEGIN_AGENT_COMMAND,
+      ]);
+      expect(
+        named((body) => /\bend_live_agent_connection\s*\(/i.test(body)),
+      ).toEqual(EXCHANGE_ENTRIES.toSorted());
+      expect(
+        named((body) => /\bclose_agent_connection\s*\(/i.test(body)),
+      ).toEqual([END_LIVE]);
+      const body = bodyOf(END_LIVE);
+      expect(body).toMatch(
+        /private\.hold_agent_work\([^;]+;\s*PERFORM private\.share_lock_tenant\([^;]+;\s*PERFORM private\.close_agent_connection\(/i,
       );
+    });
+
+    it("allows only the end helper to take its own connection for update", () => {
+      const body = bodyOf(CLOSE_CONNECTION);
+      expect(body).toMatch(
+        /FROM authz\.agent_connections AS c\s+WHERE c\.tenant_id = p_tenant_id AND c\.id = p_connection_id FOR UPDATE;/i,
+      );
+      expect(body).toMatch(
+        /UPDATE authz\.agent_connections SET ended_at = [^;]+ WHERE tenant_id = p_tenant_id AND id = p_connection_id;/i,
+      );
+    });
+
+    const alone = async () => {
+      const entries = await agentEntries(db);
+      const { texts } = await reachOf(db, entries);
+
+      return [...texts].flatMap(([place, text]) => {
+        let checked = text;
+
+        if (place === END_LIVE) {
+          checked = text.replace(
+            "private.hold_agent_work(p_connection.tenant_id)",
+            "",
+          );
+        }
+
+        if (place === CLOSE_CONNECTION) {
+          checked = text
+            .replace(
+              /from authz\.agent_connections as c\s+where c\.tenant_id = p_tenant_id and c\.id = p_connection_id for update;/,
+              "",
+            )
+            .replace(
+              /update authz\.agent_connections set ended_at = pg_catalog\.clock_timestamp\(\), end_cause = p_cause\s+where tenant_id = p_tenant_id and id = p_connection_id;/,
+              "",
+            );
+        }
+
+        return LOCKS_ALONE.some((lock) => lock.test(checked)) ? [place] : [];
+      });
     };
 
     it("no agent's entry reaches a function that takes a queue alone, locks the organization, a membership, an agent or a connection alone, or changes one", () =>
@@ -229,6 +287,14 @@ describe.skipIf(!ADMIN_URL)(
         const { reached } = await reachOf(db, entries);
         expect(entries).toContain(BEGIN_AGENT_COMMAND);
         expect(reached).toContain("private.share_agent_work(uuid)");
+
+        const commands = await reachOf(
+          db,
+          entries.filter((entry) => !EXCHANGE_ENTRIES.includes(entry)),
+        );
+
+        expect(commands.reached).not.toContain(END_LIVE);
+        expect(commands.reached).not.toContain(CLOSE_CONNECTION);
         await expect(alone()).resolves.toEqual([]);
       }));
 

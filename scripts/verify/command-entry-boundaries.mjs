@@ -327,6 +327,16 @@ const agentRequestLimits = Object.freeze({
   lock_timeout: "2s",
 });
 
+const exchangeLimits = Object.freeze({
+  statement_timeout: "8s",
+  lock_timeout: "7s",
+});
+
+const limitedByWrapper = Object.freeze({
+  because:
+    "The public wrapper sets the limits on the outer statement. The guard schema is not exposed.",
+});
+
 export const AGENT_TOKEN_READERS = Object.freeze(
   Object.fromEntries([
     [
@@ -348,6 +358,37 @@ export const AGENT_TOKEN_READERS = Object.freeze(
           "its one caller, public.take_agent_request, carries the limits, and a limit of the statement counts from the outermost call",
       }),
     ],
+    [
+      "public.exchange_agent_code(p_code_digest bytea, p_client_id text, p_redirect_uri text, p_challenge text, p_address text, p_access_digest bytea, p_refresh_digest bytea)",
+      exchangeLimits,
+    ],
+    [
+      "tenant_guard.exchange_agent_code(p_tenant_id uuid, p_code_digest bytea, p_client_id text, p_redirect_uri text, p_challenge text, p_address text, p_access_digest bytea, p_refresh_digest bytea)",
+      limitedByWrapper,
+    ],
+    [
+      "public.exchange_agent_refresh(p_refresh_digest bytea, p_client_id text, p_address text, p_access_digest bytea, p_new_refresh_digest bytea)",
+      exchangeLimits,
+    ],
+    [
+      "tenant_guard.exchange_agent_refresh(p_tenant_id uuid, p_refresh_digest bytea, p_client_id text, p_address text, p_access_digest bytea, p_new_refresh_digest bytea)",
+      limitedByWrapper,
+    ],
+    [
+      "public.end_agent_connection_by_token(p_digest bytea, p_client_id text)",
+      exchangeLimits,
+    ],
+    [
+      "tenant_guard.end_agent_connection_by_token(p_tenant_id uuid, p_digest bytea, p_client_id text)",
+      limitedByWrapper,
+    ],
+    [
+      "public.trim_agent_credentials(p_limit integer)",
+      Object.freeze({
+        because:
+          "Maintenance deletes a bounded batch with SKIP LOCKED, outside the queues, and holds no live credential.",
+      }),
+    ],
   ]),
 );
 
@@ -355,7 +396,7 @@ export const AGENT_ENTRIES_WITHOUT_ENTITY = Object.freeze({});
 
 const NAMES_AGENT_OPENING = /\bbegin_agent_command\b/i;
 
-const NAMES_AGENT_TOKENS = /\bagent_tokens\b/i;
+const NAMES_AGENT_TOKENS = /\bagent_(?:tokens|authorization_requests)\b/i;
 
 const bareName = (command) =>
   command.function
@@ -512,7 +553,7 @@ export function agentOpeningExceptions(
         code: "AGENT_TOKEN_RELATION",
         relation,
         detail:
-          "a view or a rule names authz.agent_tokens: only the functions in AGENT_TOKEN_READERS read a token",
+          "a view or a rule names a credential table: only the functions in AGENT_TOKEN_READERS read a token",
       });
     }
   }
@@ -549,7 +590,7 @@ export function agentOpeningExceptions(
         code: "AGENT_TOKEN_READER",
         function: reader.function,
         detail:
-          "it names authz.agent_tokens and service_role may run it, or it calls an agent's entry: only the functions in AGENT_TOKEN_READERS find a request's organization and carry its limits",
+          "it names a credential table and service_role may run it, or it calls an agent's entry: only the functions in AGENT_TOKEN_READERS find a request's organization and carry its limits",
       });
     } else if (!keepsItsLimits(readers[reader.function], reader.settings)) {
       failures.push({

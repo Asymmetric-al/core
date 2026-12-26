@@ -17,6 +17,7 @@ import { endAssignment } from "../issue-3581/assignment-legal-entities-harness";
 import {
   accountOf,
   agentProofBackward,
+  exchangesBackward,
   backward,
   forward,
   limitStopBackward,
@@ -86,6 +87,7 @@ describe.skipIf(!ADMIN_URL)(
     it("neither rewrites the table nor changes a row that was there", () =>
       inTx(db, async () => {
         const { tenant, admin, owner } = await organization(db);
+        await db.query(exchangesBackward());
         await db.query(agentProofBackward());
         await db.query(queueAuditBackward());
         await db.query(limitStopBackward());
