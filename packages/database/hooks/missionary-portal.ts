@@ -114,6 +114,8 @@ export type MissionaryPortalSnapshot = {
         imageUrl: string | null;
         visibility: string;
         status: string;
+        reviewState?: string | null;
+        workerWithheld?: boolean;
         createdAt: string | null;
         engagementCount: number;
       }[]
@@ -234,6 +236,8 @@ const missionaryPortalSnapshotSchema: z.ZodType<MissionaryPortalSnapshot> =
           imageUrl: z.string().nullable(),
           visibility: z.string(),
           status: z.string(),
+          reviewState: z.string().nullish(),
+          workerWithheld: z.boolean().optional(),
           createdAt: z.string().nullable(),
           engagementCount: z.number(),
         }),

@@ -387,9 +387,11 @@ function OpenTasks({ tasks }: { tasks: TaskCountsState }) {
 export function NeedsYouCard({
   items,
   tasks,
+  checkingFollowRequests = false,
 }: {
   items: NeedsYouItem[];
   tasks: TaskCountsState;
+  checkingFollowRequests?: boolean;
 }) {
   const [expanded, setExpanded] = React.useState(false);
   const listId = React.useId();
@@ -400,6 +402,19 @@ export function NeedsYouCard({
     return (
       <RegionCard title="Needs you" className="h-full">
         <p className="text-sm text-muted-foreground">Checking your tasks…</p>
+      </RegionCard>
+    );
+  }
+
+  if (items.length === 0 && checkingFollowRequests) {
+    return (
+      <RegionCard title="Needs you" className="h-full">
+        <p className="text-sm text-muted-foreground">
+          Checking follow requests…
+        </p>
+        <div className="mt-3 border-t border-border pt-3">
+          <OpenTasks tasks={tasks} />
+        </div>
       </RegionCard>
     );
   }
@@ -567,6 +582,26 @@ function responses(count: number) {
   return `${count} ${count === 1 ? "response" : "responses"}`;
 }
 
+function isLiveUpdate(update: Update): boolean {
+  if (update.status !== "published" || update.workerWithheld) {
+    return false;
+  }
+
+  return update.reviewState === undefined || update.reviewState === "approved";
+}
+
+function emptyUpdatesMessage(updates: Update[]): string {
+  if (updates.length === 0) {
+    return "You haven’t shared an update yet. A short update or prayer request is a great start.";
+  }
+
+  if (updates.every((update) => update.status === "draft")) {
+    return "Your latest updates are drafts.";
+  }
+
+  return "None of your latest updates are visible to partners yet.";
+}
+
 export function LatestUpdatesCard({
   updates,
   failed = false,
@@ -578,9 +613,7 @@ export function LatestUpdatesCard({
   onRetry?: RetryPart;
   formatDay: FormatDay;
 }) {
-  const published = updates
-    .filter((update) => update.status === "published")
-    .slice(0, 3);
+  const published = updates.filter(isLiveUpdate).slice(0, 3);
 
   return (
     <RegionCard
@@ -601,8 +634,7 @@ export function LatestUpdatesCard({
       >
         {published.length === 0 ? (
           <p className="text-sm text-muted-foreground">
-            Your partners haven’t heard from you yet. A short update or prayer
-            request is a great start.
+            {emptyUpdatesMessage(updates)}
           </p>
         ) : (
           <ul className="grid gap-6 md:grid-cols-3 md:gap-4">

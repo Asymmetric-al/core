@@ -348,9 +348,17 @@ function DashboardHomeContent({
 
   const urgent = needsYou.some((item) => item.tone === "urgent");
 
+  const followRequestsLoading =
+    followRequests.isLoading ||
+    (followRequests.isPending && followRequests.isPaused);
+
   const needsYouCard = (
     <div className="min-w-0 lg:col-span-5 lg:col-start-8 lg:row-start-1">
-      <NeedsYouCard items={needsYou} tasks={tasks} />
+      <NeedsYouCard
+        items={needsYou}
+        tasks={tasks}
+        checkingFollowRequests={followRequestsLoading}
+      />
     </div>
   );
 
