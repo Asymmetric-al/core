@@ -266,6 +266,13 @@ export async function listSupportContacts(
   return rows.sort(byNewest((row) => row.last_seen_at)).map(mapContactRow);
 }
 
+export function getSupportTicketListMetadata() {
+  return {
+    generatedAt: new Date().toISOString(),
+    queues: structuredClone(supportHubReadModel.queues),
+  };
+}
+
 export async function getSupportMetadata(
   supabase: SupportSupabaseClient,
   tenantId: string,
@@ -273,8 +280,7 @@ export async function getSupportMetadata(
   const contacts = await listSupportContacts(supabase, tenantId);
 
   return {
-    generatedAt: new Date().toISOString(),
-    queues: structuredClone(supportHubReadModel.queues),
+    ...getSupportTicketListMetadata(),
     tickets: [],
     contacts,
     macros: [],

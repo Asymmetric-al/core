@@ -1,4 +1,6 @@
 import { offlineRequests } from "./admin/staff-requests";
+import { strictReadFetch } from "./admin/organization-funds-fixture";
+import { supportHubReadModel } from "@asym/database/collections/support-workspace";
 import {
   assert,
   afterEach,
@@ -13,7 +15,7 @@ import { createSupportLoaders } from "../../../../packages/api/src/admin/support
 import { createFakeSupabaseClient } from "../../../../packages/api/tests/fixtures/fake-supabase-client";
 import type { AuthContext } from "@asym/auth/context";
 import type { SupportHubReadModel } from "../../../../packages/api/src/admin/support/types";
-import type * as Service from "../../../../packages/api/src/admin/support/service";
+import * as Service from "../../../../packages/api/src/admin/support/service";
 
 offlineRequests(async () => {
   throw new Error("Unexpected external request");
@@ -71,6 +73,7 @@ const unexpected = vi.fn<typeof fetch>(async () => {
 const sessionClient = createFakeSupabaseClient(unexpected);
 
 afterEach(() => {
+  vi.useRealTimers();
   assert.deepEqual(unexpected.mock.calls, []);
 });
 
@@ -133,7 +136,7 @@ describe("admin support server loaders", () => {
     );
   });
 
-  it("does not read contacts or intake for an unauthorized role", async () => {
+  it("rejects unauthorized contact, intake and ticket list reads before creating a client", async () => {
     getAuthContextMock.mockResolvedValue({
       ...authContext,
       role: "donor",
@@ -141,6 +144,9 @@ describe("admin support server loaders", () => {
     });
     await expect(loadSupportContacts()).rejects.toThrow("Forbidden");
     await expect(loadSupportTicketIntake()).rejects.toThrow("Forbidden");
+    await expect(loadSupportTicketList(new URLSearchParams())).rejects.toThrow(
+      "Forbidden",
+    );
     expect(createClientMock).not.toHaveBeenCalled();
     expect(listSupportContactsMock).not.toHaveBeenCalled();
     expect(getSupportMetadataMock).not.toHaveBeenCalled();
@@ -157,24 +163,100 @@ describe("admin support server loaders", () => {
   });
 
   it("loads filtered tickets using the same query vocabulary as the API", async () => {
+    const generatedAt = "2026-08-01T09:00:00.000Z";
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date(generatedAt) });
+
     const model = await loadSupportTicketList(
-      new URLSearchParams("queueId=donor_care&status=open"),
+      new URLSearchParams("queueId=donor_care&status=open&search=+receipt+"),
     );
 
-    expect(model).toMatchObject({ tickets: [{ id: "SUP-2" }] });
+    expect(model).toEqual({
+      generatedAt,
+      queues: supportHubReadModel.queues,
+      tickets: [{ ...ticket, id: "SUP-2" }],
+    });
+    expect(model.queues).not.toBe(supportHubReadModel.queues);
     expect(getSupportSummaryMock).not.toHaveBeenCalled();
-    expect(getSupportMetadataMock).toHaveBeenCalledWith(
-      sessionClient,
-      "tenant-1",
-    );
+    expect(getSupportMetadataMock).not.toHaveBeenCalled();
     expect(listSupportTicketsMock).toHaveBeenCalledWith(
       sessionClient,
       "tenant-1",
       {
         queueId: "donor_care",
         status: "open",
+        search: "receipt",
       },
     );
+  });
+
+  it("pages only matching tenant tickets without reading the contact directory", async () => {
+    const rowId = (index: number) =>
+      `00000000-0000-4000-8000-${String(index).padStart(12, "0")}`;
+
+    const row = (index: number) => ({
+      id: rowId(index),
+      public_id: `SUP-${index}`,
+      tenant_id: authContext.tenantId,
+      queue_id: "donor_care",
+      status: "open",
+      subject: "Receipt",
+      summary: "Missing receipt",
+      priority: "normal",
+      channel: "email",
+      updated_at: ticket.updatedAt,
+    });
+
+    const contacts = Array.from({ length: 1200 }, (_, index) => ({
+      id: rowId(index),
+      tenant_id: authContext.tenantId,
+      name: `Contact ${index}`,
+      email: `contact-${index}@example.test`,
+      relationship: "Donor",
+      last_seen_at: null,
+    }));
+
+    const reads: string[] = [];
+
+    const client = createFakeSupabaseClient(
+      strictReadFetch(
+        {
+          support_contacts: [
+            ...contacts,
+            { id: rowId(1200), tenant_id: "tenant-2" },
+          ],
+          support_tickets: [
+            ...Array.from({ length: 501 }, (_, index) => row(index)),
+            { ...row(501), tenant_id: "tenant-2" },
+            { ...row(502), queue_id: "mobilization" },
+            { ...row(503), status: "resolved" },
+          ],
+        },
+        (table) => {
+          reads.push(table);
+        },
+      ),
+    );
+
+    const loaders = createSupportLoaders({
+      ...Service,
+      createClient: async () => client,
+      getAuthContext: getAuthContextMock,
+    });
+
+    const list = await loaders.loadSupportTicketList(
+      new URLSearchParams("queueId=donor_care&status=open"),
+    );
+
+    expect(list.tickets.map(({ id }) => id)).toEqual(
+      Array.from({ length: 501 }, (_, index) => `SUP-${index}`),
+    );
+    expect(reads).toEqual(Array.from({ length: 3 }, () => "support_tickets"));
+
+    reads.length = 0;
+    const intake = await loaders.loadSupportTicketIntake();
+    expect(intake.contacts).toHaveLength(1200);
+    expect(intake.queues).toEqual(list.queues);
+    expect(reads).toEqual(Array.from({ length: 4 }, () => "support_contacts"));
   });
 
   it("loads a focused ticket detail with shared support metadata", async () => {
