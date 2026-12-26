@@ -20,7 +20,14 @@ const planSchema = z.object({
 const named = z.looseObject({ field: z.string() });
 
 const stagedSchema = z.object({
-  effects: z.array(named),
+  effects: z.array(
+    z.object({
+      field: z.string(),
+      value: z.string(),
+      date: z.string().optional(),
+      country: z.string().optional(),
+    }),
+  ),
   restrictions: z.array(z.string()).optional(),
 });
 
@@ -106,6 +113,7 @@ export function isWritable(
   content: string,
   leftOut: ReadonlySet<string>,
   { content: staged, planned, changes }: Staged,
+  householdRows: number,
 ) {
   const { effects } = stagedSchema.parse(staged);
   const restrictions = restrictionsOf(content, staged);
@@ -121,18 +129,25 @@ export function isWritable(
     return false;
   }
 
+  const hasSecond = given.some(
+    (field) => !leftOut.has(field) && kinds.get(field) === "household_person",
+  );
+
+  const usable = (field: string) =>
+    !leftOut.has(field) &&
+    (kinds.get(field) !== "household_id" || hasSecond || householdRows > 1);
+
   if (planned !== "new") {
     return changed
       .parse(changes ?? [])
-      .some(({ field, kept }) => !kept && !leftOut.has(field));
+      .some(({ field, kept }) => !kept && usable(field));
   }
 
   return (
     !requiredFields.some((key) => leftOut.has(key) && given.includes(key)) &&
     (restrictions.length > 0 ||
       given.some(
-        (field) =>
-          !leftOut.has(field) && !NOT_ALONE.has(kinds.get(field) ?? ""),
+        (field) => usable(field) && !NOT_ALONE.has(kinds.get(field) ?? ""),
       ))
   );
 }

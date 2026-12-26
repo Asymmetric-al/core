@@ -30,7 +30,7 @@ import { createFileRecords } from "./import-file-records";
 import type { StoredFile } from "./import-file-records";
 import { openCleanFile, readFileStart } from "./import-files";
 import type { FileStart } from "./import-files";
-import { lockedAmong } from "./field-rights";
+import { blockingFields, lockedAmong, visibleWrites } from "./field-rights";
 import { LIVE_IMPORT_OWNERS, MATCH_REASONS } from "./import-owners";
 import type {
   MatchReason,
@@ -110,11 +110,7 @@ import {
 import type { DuplicateSight, Sights } from "./record-sight";
 import { choicesOf, createReviewRecords } from "./review-records";
 import type { ReviewRecord, ReviewRow, RowsWanted } from "./review-records";
-import {
-  hasSomethingToWrite,
-  newMainValues,
-  restrictionsOf,
-} from "./row-writes";
+import { newMainValues } from "./row-writes";
 import { refuse } from "./source-binding-ports";
 import type { Refused } from "./source-binding-ports";
 import { sourceFields, sourceLabel } from "./source-names";
@@ -620,12 +616,6 @@ const BESIDE: ReadonlySet<PeopleFieldKind> = new Set([
 
 type KnownFields = ReadonlyMap<string, PeopleField>;
 
-const WRITTEN_GROUPS: ReadonlySet<ReviewGroup> = new Set([
-  "new",
-  "fill_in",
-  "kept",
-]);
-
 const COUNTED_IN_HOUSEHOLD: ReadonlySet<ReviewGroup> = new Set([
   "needs_decision",
   "new",
@@ -637,11 +627,13 @@ const COUNTED_IN_HOUSEHOLD: ReadonlySet<ReviewGroup> = new Set([
 const isAlone = (
   { cells, household_rows: rows }: ReviewRow,
   fields: KnownFields,
+  locked?: ReadonlySet<string>,
 ) => {
   const has = (wanted: PeopleFieldKind) =>
     cells.some(
       ({ field, value }) =>
         field !== null &&
+        !locked?.has(field) &&
         fields.get(field)?.kind === wanted &&
         value.trim() !== "",
     );
@@ -707,66 +699,8 @@ const isRestricted = ({ record_id: id }: ReviewRow, sights: Sights) => {
 };
 
 interface NotEditable {
+  readonly fields: readonly PeopleField[];
   readonly locked: readonly PeopleField[];
-}
-
-function withoutRow(
-  row: ReviewRow,
-  sights: Sights,
-  fields: KnownFields,
-  locked: ReadonlySet<string>,
-): string | undefined {
-  const { group, cells, changes, record_id: id } = row;
-
-  if (locked.size === 0 || !WRITTEN_GROUPS.has(group)) {
-    return undefined;
-  }
-
-  const use = { fields: [...fields.values()] };
-
-  const values = cells.flatMap(({ field, value }) =>
-    field === null || value.trim() === "" ? [] : [{ field, value }],
-  );
-
-  const labelled = (keys: readonly string[]) =>
-    rowNotWritten([
-      ...new Set(keys.map((key) => fields.get(key)?.label ?? key)),
-    ]);
-
-  const restrictions = restrictionsOf(use, values).filter((key) =>
-    locked.has(key),
-  );
-
-  if (restrictions.length > 0) {
-    return labelled(restrictions);
-  }
-
-  const without = values.flatMap(({ field }) =>
-    locked.has(field) ? [field] : [],
-  );
-
-  if (without.length === 0) {
-    return undefined;
-  }
-
-  if (group === "new") {
-    return hasSomethingToWrite(use, {
-      effects: values.filter(({ field }) => !locked.has(field)),
-    })
-      ? undefined
-      : labelled(without);
-  }
-
-  const sight = id === null ? undefined : sights.get(id);
-
-  const made =
-    sight?.sight === "seen"
-      ? (changes ?? []).flatMap(({ kept, field }) => (kept ? [] : [field]))
-      : [];
-
-  return made.length > 0 && made.every((field) => locked.has(field))
-    ? labelled(made)
-    : undefined;
 }
 
 function changesOf(
@@ -774,6 +708,7 @@ function changesOf(
   sights: Sights,
   known: KnownFields,
   locked: ReadonlySet<string>,
+  blocked: boolean,
 ): RowView["changes"] {
   const { record_id: id, changes, cells } = row;
   const sight = id === null ? undefined : sights.get(id);
@@ -803,7 +738,7 @@ function changesOf(
       return { ...shown, result: now, note: willNotBeWritten(shown.label) };
     }
 
-    if (field?.kind === "household_id" && isAlone(row, known)) {
+    if (blocked || (field?.kind === "household_id" && isAlone(row, fields))) {
       return { ...shown, result: now, note: undefined };
     }
 
@@ -910,14 +845,21 @@ function rowView(
     (field === null ? undefined : fields.get(field)?.label) ??
     columnName(column);
 
-  const without = seesCells
-    ? withoutRow(row, sights, fields, locked)
-    : undefined;
+  const blocked = seesCells
+    ? blockingFields(row, [...fields.values()], locked)
+    : [];
+
+  const without =
+    blocked.length === 0
+      ? undefined
+      : rowNotWritten([
+          ...new Set(blocked.map((key) => fields.get(key)?.label ?? key)),
+        ]);
 
   const notices = [
     ...(without === undefined ? [] : [without]),
     ...(isRestricted(row, sights) ? [ADDITION_WORDS.doNotContact] : []),
-    ...(COUNTED_IN_HOUSEHOLD.has(row.group) && isAlone(row, fields)
+    ...(COUNTED_IN_HOUSEHOLD.has(row.group) && isAlone(row, fields, locked)
       ? [ADDITION_WORDS.householdAlone]
       : []),
   ];
@@ -950,7 +892,9 @@ function rowView(
     notice: row.group === "held" ? HELD_ROW_WORDS : notice,
     match: matchOf(row, sights),
     fits: people > 1 ? peopleFit(people) : undefined,
-    changes: seesCells ? changesOf(row, sights, fields, locked) : undefined,
+    changes: seesCells
+      ? changesOf(row, sights, fields, locked, blocked.length > 0)
+      : undefined,
     decision:
       reason !== null && decision !== null && decisionId !== null
         ? { id: decisionId, ...offered(decision) }
@@ -1282,9 +1226,10 @@ export function createImportQueries({
     (await owners?.peopleFields(subject))?.fields ?? [];
 
   const startOf = async (
-    { client, subject }: ImportCaller,
-    { import: { id }, people }: FoundImport,
+    { client, subject, assignment }: ReviewCaller,
+    { import: record, people }: FoundImport,
     locked: readonly PeopleField[],
+    fields: readonly PeopleField[],
   ): Promise<
     Pick<ImportView, "cannotConfirm" | "confirm" | "confirmNote"> | Refused
   > => {
@@ -1296,6 +1241,31 @@ export function createImportQueries({
 
     if (people === null) {
       return nothing;
+    }
+
+    const { id } = record;
+
+    const visible = await visibleWrites(
+      createReviewRecords(openReview(assignment), subject.tenantId),
+      owners,
+      subject,
+      record,
+      fields,
+      new Set(locked.map(({ key }) => key)),
+    );
+
+    if (visible.outcome === "refused") {
+      return visible;
+    }
+
+    if (visible.outcome === "none") {
+      const { reason: happened, nextStep } = OUTCOMES.no_writable_rows;
+
+      return { ...nothing, cannotConfirm: { happened, nextStep } };
+    }
+
+    if (visible.outcome === "some") {
+      return { ...nothing, confirm: IMPORT_WORDS.writeAccessible };
     }
 
     if (locked.length === 0) {
@@ -1340,7 +1310,12 @@ export function createImportQueries({
       mapping?.confirmed === true;
 
     if (owners === undefined || (!isReviewed && recorded.length === 0)) {
-      return { notWritten: [], cannotConfirm: undefined, locked: [] };
+      return {
+        notWritten: [],
+        cannotConfirm: undefined,
+        fields: [],
+        locked: [],
+      };
     }
 
     const { fields } = await owners.peopleFields(subject);
@@ -1357,6 +1332,7 @@ export function createImportQueries({
           ),
         })),
         cannotConfirm: undefined,
+        fields,
         locked: [],
       };
     }
@@ -1378,6 +1354,7 @@ export function createImportQueries({
               (needed.length > 0 ? needed : locked).map(({ label }) => label),
             )
           : undefined,
+      fields,
       locked,
     };
   };
@@ -1598,11 +1575,11 @@ export function createImportQueries({
         ? await decide(subject, { key: "imports.run" })
         : undefined;
 
-      const { locked, ...left } = await notWrittenFor(subject, found);
+      const { fields, locked, ...left } = await notWrittenFor(subject, found);
 
       const start =
         mayRun?.allowed === true && left.cannotConfirm === undefined
-          ? await startOf(caller, found, locked)
+          ? await startOf(caller, found, locked, fields)
           : undefined;
 
       if (start !== undefined && "outcome" in start) {

@@ -285,23 +285,48 @@ export function peopleIn(
   const rows = [...plan.rows.values()].filter(isWritable);
   const added = rows.filter(({ planned }) => planned === "new");
 
+  const { fields } = emailFieldsSchema.parse(columnUse(plan));
+
   const emails = new Set(
-    emailFieldsSchema
-      .parse(columnUse(plan))
-      .fields.flatMap(({ key, kind }) =>
-        kind === "email" && !isLeftOut(key) ? [key] : [],
-      ),
+    fields.flatMap(({ key, kind }) =>
+      kind === "email" && !isLeftOut(key) ? [key] : [],
+    ),
   );
+
+  const omitted = fields.some(({ key }) => isLeftOut(key));
+  const kinds = new Map(fields.map(({ key, kind }) => [key, kind]));
 
   const isKnownBy = ({ content }: StagedRow) =>
     content.effects.some(({ field }) => emails.has(text.parse(field)));
+
+  const keyOf = (staged: StagedRow) => {
+    if (!omitted) {
+      return staged.content_key;
+    }
+
+    const effects = staged.content.effects.filter(
+      ({ field }) => !isLeftOut(text.parse(field)),
+    );
+
+    const alone =
+      householdRows(plan, staged) < 2 &&
+      !effects.some(
+        ({ field }) => kinds.get(text.parse(field)) === "household_person",
+      );
+
+    return effects.flatMap(({ field, value, date, country }) =>
+      alone && kinds.get(text.parse(field)) === "household_id"
+        ? []
+        : [[field, value, date, country]],
+    );
+  };
 
   return {
     new: new Set(
       added.map((staged) =>
         JSON.stringify(
           staged.source_id === null || !bindsSource
-            ? [isKnownBy(staged) ? staged.content_key : staged.content.ordinal]
+            ? [isKnownBy(staged) ? keyOf(staged) : staged.content.ordinal]
             : ["source", staged.source_id],
         ),
       ),

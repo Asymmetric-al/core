@@ -73,7 +73,7 @@ export const planIdentity = (
 ) => `import/${importId}/plan/${planRevision}/row/${row}`;
 
 export function householdOf(
-  use: ColumnUse,
+  use: Pick<ColumnUse, "fields">,
   { effects, householdRows }: RowToWrite,
 ): HouseholdNamed | "alone" | undefined {
   const used = usedValues(use, effects);
@@ -178,14 +178,18 @@ export function ownPortWrites(
 
 export function hasSomethingToWrite(
   use: Pick<ColumnUse, "fields">,
-  { effects }: Pick<RowToWrite, "effects">,
+  row: RowToWrite,
   changes?: readonly FieldChange[],
 ): boolean {
-  const used = usedValues(use, effects);
+  const used = usedValues(use, row.effects);
 
   return (
     restrictionsIn(used).length > 0 ||
-    toWrite(used, changes).some(({ field }) => !NO_CHANGE_ALONE.has(field.kind))
+    toWrite(used, changes).some(
+      ({ field: { kind } }) =>
+        !NO_CHANGE_ALONE.has(kind) &&
+        (kind !== "household_id" || householdOf(use, row) !== "alone"),
+    )
   );
 }
 

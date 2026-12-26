@@ -37,6 +37,7 @@ export const SIGNED_OUT = {
 } as const;
 
 export const IMPORT_WORDS = {
+  writeAccessible: "Add or update people you can access",
   needsFixing: "Needs fixing",
   canLeave: "You can leave this page.",
   rowsDeleted: "The rows of this import are no longer stored. The counts stay.",

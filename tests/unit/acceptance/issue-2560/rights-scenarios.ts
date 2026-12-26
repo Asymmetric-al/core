@@ -219,7 +219,9 @@ export function describeRights(
         }
 
         expect(chunks.at(-1)).toContain("Choir");
-        expect(chunks.at(-1)).not.toMatch(/87342|"warnings"|"cells"/u);
+        expect(chunks.at(-1)).not.toMatch(
+          /87342|"warnings"|"cells"|"column"|"problems"|"disposition"/u,
+        );
         expect(written()).toEqual([["first_name", "tag"]]);
       },
     );
@@ -409,6 +411,29 @@ export function describeRights(
           ]);
         },
       );
+
+      it("keeps a shared household ID when Person 2 is left out", async () => {
+        people.know("Ana");
+
+        const { id } = await plan([
+          { first_name: "Ana", household: "H1", second: "Bo" },
+          { first_name: "Ben", household: "H1" },
+        ]);
+
+        s.answers.mayEdit = locking("second");
+        await expect(view(id)).resolves.toMatchObject({
+          confirm: "Add 1 person and update 1",
+          confirmNote: undefined,
+        });
+        await run(id, ["second"]);
+        await expect(stored(id)).resolves.toEqual([
+          [2, "filled_in", null],
+          [3, "added", null],
+        ]);
+        expect(
+          s.crm.asked.filter(({ port }) => port === "addToHousehold"),
+        ).toHaveLength(2);
+      });
 
       it("confirms nothing the page didn't show", async () => {
         const { id } = await plan(TWO);
@@ -985,7 +1010,7 @@ export function describeRights(
     });
 
     it("adds nobody whose file says not to contact them when that can't be saved", async () => {
-      people.know("Ben");
+      people.know("Ben", { tag: "Friends" });
 
       const { id } = await plan([
         { first_name: "Ana", tag: "Choir", no_mail: "yes" },
@@ -999,7 +1024,8 @@ export function describeRights(
         "This row won't be written: you can't edit No mail.",
       );
       expect(ben?.changes?.find(({ label }) => label === "Tag")).toMatchObject({
-        result: ben?.changes?.find(({ label }) => label === "Tag")?.now,
+        now: "Friends",
+        result: "Friends",
         note: undefined,
       });
       await run(id, ["no_mail"]);

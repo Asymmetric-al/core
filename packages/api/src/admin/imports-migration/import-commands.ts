@@ -28,7 +28,7 @@ import {
 import type { CleanFile } from "./import-files";
 import { withJob } from "./import-job-request";
 import type { JobResult, JobSubject } from "./import-job-request";
-import { editableAmong, lockedAmong } from "./field-rights";
+import { editableAmong, lockedAmong, visibleWrites } from "./field-rights";
 import { LIVE_IMPORT_OWNERS, MATCH_REASONS } from "./import-owners";
 import type { ImportOwners, PeopleField } from "./import-owners";
 import {
@@ -425,7 +425,7 @@ export function createImportCommands({
   };
 
   const fieldsToLeaveOut = async (
-    { subject }: ImportCaller,
+    { subject, assignment }: ReviewCaller,
     {
       owners: ports,
       found,
@@ -461,9 +461,26 @@ export function createImportCommands({
 
     const shown = new Set(request.notWritten);
 
-    return keys.size === shown.size && [...keys].every((key) => shown.has(key))
-      ? { outcome: "known", fields: [...keys] }
-      : refuse("changed_elsewhere");
+    if (keys.size !== shown.size || [...keys].some((key) => !shown.has(key))) {
+      return refuse("changed_elsewhere");
+    }
+
+    const visible = await visibleWrites(
+      createReviewRecords(openReview(assignment), subject.tenantId),
+      ports,
+      subject,
+      found.import,
+      fields,
+      keys,
+    );
+
+    if (visible.outcome === "refused") {
+      return visible;
+    }
+
+    return visible.outcome === "none"
+      ? refuse("no_writable_rows")
+      : { outcome: "known", fields: [...keys] };
   };
 
   const recordConfirm = async (
@@ -498,7 +515,7 @@ export function createImportCommands({
   };
 
   const confirmSeen = async (
-    caller: ImportCaller,
+    caller: ReviewCaller,
     admitted: Admitted<ConfirmRequest>,
     found: Found | Refused,
   ): Promise<ConfirmResult> => {
@@ -994,7 +1011,7 @@ export function createImportCommands({
       };
     },
 
-    async confirm(caller: ImportCaller, given: Json): Promise<ConfirmResult> {
+    async confirm(caller: ReviewCaller, given: Json): Promise<ConfirmResult> {
       const admitted = await admit(caller, "imports.run", confirmSchema, given);
 
       if (admitted.outcome === "refused") {

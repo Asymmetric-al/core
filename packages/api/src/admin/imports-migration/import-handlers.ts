@@ -84,19 +84,6 @@ const partSchema = z.object({
   from: z.coerce.number().int().nonnegative(),
 });
 
-interface JobResults {
-  buildPlan: JobResult;
-  readAgain: JobResult;
-  confirm: ConfirmResult;
-}
-
-type JobCommands = {
-  readonly [Name in keyof JobResults]: (
-    asked: ImportRequest,
-    given: JsonObject,
-  ) => Promise<JobResults[Name]>;
-};
-
 type Refusable =
   | CommandResult
   | DecidedResult
@@ -395,15 +382,13 @@ export function createImportHandlers({
       return savedAs(await commands[command](asked, { ...given, importId }));
     };
 
-  const jobs: JobCommands = commands;
-
-  const startJob = async <Name extends keyof JobResults>(
-    asked: ImportRequest,
-    command: Name,
-  ): Promise<Exclude<JobResults[Name], Refused>> => {
-    const importId = foundImport(asked.request);
-    const given = await givenIn(asked.request);
-    const started = await jobs[command](asked, { ...given, importId });
+  const startJob = async <Result extends JobResult>(
+    request: NextRequest,
+    start: (given: JsonObject) => Promise<Result>,
+  ): Promise<Exclude<Result, Refused>> => {
+    const importId = foundImport(request);
+    const given = await givenIn(request);
+    const started = await start({ ...given, importId });
 
     requireAccepted(started);
 
@@ -525,7 +510,12 @@ export function createImportHandlers({
     },
 
     async readAgain(asked: ImportRequest): Promise<NextResponse> {
-      return savedAs(await startJob(asked, "readAgain"));
+      return savedAs(
+        await startJob(
+          asked.request,
+          async (given) => await commands.readAgain(asked, given),
+        ),
+      );
     },
 
     letters: change("confirmLetters"),
@@ -611,11 +601,19 @@ export function createImportHandlers({
     },
 
     async plan(asked: ImportRequest): Promise<NextResponse> {
-      return savedAs(await startJob(asked, "buildPlan"));
+      return savedAs(
+        await startJob(
+          asked.request,
+          async (given) => await commands.buildPlan(asked, given),
+        ),
+      );
     },
 
-    async confirm(asked: ImportRequest): Promise<NextResponse> {
-      const confirmed = await startJob(asked, "confirm");
+    async confirm(asked: ReviewRequest): Promise<NextResponse> {
+      const confirmed = await startJob(
+        asked.request,
+        async (given) => await commands.confirm(asked, given),
+      );
 
       return answerWith({
         ...savedImport(confirmed),

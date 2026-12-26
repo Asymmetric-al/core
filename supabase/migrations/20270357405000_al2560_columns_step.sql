@@ -11,7 +11,7 @@
 --    without them. count_data_import_people says how many people can be, for the words of Confirm.
 -- 3. read_import_chunk gives the job no value under such a field. For each row it says which of
 --    them had a value, and if one of them was a restriction that says yes. It also stops giving
---    the job the cells of the file, which the job never used. read_import_chunk_sources gives no
+--    the job raw cells, warnings or other staging details. read_import_chunk_sources gives no
 --    source ID when the field of the source ID is left out.
 -- 4. record_import_lost_fields is a worker entry, anchored on the dispatch request and the live
 --    fencing token. It stores a field whose right ended, with the first row of this piece that
@@ -125,6 +125,8 @@ AS $$
   WITH plan AS MATERIALIZED (
     SELECT tenant_guard.import_fields_of_kinds(p.content::jsonb, ARRAY['email']) AS emails,
            tenant_guard.import_fields_of_kinds(p.content::jsonb, ARRAY['restriction']) AS restrictions,
+           tenant_guard.import_fields_of_kinds(p.content::jsonb, ARRAY['household_id']) AS households,
+           tenant_guard.import_fields_of_kinds(p.content::jsonb, ARRAY['household_person']) AS seconds,
            tenant_guard.import_fields_of_kinds(p.content::jsonb, ARRAY['source_id']) ?| p_left_out_fields AS lacks_source,
            tenant_guard.import_fields_of_kinds(
              p.content::jsonb, ARRAY['makes_current', 'makes_primary', 'restriction', 'source_id']) AS not_alone,
@@ -135,7 +137,14 @@ AS $$
        AND p.import_id = p_import.id
        AND p.revision = p_import.plan_revision
   ), every_row AS MATERIALIZED (
-    SELECT r.row_number, r.planned, r.record_id, r.content_key,
+    SELECT r.row_number, r.planned, r.record_id,
+           CASE WHEN r.planned = 'new' AND pg_catalog.cardinality(p_left_out_fields) > 0
+                     AND (plan.lacks_source OR r.file_source_id IS NULL) THEN (
+             SELECT pg_catalog.jsonb_agg(e.item - 'column' ORDER BY e.place)::text
+               FROM pg_catalog.jsonb_array_elements(r.content -> 'effects') WITH ORDINALITY AS e (item, place)
+              WHERE NOT (e.item ->> 'field' = ANY (p_left_out_fields))
+                AND NOT (family.alone AND plan.households ? (e.item ->> 'field')))
+           ELSE r.content_key END AS content_key,
            CASE WHEN NOT plan.lacks_source THEN r.file_source_id END AS file_source_id,
            (pg_catalog.cardinality(p_left_out_fields) = 0
             OR NOT EXISTS (
@@ -153,13 +162,33 @@ AS $$
                            OR EXISTS (
                              SELECT FROM pg_catalog.jsonb_array_elements(r.content -> 'effects') AS e (item)
                               WHERE NOT (e.item ->> 'field' = ANY (p_left_out_fields))
-                                AND NOT plan.not_alone ? (e.item ->> 'field')))
+                                AND NOT plan.not_alone ? (e.item ->> 'field')
+                                AND NOT (family.alone AND plan.households ? (e.item ->> 'field'))))
                     ELSE EXISTS (
                       SELECT FROM pg_catalog.jsonb_array_elements(r.changes) AS c (item)
                        WHERE c.item -> 'kept' = 'false'::jsonb
-                         AND NOT (c.item ->> 'field' = ANY (p_left_out_fields))) END)) AS is_writable
+                         AND NOT (c.item ->> 'field' = ANY (p_left_out_fields))
+                         AND NOT (family.alone AND plan.households ? (c.item ->> 'field'))) END)) AS is_writable
       FROM public.imports_migration_staged_rows AS r
      CROSS JOIN plan
+     CROSS JOIN LATERAL (
+       SELECT r.household_key IS NOT NULL
+          AND pg_catalog.cardinality(p_left_out_fields) > 0
+          AND NOT EXISTS (
+            SELECT FROM pg_catalog.jsonb_array_elements(r.content -> 'effects') AS e (item)
+             WHERE plan.seconds ? (e.item ->> 'field')
+               AND NOT (e.item ->> 'field' = ANY (p_left_out_fields)))
+          AND NOT EXISTS (
+            SELECT FROM public.imports_migration_staged_rows AS h
+             WHERE h.tenant_id = r.tenant_id
+               AND h.environment = r.environment
+               AND h.import_id = r.import_id
+               AND h.plan_revision = r.plan_revision
+               AND h.household_key = r.household_key
+               AND h.planned IN ('new', 'fill_in', 'no_change', 'kept', 'needs_decision')
+               AND h.row_number <> r.row_number
+               AND (h.planned = 'new' OR r.planned = 'new' OR h.record_id IS DISTINCT FROM r.record_id))
+     ) AS family (alone)
      WHERE r.tenant_id = p_import.tenant_id
        AND r.environment = p_import.environment
        AND r.import_id = p_import.id
@@ -648,7 +677,9 @@ BEGIN
                  'ordinal', s.row_number,
                  'planned', s.planned,
                  'effects', (
-                   SELECT coalesce(pg_catalog.jsonb_agg(e.item ORDER BY e.place), '[]'::jsonb)
+                   SELECT coalesce(pg_catalog.jsonb_agg(pg_catalog.jsonb_strip_nulls(pg_catalog.jsonb_build_object(
+                            'field', e.item -> 'field', 'value', e.item -> 'value',
+                            'date', e.item -> 'date', 'country', e.item -> 'country')) ORDER BY e.place), '[]'::jsonb)
                      FROM pg_catalog.jsonb_array_elements(s.content -> 'effects') WITH ORDINALITY AS e (item, place)
                     WHERE NOT (e.item ->> 'field' = ANY (v_left_out))),
                  'withheld', (
@@ -675,7 +706,9 @@ BEGIN
                               'record_id', s.record_id,
                               'record_revision', s.record_revision,
                               'changes', (
-                                SELECT coalesce(pg_catalog.jsonb_agg(c.item ORDER BY c.place), '[]'::jsonb)
+                                SELECT coalesce(pg_catalog.jsonb_agg(pg_catalog.jsonb_strip_nulls(pg_catalog.jsonb_build_object(
+                                         'field', c.item -> 'field', 'kept', c.item -> 'kept',
+                                         'result', c.item -> 'result')) ORDER BY c.place), '[]'::jsonb)
                                   FROM pg_catalog.jsonb_array_elements(s.changes) WITH ORDINALITY AS c (item, place)
                                  WHERE NOT (c.item ->> 'field' = ANY (v_left_out))),
                               'withheld_changes', (

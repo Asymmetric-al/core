@@ -72,7 +72,7 @@ const writableIn = (plan: Plan, keys: readonly string[]) => {
   const leftOut = new Set(keys);
 
   const mayWrite = (staged: StagedRow) =>
-    isWritable(plan.content, leftOut, staged);
+    isWritable(plan.content, leftOut, staged, householdRows(plan, staged));
 
   return {
     ...peopleIn(

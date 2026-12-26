@@ -220,6 +220,11 @@ export const OUTCOMES = {
     reason: "You can't edit a field that a column goes to.",
     nextStep: "Choose a field that you can edit.",
   },
+  no_writable_rows: {
+    status: 409,
+    reason: "There are no rows you can write.",
+    nextStep: "Ask someone who can access these records to review the import.",
+  },
   nothing_editable: {
     status: 409,
     reason: "You can't edit the fields this import would write.",
