@@ -34,7 +34,7 @@ has no `main` branch; do not create or target one.
   - `integrity`
   - `lint`
   - `typecheck`
-  - `test-unit` (all three shards)
+  - `test-unit` (all shards)
   - `acceptance-tests` (including the fixed-seed oracle laws)
 - `integration-gate` covers:
   - `migrate` (DB migrations + seed verification)
