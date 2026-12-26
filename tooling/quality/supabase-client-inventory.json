@@ -9256,7 +9256,7 @@
   {
     "file": "tests/unit/acceptance/issue-2677/wp4b-wave2b-eve.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 1190,
+    "line": 1279,
     "column": 26,
     "kind": "call",
     "name": "rpcResult",
@@ -9265,7 +9265,7 @@
   {
     "file": "tests/unit/acceptance/issue-2677/wp4b-wave2b-eve.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 1219,
+    "line": 1308,
     "column": 26,
     "kind": "call",
     "name": "rpcResult",
@@ -9274,7 +9274,7 @@
   {
     "file": "tests/unit/acceptance/issue-2677/wp4b-wave2b-eve.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 1245,
+    "line": 1334,
     "column": 26,
     "kind": "call",
     "name": "rpcResult",
@@ -9283,7 +9283,7 @@
   {
     "file": "tests/unit/acceptance/issue-2677/wp4b-wave2b-eve.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 1356,
+    "line": 1445,
     "column": 31,
     "kind": "call",
     "name": "createAdminEveSessionIdentity",
@@ -9292,7 +9292,7 @@
   {
     "file": "tests/unit/acceptance/issue-2677/wp4b-wave2b-eve.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 1375,
+    "line": 1464,
     "column": 26,
     "kind": "call",
     "name": "rpcResult",
@@ -9301,7 +9301,7 @@
   {
     "file": "tests/unit/acceptance/issue-2677/wp4b-wave2b-eve.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 1818,
+    "line": 1907,
     "column": 26,
     "kind": "call",
     "name": "rpcResult",
@@ -9310,7 +9310,7 @@
   {
     "file": "tests/unit/acceptance/issue-2677/wp4b-wave2b-eve.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 1838,
+    "line": 1927,
     "column": 26,
     "kind": "call",
     "name": "rpcResult",
@@ -9319,7 +9319,7 @@
   {
     "file": "tests/unit/acceptance/issue-2677/wp4b-wave2b-eve.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 1866,
+    "line": 1955,
     "column": 26,
     "kind": "call",
     "name": "rpcResult",
@@ -9328,7 +9328,7 @@
   {
     "file": "tests/unit/acceptance/issue-2677/wp4b-wave2b-eve.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 1892,
+    "line": 1981,
     "column": 26,
     "kind": "call",
     "name": "rpcResult",
