@@ -1,54 +1,35 @@
-# 0002. Reuse proven RDAP service URLs within one website recheck page
+# 0002. Reuse validation of identical RDAP directories within one website recheck page
 
 [AL-3954](https://github.com/Asymmetric-al/core/issues/3954) reduces repeated
-downloads of IANA's public RDAP directory. Each call to
-[`recheckPage`](../../src/workflows/functions/website-recheck.ts) creates a
-[lookup](../../src/domains/registration-expiry.ts) that keeps the first
-complete directory response and proven HTTPS service URLs for that page.
-The next page, a retried step and each direct `registrationExpiry` call
-start fresh.
+JSON parsing and schema validation of IANA's public RDAP directory. Each
+[recheck page](../../src/workflows/functions/website-recheck.ts) gets a
+[lookup](../../src/domains/registration-expiry.ts) that remembers the text
+and parsed value of the last directory that passed validation. A new page,
+a retried step and each direct `registrationExpiry` call start fresh.
 
-## When a URL becomes reusable
+Each eligible host fetches its own directory and reads the complete response.
+The lookup reuses the parsed value only when the decoded text matches exactly.
+Even a whitespace change requires a new parse. A different valid response
+replaces the previous entry. A failed read or validation returns `unknown`
+for that host and leaves the last valid entry untouched. A failed request
+never falls back to an earlier directory.
 
-Each host gets eight seconds for its own directory and domain requests
-combined. Hosts run in batches of four. A host without a proven URL for its
-exact top-level domain reads the directory immediately, even when a peer is
-already reading it. Both requests reject redirects and limit the response
-body to 256 KiB. The worker selects the first HTTPS entry, as before.
-If that entry is malformed or includes credentials, the result stays
-unknown. The worker never tries a different service from that list.
+Each lookup selects the first HTTPS service for its own top-level domain
+from its own response. A missing, malformed or credentialed first HTTPS
+entry yields `unknown`. The worker never tries another service from that
+list. Each generation gets its own domain request when a service is usable,
+even when several hosts share a registrable domain. A mismatched name or
+missing expiration yields `unknown` with a null expiration.
 
-Only a successful domain response with a matching name and a usable
-expiration establishes the URL for its own top-level domain. Each
-generation still gets a separate domain request and observation, even
-when multiple hosts share a registrable domain.
+Hosts run in batches of four. Each has eight seconds for its two requests
+combined. Both requests reject redirects and limit the response to 256 KiB.
+No lookup waits for a peer's request or shares a deadline or domain record.
 
-Every complete directory response must match the first response text
-exactly. A difference disables reuse for the rest of the page, before
-the worker selects a service or validates a domain record. For example,
-a directory fetched for `.com` can reveal that the `.org` registry moved
-or withdrew HTTPS support. That directory can invalidate an earlier
-`.org` URL, but only a successful `.org` lookup can establish one.
-
-Each lookup already in flight finishes with its own response and deadline.
-A late success cannot restore reuse. Later lookups read the directory
-independently. Even a formatting change or unrelated update can cause
-extra reads. This conservative rule also handles missing services and
-avoids guessing which publication is newer.
-
-For a page of 20 hosts whose top-level domains all succeed in the first
-batch with identical directories, the worker reads the directory four times.
-With 20 distinct top-level domains, it reads the directory 20 times.
-
-## When a request fails
-
-A dropped or stalled directory read affects only its caller. A complete
-malformed response can also disable reuse if its text differs.
-A missing or HTTP-only service, failed request, mismatched domain or
-missing expiration yields `unknown` with a null expiration. The worker
-does not cache errors or domain records. Each host makes at most one
-directory request. No host waits for another host's retry or spends part
-of its deadline on a peer's request.
+For 20 eligible hosts with identical responses, the worker still downloads
+20 directories and parses and validates one. If every response differs,
+the worker parses and validates all 20. The saving is CPU time. Network
+traffic stays the same, and slow requests can dominate elapsed time.
 
 The [offline tests](../../../../tests/unit/packages/api/workflows/website-recheck.test.ts)
-check page boundaries, failure recovery, deadlines and independent observations.
+cover page boundaries, changing registries, failed reads, deadlines and
+independent observations.

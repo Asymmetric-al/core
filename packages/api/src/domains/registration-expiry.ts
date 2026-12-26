@@ -13,11 +13,6 @@ const domainRecord = z.object({
 
 type Reader = (url: string, options: RequestInit) => Promise<Response>;
 
-interface PageServices {
-  directory?: string;
-  proven: Map<string, string> | null;
-}
-
 const lookupTimeoutMs = 8000;
 const unknownExpiry = { status: "unknown", expiresAt: null } as const;
 
@@ -106,11 +101,15 @@ function expiryStatus(days: number): "critical" | "warning" | "ok" {
   return "ok";
 }
 
+function parseDirectory(body: string) {
+  return registry.parse(JSON.parse(body));
+}
+
 async function findService(
   tld: string,
   read: Reader,
   signal: AbortSignal,
-  page?: PageServices,
+  parse: typeof parseDirectory,
 ) {
   const response = readBody(
     "https://data.iana.org/rdap/dns.json",
@@ -118,17 +117,7 @@ async function findService(
     signal,
   );
 
-  const directory = await beforeAbort(response, signal);
-
-  if (page?.proven) {
-    page.directory ??= directory;
-
-    if (page.directory !== directory) {
-      page.proven = null;
-    }
-  }
-
-  const bootstrap = registry.parse(JSON.parse(directory));
+  const bootstrap = parse(await beforeAbort(response, signal));
 
   const service = bootstrap.services
     .find(([names]) => names.includes(tld))?.[1]
@@ -147,7 +136,7 @@ async function lookupExpiry(
   host: string,
   now: number,
   read: Reader,
-  page?: PageServices,
+  parse = parseDirectory,
 ) {
   const domain = getDomain(host);
   const tld = domain?.split(".").at(-1);
@@ -159,8 +148,7 @@ async function lookupExpiry(
   const signal = AbortSignal.timeout(lookupTimeoutMs);
 
   try {
-    const base =
-      page?.proven?.get(tld) ?? (await findService(tld, read, signal, page));
+    const base = await findService(tld, read, signal, parse);
 
     if (!base) {
       return unknownExpiry;
@@ -191,7 +179,6 @@ async function lookupExpiry(
     const expiry = Math.min(...dates);
     const days = (expiry - now) / 86_400_000;
     const status = expiryStatus(days);
-    page?.proven?.set(tld, base);
 
     return { status, expiresAt: new Date(expiry).toISOString() };
   } catch {
@@ -200,10 +187,18 @@ async function lookupExpiry(
 }
 
 export function createPageRegistrationExpiry(read: Reader = fetch) {
-  const page: PageServices = { proven: new Map() };
+  let cached: { body: string; directory: z.infer<typeof registry> } | undefined;
+
+  function parse(body: string) {
+    if (cached?.body !== body) {
+      cached = { body, directory: parseDirectory(body) };
+    }
+
+    return cached.directory;
+  }
 
   return (host: string, now = Date.now()) =>
-    lookupExpiry(host, now, read, page);
+    lookupExpiry(host, now, read, parse);
 }
 
 export function registrationExpiry(

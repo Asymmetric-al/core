@@ -10,19 +10,21 @@ const observedAt = "2026-01-01T00:00:00Z";
 const expiresAt = "2026-03-01T00:00:00.000Z";
 const fiveHosts = ["one.org", "two.org", "three.org", "four.org", "five.org"];
 
+const directoryBody = JSON.stringify({
+  services: [
+    [["org"], ["https://org.fixture/rdap/"]],
+    [["com"], ["https://com.fixture/"]],
+    [["uk"], ["http://uk.fixture/", "https://uk.fixture"]],
+    [["kg"], ["http://kg.fixture/"]],
+    [["mg"], ["http://mg.fixture/"]],
+  ],
+});
+
 function directory() {
-  return Response.json({
-    services: [
-      [["org"], ["https://org.fixture/rdap/"]],
-      [["com"], ["https://com.fixture/"]],
-      [["uk"], ["http://uk.fixture/", "https://uk.fixture"]],
-      [["kg"], ["http://kg.fixture/"]],
-      [["mg"], ["http://mg.fixture/"]],
-    ],
-  });
+  return new Response(directoryBody);
 }
 
-function previousDirectory(tld = "org") {
+function previousDirectory(tld: string) {
   return Response.json({
     services: [[[tld], ["https://previous.fixture/"]]],
   });
@@ -115,11 +117,13 @@ async function recheck(
 test.each([
   [0, 0],
   [1, 1],
-  [20, 4],
-  [200, 40],
+  [20, 1],
+  [200, 10],
 ])(
-  "starts cold on every page and reuses proven services for %i hosts",
-  async (count, reads) => {
+  "fetches a directory per host and parses identical text once per page for %i hosts",
+  async (count, pages) => {
+    const parse = vi.spyOn(JSON, "parse");
+
     const domains = Array.from({ length: count }, (_, index) =>
       index % 2 === 0 ? `ministry${index}.org` : `ministry${index}.co.uk`,
     );
@@ -133,7 +137,10 @@ test.each([
 
     const urls = read.mock.calls.map(([url]) => url);
 
-    expect(urls.filter((url) => url === bootstrapUrl)).toHaveLength(reads);
+    expect(urls.filter((url) => url === bootstrapUrl)).toHaveLength(count);
+    expect(
+      parse.mock.calls.filter(([body]) => body === directoryBody),
+    ).toHaveLength(pages);
     expect(urls.filter((url) => url !== bootstrapUrl).sort()).toEqual(
       domains
         .map((domain) =>
@@ -154,145 +161,131 @@ test.each([
   },
 );
 
-test.each([
-  ["first record", "valid"],
-  ["last record", "valid"],
-  ["last directory", "valid"],
-  ["first record", "mismatched"],
-  ["last record", "mismatched"],
-  ["last directory", "mismatched"],
-])(
-  "stops reusing conflicting .org mappings for the page (previous registry returns %s, %s name)",
-  async (order, name) => {
-    vi.useFakeTimers();
-    const hosts = Array.from({ length: 20 }, (_, i) => `site${i}.org`);
+test("matches decoded directory text exactly and retains only the last valid body", async () => {
+  const formatted = `${directoryBody} `;
+  const changed = directoryBody.replace("org.fixture", "new.fixture");
+  const invalid = '{"services":[["org"]]}';
+  const malformed = "{";
 
-    const read = vi
-      .fn(async (url: string, init: RequestInit) => {
-        if (url.startsWith("https://previous.fixture/")) {
-          const domain = new URL(url).pathname.split("/").at(-1) ?? "";
+  const bodies = [
+    directoryBody,
+    directoryBody,
+    formatted,
+    changed,
+    changed,
+    invalid,
+    invalid,
+    malformed,
+    malformed,
+    changed,
+    directoryBody,
+  ];
 
-          if (domain !== "site0.org") {
-            return record(domain, observedAt);
-          }
+  const parse = vi.spyOn(JSON, "parse");
+  let next = 0;
 
-          if (order === "last record") {
-            await delay(10);
-          }
+  const read = vi.fn(async (url: string, init: RequestInit) => {
+    if (url === bootstrapUrl) {
+      const body = bodies[next];
+      next += 1;
 
-          return record(name === "valid" ? domain : "other.org");
-        }
+      return new Response(body);
+    }
 
-        if (order === "first record" && url !== bootstrapUrl) {
-          await delay(10);
-        }
+    return await readRdap(url, init);
+  });
 
-        return await readRdap(url, init);
-      })
-      .mockImplementationOnce(async () => {
-        if (order === "last directory") {
-          await delay(10);
-        }
+  const lookup = createPageRegistrationExpiry(read);
 
-        return previousDirectory();
-      });
+  for (const [i, body] of bodies.entries()) {
+    const result = await lookup(`site${i}.org`, Date.parse(observedAt));
 
-    const work = recheck(hosts, read);
-    await vi.runAllTimersAsync();
-    const saved = await work;
-
-    expect(saved.map((row) => [row.p_registration, row.p_expires_at])).toEqual(
-      hosts.map((host) =>
-        host === "site0.org" && name === "mismatched"
-          ? ["unknown", null]
-          : ["ok", expiresAt],
-      ),
+    expect(result.status).toBe(
+      body === invalid || body === malformed ? "unknown" : "ok",
     );
-    expect(
-      read.mock.calls.filter(([url]) => url === bootstrapUrl),
-    ).toHaveLength(20);
-    expect(read).toHaveBeenCalledTimes(40);
-  },
-);
+  }
 
-test.each([
-  ["kg", "kg", "first"],
-  ["kg", "kg", "last"],
-  ["net", "com", "first"],
-  ["net", "com", "last"],
-  ["org", "com", "first"],
-  ["org", "com", "last"],
-])(
-  "discards a stale .%s URL contradicted by .%s lookups when the old directory arrives %s",
-  async (tld, peer, order) => {
-    vi.useFakeTimers();
-
-    const hosts = Array.from(
-      { length: 20 },
-      (_, i) => `site${i}.${i > 0 && i < 4 ? peer : tld}`,
-    );
-
-    const read = vi
-      .fn(async (url: string, init: RequestInit) => {
-        if (url === bootstrapUrl && order === "first") {
-          await delay(10);
-        }
-
-        if (url.startsWith("https://previous.fixture/")) {
-          const domain = new URL(url).pathname.split("/").at(-1) ?? "";
-
-          return record(domain, domain === hosts[0] ? expiresAt : observedAt);
-        }
-
-        return await readRdap(url, init);
-      })
-      .mockImplementationOnce(async () => {
-        if (order === "last") {
-          await delay(10);
-        }
-
-        return previousDirectory(tld);
-      });
-
-    const work = recheck(hosts, read);
-    await vi.runAllTimersAsync();
-    const saved = await work;
-
-    expect(saved.map((row) => [row.p_registration, row.p_expires_at])).toEqual(
-      hosts.map((host, i) =>
-        i === 0 || host.endsWith(".com") || host.endsWith(".org")
-          ? ["ok", expiresAt]
-          : ["unknown", null],
-      ),
-    );
-
-    const urls = read.mock.calls.map(([url]) => url);
-
-    expect(urls.filter((url) => url === bootstrapUrl)).toHaveLength(20);
-    expect(
-      urls.filter((url) => url.startsWith("https://previous.fixture/")),
-    ).toEqual([`https://previous.fixture/domain/${hosts[0]}`]);
-    expect(urls.every((url) => url.startsWith("https://"))).toBe(true);
-  },
-);
-
-test("a registry conflict disables reuse only until the end of the page", async () => {
-  const hosts = Array.from({ length: 40 }, (_, i) =>
-    i % 2 === 0 ? `site${i}.org` : `site${i}.co.uk`,
-  );
-
-  const read = vi.fn(readRdap).mockResolvedValueOnce(previousDirectory());
-  const saved = await recheck(hosts, read);
-
-  expect(saved).toHaveLength(40);
-  expect(saved.every((row) => row.p_expires_at === expiresAt)).toBe(true);
-  expect(read.mock.calls.filter(([url]) => url === bootstrapUrl)).toHaveLength(
-    24,
-  );
-  expect(read).toHaveBeenCalledTimes(64);
+  expect(next).toBe(bodies.length);
+  expect(
+    parse.mock.calls
+      .map(([body]) => body)
+      .filter((body) => bodies.includes(body)),
+  ).toEqual([
+    directoryBody,
+    formatted,
+    changed,
+    invalid,
+    invalid,
+    malformed,
+    malformed,
+    directoryBody,
+  ]);
+  expect(
+    read.mock.calls.map(([url]) => url).filter((url) => url !== bootstrapUrl),
+  ).toEqual([
+    "https://org.fixture/rdap/domain/site0.org",
+    "https://org.fixture/rdap/domain/site1.org",
+    "https://org.fixture/rdap/domain/site2.org",
+    "https://new.fixture/rdap/domain/site3.org",
+    "https://new.fixture/rdap/domain/site4.org",
+    "https://new.fixture/rdap/domain/site9.org",
+    "https://org.fixture/rdap/domain/site10.org",
+  ]);
 });
 
-test("does not reuse a directory entry for a different TLD", async () => {
+test.each(["org", "kg", "net"])(
+  "uses each host's own directory when .%s changes in a later mixed batch",
+  async (tld) => {
+    const hosts = Array.from(
+      { length: 20 },
+      (_, i) => `site${i}.${i === 4 ? "com" : tld}`,
+    );
+
+    let directories = 0;
+
+    const read = vi.fn(async (url: string, init: RequestInit) => {
+      if (url === bootstrapUrl) {
+        directories += 1;
+
+        return directories <= 4 ? previousDirectory(tld) : directory();
+      }
+
+      if (url.startsWith("https://previous.fixture/")) {
+        const domain = new URL(url).pathname.split("/").at(-1) ?? "";
+
+        return record(
+          domain,
+          hosts.slice(0, 4).includes(domain) ? expiresAt : observedAt,
+        );
+      }
+
+      return await readRdap(url, init);
+    });
+
+    const saved = await recheck(hosts, read);
+
+    expect(saved.map((row) => [row.p_registration, row.p_expires_at])).toEqual(
+      hosts.map((_, i) =>
+        i < 5 || tld === "org" ? ["ok", expiresAt] : ["unknown", null],
+      ),
+    );
+    expect(directories).toBe(20);
+    expect(
+      read.mock.calls
+        .map(([url]) => url)
+        .filter((url) => url.startsWith("https://previous.fixture/"))
+        .sort(),
+    ).toEqual(
+      hosts
+        .slice(0, 4)
+        .map((host) => `https://previous.fixture/domain/${host}`),
+    );
+  },
+);
+
+test("selects every requested TLD from the validated directory", async () => {
+  const parse = vi.spyOn(JSON, "parse");
+
   const tlds =
     "org com net info dev app biz xyz tv site club ca fr shop in tech pro agency church online".split(
       " ",
@@ -300,31 +293,31 @@ test("does not reuse a directory entry for a different TLD", async () => {
 
   const hosts = tlds.map((tld) => `site.${tld}`);
   const services = tlds.map((tld) => [[tld], [`https://${tld}.fixture/`]]);
+  const body = JSON.stringify({ services });
 
   const read = vi.fn(async (url: string, init: RequestInit) =>
-    url === bootstrapUrl
-      ? Response.json({ services })
-      : await readRdap(url, init),
+    url === bootstrapUrl ? new Response(body) : await readRdap(url, init),
   );
 
   const saved = await recheck(hosts, read);
   const urls = read.mock.calls.map(([url]) => url);
 
   expect(urls.filter((url) => url === bootstrapUrl)).toHaveLength(20);
+  expect(parse.mock.calls.filter(([text]) => text === body)).toHaveLength(1);
   expect(urls.filter((url) => url !== bootstrapUrl).sort()).toEqual(
     tlds.map((tld) => `https://${tld}.fixture/domain/site.${tld}`).sort(),
   );
   expect(saved.every((row) => row.p_registration === "ok")).toBe(true);
 });
 
-test("never contacts HTTP-only services or treats them as proven", async () => {
+test("never contacts HTTP-only services", async () => {
   const read = vi.fn(readRdap);
   const domains = Array.from({ length: 18 }, (_, i) => `site${i}.org`);
   const saved = await recheck(["one.kg", "two.mg", ...domains], read);
 
   expect(read.mock.calls.map(([url]) => url).sort()).toEqual(
     [
-      ...Array.from({ length: 4 }, () => bootstrapUrl),
+      ...Array.from({ length: 20 }, () => bootstrapUrl),
       ...domains.map((domain) => `https://org.fixture/rdap/domain/${domain}`),
     ].sort(),
   );
@@ -374,18 +367,16 @@ test.each(["https://", "https://contact@org.fixture.invalid/"])(
 );
 
 test.each([
-  ["malformed JSON", 5, () => new Response("{")],
-  ["invalid service", 5, () => Response.json({ services: [["org"]] })],
-  ["empty directory", 5, () => Response.json({ services: [] })],
-  ["empty service", 5, () => Response.json({ services: [[[], []]] })],
+  ["malformed JSON", () => new Response("{")],
+  ["invalid service", () => Response.json({ services: [["org"]] })],
+  ["empty directory", () => Response.json({ services: [] })],
+  ["empty service", () => Response.json({ services: [[[], []]] })],
   [
     "unusable URL",
-    5,
     () => Response.json({ services: [[["org"], ["https://"]]] }),
   ],
   [
     "URL with credentials",
-    5,
     () =>
       Response.json({
         services: [[["org"], ["https://contact@org.fixture.invalid/"]]],
@@ -393,7 +384,6 @@ test.each([
   ],
   [
     "invalid HTTPS alongside HTTP",
-    5,
     () =>
       Response.json({
         services: [[["org"], ["http://org.fixture/", "https://"]]],
@@ -401,12 +391,10 @@ test.each([
   ],
   [
     "malformed HTTP-only service",
-    5,
     () => Response.json({ services: [[["org"], ["http://"]]] }),
   ],
   [
     "malformed service alongside a valid service",
-    5,
     () =>
       Response.json({
         services: [
@@ -417,23 +405,20 @@ test.each([
   ],
   [
     "oversized document",
-    4,
     () =>
       new Response(
         `${" ".repeat(262_144)}{"services":[[["org"],["https://org.fixture/"]]]}`,
       ),
   ],
-  ["unavailable service", 4, () => new Response(null, { status: 503 })],
+  ["unavailable service", () => new Response(null, { status: 503 })],
   [
     "dropped connection",
-    4,
     () => {
       throw new Error("connection reset");
     },
   ],
   [
     "aborted stream",
-    4,
     () =>
       new Response(
         new ReadableStream({
@@ -445,7 +430,7 @@ test.each([
   ],
 ] as const)(
   "recovers from a bootstrap failure within the first batch (%s)",
-  async (_reason, directoryReads, fail) => {
+  async (_reason, fail) => {
     const read = vi.fn(readRdap).mockImplementationOnce(async () => fail());
 
     const saved = await recheck(fiveHosts, read);
@@ -458,10 +443,10 @@ test.each([
       "ok",
     ]);
     expect(saved[0]?.p_expires_at).toBeNull();
-    expect(read).toHaveBeenCalledTimes(directoryReads + 4);
+    expect(read).toHaveBeenCalledTimes(9);
     expect(
       read.mock.calls.filter(([url]) => url === bootstrapUrl),
-    ).toHaveLength(directoryReads);
+    ).toHaveLength(5);
   },
 );
 
@@ -480,7 +465,7 @@ test.each([
   ["blocked port", "org", "https://registry.fixture.invalid:25/"],
   ["malformed endpoint", "org", "https://"],
 ])(
-  "a valid .uk lookup cannot promote an unrelated .org service with %s",
+  "uses the new .org directory after a .uk response contains an unrelated service with %s",
   async (_reason, name, endpoint) => {
     const read = vi.fn(readRdap).mockResolvedValueOnce(
       Response.json({
@@ -521,13 +506,11 @@ test.each([
       }),
   ],
 ] as const)(
-  "an endpoint with %s stays unproven and conflicts with a later mapping",
+  "a domain response with %s cannot affect the next observation",
   async (_reason, failure) => {
     const read = vi
       .fn(readRdap)
-      .mockResolvedValueOnce(
-        Response.json({ services: [[["org"], ["https://unproven.fixture/"]]] }),
-      )
+      .mockResolvedValueOnce(directory())
       .mockResolvedValueOnce(failure());
 
     const lookup = createPageRegistrationExpiry(read);
@@ -548,7 +531,7 @@ test.each([
 
     expect(read.mock.calls.map(([url]) => url)).toEqual([
       bootstrapUrl,
-      "https://unproven.fixture/domain/first.org",
+      "https://org.fixture/rdap/domain/first.org",
       bootstrapUrl,
       "https://org.fixture/rdap/domain/second.org",
       bootstrapUrl,
@@ -557,42 +540,7 @@ test.each([
   },
 );
 
-test("a conflicting URL disables reuse while its domain record is pending", async () => {
-  vi.useFakeTimers();
-  const stalled = Promise.withResolvers<Response>();
-  const now = Date.parse(observedAt);
-
-  const read = vi
-    .fn(readRdap)
-    .mockResolvedValueOnce(
-      Response.json({ services: [[["org"], ["https://pending.fixture/"]]] }),
-    )
-    .mockReturnValueOnce(stalled.promise);
-
-  const lookup = createPageRegistrationExpiry(read);
-  const pending = lookup("first.org", now);
-  await vi.advanceTimersByTimeAsync(0);
-  const result = await lookup("second.org", now);
-  const whilePending = await lookup("third.org", now);
-  stalled.resolve(record("other.org"));
-
-  await expect(pending).resolves.toEqual({
-    status: "unknown",
-    expiresAt: null,
-  });
-  expect(result).toEqual({ status: "ok", expiresAt });
-  expect(whilePending).toEqual({ status: "ok", expiresAt });
-  expect(read.mock.calls.map(([url]) => url)).toEqual([
-    bootstrapUrl,
-    "https://pending.fixture/domain/first.org",
-    bootstrapUrl,
-    "https://org.fixture/rdap/domain/second.org",
-    bootstrapUrl,
-    "https://org.fixture/rdap/domain/third.org",
-  ]);
-});
-
-test("starts all four cold reads together and reuses a successful base in the next batch", async () => {
+test("starts four lookups together and fetches both responses for the next host", async () => {
   vi.useFakeTimers();
 
   const read = vi.fn(async (url: string, init: RequestInit) => {
@@ -608,12 +556,14 @@ test("starts all four cold reads together and reuses a successful base in the ne
   expect(read).toHaveBeenCalledTimes(8);
   await vi.advanceTimersByTimeAsync(5);
   expect(read).toHaveBeenCalledTimes(9);
-  await vi.advanceTimersByTimeAsync(5);
+  await vi.advanceTimersByTimeAsync(65);
   await expect(work).resolves.toHaveLength(5);
+  expect(read).toHaveBeenCalledTimes(10);
 
   const signals = read.mock.calls.map(([, init]) => init.signal);
 
   expect(new Set(signals).size).toBe(5);
+  expect(signals[8]).toBe(signals[9]);
 
   for (const [index, signal] of signals.slice(0, 4).entries()) {
     expect(signals[index + 4]).toBe(signal);
@@ -710,7 +660,7 @@ test("a slow directory and domain share one eight-second deadline per host", asy
   });
 
   const work = recheck(fiveHosts, read);
-  await vi.advanceTimersByTimeAsync(9000);
+  await vi.advanceTimersByTimeAsync(16_000);
   const saved = await work;
 
   expect(saved.map((row) => row.p_registration)).toEqual([
@@ -721,10 +671,10 @@ test("a slow directory and domain share one eight-second deadline per host", asy
     "ok",
   ]);
   expect(saved[0]?.p_expires_at).toBeNull();
-  expect(read).toHaveBeenCalledTimes(9);
+  expect(read).toHaveBeenCalledTimes(10);
 });
 
-test("does not reuse an in-flight service or a timed-out response", async () => {
+test("a batch of stalled directories cannot prevent later reads", async () => {
   useDeadlineClock();
   const stalled = Promise.withResolvers<Response>();
 
@@ -777,7 +727,7 @@ test("looks up a shared domain separately for each generation and skips unsuppor
 
   expect(sharedReads).toBe(2);
   expect(read.mock.calls.filter(([url]) => url === bootstrapUrl)).toHaveLength(
-    3,
+    4,
   );
   expect(saved.map((row) => row.p_registration)).toEqual([
     "unknown",
@@ -789,6 +739,7 @@ test("looks up a shared domain separately for each generation and skips unsuppor
 });
 
 test("direct callers keep independent reads and clocks even for the same domain", async () => {
+  const parse = vi.spyOn(JSON, "parse");
   const read = vi.fn(readRdap);
 
   await expect(registrationExpiry("localhost", 0, read)).resolves.toEqual({
@@ -809,6 +760,9 @@ test("direct callers keep independent reads and clocks even for the same domain"
     status: "critical",
     expiresAt,
   });
+  expect(
+    parse.mock.calls.filter(([body]) => body === directoryBody),
+  ).toHaveLength(2);
   expect(read.mock.calls.map(([url]) => url)).toEqual([
     bootstrapUrl,
     "https://org.fixture/rdap/domain/same.org",
