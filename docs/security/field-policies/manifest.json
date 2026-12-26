@@ -13416,7 +13416,7 @@
         "public": "---",
         "export": "---"
       },
-      "request_digest": {
+      "row_choice_digest": {
         "type": "text",
         "nullable": true,
         "category": "internal",
@@ -13518,7 +13518,7 @@
         "public": "---",
         "export": "---"
       },
-      "request_digest": {
+      "cell_change_digest": {
         "type": "text",
         "nullable": false,
         "category": "care",

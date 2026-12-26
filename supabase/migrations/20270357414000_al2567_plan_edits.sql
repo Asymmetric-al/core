@@ -28,7 +28,7 @@ CREATE TABLE public.imports_migration_plan_edits (
   actor_id uuid NOT NULL CHECK (actor_id <> '00000000-0000-0000-0000-000000000000'),
   operation_id uuid NOT NULL CHECK (operation_id <> '00000000-0000-0000-0000-000000000000'),
   recorded_at timestamptz NOT NULL DEFAULT pg_catalog.clock_timestamp(),
-  request_digest text CHECK ((column_number = 0) = (request_digest IS NOT NULL)),
+  row_choice_digest text CHECK ((column_number = 0) = (row_choice_digest IS NOT NULL)),
   retention_class public.imports_migration_retention_class NOT NULL CHECK (retention_class = 'run_evidence'),
   PRIMARY KEY (tenant_id, environment, import_id, revision, row_number, column_number),
   FOREIGN KEY (tenant_id, environment, import_id)
@@ -48,7 +48,7 @@ CREATE TABLE public.imports_migration_plan_edit_values (
   column_number integer NOT NULL CHECK (column_number > 0),
   old_value text NOT NULL CHECK (pg_catalog.octet_length(old_value) <= 98301),
   new_value text NOT NULL CHECK (old_value <> new_value AND pg_catalog.octet_length(new_value) <= 98301),
-  request_digest text NOT NULL,
+  cell_change_digest text NOT NULL,
   retention_class public.imports_migration_retention_class NOT NULL CHECK (retention_class = 'plan_edit_cell_values'),
   PRIMARY KEY (tenant_id, environment, import_id, revision, row_number, column_number),
   FOREIGN KEY (tenant_id, environment, import_id, revision, row_number, column_number)
@@ -113,9 +113,9 @@ INSERT INTO public.field_policies
 SELECT f.name, k.field_key, s.surface, false, false, false, f.category::public.field_sensitivity_category
   FROM (VALUES
     ('imports_migration_imports', 'internal', ARRAY['edited_plan_revision']),
-    ('imports_migration_plan_edits', 'internal', ARRAY['tenant_id', 'environment', 'import_id', 'revision', 'row_number', 'column_number', 'file_id', 'plan_revision', 'edit_kind', 'actor_id', 'operation_id', 'recorded_at', 'request_digest', 'retention_class']),
+    ('imports_migration_plan_edits', 'internal', ARRAY['tenant_id', 'environment', 'import_id', 'revision', 'row_number', 'column_number', 'file_id', 'plan_revision', 'edit_kind', 'actor_id', 'operation_id', 'recorded_at', 'row_choice_digest', 'retention_class']),
     ('imports_migration_plan_edit_values', 'internal', ARRAY['tenant_id', 'environment', 'import_id', 'revision', 'row_number', 'column_number', 'retention_class']),
-    ('imports_migration_plan_edit_values', 'care', ARRAY['old_value', 'new_value', 'request_digest'])
+    ('imports_migration_plan_edit_values', 'care', ARRAY['old_value', 'new_value', 'cell_change_digest'])
   ) AS f(name, category, keys)
  CROSS JOIN LATERAL pg_catalog.unnest(f.keys) AS k(field_key)
  CROSS JOIN pg_catalog.unnest(ARRAY['mission_control','donor','missionary','public','export']) AS s(surface)
@@ -517,8 +517,8 @@ DECLARE
   v_step public.imports_migration_import_steps%ROWTYPE;
   v_stale jsonb;
   v_changed integer;
-  v_action text := p_action;
-  v_cells jsonb := CASE WHEN p_action = 'replace' THEN p_changes -> 'cells' ELSE p_changes END;
+  v_action text;
+  v_cells jsonb;
   v_digest text;
   v_matches boolean;
   v_revision integer;
@@ -560,7 +560,7 @@ BEGIN
      AND s.operation_id = p_operation_id;
   IF FOUND THEN
     SELECT pg_catalog.count(*), pg_catalog.bool_and(
-             (CASE WHEN e.column_number = 0 THEN e.request_digest ELSE v.request_digest END)
+             (CASE WHEN e.column_number = 0 THEN e.row_choice_digest ELSE v.cell_change_digest END)
              IS NOT DISTINCT FROM v_digest)
       INTO v_changed, v_matches
       FROM public.imports_migration_plan_edits AS e
@@ -580,6 +580,8 @@ BEGIN
   END IF;
   v_revision := v_import.revision + 1;
 
+  v_action := p_action;
+  v_cells := CASE WHEN p_action = 'replace' THEN p_changes -> 'cells' ELSE p_changes END;
   IF v_action = 'undo' THEN
     SELECT pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
              'row', e.row_number, 'column', e.column_number, 'seen', v.new_value, 'value', v.old_value))
@@ -618,7 +620,7 @@ BEGIN
       RETURNING *
     )
     INSERT INTO public.imports_migration_plan_edit_values (
-      tenant_id, environment, import_id, revision, row_number, column_number, old_value, new_value, request_digest, retention_class)
+      tenant_id, environment, import_id, revision, row_number, column_number, old_value, new_value, cell_change_digest, retention_class)
     SELECT e.tenant_id, e.environment, e.import_id, e.revision, e.row_number, e.column_number,
            a.old_value, a.new_value, v_digest, 'plan_edit_cell_values'
       FROM edits AS e JOIN accepted AS a ON e.row_number = a.row_number AND e.column_number = a.col;
@@ -648,7 +650,7 @@ BEGIN
     )
     INSERT INTO public.imports_migration_plan_edits (
       tenant_id, environment, import_id, revision, row_number, column_number, file_id, plan_revision,
-      edit_kind, actor_id, operation_id, request_digest, retention_class)
+      edit_kind, actor_id, operation_id, row_choice_digest, retention_class)
     SELECT v_import.tenant_id, v_import.environment, v_import.id, v_revision, c.row_number, 0, v_import.file_id,
            p_plan_revision, CASE WHEN v_action = 'restore' THEN 'restore' ELSE 'exclude' END,
            v_ctx.actor_id, p_operation_id, v_digest, 'run_evidence'

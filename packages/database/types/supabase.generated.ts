@@ -8641,12 +8641,12 @@ export type Database = {
       };
       imports_migration_plan_edit_values: {
         Row: {
+          cell_change_digest: string;
           column_number: number;
           environment: string;
           import_id: string;
           new_value: string;
           old_value: string;
-          request_digest: string;
           retention_class: Database["public"]["Enums"]["imports_migration_retention_class"];
           revision: number;
           row_number: number;
@@ -8654,24 +8654,24 @@ export type Database = {
         };
         ComputedFields: never;
         Insert: {
+          cell_change_digest: string;
           column_number: number;
           environment: string;
           import_id: string;
           new_value: string;
           old_value: string;
-          request_digest: string;
           retention_class: Database["public"]["Enums"]["imports_migration_retention_class"];
           revision: number;
           row_number: number;
           tenant_id: string;
         };
         Update: {
+          cell_change_digest?: string;
           column_number?: number;
           environment?: string;
           import_id?: string;
           new_value?: string;
           old_value?: string;
-          request_digest?: string;
           retention_class?: Database["public"]["Enums"]["imports_migration_retention_class"];
           revision?: number;
           row_number?: number;
@@ -8719,9 +8719,9 @@ export type Database = {
           operation_id: string;
           plan_revision: number;
           recorded_at: string;
-          request_digest: string | null;
           retention_class: Database["public"]["Enums"]["imports_migration_retention_class"];
           revision: number;
+          row_choice_digest: string | null;
           row_number: number;
           tenant_id: string;
         };
@@ -8736,9 +8736,9 @@ export type Database = {
           operation_id: string;
           plan_revision: number;
           recorded_at?: string;
-          request_digest?: string | null;
           retention_class: Database["public"]["Enums"]["imports_migration_retention_class"];
           revision: number;
+          row_choice_digest?: string | null;
           row_number: number;
           tenant_id: string;
         };
@@ -8752,9 +8752,9 @@ export type Database = {
           operation_id?: string;
           plan_revision?: number;
           recorded_at?: string;
-          request_digest?: string | null;
           retention_class?: Database["public"]["Enums"]["imports_migration_retention_class"];
           revision?: number;
+          row_choice_digest?: string | null;
           row_number?: number;
           tenant_id?: string;
         };

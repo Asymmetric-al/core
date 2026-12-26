@@ -113,7 +113,7 @@ describe.skipIf(!ADMIN_URL)("#2567 guarded corrections", () => {
       }),
     ).resolves.toMatchObject({
       code: "changed_elsewhere",
-      present: { changedAt: expect.any(String) },
+      present: { changedAt: expect.any(String) as unknown },
     });
     await expect(
       s.commands.editRows(s.caller(), { ...request, ...target(first), ...fix }),
@@ -149,7 +149,7 @@ describe.skipIf(!ADMIN_URL)("#2567 guarded corrections", () => {
       row_number: 2,
       column_number: 2,
       plan_revision: 1,
-      recorded_at: expect.any(Date),
+      recorded_at: expect.any(Date) as unknown,
       evidence: "run_evidence",
       retention_class: "plan_edit_cell_values",
     };
@@ -175,15 +175,15 @@ describe.skipIf(!ADMIN_URL)("#2567 guarded corrections", () => {
       {
         cells: expect.arrayContaining([
           expect.objectContaining({ value: "Chen" }),
-        ]),
+        ]) as unknown,
       },
     ]);
     await expect(
       db.query(
-        "insert into public.imports_migration_plan_edit_values(tenant_id,environment,import_id,revision,row_number,column_number,old_value,new_value) select tenant_id,environment,import_id,revision,row_number,column_number,old_value,new_value from public.imports_migration_plan_edit_values where import_id=$1",
+        "insert into public.imports_migration_plan_edit_values(tenant_id,environment,import_id,revision,row_number,column_number,old_value,new_value,cell_change_digest) select tenant_id,environment,import_id,revision,row_number,column_number,old_value,new_value,cell_change_digest from public.imports_migration_plan_edit_values where import_id=$1",
         [id],
       ),
-    ).rejects.toMatchObject({ code: "23502" });
+    ).rejects.toMatchObject({ code: "23502", column: "retention_class" });
   });
 
   it("checks the original operation, revision and payload before replay or Undo", async () => {
@@ -339,10 +339,14 @@ describe.skipIf(!ADMIN_URL)("#2567 guarded corrections", () => {
       s.commands.editRows(s.caller(), { ...edit, importId: randomUUID() }),
     ).resolves.toMatchObject({ code: "import_not_found" });
 
+    await expect(
+      s.commands.editRows(s.caller(), { ...edit, row: 4, seen: "Reyes" }),
+    ).resolves.toMatchObject({ code: "request_refused" });
+
     for (const bad of [
       { ...edit, column: 1, seen: "Ana" },
       { ...edit, seen: "fake" },
-      { ...edit, row: 4, seen: "Reyes" },
+      { ...edit, row: 4, seen: "Reyes", value: "Chen" },
     ]) {
       await expect(s.commands.editRows(s.caller(), bad)).resolves.toMatchObject(
         { code: "changed_elsewhere" },
