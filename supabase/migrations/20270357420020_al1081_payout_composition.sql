@@ -751,14 +751,15 @@ BEGIN
                'dispute_reversal') AS of_a_gift,
              CASE
                WHEN m.class = 'charge_failure' THEN 'payment_failed'
-               WHEN m.class NOT IN ('charge', 'refund', 'refund_failure', 'dispute',
-                 'dispute_reversal') THEN NULL
+               WHEN (m.class IN ('charge', 'refund', 'refund_failure', 'dispute',
+                 'dispute_reversal')) IS NOT TRUE THEN NULL
                WHEN same.doubt = 'payment_failed' THEN 'payment_failed'
                WHEN k.donation_id IS NULL THEN 'not_in_giving'
                WHEN same.doubt IS NOT NULL THEN same.doubt
                WHEN g.id IS NULL THEN 'gift_not_posted'
                WHEN g.currency <> m.currency THEN 'other_currency'
                WHEN x.total IS NULL AND k.standing IN ('open', 'warning') THEN 'dispute_open'
+               WHEN x.total IS NULL AND k.standing = 'won' THEN 'dispute_won'
                WHEN x.total IS NULL THEN 'not_booked'
                WHEN x.total <> m.amount THEN 'amount_differs'
              END AS reason

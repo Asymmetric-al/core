@@ -329,6 +329,40 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
       ]);
     });
 
+    it("tells a dispute that was won, which never reaches the gift, from a refund not booked yet", async () => {
+      const kept = await giving.cardGift([{ amount: 2500 }]);
+      const later = await giving.cardGift([{ amount: 3000 }]);
+      const dispute = await giving.dispute(kept, 2500, "needs_response");
+      await giving.dispute(kept, 2500, "won", dispute);
+      const refund = await giving.refund(later, 400, "pending");
+      const taken = disputed(dispute, kept, 2500, 1500, at);
+
+      const one = paying([
+        charge(kept, 2500, 0, at),
+        charge(later, 3000, 0, at),
+        taken,
+        refunded(refund, later, 400, at),
+      ]);
+
+      const returned = paying([
+        opposite(taken, "dispute_reversal", "adjustment", -1500),
+      ]);
+
+      await pass(providerOf(one, returned));
+      const answer = await told(one.paid.id);
+      expect(shares(answer)).toStrictEqual({
+        "R1a fund": { gifts: 5500, refunds: 0, disputes: 0, total: 5500 },
+      });
+      expect(answer.composition?.unattributed).toStrictEqual([
+        { reason: "dispute_won", count: 1, amount_minor: -2500 },
+        { reason: "not_booked", count: 1, amount_minor: -400 },
+      ]);
+      expect((await told(returned.paid.id)).composition).toMatchObject({
+        funds: [],
+        unattributed: [{ reason: "dispute_won", count: 1, amount_minor: 2500 }],
+      });
+    });
+
     it("follows a gift that staff moved, and leaves whole one whose amount they changed", async () => {
       const moved = await giving.cardGift([{ amount: 4000 }]);
       const changed = await giving.cardGift([{ amount: 3000 }]);

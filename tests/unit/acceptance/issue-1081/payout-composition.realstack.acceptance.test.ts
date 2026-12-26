@@ -570,6 +570,18 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
           { class: "reserve", count: 1, amount_minor: -100 },
         ],
       });
+
+      const reasons = answer.composition?.transactions.map((row) => [
+        row.class ?? "unknown",
+        row.reason,
+      ]);
+
+      expect(Object.fromEntries(reasons ?? [])).toStrictEqual({
+        charge: "not_in_giving",
+        reserve: null,
+        conversion: null,
+        unknown: null,
+      });
       expect(wholeOf(answer)).toBe(784);
     });
 
@@ -704,7 +716,6 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
             });
           }),
           async ({ members, shuffled, amount, charges, refunds }) => {
-            await db.query("SAVEPOINT listed");
             const one = plain(amount, members);
             await pass(providerOf(one));
             const answer = await told(one.paid.id);
@@ -728,6 +739,7 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
             );
 
             for (const row of answer.composition?.transactions ?? []) {
+              expect(row.class === null && row.reason !== null).toBe(false);
               expect(
                 row.parts.reduce((sum, part) => sum + part.amount_minor, 0),
               ).toBe(row.parts.length === 0 ? 0 : row.amount_minor);
@@ -739,10 +751,19 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
             await expect(snapshotsOf(one.paid.id)).resolves.toStrictEqual([
               kept,
             ]);
-            await db.query("ROLLBACK TO SAVEPOINT listed");
           },
         ),
-        { numRuns: 20 },
+        {
+          numRuns: 20,
+          plugins: [
+            fc.beforeEach(async () => {
+              await db.query("SAVEPOINT listed");
+            }),
+            fc.afterEach(async () => {
+              await db.query("ROLLBACK TO SAVEPOINT listed");
+            }),
+          ],
+        },
       );
     });
 
