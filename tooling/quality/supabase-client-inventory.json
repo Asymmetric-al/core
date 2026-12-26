@@ -13753,15 +13753,6 @@
     "file": "tests/unit/packages/api/admin-support-service.test.ts",
     "scope": "test",
     "line": 370,
-    "column": 34,
-    "kind": "call",
-    "name": "searchBeforeTicketFunction",
-    "database": "generated"
-  },
-  {
-    "file": "tests/unit/packages/api/admin-support-service.test.ts",
-    "scope": "test",
-    "line": 437,
     "column": 20,
     "kind": "call",
     "name": "createFakeSupabaseClient",
@@ -13770,7 +13761,7 @@
   {
     "file": "tests/unit/packages/api/admin-support-service.test.ts",
     "scope": "test",
-    "line": 506,
+    "line": 388,
     "column": 34,
     "kind": "call",
     "name": "searchBeforeTicketFunction",
@@ -13779,7 +13770,25 @@
   {
     "file": "tests/unit/packages/api/admin-support-service.test.ts",
     "scope": "test",
-    "line": 537,
+    "line": 455,
+    "column": 20,
+    "kind": "call",
+    "name": "createFakeSupabaseClient",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/admin-support-service.test.ts",
+    "scope": "test",
+    "line": 524,
+    "column": 34,
+    "kind": "call",
+    "name": "searchBeforeTicketFunction",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/admin-support-service.test.ts",
+    "scope": "test",
+    "line": 555,
     "column": 36,
     "kind": "call",
     "name": "searchBeforeTicketFunction",
@@ -13788,7 +13797,7 @@
   {
     "file": "tests/unit/packages/api/admin-support-service.test.ts",
     "scope": "test",
-    "line": 558,
+    "line": 576,
     "column": 34,
     "kind": "call",
     "name": "searchBeforeTicketFunction",
@@ -13797,7 +13806,7 @@
   {
     "file": "tests/unit/packages/api/admin-support-service.test.ts",
     "scope": "test",
-    "line": 579,
+    "line": 597,
     "column": 20,
     "kind": "call",
     "name": "createFakeSupabaseClient",
@@ -13806,7 +13815,7 @@
   {
     "file": "tests/unit/packages/api/admin-support-service.test.ts",
     "scope": "test",
-    "line": 615,
+    "line": 633,
     "column": 34,
     "kind": "call",
     "name": "supportReads",
@@ -13815,7 +13824,7 @@
   {
     "file": "tests/unit/packages/api/admin-support-service.test.ts",
     "scope": "test",
-    "line": 625,
+    "line": 643,
     "column": 29,
     "kind": "call",
     "name": "ticketWriter",
@@ -13824,7 +13833,7 @@
   {
     "file": "tests/unit/packages/api/admin-support-service.test.ts",
     "scope": "test",
-    "line": 703,
+    "line": 721,
     "column": 29,
     "kind": "call",
     "name": "ticketWriter",
