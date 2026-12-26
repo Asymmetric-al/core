@@ -588,7 +588,7 @@ BEGIN
      AND i.environment = private.imports_environment()
      AND i.id = p_import_id;
 
-  IF NOT FOUND OR v_import.plan_revision IS NULL THEN
+  IF NOT FOUND THEN
     RETURN pg_catalog.jsonb_build_object('outcome', 'not_found');
   END IF;
 
