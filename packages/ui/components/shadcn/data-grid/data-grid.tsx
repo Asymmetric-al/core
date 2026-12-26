@@ -18,7 +18,7 @@ import { cn } from "@asym/ui/lib/utils";
 
 import { Button } from "../button";
 import { Checkbox } from "../checkbox";
-import { DataGridCell } from "./data-grid-cell";
+import { DataGridCell, dataGridValidation } from "./data-grid-cell";
 import {
   handleDataGridKeyboardCommand,
   activateDataGridCellFromKeyboard,
@@ -136,6 +136,17 @@ function DataGridToolbar({
   enableRowAdd: boolean;
   onAddRow: () => void;
 }) {
+  if (!(
+    enableSearch ||
+    enableUndo ||
+    enableCopy ||
+    enablePaste ||
+    enableRowDelete ||
+    enableRowAdd
+  )) {
+    return null;
+  }
+
   return (
     <div className="flex flex-wrap items-center justify-between gap-3 border-b px-4 py-3">
       <div className="w-full sm:w-64">
@@ -249,7 +260,7 @@ function DataGridViewport<TData extends Record<string, unknown>>({
               <div
                 key={header.id}
                 role="columnheader"
-                className="flex items-center px-3 text-xs font-semibold text-muted-foreground border-r last:border-r-0"
+                className="flex shrink-0 items-center px-3 text-xs font-semibold text-muted-foreground border-r last:border-r-0"
                 style={{
                   width: header.getSize(),
                   minWidth: header.column.columnDef.minSize,
@@ -292,7 +303,7 @@ function DataGridViewport<TData extends Record<string, unknown>>({
                     key={cell.id}
                     role="gridcell"
                     tabIndex={0}
-                    className="border-r last:border-r-0"
+                    className="shrink-0 border-r last:border-r-0 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
                     style={{
                       width: cell.column.getSize(),
                       minWidth: cell.column.columnDef.minSize,
@@ -303,7 +314,7 @@ function DataGridViewport<TData extends Record<string, unknown>>({
                     }
                     onKeyDown={(e) => {
                       activateDataGridCellFromKeyboard(e, () => {
-                        onActivateCell(virtualRow.index, cell.column.id);
+                        onActivateCell(row.index, cell.column.id);
                       });
                     }}
                   >
@@ -420,13 +431,23 @@ async function pasteClipboardIntoGrid<TData extends Record<string, unknown>>({
         row.forEach((value, colOffset) => {
           const targetCol = columns[startColIndex + colOffset];
 
-          if (!targetCol || !targetCol.editable) {
+          if (
+            !targetCol ||
+            !targetCol.editable ||
+            targetCol.canEdit?.(existingRow) === false
+          ) {
             return;
           }
 
           const columnId = targetCol.id;
 
           const newValue = pastedCellValue(targetCol.cellType, value);
+
+          if (
+            dataGridValidation(newValue, targetCol.required, targetCol.validate)
+          ) {
+            return;
+          }
 
           newData[targetRowIndex] = {
             ...existingRow,
@@ -534,6 +555,15 @@ function buildDataGridColumns<TData extends Record<string, unknown>>({
       minSize: col.minWidth,
       maxSize: col.maxWidth,
       cell: ({ row }) => {
+        if (col.renderCell) {
+          return col.renderCell(row.original);
+        }
+
+        const mayEdit =
+          col.editable !== false &&
+          enableEditing &&
+          col.canEdit?.(row.original) !== false;
+
         const value = readRowField(row.original, String(col.accessorKey));
         const rowIndex = row.index;
 
@@ -547,9 +577,14 @@ function buildDataGridColumns<TData extends Record<string, unknown>>({
 
         return (
           <DataGridCell
-            label={`${col.header}, row ${rowIndex + 1}`}
+            label={
+              col.cellLabel?.(row.original) ??
+              `${col.header}, row ${rowIndex + 1}`
+            }
+            required={col.required}
+            validate={col.validate}
             value={value}
-            cellType={col.cellType ?? "text"}
+            cellType={mayEdit ? (col.cellType ?? "text") : "readonly"}
             isEditing={isEditing}
             isSelected={isSelected}
             options={col.options}
@@ -558,7 +593,7 @@ function buildDataGridColumns<TData extends Record<string, unknown>>({
               handleCellChange(rowIndex, col.id, newValue)
             }
             onStartEdit={() => {
-              if (col.editable !== false && enableEditing) {
+              if (mayEdit) {
                 setEditingCell({ rowIndex, columnId: col.id });
                 setSelectedCells([{ rowIndex, columnId: col.id }]);
               }
@@ -919,13 +954,22 @@ export function DataGrid<TData extends Record<string, unknown>>({
 
       const column = columns.find((col) => col.id === columnId);
 
-      if (column?.editable === false) {
+      const row = gridData[rowIndex];
+
+      if (
+        !column ||
+        !row ||
+        column.editable === false ||
+        column.cellType === "readonly" ||
+        column.renderCell ||
+        column.canEdit?.(row) === false
+      ) {
         return;
       }
 
       setEditingCell({ rowIndex, columnId });
     },
-    [columns, enableEditing, selectCell, setEditingCell],
+    [columns, gridData, enableEditing, selectCell, setEditingCell],
   );
 
   return (
@@ -937,7 +981,7 @@ export function DataGrid<TData extends Record<string, unknown>>({
       onKeyDown={handleKeyDown}
       tabIndex={0}
       role="grid"
-      aria-label="Data grid"
+      aria-label={config.label ?? "Data grid"}
     >
       <DataGridToolbar
         enableSearch={enableSearch}

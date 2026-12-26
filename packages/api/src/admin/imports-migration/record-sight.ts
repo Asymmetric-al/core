@@ -49,11 +49,13 @@ export const seesMatch = (
 ): boolean => id === null || sights.get(id)?.sight === "seen";
 
 export const isListed = (
-  row: Pick<ReviewRow, "group" | "reason_code" | "record_id">,
+  row: Pick<ReviewRow, "group" | "reason_code" | "record_id" | "excluded">,
   sights: Sights,
 ): boolean =>
   seesMatch(row, sights) &&
-  (row.group !== "left_out" || row.reason_code !== null);
+  (row.group !== "left_out" ||
+    row.reason_code !== null ||
+    row.excluded === true);
 
 type Review = ReturnType<typeof createReviewRecords>;
 

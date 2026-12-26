@@ -5,6 +5,7 @@ import type { Page } from "@playwright/test";
 import { NextRequest } from "next/server";
 import { z } from "zod";
 
+import { POST as editRows } from "../../../apps/admin/app/api/admin/data-tools/imports/[importId]/edits/route";
 import { POST as sendColumns } from "../../../apps/admin/app/api/admin/data-tools/imports/[importId]/columns/route";
 import { POST as confirmImport } from "../../../apps/admin/app/api/admin/data-tools/imports/[importId]/confirm/route";
 import {
@@ -61,6 +62,7 @@ const ROUTES = {
   "POST plan": checkRows,
   "GET rows": readRows,
   "POST decisions": decideRows,
+  "POST edits": editRows,
   "GET problems": readProblems,
   "POST confirm": confirmImport,
   "GET outcomes": readOutcomes,
@@ -79,6 +81,7 @@ const routeName = z.enum([
   "POST plan",
   "GET rows",
   "POST decisions",
+  "POST edits",
   "GET problems",
   "POST confirm",
   "GET outcomes",

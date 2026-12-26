@@ -10,6 +10,7 @@ import { refuse } from "./source-binding-ports";
 import type { Refused } from "./source-binding-ports";
 
 const matchSchema = z.object({
+  excluded: z.boolean().optional(),
   reason_code: z.enum(MATCH_REASONS).catch("uncertain_match").nullable(),
   record_id: z.guid().nullable(),
   refused_choice: z.enum(ROW_CHOICES).nullable(),
@@ -25,6 +26,9 @@ const reviewRowSchema = matchSchema.extend({
       value: z.string(),
     }),
   ),
+  fixable: z
+    .array(z.object({ column: z.int().positive(), value: z.string() }))
+    .optional(),
   problems: z.array(problemSchema),
   matched_by: z.enum(["source_id", "owner_rule"]).nullable(),
   match_planned: z.enum(["fill_in", "no_change", "kept"]).nullable(),
@@ -53,6 +57,7 @@ const reviewRowsSchema = z.object({
   outcome: z.literal("found"),
   tenant_id: z.guid(),
   confirmed: z.boolean(),
+  revision: z.int().positive().optional(),
   rows: z.array(reviewRowSchema),
 });
 

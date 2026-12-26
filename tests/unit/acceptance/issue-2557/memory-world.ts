@@ -13,6 +13,7 @@ import type { World } from "./harness";
 import {
   countsOf,
   decide,
+  editRows,
   isChecked,
   NO_CHECK,
   NO_PLAN,
@@ -49,6 +50,7 @@ const JOB_COMMANDS = new Set([
 const PLAN_COMMANDS = new Set([
   "read_import_plan_job",
   "read_import_plan_chunk",
+  "read_import_cell_edits",
   "open_import_plan",
   "stage_import_plan_rows",
   "record_import_plan_rows",
@@ -60,6 +62,7 @@ const REVIEW_COMMANDS = new Set([
   "read_import_review_records",
   "read_import_review_rows",
   "decide_import_review_rows",
+  "edit_import_problem_rows",
 ]);
 
 const CLAIMS = new Set([
@@ -270,6 +273,7 @@ export function memoryWorld(
         tenant_id: tenant,
         import: { ...stored.row },
         decided,
+        changed: decided,
       },
     });
 
@@ -282,6 +286,33 @@ export function memoryWorld(
     }
 
     const plan = stored.plans.get(stored.row.plan_revision ?? 0);
+
+    if (name === "edit_import_problem_rows" && plan !== undefined) {
+      const changed = editRows(stored, plan, args);
+
+      if (changed === 0) {
+        return {
+          data: {
+            outcome: "changed_elsewhere",
+            changed_at: new Date().toISOString(),
+          },
+        };
+      }
+
+      const dirty = ["fix", "replace", "undo", "restore"].includes(
+        text.parse(args.p_action),
+      );
+
+      change(stored, operation, {
+        ...countsOf(plan),
+        ...(dirty && {
+          edited_plan_revision: whole.parse(args.p_plan_revision),
+        }),
+      });
+
+      return saved("recorded", changed);
+    }
+
     const decided = decide(stored, args, user);
 
     if (plan === undefined || decided === undefined) {
@@ -669,6 +700,10 @@ export function memoryWorld(
     }
 
     if (name === "record_data_import_file") {
+      stored.edits = [];
+      stored.lastEdit = [];
+      stored.excluded.clear();
+
       return change(stored, operation, {
         ...NO_PLAN,
         ...NO_CHECK,
@@ -783,6 +818,9 @@ export function memoryWorld(
         },
         mappings: [],
         plans: new Map(),
+        edits: [],
+        lastEdit: [],
+        excluded: new Set(),
         decisions: [],
         outcomes: new Map(),
       };

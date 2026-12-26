@@ -946,3 +946,74 @@ describe("#2561 the results", () => {
     expect(screen.getByText(label)).toBeDefined();
   });
 });
+
+describe("#2567 corrections in Review", () => {
+  it("saves once on Enter, restores focus, and checks again only on request", async () => {
+    const view = importWith({ needs_fixing: 1, new: 2 });
+    server.shows(view);
+
+    const show = (value: string) =>
+      server.on("GET rows", () =>
+        answer(
+          pageOf([
+            plainRow(4, "needs_fixing", {
+              repairs: [
+                { label: "Email", column: 3, code: "merged_cell", value },
+              ],
+              problems: [
+                {
+                  label: "Email",
+                  happened: "This cell holds two addresses.",
+                  nextStep: "Use one address.",
+                },
+              ],
+            }),
+          ]),
+        ),
+      );
+
+    show("a@b@c");
+    server.on("POST edits", () => {
+      show("a@b.org");
+      server.shows({
+        ...view,
+        revision: 8,
+        plan: view.plan && { ...view.plan, needsCheck: true },
+      });
+
+      return Response.json({ ...saved(), revision: 8, changed: 1 });
+    });
+    await openReview(server, "?group=needs_fixing");
+    fireEvent.keyDown(screen.getByRole("gridcell", { name: "a@b@c" }), {
+      key: "Enter",
+    });
+    const edit = screen.getByRole("textbox", { name: "Email, row 4" });
+    fireEvent.change(edit, { target: { value: "a@b.org" } });
+    expect(server.askedFor("POST edits")).toHaveLength(0);
+    fireEvent.keyDown(edit, { key: "Enter" });
+    await pass();
+    expect(server.askedFor("POST edits")).toMatchObject([
+      {
+        sent: {
+          action: "fix",
+          row: 4,
+          column: 3,
+          seen: "a@b@c",
+          value: "a@b.org",
+          expectedRevision: 7,
+          planRevision: 2,
+        },
+      },
+    ]);
+    expect(document.activeElement).toBe(
+      screen.getByRole("gridcell", { name: "a@b.org" }),
+    );
+    expect(server.askedFor("POST plan")).toHaveLength(0);
+    expect(button("Check the rows again")).toBeDefined();
+    await press(button("Undo last fix"));
+    expect(server.askedFor("POST edits").at(-1)?.sent).toMatchObject({
+      action: "undo",
+      expectedRevision: 8,
+    });
+  });
+});

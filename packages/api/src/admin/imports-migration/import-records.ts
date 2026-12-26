@@ -45,6 +45,8 @@ const importSchema = z
     name: z.string(),
     status: z.enum(IMPORT_STATUSES),
     revision: z.int().positive(),
+    updated_at: z.string().optional(),
+    edited_plan_revision: z.int().positive().nullable().optional(),
     file_id: z.guid().nullable(),
     file_name: z.string().nullable(),
     file_type: z.enum(FILE_TYPES).nullable(),
@@ -77,6 +79,7 @@ const importSchema = z
     name: row.name,
     status: row.status,
     revision: row.revision,
+    ...(row.updated_at && { updatedAt: row.updated_at }),
     file:
       row.file_id === null || row.file_type === null
         ? undefined
@@ -87,6 +90,9 @@ const importSchema = z
         ? undefined
         : {
             revision: row.plan_revision,
+            ...(row.edited_plan_revision === row.plan_revision && {
+              needsCheck: true,
+            }),
             rows: row.row_count ?? 0,
             new: row.new_count ?? 0,
             needsFixing: row.needs_fixing_count ?? 0,

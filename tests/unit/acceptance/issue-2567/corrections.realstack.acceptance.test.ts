@@ -1,0 +1,312 @@
+import { randomUUID } from "node:crypto";
+import * as pg from "pg";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  test,
+} from "vitest";
+import { createPeopleImportJob } from "../../../../packages/api/src/admin/imports-migration/people-import-job";
+import { sendJob } from "../../../../packages/api/src/admin/imports-migration/telemetry";
+import { IN_MIGRATE_JOB } from "../../helpers/migrate-jobs";
+import { drain } from "../issue-2547/harness";
+import { REGISTRY } from "../issue-2552/harness";
+import {
+  checkRows,
+  readImport,
+  saved,
+  stage,
+  target,
+  toReview,
+  turnOn,
+} from "../issue-2557/harness";
+import { realWorld } from "../issue-2557/real-world";
+import { HEADER, knownPeople } from "../issue-2561/people";
+
+const ADMIN_URL = process.env.TENANT_GUARD_IT_ADMIN_DATABASE_URL ?? "";
+
+const FILE = [
+  HEADER,
+  "Ana,,ana@file,",
+  "Bea,,bea@file,",
+  "Cal,Reyes,cal@file,",
+].join("\n");
+
+const fix = { action: "fix", row: 2, column: 2, seen: "", value: "Reyes" };
+
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+  "#2567 has a real database in migrate",
+  () => {
+    expect(ADMIN_URL).not.toBe("");
+  },
+);
+
+describe.skipIf(!ADMIN_URL)("#2567 guarded corrections", () => {
+  const db = new pg.Client({ connectionString: ADMIN_URL });
+  beforeAll(async () => {
+    await db.connect();
+  });
+
+  beforeEach(async () => {
+    await db.query("begin");
+  });
+  afterEach(async () => {
+    await db.query("rollback");
+  });
+
+  afterAll(async () => {
+    await db.end();
+  });
+
+  const setup = async (file = FILE) => {
+    const world = await realWorld(db);
+    await turnOn(world);
+    await turnOn(world, world.B);
+    const s = stage(world);
+    knownPeople(s);
+    const record = await toReview(s, file, 1);
+    const request = { ...target(record), planRevision: 1 };
+    const id = record.id;
+
+    const confirm = async (planRevision = 1) =>
+      await s.commands.confirm(s.caller(), {
+        operationId: randomUUID(),
+        importId: id,
+        planRevision,
+      });
+
+    const rows = async (group: string, planRevision = 1) =>
+      await s.queries.readRows(s.caller(), {
+        importId: id,
+        planRevision,
+        group,
+        afterRow: 0,
+      });
+
+    return { s, id, world, request, confirm, rows };
+  };
+
+  it("saves the database value, retries once, rejects stale edits and rechecks the latest correction against untouched bytes", async () => {
+    const { s, id, request, confirm } = await setup();
+
+    const first = saved(
+      await s.commands.editRows(s.caller(), { ...request, ...fix }),
+    );
+
+    await expect(
+      s.commands.editRows(s.caller(), { ...request, ...fix }),
+    ).resolves.toMatchObject({ outcome: "existing" });
+    await expect(
+      s.commands.editRows(s.caller(), {
+        ...request,
+        ...fix,
+        operationId: randomUUID(),
+      }),
+    ).resolves.toMatchObject({
+      code: "changed_elsewhere",
+      present: { changedAt: expect.any(String) },
+    });
+    await expect(
+      s.commands.editRows(s.caller(), { ...request, ...target(first), ...fix }),
+    ).resolves.toMatchObject({ code: "changed_elsewhere" });
+
+    const second = saved(
+      await s.commands.editRows(s.caller(), {
+        ...target(first),
+        planRevision: 1,
+        ...fix,
+        seen: "Reyes",
+        value: "Chen",
+      }),
+    );
+
+    await expect(confirm()).resolves.toMatchObject({
+      code: "check_out_of_date",
+    });
+    const result = await checkRows(s, target(second));
+    expect(result.plan).toMatchObject({ revision: 2, needsFixing: 1, new: 2 });
+
+    const { rows } = await db.query(
+      `select e.actor_id, e.row_number,e.column_number,e.plan_revision,e.recorded_at,
+      e.retention_class as evidence, v.retention_class,v.old_value,v.new_value
+      from public.imports_migration_plan_edits e join public.imports_migration_plan_edit_values v
+      using(tenant_id,environment,import_id,revision,row_number,column_number)
+      where e.import_id=$1 order by e.revision`,
+      [id],
+    );
+
+    const common = {
+      actor_id: s.caller().assignment.userId,
+      row_number: 2,
+      column_number: 2,
+      plan_revision: 1,
+      recorded_at: expect.any(Date),
+      evidence: "run_evidence",
+      retention_class: "plan_edit_cell_values",
+    };
+
+    expect(rows).toEqual([
+      { ...common, old_value: "", new_value: "Reyes" },
+      { ...common, old_value: "Reyes", new_value: "Chen" },
+    ]);
+
+    const digests = await db.query(
+      "select count(distinct content::jsonb->>'sourceDigest')::int n from public.imports_migration_plan_revisions where import_id=$1",
+      [id],
+    );
+
+    expect(digests.rows).toEqual([{ n: 1 }]);
+
+    const values = await db.query(
+      "select content->'effects' cells from public.imports_migration_staged_rows where import_id=$1 and row_number=2 and plan_revision=2",
+      [id],
+    );
+
+    expect(values.rows).toMatchObject([
+      {
+        cells: expect.arrayContaining([
+          expect.objectContaining({ value: "Chen" }),
+        ]),
+      },
+    ]);
+    await expect(
+      db.query(
+        "insert into public.imports_migration_plan_edit_values(tenant_id,environment,import_id,revision,row_number,column_number,old_value,new_value) select tenant_id,environment,import_id,revision,row_number,column_number,old_value,new_value from public.imports_migration_plan_edit_values where import_id=$1",
+        [id],
+      ),
+    ).rejects.toMatchObject({ code: "23502" });
+  });
+
+  it("excludes a single problem and the exact column group, restores before Confirm, writes only New and finishes Needs attention", async () => {
+    const { s, id, request, confirm, rows, world } = await setup();
+
+    const one = saved(
+      await s.commands.editRows(s.caller(), {
+        ...request,
+        action: "exclude",
+        row: 2,
+      }),
+    );
+
+    expect(one.plan?.groups).toMatchObject({ left_out: 1, needs_fixing: 1 });
+    await expect(rows("left_out")).resolves.toMatchObject({
+      rows: [{ row: 2, excluded: true }],
+    });
+
+    const back = saved(
+      await s.commands.editRows(s.caller(), {
+        ...target(one),
+        planRevision: 1,
+        action: "restore",
+        row: 2,
+      }),
+    );
+
+    expect(back.plan?.groups).toMatchObject({ left_out: 0, needs_fixing: 2 });
+
+    const all = saved(
+      await s.commands.editRows(s.caller(), {
+        ...target(back),
+        planRevision: 1,
+        action: "excludeGroup",
+        problem: "missing_value",
+        column: 2,
+      }),
+    );
+
+    expect(all.plan?.groups).toMatchObject({ left_out: 2, needs_fixing: 0 });
+    const again = await checkRows(s, target(all));
+    expect(again.plan?.groups).toMatchObject({ left_out: 2, needs_fixing: 0 });
+    const confirmed = await confirm(2);
+
+    if (confirmed.outcome === "refused" || !confirmed.job) {
+      throw new Error("Confirm failed");
+    }
+
+    await sendJob(confirmed.job, s.planBox.dispatcher);
+    await drain(
+      world.work,
+      createPeopleImportJob({
+        owners: s.owners,
+        access: s.ports.access,
+        registry: REGISTRY,
+      }),
+      s.planBox,
+    );
+    await expect(world.outcomes(id)).resolves.toMatchObject([
+      { row_number: 4, outcome: "added" },
+    ]);
+    await expect(readImport(s, id)).resolves.toMatchObject({
+      status: "needs_attention",
+      written: 1,
+    });
+  });
+
+  it("does not let a correction steal a decision from an identical row", async () => {
+    const { s, id, request, rows } = await setup(
+      [HEADER, "Mailbox2x,Reyes,a@file,", "Mailbox2x,,a@file,"].join("\n"),
+    );
+
+    const decided = saved(
+      await s.commands.decideRow(s.caller(), {
+        importId: id,
+        operationId: randomUUID(),
+        row: 2,
+        choice: "leave_out",
+        planRevision: 1,
+        seenDecision: null,
+      }),
+    );
+
+    const done = saved(
+      await s.commands.editRows(s.caller(), {
+        ...request,
+        ...target(decided),
+        ...fix,
+        row: 3,
+      }),
+    );
+
+    await checkRows(s, target(done));
+    await expect(rows("needs_decision", 2)).resolves.toMatchObject({
+      rows: [{ row: 3 }],
+    });
+    await expect(rows("left_out", 2)).resolves.toMatchObject({
+      rows: [{ row: 2, decision: { choice: "leave_out" } }],
+    });
+  });
+
+  it("refuses foreign and missing IDs, nonproblem cells, and forged old values without a write", async () => {
+    const { s, request, world } = await setup();
+    const edit = { ...request, ...fix };
+    await expect(
+      s.commands.editRows(s.caller(world.B), edit),
+    ).resolves.toMatchObject({ code: "import_not_found" });
+    await expect(
+      s.commands.editRows(s.caller(), { ...edit, importId: randomUUID() }),
+    ).resolves.toMatchObject({ code: "import_not_found" });
+
+    for (const bad of [
+      { ...edit, column: 1, seen: "Ana" },
+      { ...edit, seen: "fake" },
+      { ...edit, row: 4, seen: "Reyes" },
+    ]) {
+      await expect(s.commands.editRows(s.caller(), bad)).resolves.toMatchObject(
+        { code: "changed_elsewhere" },
+      );
+    }
+
+    expect(
+      (
+        await db.query(
+          "select * from public.imports_migration_plan_edits where import_id=$1",
+          [request.importId],
+        )
+      ).rowCount,
+    ).toBe(0);
+  });
+});

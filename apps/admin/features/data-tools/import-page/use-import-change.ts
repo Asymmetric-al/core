@@ -3,7 +3,7 @@ import { PAGE_WORDS } from "@asym/api/admin/imports-migration/import-words";
 import { useMutation } from "@tanstack/react-query";
 import { useRef } from "react";
 
-import { refusalOf } from "./import-api";
+import { changedAt, refusalOf } from "./import-api";
 import { isWithdrawn } from "./polling";
 
 import { isUnknownOutcome } from "@/features/mission-control/route-answer";
@@ -54,6 +54,7 @@ export function useImportChange<Answer extends SavedAnswer = SavedAnswer>({
       if (
         partlySaved ||
         isWithdrawn(error) ||
+        changedAt(error) !== undefined ||
         refusalOf(error)?.code === "changed_elsewhere"
       ) {
         await onOutOfDate?.();

@@ -22,6 +22,9 @@ import {
 import type {
   ImportStagedPlanReview,
   ImportTextErrorCode,
+  ImportTextRow,
+  ImportTextGroup,
+  ImportTextResult,
   ImportTextOptions,
   ImportTextSeparator,
   ImportTextSummary,
@@ -88,10 +91,22 @@ export function acceptFile(
   );
 }
 
+async function* keptAlive(
+  parts: AsyncIterable<Uint8Array>,
+  keep: () => Promise<void>,
+) {
+  for await (const part of parts) {
+    await keep();
+
+    yield part;
+  }
+}
+
 export async function openCleanFile(
   { custody }: Pick<ImportOwners, "custody">,
   { tenantId, file }: Pick<ImportRecord, "tenantId" | "file">,
   fields: readonly PeopleField[],
+  keep?: () => Promise<void>,
 ): Promise<CleanFile | Refused> {
   if (file === undefined) {
     return refuse("changed_elsewhere");
@@ -113,11 +128,15 @@ export async function openCleanFile(
     : {
         digest: verdict.digest,
         accepted: taken,
-        source: () => ({
-          sourceRef: file.id,
-          sourceDigest: verdict.digest,
-          parts: custody.read(held),
-        }),
+        source: () => {
+          const parts = custody.read(held);
+
+          return {
+            sourceRef: file.id,
+            sourceDigest: verdict.digest,
+            parts: keep ? keptAlive(parts, keep) : parts,
+          };
+        },
       };
 }
 
@@ -232,11 +251,84 @@ export async function readColumns(
   return refuse("header_row_not_usable");
 }
 
+export interface EditedCell {
+  readonly row: number;
+  readonly column: number;
+  readonly value: string | null;
+}
+
+type Edits = () => AsyncIterable<EditedCell>;
+
+async function* correctedRows(
+  groups: AsyncIterable<ImportTextResult<ImportTextGroup>>,
+  edits: Edits,
+): AsyncGenerator<ImportTextResult<ImportTextGroup>, void> {
+  const stream = edits()[Symbol.asyncIterator]();
+
+  try {
+    let next = await stream.next();
+
+    for await (const group of groups) {
+      if (!group.ok || group.value.kind === "end") {
+        yield group.ok && !next.done
+          ? { ok: false, code: "review_stale" }
+          : group;
+
+        return;
+      }
+
+      const rows: ImportTextRow[] = [];
+
+      for (const row of group.value.rows) {
+        if (next.done || next.value.row > row.ordinal) {
+          rows.push(row);
+          continue;
+        }
+
+        const cells = [...row.cells];
+
+        while (!next.done && next.value.row <= row.ordinal) {
+          const edit = next.value;
+
+          if (
+            edit.row !== row.ordinal ||
+            edit.value === null ||
+            holdsIdentifier(edit.value) !== undefined
+          ) {
+            yield { ok: false, code: "review_stale" };
+
+            return;
+          }
+
+          while (cells.length < edit.column) {
+            cells.push("");
+          }
+
+          cells[edit.column - 1] = edit.value;
+          next = await stream.next();
+        }
+
+        rows.push({ ...row, cells });
+      }
+
+      yield { ok: true, value: { kind: "rows", rows } };
+    }
+  } finally {
+    await stream.return?.();
+  }
+}
+
 export const planFile = async (
   { accepted, source }: CleanFile,
   options: ImportTextOptions,
   review: ImportStagedPlanReview,
-) => await planInParts(() => readFrom(accepted, source, options), review);
+  edits?: Edits,
+) =>
+  await planInParts(() => {
+    const groups = readFrom(accepted, source, options);
+
+    return edits === undefined ? groups : correctedRows(groups, edits);
+  }, review);
 
 export const optionsOf = ({
   separator,

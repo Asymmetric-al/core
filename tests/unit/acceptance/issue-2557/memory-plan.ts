@@ -11,8 +11,12 @@ const whole = z.number().int();
 const contentSchema = z.looseObject({
   ordinal: whole,
   disposition: text,
-  effects: z.array(z.looseObject({ value: text })).default([]),
-  cells: z.array(z.looseObject({ value: text })).default([]),
+  effects: z
+    .array(z.looseObject({ value: text, column: whole.optional() }))
+    .default([]),
+  cells: z
+    .array(z.looseObject({ value: text, column: whole.optional() }))
+    .default([]),
   problems: z
     .array(z.looseObject({ code: text, column: whole, field: text.nullable() }))
     .default([]),
@@ -130,6 +134,7 @@ export const NO_CHECK = {
 type Nullable<Fields, Value> = Record<keyof Fields, Value | null>;
 
 export interface PlannedImport extends Nullable<typeof NO_PLAN, number> {
+  readonly edited_plan_revision?: number;
   readonly tenant_id: string;
   readonly file_id: string | null;
   readonly file_type: string | null;
@@ -148,6 +153,9 @@ export interface PlannedImport extends Nullable<typeof NO_PLAN, number> {
 }
 
 export interface Reviewed {
+  edits: Edit[];
+  lastEdit: Edit[];
+  excluded: Set<number>;
   readonly row: PlannedImport;
   readonly mappings: readonly JsonObject[];
   readonly plans: Map<number, Plan>;
@@ -256,6 +264,121 @@ export function decide(
 const cellsOf = ({ planned, content }: StagedRow) =>
   planned === "needs_fixing" ? content.cells : content.effects;
 
+const cellEdit = z.object({
+  row: whole,
+  column: whole,
+  value: text,
+  seen: text,
+});
+
+type Edit = z.output<typeof cellEdit>;
+
+const visible = (staged: StagedRow, edits: readonly Edit[]) => {
+  const cells = cellsOf(staged).map((cell) => {
+    const latest = edits.findLast(
+      (edit) =>
+        edit.row === staged.content.ordinal && edit.column === cell.column,
+    );
+
+    return { ...cell, value: latest?.value ?? cell.value };
+  });
+
+  const fixable = staged.content.problems.flatMap((problem) => {
+    const { column } = problem;
+
+    const value =
+      edits.findLast(
+        (edit) => edit.row === staged.content.ordinal && edit.column === column,
+      )?.value ??
+      cells.find((cell) => cell.column === column)?.value ??
+      problem.value;
+
+    return text.safeParse(value).success
+      ? [{ column, value: text.parse(value) }]
+      : [];
+  });
+
+  return { cells, fixable };
+};
+
+export function editRows(reviewed: Reviewed, plan: Plan, args: Arguments) {
+  const { row } = reviewed;
+  const action = args.p_action;
+
+  if (
+    row.revision !== args.p_expected_revision ||
+    row.plan_revision !== args.p_plan_revision ||
+    row.confirmed_at !== null
+  ) {
+    return 0;
+  }
+
+  if (action === "fix" || action === "replace" || action === "undo") {
+    const edits =
+      action === "undo"
+        ? reviewed.lastEdit.map((edit) => ({
+            ...edit,
+            seen: edit.value,
+            value: edit.seen,
+          }))
+        : z.array(cellEdit).parse(args.p_changes);
+
+    for (const edit of edits) {
+      const staged = plan.rows.get(edit.row);
+
+      if (
+        staged?.planned !== "needs_fixing" ||
+        !visible(staged, reviewed.edits).fixable.some(
+          (cell) => cell.column === edit.column && cell.value === edit.seen,
+        )
+      ) {
+        return 0;
+      }
+    }
+
+    reviewed.lastEdit = edits;
+    reviewed.edits.push(...edits);
+
+    return edits.length;
+  }
+
+  const changes = z
+    .object({
+      row: whole.optional(),
+      column: whole.optional(),
+      problem: text.optional(),
+    })
+    .parse(args.p_changes);
+
+  let count = 0;
+
+  for (const [number, staged] of plan.rows) {
+    if (
+      action === "restore" &&
+      changes.row === number &&
+      reviewed.excluded.delete(number)
+    ) {
+      staged.planned = "needs_fixing";
+      count += 1;
+    } else if (
+      staged.planned === "needs_fixing" &&
+      ((action === "exclude" && changes.row === number) ||
+        (action === "excludeGroup" &&
+          staged.content.problems.some(
+            (problem) =>
+              problem.code === changes.problem &&
+              problem.column === changes.column,
+          )))
+    ) {
+      reviewed.excluded.add(number);
+      staged.planned = "left_out";
+      count += 1;
+    }
+  }
+
+  return count;
+}
+
 export function rowsOf(
   reviewed: Reviewed,
   args: Arguments,
@@ -299,6 +422,7 @@ export function rowsOf(
     outcome: "found",
     tenant_id: row.tenant_id,
     confirmed: row.confirmed_at !== null,
+    revision: row.revision,
     rows: wanted.map((staged) => {
       const last = lastDecision(
         reviewed,
@@ -309,7 +433,8 @@ export function rowsOf(
       return {
         row: staged.content.ordinal,
         group: staged.planned,
-        cells: cellsOf(staged),
+        ...visible(staged, reviewed.edits),
+        excluded: reviewed.excluded.has(staged.content.ordinal),
         problems: staged.content.problems,
         reason_code: staged.reason_code,
         record_id: staged.record_id,
@@ -328,7 +453,7 @@ export function rowsOf(
 }
 
 export function recordsOf(
-  { row, plans, outcomes }: Reviewed,
+  { row, plans, outcomes, excluded: leftOut }: Reviewed,
   args: Arguments,
 ): Json {
   if (
@@ -352,9 +477,12 @@ export function recordsOf(
         refused_choice: refusedChoice,
       } = staged;
 
-      const key = JSON.stringify([id, reason, refusedChoice]);
+      const excluded = leftOut.has(number);
+
+      const key = JSON.stringify([id, reason, refusedChoice, excluded]);
 
       records.set(key, {
+        excluded,
         record_id: id,
         reason_code: reason,
         refused_choice: refusedChoice,
@@ -510,8 +638,9 @@ function recordRows(
   return true;
 }
 
-function sourceOf({ row, mappings }: Reviewed): Json {
+function sourceOf({ row, mappings, edits }: Reviewed): Json {
   return {
+    has_edits: edits.length > 0,
     outcome: "found",
     tenant_id: row.tenant_id,
     file_id: row.file_id,
@@ -543,6 +672,25 @@ export function planChunk(
     position > from && position <= from + size;
 
   switch (name) {
+    case "read_import_cell_edits": {
+      const after = whole.parse(args.p_after_row);
+      const column = whole.parse(args.p_after_column);
+
+      const latest = new Map(
+        reviewed.edits.map((edit) => [`${edit.row}/${edit.column}`, edit]),
+      );
+
+      const cells = [...latest.values()]
+        .filter(
+          (edit) =>
+            edit.row > after || (edit.row === after && edit.column > column),
+        )
+        .sort((a, b) => a.row - b.row || a.column - b.column)
+        .slice(0, 1000);
+
+      return { data: { outcome: "found", tenant_id: tenant, cells } };
+    }
+
     case "read_import_plan_chunk": {
       return {
         data:
@@ -606,14 +754,18 @@ export function planChunk(
 
       for (const [index, item] of stagedSchema.parse(args.p_rows).entries()) {
         if (!plan.rows.has(item.content.ordinal)) {
+          const planned =
+            item.content.disposition === "proposed"
+              ? "checking"
+              : "needs_fixing";
+
           plan.rows.set(item.content.ordinal, {
             ...item,
             ...NO_MATCH,
             position: first + index,
-            planned:
-              item.content.disposition === "proposed"
-                ? "checking"
-                : "needs_fixing",
+            planned: reviewed.excluded.has(item.content.ordinal)
+              ? "left_out"
+              : planned,
             decision: null,
           });
         }

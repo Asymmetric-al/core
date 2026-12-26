@@ -183,6 +183,13 @@ type Offered = Omit<MadeDecision, "id">;
 export interface RowView {
   readonly row: number;
   readonly group: ReviewGroup;
+  readonly excluded?: boolean;
+  readonly repairs?: {
+    column: number;
+    label: string;
+    code: string;
+    value: string | null;
+  }[];
   readonly cells:
     | readonly {
         readonly column: number;
@@ -413,6 +420,18 @@ function rowView(
   return {
     row: row.row,
     group: row.group,
+    ...(mayDecide && row.excluded && { excluded: true }),
+    ...(mayDecide &&
+      row.group === "needs_fixing" &&
+      row.fixable !== undefined && {
+        repairs: row.problems.map(({ code, field, column }) => ({
+          code,
+          column,
+          label: labelOf(field, column),
+          value:
+            row.fixable?.find((cell) => cell.column === column)?.value ?? null,
+        })),
+      }),
     cells: seesCells
       ? row.cells.map(({ field, column, value }) => ({
           column,
@@ -645,6 +664,7 @@ export function createImportQueries({
       const ready =
         !confirmed &&
         plan !== undefined &&
+        !plan.needsCheck &&
         plan.new > 0 &&
         plan.needsFixing === 0 &&
         plan.groups.needs_decision === 0 &&

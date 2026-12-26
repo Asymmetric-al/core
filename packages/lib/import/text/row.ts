@@ -309,9 +309,21 @@ export function planStagedRow(
 
   return {
     ...planned,
-    problems: planned.problems.map((problem) =>
-      shown.has(problem.column) ? problem : { ...problem, value: "" },
-    ),
+    problems: planned.problems.map((problem) => {
+      if (shown.has(problem.column)) {
+        return problem;
+      }
+
+      const value = row.cells[problem.column - 1] ?? "";
+
+      const blank =
+        problem.code === "missing_value" &&
+        !columns.protectedColumns.has(problem.column) &&
+        row.malformedColumns.length === 0 &&
+        holdsIdentifier(value) === undefined;
+
+      return { ...problem, value: blank ? value : "" };
+    }),
     warnings: planned.warnings.filter(({ column }) => shown.has(column)),
     cells,
   };

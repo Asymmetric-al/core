@@ -16,7 +16,7 @@ import {
   SelectValue,
 } from "../select";
 
-import { isNumeric } from "../../../lib/guards";
+import { isNumeric, isText } from "../../../lib/guards";
 import { isFalsyRowFieldValue, rowFieldText } from "../data-table/row-field";
 
 import type {
@@ -32,6 +32,8 @@ interface DataGridCellProps {
   isEditing: boolean;
   isSelected: boolean;
   options?: DataGridColumnOption[];
+  required?: boolean | undefined;
+  validate?: ((value: DataGridCellValue) => boolean | string) | undefined;
   placeholder?: string;
   onChange: (value: DataGridCellValue) => void;
   onStartEdit: () => void;
@@ -241,6 +243,24 @@ function DataGridDisplayCell({
   );
 }
 
+export function dataGridValidation(
+  value: DataGridCellValue,
+  required?: boolean,
+  validate?: (value: DataGridCellValue) => boolean | string,
+): string | undefined {
+  if (required && !rowFieldText(value).trim()) {
+    return "A value is required.";
+  }
+
+  const result = validate?.(value);
+
+  if (isText(result)) {
+    return result;
+  }
+
+  return result === false ? "Check this value." : undefined;
+}
+
 function DataGridEditingInput({
   label,
   value,
@@ -249,62 +269,100 @@ function DataGridEditingInput({
   onChange,
   onEndEdit,
   className,
-}: {
-  label: string;
-  value: DataGridCellValue;
-  cellType: DataGridCellType;
-  placeholder?: string;
-  onChange: (value: DataGridCellValue) => void;
-  onEndEdit: () => void;
-  className: string;
-}) {
+  required,
+  validate,
+}: Omit<DataGridCellProps, "isSelected" | "isEditing" | "onStartEdit">) {
+  const [draft, setDraft] = React.useState(rowFieldText(value));
+  const [problem, setProblem] = React.useState<string>();
+  const problemId = React.useId();
+  const done = React.useRef(false);
   const inputRef = React.useRef<HTMLInputElement>(null);
 
   React.useEffect(() => {
-    if (inputRef.current) {
-      inputRef.current.focus();
-      inputRef.current.select();
-    }
+    inputRef.current?.focus();
+    inputRef.current?.select();
   }, []);
 
-  const handleKeyDown = (e: React.KeyboardEvent) => {
-    if (e.key === "Enter" || e.key === "Tab") {
-      onEndEdit();
+  const finish = (cancel: boolean, focus: boolean) => {
+    if (done.current) {
+      return;
     }
 
-    if (e.key === "Escape") {
-      onEndEdit();
+    const next = cellType === "number" && draft !== "" ? Number(draft) : draft;
+
+    const invalid = cancel
+      ? undefined
+      : dataGridValidation(next, required, validate);
+
+    if (invalid) {
+      setProblem(invalid);
+
+      return;
+    }
+
+    done.current = true;
+    const cell = inputRef.current?.closest<HTMLElement>('[role="gridcell"]');
+
+    if (!cancel && draft !== rowFieldText(value)) {
+      onChange(next);
+    }
+
+    onEndEdit();
+
+    if (focus) {
+      cell?.focus();
     }
   };
 
   return (
-    <Input
-      aria-label={label}
-      ref={inputRef}
-      type={dataGridInputType(cellType)}
-      value={rowFieldText(value)}
-      onChange={(e) => {
-        const newValue =
-          cellType === "number"
-            ? Number.parseFloat(e.target.value) || 0
-            : e.target.value;
+    <>
+      <Input
+        aria-label={label}
+        ref={inputRef}
+        type={dataGridInputType(cellType)}
+        value={draft}
+        aria-invalid={problem !== undefined}
+        aria-describedby={problem ? problemId : undefined}
+        required={required}
+        onChange={(event) => {
+          setDraft(event.target.value);
+          setProblem(undefined);
+        }}
+        onBlur={() => finish(false, false)}
+        onKeyDown={(event) => {
+          if (event.nativeEvent.isComposing) {
+            return;
+          }
 
-        onChange(newValue);
-      }}
-      onBlur={onEndEdit}
-      onKeyDown={handleKeyDown}
-      placeholder={placeholder}
-      className={cn(
-        className,
-        "rounded-none bg-background",
-        "focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-0",
-      )}
-    />
+          if (event.key === "Enter" || event.key === "Escape") {
+            event.preventDefault();
+            finish(event.key === "Escape", true);
+          }
+        }}
+        placeholder={placeholder}
+        className={cn(
+          className,
+          "rounded-none bg-background",
+          "focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-0",
+        )}
+      />
+      {problem ? (
+        <span
+          role="alert"
+          id={problemId}
+          className="absolute z-10 block rounded-md border bg-popover px-2 py-1 text-sm text-destructive"
+        >
+          {problem}
+        </span>
+      ) : null}
+    </>
   );
 }
 
 export function DataGridCell({
   label,
+  required,
+  validate,
   value,
   cellType,
   isEditing,
@@ -368,6 +426,8 @@ export function DataGridCell({
 
   return (
     <DataGridEditingInput
+      required={required}
+      validate={validate}
       label={label}
       value={value}
       cellType={cellType}

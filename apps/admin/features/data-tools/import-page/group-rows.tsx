@@ -8,6 +8,7 @@ import {
   REVIEW_WORDS,
   rowsShown,
 } from "@asym/api/admin/imports-migration/import-words";
+import { Button } from "@asym/ui/components/shadcn/button";
 import { FilterBar } from "@asym/ui/components/primitives/filter-bar";
 import { useStatusAnnouncer } from "@asym/ui/components/primitives/status-announcer";
 import {
@@ -23,6 +24,7 @@ import type { RefObject } from "react";
 
 import { readRows, rowsKey, importKey } from "./import-api";
 import type { ReviewRow, RowGroup, RowsWanted } from "./import-api";
+import { ProblemGrid, useRowEdits } from "./problem-grid";
 import { Problem } from "./parts";
 import { askAgain, isWithdrawn } from "./polling";
 import { ReasonActions } from "./reason-actions";
@@ -280,6 +282,26 @@ export function GroupRows({
   const settled =
     pages.data !== undefined && !pages.isPlaceholderData && !withdrawn;
 
+  const edits = useRowEdits(
+    view,
+    refresh,
+    counted && settled && !pages.isFetching && !pages.isError,
+  );
+
+  const editable = !hidden && !view.confirmed && view.prepared !== null;
+
+  const grid =
+    editable &&
+    group === "needs_fixing" &&
+    rows.some((row) => row.repairs !== undefined);
+
+  const [page, setPage] = useState(0);
+
+  const index = Math.min(
+    page,
+    Math.max(0, (pages.data?.pages.length ?? 1) - 1),
+  );
+
   const last = decisions.last?.group === group ? decisions.last : undefined;
 
   const wasSaved =
@@ -354,7 +376,7 @@ export function GroupRows({
         focused.current = null;
       }}
       aria-labelledby={`group-${group}`}
-      className="flex flex-col gap-4"
+      className="flex min-w-0 flex-col gap-4"
     >
       <h4
         ref={heading}
@@ -429,18 +451,72 @@ export function GroupRows({
         <p className="text-sm text-muted-foreground">{shown}</p>
       )}
       <Problem error={problem} otherwise={changeProblem(problem)} />
-      <RowList label={label} pages={pages} rows={rows} refetch={refresh}>
-        {(row) => (
-          <ReviewRowDetail
-            row={row}
-            hidden={hidden}
-            collision={collisionOf(row)}
-            search={search}
-            current={!pages.isPlaceholderData}
-            decisions={decisions}
+      {edits.feedback}
+      {grid ? (
+        <>
+          <ProblemGrid
+            edits={edits}
+            rows={pages.data?.pages[index]?.rows ?? []}
           />
-        )}
-      </RowList>
+          <Problem error={pages.error} otherwise="These rows couldn’t load." />
+          <div className="flex flex-wrap gap-3">
+            {index > 0 ? (
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setPage(index - 1)}
+              >
+                Previous rows
+              </Button>
+            ) : null}
+            {pages.hasNextPage ||
+            index + 1 < (pages.data?.pages.length ?? 0) ? (
+              <Button
+                type="button"
+                variant="outline"
+                disabled={pages.isFetching}
+                onClick={() => {
+                  if (index + 1 >= (pages.data?.pages.length ?? 0)) {
+                    runDetached(pages.fetchNextPage());
+                  }
+
+                  setPage(index + 1);
+                }}
+              >
+                Next rows
+              </Button>
+            ) : null}
+          </div>
+        </>
+      ) : (
+        <RowList label={label} pages={pages} rows={rows} refetch={refresh}>
+          {(row) => (
+            <>
+              {editable && row.excluded ? (
+                <Button
+                  type="button"
+                  className="self-start"
+                  variant="outline"
+                  disabled={edits.busy}
+                  onClick={() =>
+                    edits.send({ action: "restore", row: row.row })
+                  }
+                >
+                  Put row {row.row} back
+                </Button>
+              ) : null}
+              <ReviewRowDetail
+                row={row}
+                hidden={hidden}
+                collision={collisionOf(row)}
+                search={search}
+                current={!pages.isPlaceholderData}
+                decisions={decisions}
+              />
+            </>
+          )}
+        </RowList>
+      )}
     </section>
   );
 }

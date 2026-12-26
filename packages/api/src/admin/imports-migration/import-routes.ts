@@ -111,6 +111,16 @@ export const rows = withImportsOperation(
     }),
 );
 
+export const editRows = withImportsOperation(
+  async ({ auth, request, sessionClient }) =>
+    await handlers().editRows({
+      subject: accessSubject(auth),
+      assignment: reviewPerson(auth),
+      request,
+      client: sessionClient,
+    }),
+);
+
 export const decide = withImportsOperation(
   async ({ auth, request, sessionClient }) =>
     await handlers().decide({

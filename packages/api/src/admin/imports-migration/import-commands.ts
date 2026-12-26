@@ -34,6 +34,8 @@ import type {
 } from "./import-records";
 import type { OutcomeCode } from "./outcome-codes";
 import { CHOICE_WORDS } from "./import-words";
+import { editProblemRows, editRowsSchema } from "./plan-edits";
+import type { EditResult } from "./plan-edits";
 import { ROW_CHOICES } from "./plan-groups";
 import type { RowChoice } from "./plan-groups";
 import { readSights, reviewPages, seesMatch } from "./record-sight";
@@ -314,6 +316,10 @@ export function createImportCommands({
       return "changed_elsewhere";
     }
 
+    if (record.plan.needsCheck) {
+      return "check_out_of_date";
+    }
+
     const catalog = await peopleFields(subject);
     const file = await openCleanFile(ports, record, catalog.fields);
 
@@ -565,6 +571,31 @@ export function createImportCommands({
               personId: requested.import.check.personId,
             },
           );
+    },
+
+    async editRows(
+      caller: ReviewCaller,
+      given: Json,
+      signal?: AbortSignal,
+    ): Promise<EditResult> {
+      const opened = await openImport(
+        caller,
+        "imports.prepare",
+        editRowsSchema,
+        given,
+      );
+
+      if (opened.outcome === "refused") {
+        return opened;
+      }
+
+      return await editProblemRows(
+        openReview(caller.assignment),
+        opened.found.import,
+        opened.found.mapping,
+        opened.request,
+        signal,
+      );
     },
 
     async decideRow(caller: ReviewCaller, given: Json): Promise<DecidedResult> {

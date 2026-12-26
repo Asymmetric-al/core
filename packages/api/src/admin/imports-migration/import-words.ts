@@ -290,7 +290,7 @@ export const COLUMN_WORDS = {
 export const REVIEW_WORDS = {
   counts: "What this import will do",
   rows: "Rows in your file",
-  fixInFile: "Fix these rows in your file. Then choose the file again.",
+  fixInFile: "Fix problem cells here or correct your file and choose it again.",
   notYet: "You can't start this import yet.",
   noRun: "You can't start this import.",
   noRunNextStep: "Ask a person who may start imports.",

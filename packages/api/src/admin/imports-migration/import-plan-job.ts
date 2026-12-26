@@ -142,17 +142,6 @@ function leaseKeeper({ leaseSeconds, renew }: ActingWork) {
   };
 }
 
-async function* keptAlive(
-  parts: AsyncIterable<Uint8Array>,
-  keep: () => Promise<void>,
-) {
-  for await (const part of parts) {
-    await keep();
-
-    yield part;
-  }
-}
-
 const inOrder = <Answer>(
   people: readonly { readonly row: number }[],
   answers: readonly Answer[],
@@ -274,6 +263,37 @@ async function groupRows(
   });
 }
 
+async function* readEdits(
+  work: ActingWork,
+  records: PlanChunkRecords,
+  keep: () => Promise<void>,
+) {
+  let row = 0;
+  let column = 0;
+
+  for (;;) {
+    await keep();
+    const page = await usable(work, await records.readEdits(row, column));
+
+    if (!page) {
+      throw new Error("check_out_of_date");
+    }
+
+    for (const cell of page.cells) {
+      if (cell.row < row || (cell.row === row && cell.column <= column)) {
+        throw new Error("unexpected_failure");
+      }
+
+      ({ row, column } = cell);
+      yield cell;
+    }
+
+    if (page.cells.length < STAGED_ROWS) {
+      return;
+    }
+  }
+}
+
 async function stageFile(
   owners: PlanOwners,
   work: ActingWork,
@@ -292,17 +312,13 @@ async function stageFile(
   const catalog = await owners.peopleFields(actingPerson);
 
   const file = await openCleanFile(
-    {
-      custody: {
-        ...owners.custody,
-        read: (held) => keptAlive(owners.custody.read(held), keep),
-      },
-    },
+    owners,
     {
       tenantId: actingPerson.tenantId,
       file: { id: source.file_id, name: null, type: source.file_type },
     },
     catalog.fields,
+    keep,
   );
 
   if ("outcome" in file) {
@@ -313,6 +329,7 @@ async function stageFile(
     file,
     optionsOf(source.mapping),
     reviewOf(source.mapping, catalog),
+    source.has_edits ? () => readEdits(work, records, keep) : undefined,
   );
 
   if (!planned.ok) {

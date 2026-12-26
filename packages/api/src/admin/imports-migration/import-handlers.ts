@@ -40,6 +40,7 @@ import type {
 } from "./import-queries";
 import type { FileStart } from "./import-files";
 import { refusal } from "./outcome-codes";
+import type { EditResult } from "./plan-edits";
 import type { Refused } from "./source-binding-ports";
 import { sendJob } from "./telemetry";
 
@@ -84,6 +85,7 @@ const fileTypeSchema = z.enum(["csv", "tsv", "txt", "xlsx"]);
 
 type Refusable =
   | CommandResult
+  | EditResult
   | DecidedResult
   | JobResult
   | ImportView
@@ -231,6 +233,7 @@ function shownImport(
             rows: plan.rows,
             new: plan.new,
             needsFixing: plan.needsFixing,
+            ...(plan.needsCheck && { needsCheck: true }),
           },
     confirm: view.confirm ?? null,
     notice: view.notice ?? null,
@@ -257,6 +260,7 @@ const shownRow =
   (hidden: boolean) =>
   ({
     cells,
+    repairs,
     match,
     changes,
     reason,
@@ -267,6 +271,7 @@ const shownRow =
     ...row
   }: RowsView["rows"][number]): RowsAnswer["rows"][number] => ({
     ...row,
+    ...(!hidden && repairs && { repairs }),
     cells: hidden || cells === undefined ? null : [...cells],
     problems: problems.map((problem) => ({ ...problem })),
     reason: reason ?? null,
@@ -483,6 +488,28 @@ export function createImportHandlers({
             choices: choices?.map((choice) => ({ ...choice })) ?? null,
           })) ?? null,
       } satisfies RowsAnswer);
+    },
+
+    async editRows(asked: ReviewRequest): Promise<NextResponse> {
+      const importId = foundImport(asked.request);
+
+      if (await hidesValues(asked.request, asked.subject)) {
+        throw refusal("access_refused");
+      }
+
+      const result = await commands.editRows(
+        asked,
+        { ...(await givenIn(asked.request)), importId },
+        asked.request.signal,
+      );
+
+      requireAccepted(result);
+
+      return answerWith({
+        importId: result.import.id,
+        revision: result.import.revision,
+        changed: result.changed,
+      });
     },
 
     async decide(asked: ReviewRequest): Promise<NextResponse> {

@@ -147,7 +147,7 @@ export function ReviewStep({
   const waits = busy || decisions.busy || !counted;
 
   return (
-    <div className="flex max-w-4xl flex-col gap-6">
+    <div className="flex min-w-0 max-w-4xl flex-col gap-6">
       {checkedAgain && group === null ? (
         <p className="text-sm font-medium">{REVIEW_WORDS.checkedAgain}</p>
       ) : null}
@@ -158,7 +158,12 @@ export function ReviewStep({
         onOpen={open}
       />
       <CheckedColumns overrides={view.overrides ?? []} />
-      {view.confirm === null ? (
+      {plan.needsCheck ? (
+        <p className="text-sm font-medium">
+          Check your fixes before you start the import.
+        </p>
+      ) : null}
+      {!plan.needsCheck && view.confirm === null ? (
         <NoConfirm view={view} plan={plan} onOpen={open} />
       ) : null}
       <div className="flex flex-wrap gap-3">
@@ -184,7 +189,7 @@ export function ReviewStep({
             </SubmitButton>
           </form>
         )}
-        {outOfDate && mayOpen ? (
+        {(outOfDate || plan.needsCheck) && mayOpen ? (
           <Button type="button" variant="outline" onClick={onCheck}>
             {REVIEW_WORDS.checkAgain}
           </Button>

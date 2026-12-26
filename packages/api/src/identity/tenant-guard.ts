@@ -230,6 +230,7 @@ export interface ReviewPerson {
 
 type ReviewArgs<
   Name extends
+    | "edit_import_problem_rows"
     | "decide_import_review_rows"
     | "read_import_review_records"
     | "read_import_review_rows",
@@ -257,6 +258,15 @@ export function openImportReview(
       return await database.rpc(
         "read_import_review_records",
         rpcArgs("read_import_review_records", { ...args, ...person }),
+      );
+    },
+
+    editRows: async (args: ReviewArgs<"edit_import_problem_rows">) => {
+      const database: RpcClient = client ?? requireAdminClient();
+
+      return await database.rpc(
+        "edit_import_problem_rows",
+        rpcArgs("edit_import_problem_rows", { ...args, ...person }),
       );
     },
 

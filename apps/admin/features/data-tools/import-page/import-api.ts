@@ -1,5 +1,7 @@
 import {
   decidedAnswer,
+  editedAnswer,
+  editRefusalAnswer,
   FILE_HEADERS,
   fileStartAnswer,
   importAnswer,
@@ -243,4 +245,41 @@ export const isOutage = (error: Error): boolean =>
 export const refusalOf = (error: Error | null): RefusalAnswer | undefined =>
   error instanceof RefusedWriteError
     ? refusalAnswer.safeParse(error.payload).data
+    : undefined;
+
+export type RowEdit =
+  | { action: "fix"; row: number; column: number; seen: string; value: string }
+  | {
+      action: "replace";
+      column: number;
+      find: string;
+      replacement: string;
+      whole: boolean;
+      matchCase: boolean;
+      preview: boolean;
+    }
+  | { action: "exclude" | "restore"; row: number }
+  | { action: "excludeGroup"; column: number; problem: string }
+  | { action: "undo" };
+
+export const editRows = async (
+  { importId, ...edit }: Edit,
+  planRevision: number,
+  request: RowEdit,
+) =>
+  await writeRouteWithRefusal(
+    () =>
+      ownApiFetch(`${importRoute(importId)}/edits`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ ...request, ...edit, planRevision }),
+      }),
+    editedAnswer,
+    editRefusalAnswer,
+    CHANGE_FAILED,
+  );
+
+export const changedAt = (error: Error | null) =>
+  error instanceof RefusedWriteError
+    ? editRefusalAnswer.safeParse(error.payload).data?.present?.changedAt
     : undefined;
