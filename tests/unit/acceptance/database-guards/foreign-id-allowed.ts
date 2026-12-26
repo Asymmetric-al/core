@@ -141,6 +141,14 @@ export const GHOST_DIFF_ALLOWLIST = new Map<string, GhostDifference[]>([
   ]),
   ...inBothSchemas("create_eve_admin_memory_entry", [takenAuditId]),
   ...inBothSchemas("delete_eve_admin_memory_entry", [takenAuditId]),
+  ...inBothSchemas("make_agent", [
+    {
+      argument: "p_agent_id",
+      answer: "refused 23505 an agent cannot be made with this id",
+      reason:
+        "The ID of a new agent is one the caller makes up, a UUID: a refusal tells nothing about a record they could have known",
+    },
+  ]),
   ...inBothSchemas("record_eve_governance_decision_for_session", [
     {
       argument: "p_record",
