@@ -72,6 +72,7 @@ interface FormProps {
 }
 
 const REASONS = supportAssociationEndReasonSchema.options;
+const MAY_BE_SAVED = "It may have been saved";
 const PASSED = "Choose a time that hasn’t passed.";
 
 function chosenTime(value: string) {
@@ -91,11 +92,16 @@ function listedName({ displayName, publicAlias, securityLevel }: Worker) {
     : publicAlias?.trim() || "Name withheld";
 }
 
-type Saving = { change: SupportPersonChange; time: SavedTime };
+type Saving = {
+  change: SupportPersonChange;
+  name: string;
+  time: SavedTime;
+};
 
 function useSave(name: string, onSaved: (words: string) => void) {
   const queryClient = useQueryClient();
   const flight = useSingleFlight();
+  const [answerLost, setAnswerLost] = useState(false);
 
   const unanswered = useRef<{
     content: string;
@@ -119,12 +125,15 @@ function useSave(name: string, onSaved: (words: string) => void) {
 
       return saveSupportPerson({ ...change, commandId: last.commandId });
     },
-    onSuccess: async (saved, { time }) => {
+    onSuccess: async (saved, { name: savedName, time }) => {
       await readAgain();
-      onSaved(savedWords(name, saved, time));
+      onSaved(savedWords(savedName, saved, time));
     },
     onError: async (failure) => {
-      if (!isUnknownOutcome(failure) && !asksForIdentity(failure)) {
+      if (isUnknownOutcome(failure)) {
+        setAnswerLost(true);
+      } else if (!asksForIdentity(failure)) {
+        setAnswerLost(false);
         unanswered.current = null;
       }
 
@@ -135,10 +144,11 @@ function useSave(name: string, onSaved: (words: string) => void) {
   return {
     error,
     isPending,
+    answerLost,
     askedAt: () => unanswered.current?.sentAt ?? Date.now(),
     send: (change: SupportPersonChange, time: SavedTime = "now") =>
       flight.start(() =>
-        mutate({ change, time }, { onSettled: flight.settle }),
+        mutate({ change, name, time }, { onSettled: flight.settle }),
       ),
   };
 }
@@ -177,6 +187,8 @@ function FormShell<Name extends string>({
     }
   }, [save.error]);
 
+  const problems = checkedAt === null ? [] : problemsAt(checkedAt);
+
   const submit = (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
 
@@ -213,11 +225,14 @@ function FormShell<Name extends string>({
       </h4>
       <ProblemSummary
         ref={summary}
-        problems={checkedAt === null ? [] : problemsAt(checkedAt)}
+        problems={problems}
         failure={save.error}
         titles={{
-          refused: "It wasn’t saved",
-          unknown: "It may have been saved",
+          refused:
+            save.answerLost && problems.length === 0
+              ? MAY_BE_SAVED
+              : "It wasn’t saved",
+          unknown: MAY_BE_SAVED,
         }}
         onChoose={onChoose}
       />
@@ -248,12 +263,14 @@ function TimeField({
   label,
   description,
   value,
+  readOnly,
   onChange,
   ref,
 }: {
   label: string;
   description: string;
   value: string;
+  readOnly?: boolean;
   onChange: (value: string) => void;
   ref: RefObject<HTMLInputElement | null>;
 }) {
@@ -263,6 +280,7 @@ function TimeField({
         ref={ref}
         type="datetime-local"
         value={value}
+        readOnly={readOnly}
         onChange={(event) => onChange(event.target.value)}
       />
     </LabeledField>
@@ -271,6 +289,7 @@ function TimeField({
 
 function StartField(props: {
   value: string;
+  readOnly?: boolean;
   onChange: (value: string) => void;
   ref: RefObject<HTMLInputElement | null>;
 }) {
@@ -287,12 +306,14 @@ function Question({
   label,
   description,
   checked,
+  readOnly,
   onChange,
   ref,
 }: {
   label: string;
   description: string;
   checked: boolean;
+  readOnly: boolean;
   onChange: (checked: boolean) => void;
   ref?: RefObject<HTMLElement | null>;
 }) {
@@ -304,6 +325,7 @@ function Question({
         ref={ref}
         id={id}
         checked={checked}
+        readOnly={readOnly}
         onCheckedChange={onChange}
         aria-describedby={`${id}-description`}
         expandTouchTarget
@@ -321,11 +343,13 @@ function Question({
 function MissionaryField({
   listed,
   value,
+  readOnly,
   onChange,
   fieldRef,
 }: {
   listed: readonly SupportPerson[];
   value: Worker | null;
+  readOnly: boolean;
   onChange: (worker: Worker | null) => void;
   fieldRef: RefObject<HTMLDivElement | null>;
 }) {
@@ -384,6 +408,7 @@ function MissionaryField({
           )
         }
         disabled={!data}
+        readOnly={readOnly}
         required
         placeholder={data ? "Choose a missionary" : "Loading missionaries…"}
       />
@@ -463,6 +488,7 @@ function AddForm({
         fieldRef={missionaryField}
         listed={listed}
         value={worker}
+        readOnly={save.isPending}
         onChange={setWorker}
       />
       <Question
@@ -470,15 +496,22 @@ function AddForm({
         label={ASSOCIATED}
         description="This person takes part in this support. It doesn’t let them see anything."
         checked={associate}
+        readOnly={save.isPending}
         onChange={setAssociate}
       />
       {associate ? (
-        <StartField ref={startField} value={starts} onChange={setStarts} />
+        <StartField
+          ref={startField}
+          value={starts}
+          readOnly={save.isPending}
+          onChange={setStarts}
+        />
       ) : null}
       <Question
         label={MAY_USE}
         description="This person can open this support account when they sign in."
         checked={giveAccess}
+        readOnly={save.isPending}
         onChange={setGiveAccess}
       />
     </FormShell>

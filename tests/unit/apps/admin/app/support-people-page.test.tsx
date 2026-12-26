@@ -566,6 +566,23 @@ describe("AL-1137: who takes part and who may look", () => {
     expect(document.body.textContent).not.toContain("has ended");
   });
 
+  it("says that it won’t start when the end typed is the planned start itself", async () => {
+    const start = new Date(2099, 0, 1, 9).toISOString();
+    const form = await openEnd({ startsAt: start }, "End association");
+    fireEvent.click(form.getByRole("radio", { name: "Recorded in error" }));
+    fireEvent.change(form.getByLabelText("Ends"), {
+      target: { value: "2099-01-01T09:00" },
+    });
+    save = () => says(saved({ association: "ended" }));
+    fireEvent.click(form.getByRole("button", { name: "End association" }));
+    await waitFor(() =>
+      expect(document.body.textContent).toContain(
+        "The planned association of Avery Stone won’t start.",
+      ),
+    );
+    expect(sent[0]?.endsAt).toBe(start);
+  });
+
   it("adds a person with both answers in one request, then says so", async () => {
     const view = show();
     const panel = await openAdd(view);
@@ -850,6 +867,7 @@ describe("AL-1137: who takes part and who may look", () => {
     expect(sent).toHaveLength(1);
     reading.resolve(Response.json(peoplePage()));
     await panel.findByText("Confirm your identity to continue.");
+    expect(panel.getByText("It wasn’t saved")).toBeTruthy();
     await waitFor(() => expect(again.textContent).toBe("Save"));
     expect(again.hasAttribute("data-disabled")).toBe(false);
     expect(document.activeElement).toBe(password);
@@ -903,6 +921,84 @@ describe("AL-1137: who takes part and who may look", () => {
     expect(sent[1]).toEqual(sent[0]);
   });
 
+  it("says that it wasn’t saved once the server refuses after a lost answer", async () => {
+    const view = show();
+    const panel = await openAdd(view);
+    await pick(view, "Avery Stone");
+    tick(panel, MAY_USE);
+    save = () => Promise.reject(new TypeError("offline"));
+    press(panel, "Save");
+    await panel.findByText("It may have been saved");
+
+    for (const refusal of [
+      () => says({ code: "no_login", error: "No sign-in here." }, 409),
+      askForIdentity,
+    ]) {
+      save = refusal;
+      press(panel, "Save");
+      await expect(panel.findByText("It wasn’t saved")).resolves.toBeTruthy();
+      expect(panel.queryByText("It may have been saved")).toBeNull();
+    }
+  });
+
+  it("sends a new command once the time was changed after a lost answer", async () => {
+    const view = show();
+    const panel = await openAdd(view);
+    await pick(view, "Avery Stone");
+    tick(panel, ASSOCIATED);
+    const starts = panel.getByLabelText("Starts");
+    fireEvent.change(starts, { target: { value: "2099-01-01T09:00" } });
+    save = () => Promise.reject(new TypeError("offline"));
+    press(panel, "Save");
+    await panel.findByText("It may have been saved");
+    fireEvent.change(starts, { target: { value: "2099-01-02T09:00" } });
+    press(panel, "Save");
+    await waitFor(() => expect(sent).toHaveLength(2));
+    expect(sent[1]?.startsAt).not.toBe(sent[0]?.startsAt);
+    expect(sent[1]?.commandId).not.toBe(sent[0]?.commandId);
+  });
+
+  it.each([
+    ["saved", "Avery Stone can use the Support Workspace."],
+    ["refused", "It wasn’t saved"],
+  ])(
+    "takes no change while a save is running, so a person is %s under their own name",
+    async (outcome, words) => {
+      const view = show();
+      const panel = await openAdd(view);
+      await pick(view, "Avery Stone");
+      tick(panel, ASSOCIATED);
+      tick(panel, MAY_USE);
+      const answer = Promise.withResolvers<Response>();
+      save = () => answer.promise;
+      const starts = panel.getByLabelText("Starts");
+      starts.focus();
+      press(panel, "Save");
+      await panel.findByRole("button", { name: "Saving…" });
+      expect(starts.hasAttribute("readonly")).toBe(true);
+      expect(starts.hasAttribute("disabled")).toBe(false);
+      expect(document.activeElement).toBe(starts);
+      tick(panel, MAY_USE);
+      expect(
+        panel
+          .getByRole("checkbox", { name: MAY_USE })
+          .getAttribute("aria-checked"),
+      ).toBe("true");
+      const picker = view.getByRole("combobox", { name: "Missionary" });
+      fireEvent.click(picker);
+      fireEvent.click(await view.findByRole("option", { name: "Blake Reed" }));
+      expect(picker.textContent).toContain("Avery Stone");
+      answer.resolve(
+        outcome === "saved"
+          ? Response.json(saved({ access: "given" }))
+          : Response.json({ code: "no_login", error: "No." }, { status: 409 }),
+      );
+      await expect(panel.findByText(words)).resolves.toBeTruthy();
+      expect(view.container.textContent).toContain("Avery Stone");
+      expect(view.container.textContent).not.toContain("Blake Reed");
+    },
+  );
+
   it("keeps the command of a lost answer through a password question", async () => {
     const view = show();
     const panel = await openAdd(view);
@@ -916,6 +1012,9 @@ describe("AL-1137: who takes part and who may look", () => {
     fireEvent.change(await view.findByLabelText("Current password"), {
       target: { value: "a phrase" },
     });
+    await panel.findByText("Confirm your identity to continue.");
+    expect(panel.getByText("It may have been saved")).toBeTruthy();
+    expect(panel.queryByText("It wasn’t saved")).toBeNull();
     fireEvent.click(view.getByRole("button", { name: "Confirm identity" }));
     fireEvent.click(await view.findByRole("button", { name: "Done" }));
     save = () => says(saved({ outcome: "exact_replay", access: "given" }));
