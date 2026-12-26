@@ -586,9 +586,15 @@ export function ImportBatchPanel({ status }: { status: Status }) {
       </CardHeader>
       <CardContent className="flex flex-col gap-6">
         {progress ? (
-          <p role="status" aria-live="polite" className="text-sm">
-            {progress}
-          </p>
+          <div className="flex flex-col gap-1">
+            <p role="status" aria-live="polite" className="text-sm">
+              {progress}
+            </p>
+            <p className="text-sm text-muted-foreground">
+              Core works through imports in turns, at least every 10 minutes.
+              You can leave this page.
+            </p>
+          </div>
         ) : null}
         {status.discard_at ? (
           <p className="text-sm text-muted-foreground">
