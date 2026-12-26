@@ -16,7 +16,6 @@ import { answerOf, reference, settleKit } from "./settle-message-harness";
 
 const AT = 1_700_000_000;
 const OTHER_MESSAGES = 20_000;
-const READ_BY_THE_TASK_CHECK_OF_THE_REFUND_WORK = OTHER_MESSAGES;
 const MOST_ROWS = OTHER_MESSAGES / 4;
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires migrated PostgreSQL", () =>
@@ -406,17 +405,27 @@ describe.skipIf(!ADMIN_URL)("a refund total without a list of refunds", () => {
       return (await count()) - before;
     }
 
-    it("adds no read of them for a refund message", () =>
+    it("adds no read of them when a refund of the gift is written", () =>
       inTx(db, async () => {
         const f = await crowded(false);
+        await refund(f, reference("re"), "succeeded", 1);
+        await db.query("select set_config('app.current_tenant_id',$1,true)", [
+          f.A.tenant,
+        ]);
+        await db.query("set local role tenant_guard");
 
         await expect(
           readBy(async () => {
-            await refund(f, reference("re"), "succeeded", 1);
+            const written = await db.query(
+              "update private.gift_refunds set last_event_id=last_event_id where tenant_id=$1 and donation_id=$2 and state='confirmed'",
+              [f.A.tenant, f.id],
+            );
+
+            expect(written.rowCount).toBe(1);
           }),
-        ).resolves.toBeLessThan(
-          READ_BY_THE_TASK_CHECK_OF_THE_REFUND_WORK + MOST_ROWS,
-        );
+        ).resolves.toBeLessThan(MOST_ROWS);
+        await db.query("reset role");
+        await expect(open(f)).resolves.toBe(3);
       }));
 
     it("reads only the messages of its own gift to end its totals, beside a failed refund", () =>
