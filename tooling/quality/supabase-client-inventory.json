@@ -9156,7 +9156,7 @@
   {
     "file": "tests/unit/acceptance/issue-2677/wp4b-wave2b-eve.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 220,
+    "line": 213,
     "column": 1,
     "kind": "wrapper",
     "name": "rpcResult",
@@ -9165,7 +9165,7 @@
   {
     "file": "tests/unit/acceptance/issue-2677/wp4b-wave2b-eve.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 239,
+    "line": 232,
     "column": 12,
     "kind": "call",
     "name": "createFakeSupabaseClient",
@@ -9174,7 +9174,7 @@
   {
     "file": "tests/unit/acceptance/issue-2677/wp4b-wave2b-eve.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 242,
+    "line": 235,
     "column": 10,
     "kind": "factory",
     "name": "createClient",
@@ -9184,7 +9184,7 @@
   {
     "file": "tests/unit/acceptance/issue-2677/wp4b-wave2b-eve.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 1190,
+    "line": 1183,
     "column": 26,
     "kind": "call",
     "name": "rpcResult",
@@ -9193,7 +9193,7 @@
   {
     "file": "tests/unit/acceptance/issue-2677/wp4b-wave2b-eve.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 1219,
+    "line": 1212,
     "column": 26,
     "kind": "call",
     "name": "rpcResult",
@@ -9202,7 +9202,7 @@
   {
     "file": "tests/unit/acceptance/issue-2677/wp4b-wave2b-eve.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 1245,
+    "line": 1238,
     "column": 26,
     "kind": "call",
     "name": "rpcResult",
@@ -9211,7 +9211,7 @@
   {
     "file": "tests/unit/acceptance/issue-2677/wp4b-wave2b-eve.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 1356,
+    "line": 1349,
     "column": 31,
     "kind": "call",
     "name": "createAdminEveSessionIdentity",
@@ -9220,7 +9220,7 @@
   {
     "file": "tests/unit/acceptance/issue-2677/wp4b-wave2b-eve.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 1375,
+    "line": 1368,
     "column": 26,
     "kind": "call",
     "name": "rpcResult",
@@ -9229,7 +9229,7 @@
   {
     "file": "tests/unit/acceptance/issue-2677/wp4b-wave2b-eve.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 1818,
+    "line": 1811,
     "column": 26,
     "kind": "call",
     "name": "rpcResult",
@@ -9238,7 +9238,7 @@
   {
     "file": "tests/unit/acceptance/issue-2677/wp4b-wave2b-eve.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 1838,
+    "line": 1831,
     "column": 26,
     "kind": "call",
     "name": "rpcResult",
@@ -9247,7 +9247,7 @@
   {
     "file": "tests/unit/acceptance/issue-2677/wp4b-wave2b-eve.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 1866,
+    "line": 1859,
     "column": 26,
     "kind": "call",
     "name": "rpcResult",
@@ -9256,7 +9256,7 @@
   {
     "file": "tests/unit/acceptance/issue-2677/wp4b-wave2b-eve.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 1892,
+    "line": 1885,
     "column": 26,
     "kind": "call",
     "name": "rpcResult",
