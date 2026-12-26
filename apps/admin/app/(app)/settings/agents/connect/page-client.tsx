@@ -166,6 +166,7 @@ function Asked({
         agents={agents.data.agents.filter(
           ({ isActive, isOwn }) => isActive && isOwn,
         )}
+        rightsToGive={agents.data.rightsToGive}
         onReadAgain={readAgain}
         onDecided={(next) => {
           setDecided(next);

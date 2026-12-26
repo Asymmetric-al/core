@@ -1,5 +1,6 @@
 import "server-only";
 
+import { AGENT_CAPABILITIES, contextCapabilities } from "@asym/auth/context";
 import { z } from "zod";
 
 import type { Agents } from "./answers";
@@ -82,8 +83,11 @@ export const GET = withOperation(
       }),
     );
 
+    const held = contextCapabilities(auth);
+
     return answered<Agents>({
       canConnect: agentConnectionsIssuer() !== null,
+      rightsToGive: AGENT_CAPABILITIES.filter((right) => held.includes(right)),
       agents: agents.map((row) => ({
         id: row.agent_id,
         name: row.name,

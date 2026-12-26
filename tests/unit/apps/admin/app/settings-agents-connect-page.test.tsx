@@ -79,7 +79,12 @@ function answer(url: string, init?: RequestInit) {
   }
 
   if (init?.method !== "POST") {
-    return Response.json({ canConnect: true, agents, next: null });
+    return Response.json({
+      canConnect: true,
+      rightsToGive: ["accounting.view"],
+      agents,
+      next: null,
+    });
   }
 
   const path = url.replace("/api/admin/agents", "");

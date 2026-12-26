@@ -191,7 +191,7 @@ function AgentRow({
   );
 }
 
-function AgentsScreen({ held }: { held: readonly string[] }) {
+function AgentsScreen() {
   const queryClient = useQueryClient();
   const [ending, setEnding] = useState<Ending | null>(null);
 
@@ -242,7 +242,7 @@ function AgentsScreen({ held }: { held: readonly string[] }) {
     );
   }
 
-  const canConnect = query.data.pages[0]?.canConnect ?? false;
+  const [{ canConnect, rightsToGive }] = query.data.pages;
   const agents = query.data.pages.flatMap((page) => page.agents);
   const working = agents.filter(({ isActive }) => isActive);
   const stopped = agents.filter(({ isActive }) => !isActive);
@@ -375,7 +375,7 @@ function AgentsScreen({ held }: { held: readonly string[] }) {
       {editing ? (
         <AgentRightsDialog
           agent={editing.agent}
-          held={held}
+          lendable={rightsToGive}
           onClose={() => setEditing(null)}
           onSaved={refresh}
         />
@@ -405,5 +405,5 @@ export default function AgentsPage() {
     );
   }
 
-  return <AgentsScreen held={capabilities} />;
+  return <AgentsScreen />;
 }

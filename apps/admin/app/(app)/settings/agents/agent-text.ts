@@ -1,8 +1,4 @@
 import type { Agent, AgentConnection } from "@asym/api/admin/agents/answers";
-import {
-  AGENT_CAPABILITIES,
-  CAPABILITY_REGISTRY,
-} from "@asym/auth/capabilities";
 
 interface RightWords {
   readonly label: string;
@@ -22,31 +18,16 @@ const RIGHT_WORDS = new Map<string, RightWords>([
   ],
 ]);
 
-const REGISTERED = new Map<string, { label: string; description: string }>(
-  Object.entries(CAPABILITY_REGISTRY),
-);
+const UNKNOWN_RIGHT: RightWords = {
+  label: "A right this page doesn’t know",
+  detail: "Ask the people who run Core what it does.",
+  does: "use a right this page doesn’t know",
+};
 
-export function rightWords(capability: string): RightWords {
-  const known = RIGHT_WORDS.get(capability);
-
-  if (known) {
-    return known;
-  }
-
-  const registered = REGISTERED.get(capability);
-  const label = registered?.label ?? "A right this page doesn’t know";
-
-  return {
-    label,
-    detail: registered?.description ?? "",
-    does: `use “${label}”`,
-  };
-}
+export const rightWords = (capability: string) =>
+  RIGHT_WORDS.get(capability) ?? UNKNOWN_RIGHT;
 
 export const hasOwnWords = (capability: string) => RIGHT_WORDS.has(capability);
-
-export const lendableRights = (held: readonly string[]) =>
-  AGENT_CAPABILITIES.filter((capability) => held.includes(capability));
 
 const twoDigits = (value: number) => String(value).padStart(2, "0");
 

@@ -30,7 +30,12 @@ function signInAs({ role, capabilities }: Workspace) {
   workspace.capabilities = capabilities;
 }
 
-const NO_AGENTS = { canConnect: false, agents: [], next: null };
+const NO_AGENTS = {
+  canConnect: false,
+  rightsToGive: [],
+  agents: [],
+  next: null,
+};
 
 const noAgents = () => Response.json(NO_AGENTS);
 

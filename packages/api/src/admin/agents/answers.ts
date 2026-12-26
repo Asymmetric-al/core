@@ -23,6 +23,7 @@ export type Agent = z.infer<typeof agentSchema>;
 
 export const agentsSchema = z.object({
   canConnect: z.boolean(),
+  rightsToGive: z.array(z.string()),
   agents: z.array(agentSchema),
   next: z.string().nullable(),
 });

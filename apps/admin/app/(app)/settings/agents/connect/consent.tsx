@@ -145,15 +145,16 @@ type Asking = "new" | "rights" | null;
 export function Consent({
   request,
   agents,
+  rightsToGive,
   onReadAgain,
   onDecided,
 }: {
   request: ConnectionRequest;
   agents: readonly Agent[];
+  rightsToGive: readonly string[];
   onReadAgain: () => Promise<void>;
   onDecided: (decided: Decided) => void;
 }) {
-  const { capabilities: held } = useMC();
   const dates = useAgentDates();
   const [agentId, setAgentId] = useState<string>();
   const [entityId, setEntityId] = useState<string>();
@@ -318,7 +319,7 @@ export function Consent({
       {dialog ? (
         <AgentRightsDialog
           agent={dialog === "rights" ? (agent ?? null) : null}
-          held={held}
+          lendable={rightsToGive}
           onClose={() => setDialog(null)}
           onSaved={async (saved) => {
             setAgentId(saved);

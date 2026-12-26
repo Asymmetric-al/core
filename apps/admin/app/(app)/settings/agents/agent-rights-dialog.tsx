@@ -33,7 +33,6 @@ import {
   endOfDay,
   inDays,
   isPast,
-  lendableRights,
   rightsSentence,
   rightWords,
 } from "./agent-text";
@@ -101,18 +100,17 @@ function draftOf(agent: Agent | null, lendable: readonly string[]): Draft {
 
 export function AgentRightsDialog({
   agent,
-  held,
+  lendable,
   onClose,
   onSaved,
 }: {
   agent: Agent | null;
-  held: readonly string[];
+  lendable: readonly string[];
   onClose: () => void;
   onSaved: (agentId: string) => Promise<void> | void;
 }) {
   const id = useId();
   const dates = useAgentDates();
-  const lendable = lendableRights(held);
   const words = agent === null ? MAKE_WORDS : changeWords(agent.name);
   const [draft, setDraft] = useState(() => draftOf(agent, lendable));
   const [submitted, setSubmitted] = useState(false);

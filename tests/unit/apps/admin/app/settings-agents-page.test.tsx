@@ -84,6 +84,7 @@ let reply: (path: string) => Response = SAVED;
 let agents: Agent[] = [];
 let connections: AgentConnection[] = [];
 let canConnect = true;
+let rightsToGive: string[] = [];
 let readable = true;
 
 function answer(url: string, init?: RequestInit) {
@@ -109,6 +110,7 @@ function answer(url: string, init?: RequestInit) {
     ? Response.json({ connections })
     : Response.json({
         canConnect,
+        rightsToGive,
         agents: path === "" ? agents : [OLD],
         next: path === "" && agents.length === 50 ? "stopped~1~2" : null,
       });
@@ -150,6 +152,7 @@ beforeEach(() => {
   agents = [BOOKS, BENS, OLD];
   connections = [PROGRAM];
   canConnect = true;
+  rightsToGive = ["accounting.view"];
   readable = true;
   reply = SAVED;
 });
@@ -271,7 +274,8 @@ test("changes the rights of one's own agent against the version it showed", asyn
 });
 
 test("offers no right the person doesn't have", async () => {
-  show(["people.manage_members"]);
+  rightsToGive = [];
+  show();
   fireEvent.click(await screen.findByRole("button", { name: "New agent" }));
   expect(
     screen.getByText("You don’t have a right that agents can have."),

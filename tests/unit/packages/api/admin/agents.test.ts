@@ -134,6 +134,7 @@ describe("AL-2310: an administrator makes an agent, limits it and stops it", () 
 
     expect(shown).toEqual({
       canConnect: true,
+      rightsToGive: ["accounting.view"],
       agents: [
         {
           id: AGENT_ID,
@@ -228,6 +229,7 @@ describe("AL-2310: an administrator makes an agent, limits it and stops it", () 
     answer = { data: { agents: [], next: null } };
     await expect((await sends.list()).json()).resolves.toEqual({
       canConnect: false,
+      rightsToGive: ["accounting.view"],
       agents: [],
       next: null,
     });
