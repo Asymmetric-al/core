@@ -34,10 +34,10 @@ import type { Side, Staff } from "./wp8a-rest2a-harness";
 import type { Json } from "@asym/database/types";
 
 const FORWARD =
-  "supabase/migrations/20270357365577_al561_staff_person_communications.sql";
+  "supabase/migrations/20270357366150_al561_staff_person_communications.sql";
 
 const ROLLBACK =
-  "supabase/migrations/rollback_20270357365577_al561_staff_person_communications.sql";
+  "supabase/migrations/rollback_20270357366150_al561_staff_person_communications.sql";
 
 const DIGEST = "a".repeat(64);
 
