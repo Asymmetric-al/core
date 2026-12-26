@@ -6,11 +6,6 @@ import {
   writeCrmUrlState,
 } from "../../../../../apps/admin/app/(app)/crm/crm-url-state";
 
-/**
- * /crm keeps its search, filters, sort and board view in the address, so a
- * reload, a shared link or Back returns to the same list. Defaults stay out
- * of the address, and the donor, gift and Support Hub parameters survive.
- */
 describe("CRM list URL state", () => {
   it("reads the defaults from an empty address", () => {
     expect(readCrmUrlState(new URLSearchParams())).toEqual({
@@ -43,7 +38,7 @@ describe("CRM list URL state", () => {
     expect(readCrmUrlState(params)).toEqual(state);
   });
 
-  it("leaves defaults out and keeps the donor, gift and email parameters", () => {
+  it("leaves defaults out and keeps the donor and gift parameters", () => {
     const params = writeCrmUrlState(
       new URLSearchParams(
         "donor=d-1&gift=g-1&email=a%40b.org&q=old&sort=displayName&dir=asc&view=board",
@@ -51,7 +46,29 @@ describe("CRM list URL state", () => {
       readCrmUrlState(new URLSearchParams()),
     );
 
-    expect(params.toString()).toBe("donor=d-1&gift=g-1&email=a%40b.org");
+    expect(params.toString()).toBe("donor=d-1&gift=g-1");
+  });
+
+  it("reads a Support Hub email link as the search", () => {
+    expect(
+      readCrmUrlState(new URLSearchParams("email=+alice%40example.org+"))
+        .columnFilters,
+    ).toEqual([{ id: "displayName", value: "alice@example.org" }]);
+  });
+
+  it("lets a later search win over the email link", () => {
+    expect(
+      readCrmUrlState(new URLSearchParams("email=alice%40example.org&q=hale"))
+        .columnFilters,
+    ).toEqual([{ id: "displayName", value: "hale" }]);
+  });
+
+  it("folds the email link into q when the list is written", () => {
+    const address = new URLSearchParams("donor=d-1&email=alice%40example.org");
+
+    expect(writeCrmUrlState(address, readCrmUrlState(address)).toString()).toBe(
+      "donor=d-1&q=alice%40example.org",
+    );
   });
 
   it("drops a blank search and empty filters", () => {

@@ -29,6 +29,8 @@ const SORTABLE_COLUMN_IDS = new Set([
 
 const SEARCH_FILTER_ID = "displayName";
 
+const EMAIL_LINK_PARAM = "email";
+
 /** Multi-value filters: grid column id to address parameter. */
 const LIST_FILTER_PARAMS = [
   ["recordType", "recordType"],
@@ -39,6 +41,7 @@ const LIST_FILTER_PARAMS = [
 
 const OWNED_PARAMS = [
   "q",
+  EMAIL_LINK_PARAM,
   "sort",
   "dir",
   "view",
@@ -47,7 +50,9 @@ const OWNED_PARAMS = [
 
 export function readCrmUrlState(params: URLSearchParams): CrmUrlState {
   const columnFilters: ColumnFiltersState = [];
-  const search = params.get("q")?.trim();
+
+  const search =
+    params.get("q")?.trim() || params.get(EMAIL_LINK_PARAM)?.trim();
 
   if (search) {
     columnFilters.push({ id: SEARCH_FILTER_ID, value: search });
@@ -75,10 +80,6 @@ export function readCrmUrlState(params: URLSearchParams): CrmUrlState {
   };
 }
 
-/**
- * The address with the list state written in. Parameters the list does not
- * own (donor, gift, email) are kept; defaults are left out.
- */
 export function writeCrmUrlState(
   current: URLSearchParams,
   state: CrmUrlState,
