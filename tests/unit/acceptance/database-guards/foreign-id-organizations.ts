@@ -347,6 +347,15 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
       name: "Bank account",
       revision: 1,
     }),
+    "private.field_support_sources": ({ rows }) => ({
+      target_kind: "fund",
+      fund_id: rows.get("closed fund")?.id,
+      missionary_id: null,
+      version: 1,
+      support_assignment_id: rows.get("private.field_support_assignments")?.id,
+      effective_from: "-infinity",
+      command_line: 1,
+    }),
     "private.accounting_board_designations": ({ marker, cents }) => ({
       revision: 1,
       name: `${marker} reserve`,
