@@ -19141,16 +19141,7 @@
   {
     "file": "tests/unit/packages/api/missionary-portal/home-read-failures.test.ts",
     "scope": "test",
-    "line": 113,
-    "column": 25,
-    "kind": "call",
-    "name": "createFakeSupabaseClient",
-    "database": "generated"
-  },
-  {
-    "file": "tests/unit/packages/api/missionary-portal/home-read-failures.test.ts",
-    "scope": "test",
-    "line": 409,
+    "line": 114,
     "column": 25,
     "kind": "call",
     "name": "createFakeSupabaseClient",
