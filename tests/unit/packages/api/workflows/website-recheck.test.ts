@@ -14,6 +14,7 @@ function directory() {
   return Response.json({
     services: [
       [["org"], ["https://org.fixture/rdap/"]],
+      [["com"], ["https://com.fixture/"]],
       [["uk"], ["http://uk.fixture/", "https://uk.fixture"]],
       [["kg"], ["http://kg.fixture/"]],
       [["mg"], ["http://mg.fixture/"]],
@@ -21,9 +22,9 @@ function directory() {
   });
 }
 
-function previousDirectory() {
+function previousDirectory(tld = "org") {
   return Response.json({
-    services: [[["org"], ["https://previous.fixture/"]]],
+    services: [[[tld], ["https://previous.fixture/"]]],
   });
 }
 
@@ -214,7 +215,68 @@ test.each([
   },
 );
 
-test("a registry conflict leaves other TLDs and the next page eligible", async () => {
+test.each([
+  ["kg", "kg", "first"],
+  ["kg", "kg", "last"],
+  ["net", "com", "first"],
+  ["net", "com", "last"],
+  ["org", "com", "first"],
+  ["org", "com", "last"],
+])(
+  "discards a stale .%s URL contradicted by .%s lookups when the old directory arrives %s",
+  async (tld, peer, order) => {
+    vi.useFakeTimers();
+
+    const hosts = Array.from(
+      { length: 20 },
+      (_, i) => `site${i}.${i > 0 && i < 4 ? peer : tld}`,
+    );
+
+    const read = vi
+      .fn(async (url: string, init: RequestInit) => {
+        if (url === bootstrapUrl && order === "first") {
+          await delay(10);
+        }
+
+        if (url.startsWith("https://previous.fixture/")) {
+          const domain = new URL(url).pathname.split("/").at(-1) ?? "";
+
+          return record(domain, domain === hosts[0] ? expiresAt : observedAt);
+        }
+
+        return await readRdap(url, init);
+      })
+      .mockImplementationOnce(async () => {
+        if (order === "last") {
+          await delay(10);
+        }
+
+        return previousDirectory(tld);
+      });
+
+    const work = recheck(hosts, read);
+    await vi.runAllTimersAsync();
+    const saved = await work;
+
+    expect(saved.map((row) => [row.p_registration, row.p_expires_at])).toEqual(
+      hosts.map((host, i) =>
+        i === 0 || host.endsWith(".com") || host.endsWith(".org")
+          ? ["ok", expiresAt]
+          : ["unknown", null],
+      ),
+    );
+
+    const urls = read.mock.calls.map(([url]) => url);
+
+    expect(urls.filter((url) => url === bootstrapUrl)).toHaveLength(20);
+    expect(
+      urls.filter((url) => url.startsWith("https://previous.fixture/")),
+    ).toEqual([`https://previous.fixture/domain/${hosts[0]}`]);
+    expect(urls.every((url) => url.startsWith("https://"))).toBe(true);
+  },
+);
+
+test("a registry conflict disables reuse only until the end of the page", async () => {
   const hosts = Array.from({ length: 40 }, (_, i) =>
     i % 2 === 0 ? `site${i}.org` : `site${i}.co.uk`,
   );
@@ -225,9 +287,9 @@ test("a registry conflict leaves other TLDs and the next page eligible", async (
   expect(saved).toHaveLength(40);
   expect(saved.every((row) => row.p_expires_at === expiresAt)).toBe(true);
   expect(read.mock.calls.filter(([url]) => url === bootstrapUrl)).toHaveLength(
-    16,
+    24,
   );
-  expect(read).toHaveBeenCalledTimes(56);
+  expect(read).toHaveBeenCalledTimes(64);
 });
 
 test("does not reuse a directory entry for a different TLD", async () => {
@@ -277,16 +339,18 @@ test("never contacts HTTP-only services or treats them as proven", async () => {
 });
 
 test.each([
-  ["malformed JSON", () => new Response("{")],
-  ["invalid service", () => Response.json({ services: [["org"]] })],
-  ["empty directory", () => Response.json({ services: [] })],
-  ["empty service", () => Response.json({ services: [[[], []]] })],
+  ["malformed JSON", 5, () => new Response("{")],
+  ["invalid service", 5, () => Response.json({ services: [["org"]] })],
+  ["empty directory", 5, () => Response.json({ services: [] })],
+  ["empty service", 5, () => Response.json({ services: [[[], []]] })],
   [
     "unusable URL",
+    5,
     () => Response.json({ services: [[["org"], ["https://"]]] }),
   ],
   [
     "URL with credentials",
+    5,
     () =>
       Response.json({
         services: [[["org"], ["https://contact@org.fixture.invalid/"]]],
@@ -294,6 +358,7 @@ test.each([
   ],
   [
     "invalid HTTPS alongside HTTP",
+    5,
     () =>
       Response.json({
         services: [[["org"], ["http://org.fixture/", "https://"]]],
@@ -301,10 +366,12 @@ test.each([
   ],
   [
     "malformed HTTP-only service",
+    5,
     () => Response.json({ services: [[["org"], ["http://"]]] }),
   ],
   [
     "malformed service alongside a valid service",
+    5,
     () =>
       Response.json({
         services: [
@@ -315,20 +382,23 @@ test.each([
   ],
   [
     "oversized document",
+    4,
     () =>
       new Response(
         `${" ".repeat(262_144)}{"services":[[["org"],["https://org.fixture/"]]]}`,
       ),
   ],
-  ["unavailable service", () => new Response(null, { status: 503 })],
+  ["unavailable service", 4, () => new Response(null, { status: 503 })],
   [
     "dropped connection",
+    4,
     () => {
       throw new Error("connection reset");
     },
   ],
   [
     "aborted stream",
+    4,
     () =>
       new Response(
         new ReadableStream({
@@ -340,7 +410,7 @@ test.each([
   ],
 ] as const)(
   "recovers from a bootstrap failure within the first batch (%s)",
-  async (_reason, fail) => {
+  async (_reason, directoryReads, fail) => {
     const read = vi.fn(readRdap).mockImplementationOnce(async () => fail());
 
     const saved = await recheck(fiveHosts, read);
@@ -353,10 +423,10 @@ test.each([
       "ok",
     ]);
     expect(saved[0]?.p_expires_at).toBeNull();
-    expect(read).toHaveBeenCalledTimes(8);
+    expect(read).toHaveBeenCalledTimes(directoryReads + 4);
     expect(
       read.mock.calls.filter(([url]) => url === bootstrapUrl),
-    ).toHaveLength(4);
+    ).toHaveLength(directoryReads);
   },
 );
 
@@ -394,7 +464,7 @@ test.each([
     expect(saved.every((row) => row.p_expires_at === expiresAt)).toBe(true);
     expect(read.mock.calls.map(([url]) => url).sort()).toEqual(
       [
-        ...Array.from({ length: 4 }, () => bootstrapUrl),
+        ...Array.from({ length: 20 }, () => bootstrapUrl),
         "https://uk.fixture/domain/one.co.uk",
         ...domains.map((domain) => `https://org.fixture/rdap/domain/${domain}`),
       ].sort(),

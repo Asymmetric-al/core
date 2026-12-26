@@ -23,7 +23,10 @@ const domainRecord = z.object({
 
 type Reader = (url: string, options: RequestInit) => Promise<Response>;
 
-type PageServices = Map<string, { base: string; proven: boolean } | null>;
+interface PageServices {
+  directory?: string;
+  proven: Map<string, string> | null;
+}
 
 const lookupTimeoutMs = 8000;
 const unknownExpiry = { status: "unknown", expiresAt: null } as const;
@@ -50,12 +53,7 @@ async function beforeAbort<T>(work: Promise<T>, signal: AbortSignal) {
   }
 }
 
-async function readJson<T>(
-  url: string,
-  read: Reader,
-  signal: AbortSignal,
-  schema: z.ZodType<T>,
-): Promise<T> {
+async function readBody(url: string, read: Reader, signal: AbortSignal) {
   signal.throwIfAborted();
 
   const response = await read(url, {
@@ -99,7 +97,7 @@ async function readJson<T>(
 
     signal.throwIfAborted();
 
-    return schema.parse(JSON.parse(Buffer.concat(parts).toString("utf-8")));
+    return Buffer.concat(parts).toString("utf-8");
   } finally {
     signal.removeEventListener("abort", stopReading);
     reader.releaseLock();
@@ -122,48 +120,36 @@ async function findService(
   tld: string,
   read: Reader,
   signal: AbortSignal,
-  services?: PageServices,
+  page?: PageServices,
 ) {
-  const cached = services?.get(tld);
-
-  if (cached?.proven) {
-    return cached;
-  }
-
-  const response = readJson(
+  const response = readBody(
     "https://data.iana.org/rdap/dns.json",
     read,
     signal,
-    registry,
   );
 
-  const bootstrap = await beforeAbort(response, signal);
+  const directory = await beforeAbort(response, signal);
 
-  const base = bootstrap.services
+  if (page?.proven) {
+    page.directory ??= directory;
+
+    if (page.directory !== directory) {
+      page.proven = null;
+    }
+  }
+
+  const bootstrap = registry.parse(JSON.parse(directory));
+
+  return bootstrap.services
     .find(([names]) => names.includes(tld))?.[1]
     .find(isServiceUrl);
-
-  if (!base) {
-    return null;
-  }
-
-  const observed = services?.get(tld);
-
-  if (observed?.base === base) {
-    return observed;
-  }
-
-  const service = { base, proven: false };
-  services?.set(tld, observed === undefined ? service : null);
-
-  return service;
 }
 
 async function lookupExpiry(
   host: string,
   now: number,
   read: Reader,
-  services?: PageServices,
+  page?: PageServices,
 ) {
   const domain = getDomain(host);
   const tld = domain?.split(".").at(-1);
@@ -175,20 +161,21 @@ async function lookupExpiry(
   const signal = AbortSignal.timeout(lookupTimeoutMs);
 
   try {
-    const service = await findService(tld, read, signal, services);
+    const base =
+      page?.proven?.get(tld) ?? (await findService(tld, read, signal, page));
 
-    if (!service) {
+    if (!base) {
       return unknownExpiry;
     }
 
-    const response = readJson(
-      new URL(`domain/${domain}`, service.base.replace(/\/?$/, "/")).href,
+    const response = readBody(
+      new URL(`domain/${domain}`, base.replace(/\/?$/, "/")).href,
       read,
       signal,
-      domainRecord,
     );
 
-    const record = await beforeAbort(response, signal);
+    const body = await beforeAbort(response, signal);
+    const record = domainRecord.parse(JSON.parse(body));
 
     if (record.ldhName.toLowerCase() !== domain) {
       return unknownExpiry;
@@ -206,7 +193,7 @@ async function lookupExpiry(
     const expiry = Math.min(...dates);
     const days = (expiry - now) / 86_400_000;
     const status = expiryStatus(days);
-    service.proven = true;
+    page?.proven?.set(tld, base);
 
     return { status, expiresAt: new Date(expiry).toISOString() };
   } catch {
@@ -215,10 +202,10 @@ async function lookupExpiry(
 }
 
 export function createPageRegistrationExpiry(read: Reader = fetch) {
-  const services: PageServices = new Map();
+  const page: PageServices = { proven: new Map() };
 
   return (host: string, now = Date.now()) =>
-    lookupExpiry(host, now, read, services);
+    lookupExpiry(host, now, read, page);
 }
 
 export function registrationExpiry(
