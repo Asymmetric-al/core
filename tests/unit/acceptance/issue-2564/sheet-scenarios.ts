@@ -375,6 +375,63 @@ export function describeSheets(
       await expect(rowsIn(excel)).resolves.toEqual(await rowsIn(text1));
     });
 
+    it("keeps four-byte letters whole at the preview limit and stages the full text", async () => {
+      const values = ["😀", "𐐀"].flatMap((letter) =>
+        [198, 199, 200].map((length) => `${"a".repeat(length)}${letter}z`),
+      );
+
+      const { id } = await uploadWorkbook(s, {
+        sheets: [
+          {
+            name: "People",
+            rows: rowsOf([
+              NAMES,
+              ...values.map((value, index) => [
+                value,
+                "Reyes",
+                `test${index}@example.org`,
+              ]),
+            ]),
+          },
+        ],
+      });
+
+      const preview = await s.queries.readFileStart(s.caller(), {
+        importId: id,
+      });
+
+      expect(preview).toMatchObject({
+        rows: [
+          {},
+          ...["😀", "𐐀"].flatMap((letter) =>
+            [
+              `${"a".repeat(198)}${letter}…`,
+              `${"a".repeat(199)}…`,
+              `${"a".repeat(200)}…`,
+            ].map((value) => ({ cells: [value, "Reyes", expect.any(String)] })),
+          ),
+        ],
+      });
+
+      const record = await checked(await readImport(s, id), 1, 1);
+
+      const rows = await s.queries.readRows(
+        s.caller(),
+        {
+          importId: id,
+          planRevision: record.plan?.revision ?? 0,
+          group: "new",
+        },
+        { hidden: false },
+      );
+
+      expect(rows).toMatchObject({
+        rows: values.map((value) => ({
+          cells: expect.arrayContaining([expect.objectContaining({ value })]),
+        })),
+      });
+    });
+
     it("counts the cells with a formula, and imports their text and never a result", async () => {
       const { id } = await uploadWorkbook(s, {
         sheets: [

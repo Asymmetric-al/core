@@ -112,8 +112,18 @@ function withFirstRows(
 
 const LONGEST_SHOWN = 200;
 
-const shortened = (cell: string) =>
-  cell.length > LONGEST_SHOWN ? `${cell.slice(0, LONGEST_SHOWN)}…` : cell;
+function shortened(cell: string): string {
+  if (cell.length <= LONGEST_SHOWN) {
+    return cell;
+  }
+
+  const end =
+    (cell.codePointAt(LONGEST_SHOWN - 1) ?? 0) > 0xff_ff
+      ? LONGEST_SHOWN - 1
+      : LONGEST_SHOWN;
+
+  return `${cell.slice(0, end)}…`;
+}
 
 function filledWidth(cells: readonly string[]): number {
   let width = 0;
