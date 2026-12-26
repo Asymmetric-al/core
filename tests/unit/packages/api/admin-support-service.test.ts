@@ -56,6 +56,8 @@ function supportReads(result: SupportResult) {
   return { client, requests };
 }
 
+const ticketPage = z.object({ p_after_id: z.string().nullable() });
+
 const NO_TICKET_SEARCH = () =>
   Response.json({ code: "PGRST202" }, { status: 404 });
 
@@ -253,7 +255,7 @@ describe("admin support service tenant isolation", () => {
     ).resolves.toBeNull();
   });
 
-  it("sends the term as it was typed to the database's ticket search and filters what it finds (FR-76)", async () => {
+  it("sends the term as it was typed, the filters and the page to the database's ticket search (FR-76)", async () => {
     const calls: { url: URL; body: unknown }[] = [];
 
     const client = createFakeSupabaseClient(async (input, init) => {
@@ -270,22 +272,40 @@ describe("admin support service tenant isolation", () => {
       status: "open",
       search: ' Quiñones_"% ',
     });
+    await listSupportTickets(client, TENANT_A, { search: "vip" });
 
-    expect(calls).toHaveLength(1);
-    expect(calls[0]?.url.pathname).toBe("/rest/v1/rpc/search_support_tickets");
-    expect(calls[0]?.body).toEqual({
-      p_tenant_id: TENANT_A,
-      p_term: 'Quiñones_"%',
-      p_tags: ['Quiñones_"%', 'quiñones_"%', 'QUIÑONES_"%'],
-    });
-    expect([...(calls[0]?.url.searchParams ?? [])]).toEqual([
-      ["select", "*"],
-      ["tenant_id", `eq.${TENANT_A}`],
-      ["queue_id", "eq.donor_care"],
-      ["status", "eq.open"],
-      ["order", "id.asc"],
-      ["limit", "500"],
+    expect(calls.map(({ url }) => url.pathname)).toEqual([
+      "/rest/v1/rpc/search_support_tickets",
+      "/rest/v1/rpc/search_support_tickets",
     ]);
+    expect(calls.map(({ body }) => body)).toEqual([
+      {
+        p_tenant_id: TENANT_A,
+        p_term: 'Quiñones_"%',
+        p_tags: ['Quiñones_"%', 'quiñones_"%', 'QUIÑONES_"%'],
+        p_queue_id: "donor_care",
+        p_status: "open",
+        p_after_id: null,
+        p_limit: 500,
+      },
+      {
+        p_tenant_id: TENANT_A,
+        p_term: "vip",
+        p_tags: ["vip", "VIP", "Vip"],
+        p_queue_id: null,
+        p_status: null,
+        p_after_id: null,
+        p_limit: 500,
+      },
+    ]);
+
+    for (const { url } of calls) {
+      expect([...url.searchParams]).toEqual([
+        ["select", "*"],
+        ["tenant_id", `eq.${TENANT_A}`],
+        ["order", "id.asc"],
+      ]);
+    }
   });
 
   it.each([
@@ -293,7 +313,8 @@ describe("admin support service tenant isolation", () => {
     ["the search of the release before, asking for the new one once", false],
   ])("reads every page of %s (FR-76)", async (_name, hasTicketSearch) => {
     const search = "/rest/v1/rpc/search_support_tickets";
-    const paths: string[] = [];
+    const table = "/rest/v1/support_tickets";
+    const asked: [string, string | null][] = [];
 
     const stored = ["a", "b", "c"].map((id, place) => ({
       id,
@@ -301,34 +322,47 @@ describe("admin support service tenant isolation", () => {
       updated_at: `2026-05-0${place + 1}T00:00:00.000Z`,
     }));
 
-    const client = createFakeSupabaseClient(async (input) => {
+    const client = createFakeSupabaseClient(async (input, init) => {
       const { pathname, searchParams } = postgrestRequestUrl(input);
-      paths.push(pathname);
+
+      const after =
+        pathname === search
+          ? (await parsePostgrestJsonBody(init, ticketPage)).p_after_id
+          : (searchParams.get("id")?.replace("gt.", "") ?? null);
+
+      asked.push([pathname, after]);
 
       if (pathname === search && !hasTicketSearch) {
         return NO_TICKET_SEARCH();
       }
 
-      const after = searchParams.get("id")?.replace("gt.", "") ?? "";
-
-      return Response.json(stored.filter((row) => row.id > after).slice(0, 2));
+      return Response.json(
+        stored.filter((row) => row.id > (after ?? "")).slice(0, 2),
+      );
     });
 
     const found = await listSupportTickets(client, TENANT_A, {
       search: "quinones",
     });
 
-    const table = "/rest/v1/support_tickets";
-
     expect(found.map((ticket) => ticket.id)).toEqual([
       "SUP-c",
       "SUP-b",
       "SUP-a",
     ]);
-    expect(paths).toEqual(
+    expect(asked).toEqual(
       hasTicketSearch
-        ? [search, search, search]
-        : [search, table, table, table],
+        ? [
+            [search, null],
+            [search, "b"],
+            [search, "c"],
+          ]
+        : [
+            [search, null],
+            [table, null],
+            [table, "b"],
+            [table, "c"],
+          ],
     );
   });
 
