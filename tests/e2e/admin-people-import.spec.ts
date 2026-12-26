@@ -533,6 +533,12 @@ test("offers no Confirm while a row needs fixing, and takes another file", async
   await expect(page.getByRole("grid", { name: "Problem cells" })).toContainText(
     "A required value is missing.",
   );
+  await expect(
+    button(
+      page,
+      "All like this. Leave out all rows with this problem in Last name, column 2",
+    ),
+  ).toBeVisible();
   await expect(page.getByRole("button", { name: /^Add / })).toHaveCount(0);
   await check(page);
 

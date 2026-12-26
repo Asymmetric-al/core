@@ -499,7 +499,7 @@ export function ProblemGrid({
             size="sm"
             variant="ghost"
             disabled={edits.busy}
-            aria-label={`Leave out all rows with this problem in ${cell.label}, column ${cell.column}`}
+            aria-label={`All like this. Leave out all rows with this problem in ${cell.label}, column ${cell.column}`}
             onClick={() =>
               edits.send({
                 action: "excludeGroup",
