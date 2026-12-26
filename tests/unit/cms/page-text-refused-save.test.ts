@@ -30,10 +30,10 @@ const EDITOR = {
 };
 
 const GONE_PAGE =
-  "A link in this text leads to a page that was deleted or is not on this Site. Change or remove that link.";
+  "A linked page was deleted or is not on this Site. Change the link.";
 
 const GONE_MEDIA =
-  "This text shows media that was deleted or is not in this organization. Remove it or choose other media.";
+  "Media was deleted or is not in this organization. Remove it.";
 
 const wireSchema = z.record(z.string(), z.json());
 

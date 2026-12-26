@@ -393,12 +393,12 @@ describe("the guard refuses a reference to another organization or another Site"
     [
       "pages" as const,
       PAGE,
-      "A link in this text leads to a page that was deleted or is not on this Site. Change or remove that link.",
+      "A linked page was deleted or is not on this Site. Change the link.",
     ],
     [
       "media" as const,
       MEDIA,
-      "This text shows media that was deleted or is not in this organization. Remove it or choose other media.",
+      "Media was deleted or is not in this organization. Remove it.",
     ],
   ])(
     "says what is wrong with a text that names missing %s",

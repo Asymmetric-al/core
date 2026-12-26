@@ -561,8 +561,8 @@ export function refusalsAtTextFields(
 
 function textRefusalMessageFor(relationTo: FieldTarget): string {
   return relationTo === "pages"
-    ? "A link in this text leads to a page that was deleted or is not on this Site. Change or remove that link."
-    : "This text shows media that was deleted or is not in this organization. Remove it or choose other media.";
+    ? "A linked page was deleted or is not on this Site. Change the link."
+    : "Media was deleted or is not in this organization. Remove it.";
 }
 
 function refusalMessageFor(relationTo: string): string {
