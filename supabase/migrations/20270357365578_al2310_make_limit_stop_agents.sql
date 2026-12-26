@@ -44,7 +44,7 @@
 -- Recovery. A second run stops at CREATE FUNCTION (42723) and changes nothing. This file has
 -- committed when this read-only check is true:
 --   SELECT to_regprocedure('public.stop_agent(uuid,uuid,text)') IS NOT NULL;
--- Down: rollback_20270357364647_al2310_make_limit_stop_agents.sql, which refuses while an agent
+-- Down: rollback_20270357365578_al2310_make_limit_stop_agents.sql, which refuses while an agent
 -- exists.
 
 BEGIN;

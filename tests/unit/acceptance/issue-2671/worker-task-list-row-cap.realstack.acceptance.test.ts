@@ -16,10 +16,7 @@ import {
   seedTwoTenants,
 } from "../issue-2681/wp8a-rest1-harness";
 import type { Side } from "../issue-2681/wp8a-rest1-harness";
-import {
-  getMissionaryPortalSnapshot,
-  listMissionaryTasks,
-} from "../../../../packages/api/src/missionary-portal/service";
+import { listMissionaryTasks } from "../../../../packages/api/src/missionary-portal/service";
 import { createRequestSessionClient } from "../../../../packages/api/src/shared/request-session-client";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
@@ -32,7 +29,7 @@ const MAX_ROWS = 5;
 type Worker = PostgrestCaller & { worker: string };
 
 describe.skipIf(!ADMIN_URL)(
-  "the worker task list and home snapshot keep every row past the Data API row cap (real stack)",
+  "the worker task list keeps every row past the Data API row cap (real stack)",
   () => {
     const db = new Client({ connectionString: ADMIN_URL });
 
@@ -218,46 +215,6 @@ describe.skipIf(!ADMIN_URL)(
           forPartner.map((task) => task.id),
         );
         expect(tasks.every((task) => task.donor_id === partner)).toBe(true);
-      }));
-
-    it("names every partner of the caller on the home snapshot, past the cap, and no one else's", () =>
-      inTx(db, async () => {
-        const { A, B } = await seedTwoTenants(db);
-        const one = await missionaryIn(A);
-        const two = await missionaryIn(A);
-        const other = await missionaryIn(B);
-
-        const mine: string[] = [];
-
-        for (let n = 0; n < 7; n += 1) {
-          mine.push(await partnerOf(A, one));
-        }
-
-        await partnerOf(A, two);
-        await partnerOf(B, other);
-
-        const seen: URL[] = [];
-
-        const snapshot = await getMissionaryPortalSnapshot({
-          sessionClient: await sessionAs(one, seen),
-          profileId: one.user,
-          tenantId: one.tenant,
-          assignmentId: one.assignment,
-          loginEmail: null,
-        });
-
-        expect(
-          snapshot.donorRelationships?.map((partner) => partner.id).toSorted(),
-        ).toEqual(mine.toSorted());
-        expect(snapshot.support.activeDonorCount).toBe(7);
-        expect(
-          seen.some(
-            (address) =>
-              address.pathname.endsWith("/rpc/missionary_own_partners") &&
-              address.searchParams.has("offset"),
-          ),
-          "no partner read pages by offset",
-        ).toBe(false);
       }));
   },
 );

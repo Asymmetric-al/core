@@ -250,6 +250,7 @@ export type WorkersOperation =
   | "list"
   | "count"
   | "aliasWarnings"
+  | "fundNames"
   | "record"
   | "restrict"
   | "restrictPreview"

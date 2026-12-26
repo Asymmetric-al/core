@@ -158,7 +158,7 @@ Payload's screens and REST calls cannot carry a tenant in their address, so Web 
 
 - `proves_assignment`: the writes were not decided when the person acted. The command stores the caller's assignment, and each part proves it again in the transaction that reads or writes. The entry names the functions that do so.
 - `decided_when_asked`: the writes were decided and stored when the person acted. The entry says why.
-- `system`: no person's authority is used.
+- `system`: no person's authority is used. The entry may say why.
 
 An action with parts of more than one kind has the strictest class.
 
@@ -265,7 +265,7 @@ It proves authority and not the credential, which `tenant_guard.begin_agent_comm
 
 ### Make, limit and stop an agent
 
-Four commands, each with a wrapper in `public` that signed-in people call (`20270357364647`). All need `people.manage_members`.
+Four commands, each with a wrapper in `public` that signed-in people call (`20270357365578`). All need `people.manage_members`.
 
 | Command            | What it does                                                                      | Fresh proof | Who                                   |
 | ------------------ | --------------------------------------------------------------------------------- | ----------- | ------------------------------------- |
@@ -284,7 +284,7 @@ Four commands, each with a wrapper in `public` that signed-in people call (`2027
 
 ### Who acted, in the audit log
 
-`public.audit_logs` has `acted_by_agent` (the service account), `token_id` (the id of its credential, never the credential) and `human_owner_id` (the login of the person it acted for). A person who makes, changes or stops an agent acts as themselves (`agent_made`, `agent_rights_changed`, `agent_stopped`), so all three stay empty there. They have no foreign key, like `user_id`, so the record outlives the account. The organization's staff can read them, as they can the rest of the row.
+`public.audit_logs` has `acted_by_agent` (the service account), `token_id` (the id of its credential, never the credential) and `human_owner_id` (the login of the person it acted for). A person who makes, changes or stops an agent acts as themselves (`agent_made`, `agent_rights_changed`, `agent_stopped`), so all three stay empty there. They have no foreign key, like `user_id`, so the record outlives the account. No signed-in person can read them directly. Migration `20270357365410` limits direct reads to six columns of gift history.
 
 Only the trigger `audit_logs_fill_agent` writes them (`20270357364649`), so the commands that write the audit log need no change:
 
@@ -310,4 +310,4 @@ Only the trigger `audit_logs_fill_agent` writes them (`20270357364649`), so the 
 - `packages/auth/middleware.ts`
 - `packages/auth/principal/` (the resolver; `packages/api/src/principal/` re-exports it), `supabase/migrations/20261025120700_current_user_assignments_rpc.sql` and `supabase/migrations/20261117160000_membership_lifecycle_and_tenant_admin_flag.sql`
 - `packages/auth/capabilities/` and `supabase/migrations/20261117160100_assignment_capability_function.sql`
-- `packages/api/src/principal/service-account.ts`, `packages/auth/capabilities/agent-capabilities.ts`, `supabase/migrations/20270357363150_al2310_service_accounts.sql`, `supabase/migrations/20270357364365_al2311_live_agent.sql`, `supabase/migrations/20270357364647_al2310_make_limit_stop_agents.sql` and `supabase/migrations/20270357364650_al2898_begin_agent_command.sql`
+- `packages/api/src/principal/service-account.ts`, `packages/auth/capabilities/agent-capabilities.ts`, `supabase/migrations/20270357363150_al2310_service_accounts.sql`, `supabase/migrations/20270357364365_al2311_live_agent.sql`, `supabase/migrations/20270357365578_al2310_make_limit_stop_agents.sql` and `supabase/migrations/20270357364650_al2898_begin_agent_command.sql`

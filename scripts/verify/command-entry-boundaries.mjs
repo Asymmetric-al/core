@@ -88,6 +88,12 @@ const saveMinistryUpdate =
 const saveMinistryUpdateReason =
   "AL-2680 WP7 PR 1e (issue 2850 items 27 and 28): submit_ministry_update's save, with the same opening, checks, preconditions (40001 when the stored updated_at or the draft state moved) and audit row, answering the update's id with the updated_at its own write stored, so the next save's expectation comes from that write. WP7 2a applies the same own-image requirement and automatic approval media uses as submit; it takes no owner, assignment, Party or profile argument. AL-2678 WP5-Expand (D-18, 20270143010000): as submit, the worker row's login is the sole account link to its Party and must be the caller's, never missionaries.profile_id";
 
+const createMinistryUpdate =
+  "tenant_guard.create_ministry_update(p_tenant_id uuid, p_create_key uuid, p_title text, p_content text, p_media jsonb, p_visibility text, p_post_type text, p_publish boolean)";
+
+const createMinistryUpdateReason =
+  "AL-3339 ISM-06: the composer's create, keyed so that a save sent again after a lost answer reaches the update its key created. It opens as save_ministry_update does and checks the worker record's link to the sign-in on every path, then serializes on the caller's key and locks the keyed update. It creates through save_ministry_update and records the key in private.ministry_update_create_keys, answers the same words without a write, saves other words through save_ministry_update while the update holds the revision last stored under the key, or writes nothing and answers changed. It takes no owner, assignment, Party or profile argument";
+
 const submitProfileRevision =
   "tenant_guard.submit_profile_revision(p_tenant_id uuid, p_story text, p_tagline text, p_display_name text, p_photo_asset_id uuid)";
 
@@ -147,6 +153,10 @@ export const reviewedOwnMinistry = Object.freeze({
     reason: saveMinistryUpdateReason,
     digest: "b7be7fb1d9af702dc57f43fe767d29c6ad776b596a74c23fb42db56470f608b9",
   }),
+  [createMinistryUpdate]: Object.freeze({
+    reason: createMinistryUpdateReason,
+    digest: "2cfcbc7c46764d9aa423989ac0143f2da3e8e793c48d17c7804a67778fe33c13",
+  }),
   [withdrawOwnMinistryUpdate]: Object.freeze({
     reason: withdrawOwnMinistryUpdateReason,
     digest: "9d208e64528a4a7bc3e794e9cee10cb488b903ffa6158c77f3eeb225653dd6d4",
@@ -201,6 +211,10 @@ export const ownMinistryEntries = Object.freeze([
   Object.freeze({
     function: saveMinistryUpdate,
     reason: saveMinistryUpdateReason,
+  }),
+  Object.freeze({
+    function: createMinistryUpdate,
+    reason: createMinistryUpdateReason,
   }),
 ]);
 
@@ -721,6 +735,10 @@ const reviewedRecurringDonorDigests = Object.freeze({
     "8d4a81e68327c09228557613cdf14657b5a00ba41be9b5b1a6af2d1f2152031b",
   "tenant_guard.prepare_recurring_pm_setup(p_tenant uuid, p_group uuid, p_rev integer)":
     "3b1e2b3ed9b2e19336203f85079b2757423913135d127c70153561b70dd08631",
+  "tenant_guard.redeem_recurring_proof(p_tenant_id uuid, p_token text, p_selector text, p_landing_digest bytea)":
+    "22ed3477d59a0a1861c55fa748c0781dc6de6641fc5d659deeb0d5d270b74f17",
+  "tenant_guard.request_recurring_proof(p_tenant uuid, p_group uuid)":
+    "26fd626a3b8e514d09e03408c5296f0275306a738eca4b6cb9432993e18bd33b",
   "tenant_guard.set_recurring_pm(p_tenant uuid, p_group uuid, p_setup uuid, p_pm_id text, p_card jsonb, p_rev integer, p_key text)":
     "2532ef3c333d13655a4b20981c4fb1063665fc1a138d336b3fb0164f2ce544c2",
   "tenant_guard.skip_recurring_gift(p_tenant uuid, p_group uuid, p_date date, p_rev integer, p_key text)":

@@ -52,6 +52,14 @@ export interface SupportConversationFilter {
   labelSlugs?: string[];
 }
 
+export const SUPPORT_CONVERSATION_WINDOW_LIMIT = 2000;
+
+export interface SupportConversationWindow {
+  conversations: SupportConversation[];
+  truncated: boolean;
+  limit: number;
+}
+
 export interface SupportConversationCounts {
   total: number;
   open: number;
@@ -238,6 +246,9 @@ export interface SaveNotificationPreferencesInput {
 export interface SupportHubAdapter {
   conversations: {
     list: (filter: SupportConversationFilter) => Promise<SupportConversation[]>;
+    listWindow: (
+      filter: SupportConversationFilter,
+    ) => Promise<SupportConversationWindow>;
     count: () => Promise<SupportConversationCounts>;
     get: (id: string) => Promise<SupportConversation | null>;
     listMessages: (conversationId: string) => Promise<SupportMessage[]>;

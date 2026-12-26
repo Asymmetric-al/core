@@ -205,6 +205,12 @@ function LocationTypeField({
                   ))}
                 </SelectContent>
               </Select>
+              {field.state.value === "custom" ? (
+                <FieldPrimitive.Description render={<FieldDescription />}>
+                  Use Custom to mark a place without linking it to another
+                  record.
+                </FieldPrimitive.Description>
+              ) : null}
               <FieldPrimitive.Error
                 match={errors.length > 0}
                 render={<FieldError errors={errors} />}

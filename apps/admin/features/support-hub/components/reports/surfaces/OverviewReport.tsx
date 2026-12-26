@@ -7,11 +7,13 @@ import { useSupportReport } from "../../../hooks/use-support-reports";
 import { formatSupportDuration } from "../../../lib/format-duration";
 import { useSupportReportRouteState } from "../../../lib/report-state";
 import { useReportStatus } from "../../../lib/report-status";
+import { ConversationWindowNotice } from "../../alerts/ConversationWindowNotice";
 import { ReportBarChart } from "../ReportBarChart";
 import { ReportExportMenu } from "../ReportExportMenu";
 import { ReportFilters } from "../ReportFilters";
 import { ReportLineChart } from "../ReportLineChart";
 import { ReportLoadError } from "../ReportLoadError";
+import { ReportRefreshNotice } from "../ReportRefreshNotice";
 import { ReportSummaryCards } from "../ReportSummaryCards";
 import { ReportTable } from "../ReportTable";
 import type { SupportReportGroupBy } from "../../../types";
@@ -183,7 +185,11 @@ export function OverviewReportView({
   return (
     <div ref={rootRef} className="flex flex-col gap-6">
       <ReportFilters trailing={<ExportMenu items={exports} />} />
-
+      <ReportRefreshNotice {...reportStatus} />
+      <ConversationWindowNotice
+        surface="report"
+        truncatedAt={volume.truncatedAt}
+      />
       <ReportSummaryCards
         cards={cards}
         label="Support summary"

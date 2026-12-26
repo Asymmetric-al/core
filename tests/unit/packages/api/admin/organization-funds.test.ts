@@ -324,6 +324,45 @@ describe("AL-2681 WP8d PR 1: caller-token organization-level fund API handlers",
     });
   });
 
+  it.each([
+    [
+      "a fund name",
+      "This fund name cannot be used. Choose one without a person's name.",
+    ],
+    [
+      "a public note",
+      "This public note cannot be used. Write one without a person's name.",
+    ],
+  ])(
+    "AL-2671: POST and PATCH send the database's sentence for %s",
+    async (_text, message) => {
+      const refused = { data: null, error: { code: "23514", message } };
+      const { transport } = makeRpcClient(refused, refused);
+
+      const created = await createFund(
+        fundRequest({
+          transport,
+          request: jsonRequest("POST", { name: "Wells" }),
+        }),
+      );
+
+      const changed = await updateFund(
+        fundRequest({
+          transport,
+          request: jsonRequest("PATCH", { name: "Wells" }),
+        }),
+        { params: Promise.resolve({ fundId: FUND_ID }) },
+      );
+
+      for (const response of [created, changed]) {
+        expect(response.status).toBe(409);
+        await expect(response.json()).resolves.toMatchObject({
+          error: message,
+        });
+      }
+    },
+  );
+
   it("AL-696: GET lists every kind of fund, and names a worker's fund as staff see the worker", async () => {
     const STORED = "Support of Miriam Hartwell";
 

@@ -1,3 +1,5 @@
+import { givingLastYear } from "../missionary-metrics";
+
 // Layout-only data boundary: no session or provider request is made.
 export function useAuth() {
   return { profile: { id: "analytics-layout-fixture" }, loading: false };
@@ -25,6 +27,14 @@ const gifts = [
   status: "completed",
 }));
 
+const asOf = new Date();
+
 export function useDonationMetrics() {
-  return { gifts, isLoading: false, error: null };
+  return {
+    givingDays: gifts,
+    lastYear: givingLastYear(gifts, asOf),
+    asOf,
+    isLoading: false,
+    error: null,
+  };
 }

@@ -1487,9 +1487,9 @@
       "reference": "packages/api/tests/unit/platform-operator.test.ts"
     },
     {
-      "key": "src/shared/with-operation.ts#authenticatedOperation:if-false:if ( normalized . status >= 500 ) { await reportOperationFailure ( \"withOperation\" , error , requestId , normalized . status , ports . captureError , ) ; }",
+      "key": "src/shared/with-operation.ts#authenticatedOperation:if-false:if ( normalized . status >= 500 || error instanceof FieldPolicyReadError ) { await reportOperationFailure ( \"withOperation\" , error , requestId , normalized . status , ports . captureError , ) ; }",
       "operator": "if-false",
-      "original": "normalized.status >= 500",
+      "original": "normalized.status >= 500 || error instanceof FieldPolicyReadError",
       "replacement": "false",
       "outcome": "not-observed",
       "law": "eve.routes.operator-only",
@@ -1498,7 +1498,18 @@
       "reference": "packages/api/tests/unit/with-operation.test.ts"
     },
     {
-      "key": "src/shared/with-operation.ts#authenticatedOperation:binary-swap:if ( normalized . status >= 500 ) { await reportOperationFailure ( \"withOperation\" , error , requestId , normalized . status , ports . captureError , ) ; }",
+      "key": "src/shared/with-operation.ts#authenticatedOperation:binary-swap:if ( normalized . status >= 500 || error instanceof FieldPolicyReadError ) { await reportOperationFailure ( \"withOperation\" , error , requestId , normalized . status , ports . captureError , ) ; }",
+      "operator": "binary-swap",
+      "original": "||",
+      "replacement": "&&",
+      "outcome": "not-distinguished",
+      "law": "eve.routes.operator-only",
+      "class": "outside-limits",
+      "reason": "Asking for both omits reporting for a failed read of the field policies and for every other server failure. The refusal is still returned. The operation error tests require reporting of each.",
+      "reference": "packages/api/tests/unit/with-operation.test.ts"
+    },
+    {
+      "key": "src/shared/with-operation.ts#authenticatedOperation:binary-swap:if ( normalized . status >= 500 || error instanceof FieldPolicyReadError ) { await reportOperationFailure ( \"withOperation\" , error , requestId , normalized . status , ports . captureError , ) ; }~2",
       "operator": "binary-swap",
       "original": ">=",
       "replacement": ">",
@@ -1547,17 +1558,6 @@
       "original": "contentType?.includes(\"application/json\")",
       "replacement": "undefined",
       "outcome": "not-distinguished",
-      "law": "eve.routes.operator-only",
-      "class": "outside-limits",
-      "reason": "This changes how a handler-returned JSON error is parsed or given a request ID. The law accepts an error response from an admitted operator and does not inspect its body. The wrapper tests assert request-ID normalization.",
-      "reference": "packages/api/tests/unit/with-operation.test.ts"
-    },
-    {
-      "key": "src/shared/with-operation.ts#normalizeHandlerErrorResponse:return-undefined:return response ;~3",
-      "operator": "return-undefined",
-      "original": "response",
-      "replacement": "undefined",
-      "outcome": "not-judged",
       "law": "eve.routes.operator-only",
       "class": "outside-limits",
       "reason": "This changes how a handler-returned JSON error is parsed or given a request ID. The law accepts an error response from an admitted operator and does not inspect its body. The wrapper tests assert request-ID normalization.",
@@ -1817,17 +1817,6 @@
       "reference": "tests/unit/packages/api/eve-operator-lockdown.test.ts"
     },
     {
-      "key": "src/shared/with-operation.ts#authenticatedOperation:value-undefined:return markRouteRefusal ( await normalizeHandlerErrorResponse ( response , requestId ) , ) ;~2",
-      "operator": "value-undefined",
-      "original": "normalizeHandlerErrorResponse(response, requestId)",
-      "replacement": "undefined",
-      "outcome": "not-judged",
-      "law": "eve.routes.operator-only",
-      "class": "outside-limits",
-      "reason": "This changes dispatch, its context or its response after operator admission. The wrapper can return an error to an admitted operator and still meet the law. Route examples pin the actual handler response and data calls.",
-      "reference": "tests/unit/packages/api/eve-operator-lockdown.test.ts"
-    },
-    {
       "key": "src/shared/with-operation.ts#authenticatedOperation:value-undefined:if ( isNextPrerenderControlFlowError ( error ) ) { throw error ; }",
       "operator": "value-undefined",
       "original": "isNextPrerenderControlFlowError(error)",
@@ -1839,9 +1828,9 @@
       "reference": "packages/api/tests/unit/with-operation.test.ts"
     },
     {
-      "key": "src/shared/with-operation.ts#authenticatedOperation:if-true:if ( normalized . status >= 500 ) { await reportOperationFailure ( \"withOperation\" , error , requestId , normalized . status , ports . captureError , ) ; }",
+      "key": "src/shared/with-operation.ts#authenticatedOperation:if-true:if ( normalized . status >= 500 || error instanceof FieldPolicyReadError ) { await reportOperationFailure ( \"withOperation\" , error , requestId , normalized . status , ports . captureError , ) ; }",
       "operator": "if-true",
-      "original": "normalized.status >= 500",
+      "original": "normalized.status >= 500 || error instanceof FieldPolicyReadError",
       "replacement": "true",
       "outcome": "not-observed",
       "law": "eve.routes.operator-only",

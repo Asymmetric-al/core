@@ -850,7 +850,7 @@ describe.skipIf(!ready)(
       expect(statsB.totalDonationsThisMonth).toBe(0);
     });
 
-    it("3. missionary portal snapshot counts legacy and both posted gifts at designated amounts only, redacts anonymous donor, excludes in-review gift, and updates donorRelationships", async () => {
+    it("3. missionary portal snapshot counts legacy and both posted gifts at designated amounts only, redacts anonymous donor, excludes in-review gift, and lists only the named donor in donorRelationships", async () => {
       const portalA = await getMissionaryPortalSnapshot({
         sessionClient: asScopedSession("workerA"),
         profileId: loginFor("workerA").id,
@@ -888,7 +888,7 @@ describe.skipIf(!ready)(
       );
 
       expect(namedRel?.giftCount).toBe(2);
-      expect(anonRel?.giftCount).toBe(0);
+      expect(anonRel).toBeUndefined();
     });
 
     it("4. missionary metrics history counts legacy plus posted designated lines once for staff, excludes in-review, and Org B staff reads none of Org A", async () => {

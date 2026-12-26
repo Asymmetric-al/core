@@ -46,7 +46,7 @@ function validate(values: Record<Field, string>): Errors {
   if (!email) {
     errors.email = "Enter the new address.";
   } else if (!ADDRESS.test(email)) {
-    errors.email = "Enter a full e-mail address.";
+    errors.email = "Enter a full email address.";
   }
 
   if (!values.current) {
@@ -186,7 +186,7 @@ export function ChangeEmailForm({ className }: { className?: string }) {
       ref={formRef}
       noValidate
       tabIndex={-1}
-      aria-label="Change sign-in e-mail"
+      aria-label="Change sign-in email"
       onSubmit={(event) => {
         runDetached(handleSubmit(event));
       }}
@@ -194,9 +194,9 @@ export function ChangeEmailForm({ className }: { className?: string }) {
     >
       <div className="grid gap-4 sm:grid-cols-2">
         <LabeledField
-          label="New sign-in e-mail"
+          label="New sign-in email"
           error={errors.email}
-          description="We send a link to it and one to your current address."
+          description="You’ll need to confirm the change at both your current and new email addresses."
         >
           <Input
             name={FIELD_NAMES.email}
@@ -219,7 +219,7 @@ export function ChangeEmailForm({ className }: { className?: string }) {
 
       <div className="mt-4 flex flex-wrap items-center gap-3">
         <Button ref={submitRef} type="submit" disabled={isSending}>
-          {isSending ? "Sending links…" : "Send confirmation links"}
+          {isSending ? "Requesting change…" : "Request email change"}
         </Button>
         <p role="status" className="text-sm text-muted-foreground">
           {sent}

@@ -222,7 +222,23 @@ describe("WP4b Wave 2A Fix Round 1 regressions (A10, B4-B7)", () => {
           return { data: NO_MONTHLY_SUPPORT, error: null };
         }
 
-        if (fn === "missionary_own_partners") {
+        if (fn === "missionary_recent_gifts") {
+          return {
+            data: [
+              {
+                posted_gift_id: "gift-1",
+                donor_id: DONOR,
+                gift_date: "2026-08-01",
+                currency: "usd",
+                amount_cents: 5000,
+                is_recurring: false,
+              },
+            ],
+            error: null,
+          };
+        }
+
+        if (fn === "missionary_named_partners") {
           return {
             data: [
               {

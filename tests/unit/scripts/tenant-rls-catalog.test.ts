@@ -3583,9 +3583,19 @@ END;`;
     },
   );
 
-  it.each(signatures)(
+  it.each([
+    ...signatures.map((signature) => [signature, "v_donor IS NULL"] as const),
+    [
+      "tenant_guard.request_recurring_proof(p_tenant uuid, p_group uuid)",
+      "r.user_id = v_ctx.actor_id",
+    ],
+    [
+      "tenant_guard.redeem_recurring_proof(p_tenant_id uuid, p_token text, p_selector text, p_landing_digest bytea)",
+      "v_link.expires_at <= pg_catalog.clock_timestamp()",
+    ],
+  ] as const)(
     "admits only the reviewed body of %s and leaves its public wrapper outside the definer inventory",
-    (signature) => {
+    (signature, guard) => {
       const body = latestBody(signature.slice(0, signature.indexOf("(")));
       expect(judge(signature, body)).toEqual([]);
       expect(tenantRlsCatalog.AUTHENTICATED_DEFINERS).not.toContain(
@@ -3596,7 +3606,7 @@ END;`;
         body.replace("v_ctx.role IS DISTINCT FROM 'donor'", "false"),
         body.replace("v_ctx.actor_id", "p_tenant"),
         body.replace("v_ctx.assignment_id", "p_tenant"),
-        body.replace("v_donor IS NULL", "false"),
+        body.replace(guard, "false"),
         body.replace("END;", "PERFORM 1; END;"),
       ]) {
         expect(changed).not.toBe(body);

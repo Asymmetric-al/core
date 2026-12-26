@@ -19,8 +19,9 @@ import {
   isTaskCountsRead,
   taskCountsAnswer,
 } from "../../apps/missionary/task-server";
+import { metricsPath } from "../../../fixtures/missionary-metrics";
 
-const METRICS = "GET /api/missionaries/explicit-fixture/metrics?months=25";
+const METRICS = `GET ${metricsPath("explicit-fixture")}`;
 
 const NO_SUPPORT = "We couldn’t load your monthly support.";
 const NO_GIFTS = "We couldn’t load your recent gifts.";
@@ -339,26 +340,33 @@ describe("one part of Home that couldn’t load", () => {
         return answer(asked === 1 ? failed : {});
       });
       const region = await card(name);
-      expect(within(region).getByRole("alert")).toBeTruthy();
+      within(region).getByRole("button", { name: "Try again" }).focus();
 
       await vi.advanceTimersByTimeAsync(1000);
       await waitFor(() => expect(region.textContent).toContain(recovered));
+      await waitFor(() =>
+        expect(document.activeElement).toBe(
+          within(region).getByRole("heading", { name }),
+        ),
+      );
       await vi.advanceTimersByTimeAsync(60_000);
       expect(asked).toBe(2);
     },
   );
 
-  it("stops asking on its own after three more tries", async () => {
+  it("asks on its own after 1, 2 and 4 seconds, then stops", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
-    let asked = 0;
+    const waits: number[] = [];
+    let askedAt = 0;
     await home(() => {
-      asked += 1;
+      waits.push(Math.round((Date.now() - askedAt) / 1000));
+      askedAt = Date.now();
 
       return answer(giftsFailed);
     });
     await card("Recent gifts");
     await vi.advanceTimersByTimeAsync(120_000);
-    expect(asked).toBe(4);
+    expect(waits.slice(1)).toEqual([1, 2, 4]);
     expect(failures()).toEqual([NO_GIFTS]);
   });
 

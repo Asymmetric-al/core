@@ -72,7 +72,7 @@ function render(ui: React.ReactElement) {
 
   client.setQueryData(keys.agents, agents);
   client.setQueryData(keys.labels, LABELS);
-  client.setQueryData(keys.conversations, [conversation]);
+  client.setQueryData(keys.conversations, { conversations: [conversation] });
   fetchSupport.mockImplementation(async (path, init) => {
     if ((init.method ?? "GET") === "GET") {
       if (path === "/api/admin/support/agents") {
