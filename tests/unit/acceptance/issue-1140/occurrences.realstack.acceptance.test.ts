@@ -702,21 +702,45 @@ describe.skipIf(!ADMIN_URL)(
       });
     });
 
-    it("still refuses at commit what was added after the call", async () => {
+    it.each([
+      ["entry", addEntry],
+      ["coverage", addCoverage],
+    ] as const)(
+      "refuses extra %s before and after an early balance check",
+      async (_, add) => {
+        await inTx(db, async () => {
+          const org = await supportOrg(db);
+          const gift = await giftWithLines(db, org, [100]);
+          const id = await append(db, org, received(org.x, gift, 100));
+          const written = { id, gift, account: org.x };
+
+          await expect(add(db, org, written)).resolves.toMatchObject(CLOSED);
+          await db.query("SET CONSTRAINTS ALL IMMEDIATE");
+          await expect(add(db, org, written)).resolves.toMatchObject(CLOSED);
+          await expect(countsOf(db, [org.tenant])).resolves.toEqual(ONE);
+        });
+      },
+    );
+
+    it("refuses an incomplete direct insert at commit", async () => {
       await inTx(db, async () => {
         const org = await supportOrg(db);
         const gift = await giftWithLines(db, org, [100]);
         await expect(
           atCommit(db, async () => {
-            const id = await append(db, org, received(org.x, gift, 100));
-
-            const added = await addEntry(db, org, {
-              id,
-              gift,
-              account: org.x,
+            const id = randomUUID();
+            await db.query(
+              `INSERT INTO ${OCCURRENCES}
+                 (id, tenant_id, legal_entity_id, currency, kind, posted_gift_id,
+                  occurred_on, recorded_at, assessment_policy_id)
+               SELECT $1, tenant_id, legal_entity_id, 'usd', 'gift', $2, CURRENT_DATE, now(), id
+                 FROM ${POLICIES} WHERE tenant_id = $3 AND legal_entity_id = $4 AND version = 1`,
+              [id, gift.id, org.tenant, org.entity],
+            );
+            await expect(countsOf(db, [org.tenant])).resolves.toEqual({
+              ...NONE,
+              occurrences: 1,
             });
-
-            expect(added.ok).toBe(true);
 
             return id;
           }),

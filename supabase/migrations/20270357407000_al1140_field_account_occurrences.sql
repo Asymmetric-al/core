@@ -24,7 +24,8 @@
 --    without its money. The append asks it before it returns, so that a caller can
 --    catch a refusal, and private.field_account_occurrence_complete() asks it again
 --    at commit. private.field_account_occurrence_closed() refuses an entry or coverage
---    for an occurrence that another transaction wrote, whichever began first.
+--    after the entries have been written, even in the same transaction after
+--    an early constraint check.
 -- 6. private.append_field_account_occurrence(...) is the one way in. Nobody but its
 --    owner may call it, and no role may read or write the three tables.
 -- 7. private.field_account_assessment_policies: the administrative assessment of a
@@ -245,14 +246,21 @@ REVOKE ALL ON TABLE private.field_account_coverage
 CREATE FUNCTION private.field_account_occurrence_closed()
 RETURNS TRIGGER
 LANGUAGE plpgsql
+STABLE
 SECURITY INVOKER
 SET search_path = ''
 AS $$
 BEGIN
+  -- The append writes coverage first, then all entries in one INSERT. STABLE
+  -- sees earlier statements but no rows from the INSERT that fired this trigger.
   IF NOT EXISTS (
     SELECT 1 FROM private.field_account_occurrences AS o
      WHERE o.id = NEW.occurrence_id
+       AND o.tenant_id = NEW.tenant_id
        AND o.written_in = pg_catalog.pg_current_xact_id()
+  ) OR EXISTS (
+    SELECT 1 FROM private.field_account_entries AS e
+     WHERE e.tenant_id = NEW.tenant_id AND e.occurrence_id = NEW.occurrence_id
   ) THEN
     RAISE EXCEPTION 'field_account_occurrence_closed'
       USING ERRCODE = '23514';
@@ -267,7 +275,7 @@ REVOKE ALL ON FUNCTION private.field_account_occurrence_closed()
   FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
 
 COMMENT ON FUNCTION private.field_account_occurrence_closed() IS
-  'Refuses an entry or coverage for an occurrence that another transaction wrote, whichever began first (AL-1140).';
+  'Only the transaction that created the occurrence may add coverage and entries. The first statement that writes entries closes it to both (AL-1140).';
 
 CREATE FUNCTION private.check_field_account_occurrence(
   p_tenant_id UUID,
@@ -389,7 +397,7 @@ REVOKE ALL ON FUNCTION private.field_account_occurrence_complete()
   FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
 
 COMMENT ON FUNCTION private.field_account_occurrence_complete() IS
-  'At commit: checks the whole occurrence again, with whatever was added after the append (AL-1140).';
+  'Checks completeness at commit or when constraints are made immediate, including for a direct insert (AL-1140).';
 
 CREATE TRIGGER field_account_assessment_policies_no_mutate
   BEFORE UPDATE OR DELETE ON private.field_account_assessment_policies
