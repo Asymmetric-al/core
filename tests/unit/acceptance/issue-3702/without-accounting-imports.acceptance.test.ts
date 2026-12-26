@@ -7,9 +7,16 @@ import {
 } from "./accounting-imports";
 import { WHAT_TO_DO_ABOUT_AN_IMPORT } from "./accounting-names";
 
+const REPORT_RESULTS =
+  "packages/api/src/agents/database.ts imports ../admin/accounting/reports-results";
+
 const ALLOWED = {
   "apps/admin/lib/proxy-pipeline.ts imports @asym/api/admin/accounting/connection-return":
     "The proxy sends a person who comes back from QuickBooks or Xero without a session to the Accounting page. It compares one address and reads no data.",
+  [REPORT_RESULTS]:
+    "The two agent reads import the owner's report and gaps converters and, separately, their answer type. The converters make no database calls.",
+  "packages/api/src/agents/database.ts imports ../command-registry/accounting":
+    "The agent reads validate report inputs against the same two registry entries as a person's reads.",
   "packages/api/src/command-registry/index.ts imports ./accounting":
     "The list of everything that can be done and read in Core also lists what accounting offers. It holds descriptions: it asks accounting nothing and reads no data.",
 };
@@ -17,7 +24,9 @@ const ALLOWED = {
 describe("AL-3702: no other part of Core imports the Accounting area or asks its address (an address or a function name put together at run time is not seen here)", () => {
   it("finds no import but the ones listed with their reason", () => {
     expect(accountingImports(), WHAT_TO_DO_ABOUT_AN_IMPORT).toStrictEqual(
-      Object.keys(ALLOWED),
+      Object.keys(ALLOWED).flatMap((edge) =>
+        edge === REPORT_RESULTS ? [edge, edge] : [edge],
+      ),
     );
   });
 

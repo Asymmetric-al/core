@@ -248,7 +248,7 @@ It proves authority and not the credential, which `tenant_guard.begin_agent_comm
 
 ### Prove an agent's token
 
-`tenant_guard.begin_agent_command(p_tenant_id, p_access_digest, p_address, p_capability)` opens every agent's entry (`20270357366430`). No entry exists yet and nothing writes the two tables, so no agent can connect. The server passes the SHA-256 digest of the token it received and the address the request came to.
+`tenant_guard.begin_agent_command(p_tenant_id, p_access_digest, p_address, p_capability)` opens every agent's entry (`20270357366430`). Two exist, for the reads in [the next section](#let-an-agent-read). Nothing writes the two tables yet, so no agent can connect. The server passes the SHA-256 digest of the token it received and the address the request came to.
 
 | Table                     | What a row is                                                                                                                                                                |
 | ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -262,6 +262,17 @@ It proves authority and not the credential, which `tenant_guard.begin_agent_comm
 - **A token that has ended or expired is refused before any lock**, by its own end and its connection's `end_cause` and `expires_at`. It waits for nobody's command and holds no row. A stopped agent goes through the whole proof, because its cause has a later place in the order.
 - **Only the refusal of `lock_live_agent` is turned into an answer.** Any other error stays an error, such as a missing grant, an isolation level other than `READ COMMITTED` (`25001`) or a blank right (`22023`). A request that carries a signed-in person or an assignment is refused with `42501`.
 - **Lock order:** the three queues, the organization's status, the organization, the owner's membership, the agent, the connection. Whoever ends a connection first takes `private.hold_agent_work` and then the connection.
+
+### Let an agent read
+
+Two reads are open to agents outside the app (`20270357366440`): the accounting report and what a report may be missing. They are the registry's two entries with `agents.open` (`packages/api/src/command-registry/accounting.ts`).
+
+- **`packages/api/src/agents/database.ts` is the only way in.** It hashes the token, asks `public.take_agent_request` and then `public.agent_read_accounting_report` or `public.agent_read_accounting_report_gaps`. Neither the token nor its digest stands in an error or a log. A call that nobody answers is given up after 6 seconds and ends as the module's one error. Nothing calls the module yet.
+- **The agent gets what its owner would get.** Each entry runs the same inner function as the person's read, for the connection's Legal Entity, and the server turns the row into the answer with the same functions. An input that names the Legal Entity is refused before the call.
+- **An agent may ask 60 times in a minute** (`private.agent_request_counts`). A token that is live at its own address and every other known token of the agent are counted apart, so whoever keeps sending an ended token can't hold back the agent that works. A full count of live requests answers with the seconds to wait. A full count of other requests answers `credential`, as an unknown token does, so nobody learns that a token exists. The first request past a full minute's 60 leaves one audit row, `agent_request_limited`; how many more came isn't recorded. The minute is a fixed window, so 60 requests at its end and 60 more just after it are all admitted. An agent's first request of each kind waits, 2 seconds at most, only while a command is changing or stopping this agent. The limit is on top of the proof and never replaces it: `admitted` says nothing about the token.
+- **Each of the two calls ends after 5 seconds**, and after 2 seconds of waiting for one lock. The read holds its owner's membership and its organization while it runs, and a person's command waits for them. A read that passes 5 seconds is answered `too_long` with the name of the read, and a lock that was not free `busy`, both without an audit row.
+
+A new read for agents needs an entry in the registry that is open to them, a guard-owned entry with its right in its own text, a wrapper in `AGENT_TOKEN_READERS` with its limits, and a function in that module.
 
 ### Make, limit and stop an agent
 
@@ -299,7 +310,7 @@ Only the trigger `audit_logs_fill_agent` writes them (`20270357366420`), so the 
 - The keys on `authz.memberships` and `public.tenants` are `ON DELETE RESTRICT`. While an account exists, its owner's membership and its organization cannot be deleted, and neither can the membership of anyone who gave it a right. Erasing a person and closing an account delete memberships ([ADR-0239](../../adr/0239-tenant-erasure-is-distinct-from-account-closure.md)). Neither command is built. They must first remove the agents the person owns, and decide what happens to rights that person gave to other people's agents.
 - An agent's connection is kept as evidence of what a person allowed. It holds its agent, its Legal Entity and the membership of the person who allowed it, and a token holds its connection, all `ON DELETE RESTRICT`. If these rows ever go, the order is tokens, connections, the agent, then the membership and the entity. The erasure command must first decide what happens to this evidence. That is not decided, and nothing deletes it today.
 - A stopped agent counts too: it keeps its owner's membership and its organization from being deleted.
-- No agent can connect. The proof of a token exists; issuing one, its consent screen, the entries and the page for administrators come later.
+- No agent can connect. The proof of a token exists, and so do two reads. Issuing one, its consent screen, the address that agents call and the page for administrators come later.
 - No command takes a lost web address out of use, and none changes a main address once it is set.
 
 ## Key files
@@ -310,4 +321,4 @@ Only the trigger `audit_logs_fill_agent` writes them (`20270357366420`), so the 
 - `packages/auth/middleware.ts`
 - `packages/auth/principal/` (the resolver; `packages/api/src/principal/` re-exports it), `supabase/migrations/20261025120700_current_user_assignments_rpc.sql` and `supabase/migrations/20261117160000_membership_lifecycle_and_tenant_admin_flag.sql`
 - `packages/auth/capabilities/` and `supabase/migrations/20261117160100_assignment_capability_function.sql`
-- `packages/api/src/principal/service-account.ts`, `packages/auth/capabilities/agent-capabilities.ts`, `supabase/migrations/20270357363150_al2310_service_accounts.sql`, `supabase/migrations/20270357364365_al2311_live_agent.sql`, `supabase/migrations/20270357365578_al2310_make_limit_stop_agents.sql` and `supabase/migrations/20270357366430_al2898_begin_agent_command.sql`
+- `packages/api/src/principal/service-account.ts`, `packages/auth/capabilities/agent-capabilities.ts`, `supabase/migrations/20270357363150_al2310_service_accounts.sql`, `supabase/migrations/20270357364365_al2311_live_agent.sql`, `supabase/migrations/20270357365578_al2310_make_limit_stop_agents.sql`, `supabase/migrations/20270357366430_al2898_begin_agent_command.sql` and `supabase/migrations/20270357366440_al2898_agent_reads.sql`

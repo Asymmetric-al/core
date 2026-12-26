@@ -1,4 +1,6 @@
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 
 import { describe, expect, it } from "vitest";
 
@@ -11,6 +13,7 @@ import {
   entryStatement,
   evaluateTenantRlsCatalog,
   outerBlockHasHandler,
+  runTenantRlsCatalogGate,
   stripComments,
 } from "../../../scripts/verify/tenant-rls-catalog.mjs";
 
@@ -107,7 +110,8 @@ const run = (
   {
     wrappers = [],
     readers = [],
-  }: { wrappers?: object[]; readers?: object[] } = {},
+    relations = [],
+  }: { wrappers?: object[]; readers?: object[]; relations?: object[] } = {},
 ) =>
   evaluateTenantRlsCatalog(
     {
@@ -116,6 +120,7 @@ const run = (
       commands,
       wrappers,
       agent_token_readers: readers,
+      agent_token_relations: relations,
       grants: [],
       policies: [],
       published: [],
@@ -128,8 +133,8 @@ const run = (
     [],
     { entries: [], reviewed: {} },
   ).failures.map(
-    (failure: { code: string; function?: string }) =>
-      `${failure.code} ${failure.function}`,
+    (failure: { code: string; function?: string; relation?: string }) =>
+      `${failure.code} ${failure.function ?? failure.relation}`,
   );
 
 describe("AL-2898: only an agent's entry opens with tenant_guard.begin_agent_command", () => {
@@ -393,35 +398,253 @@ describe("AL-2898: only an agent's entry opens with tenant_guard.begin_agent_com
 });
 
 describe("AL-2898: service_role finds a token through the listed functions only", () => {
-  const judge = (readers: readonly string[], tokenReaders: object[]) =>
+  type Limit = {
+    statement_timeout?: string;
+    lock_timeout?: string;
+    because?: string;
+  };
+
+  const LIMITS = { statement_timeout: "5s", lock_timeout: "2s" };
+
+  const reader = {
+    function: READER,
+    settings: ['search_path=""', "statement_timeout=5s", "lock_timeout=2s"],
+    body: READER_BODY,
+  };
+
+  const judge = (readers: Record<string, Limit>, tokenReaders: object[]) =>
     agentOpeningExceptions(
       { commands: [], wrappers: [], tokenReaders },
       {
-        readers: [...readers],
+        readers,
         entryStatement: () => null,
         outerBlockHasHandler: () => false,
       },
     ).failures.map(({ code }: { code: string }) => code);
 
-  const reader = { function: READER, body: READER_BODY };
+  const LIMITED_BY_WRAPPER: unknown = expect.stringContaining(
+    "public.take_agent_request",
+  );
 
-  it("lists nobody yet", () => {
-    expect(AGENT_TOKEN_READERS).toEqual([]);
+  it("lists the two reads, the limit, and nobody else", () => {
+    expect(AGENT_TOKEN_READERS).toEqual({
+      "public.agent_read_accounting_report(p_access_digest bytea, p_address text, p_first_month date, p_last_month date)":
+        LIMITS,
+      "public.agent_read_accounting_report_gaps(p_access_digest bytea, p_address text, p_last_month date)":
+        LIMITS,
+      "public.take_agent_request(p_access_digest bytea, p_address text)":
+        LIMITS,
+      "tenant_guard.take_agent_request(p_tenant_id uuid, p_access_digest bytea, p_address text)":
+        { because: LIMITED_BY_WRAPPER },
+    });
   });
 
-  it("fails a reader that is not in the list, and not one that only mentions the table in a comment", () => {
-    expect(run([], { readers: [reader] })).toEqual([
+  it("fails a further reader, and not one that only mentions the table in a comment", () => {
+    expect(run([], { readers: [reader] })).toContain(
       `AGENT_TOKEN_READER ${READER}`,
-    ]);
+    );
     expect(
       run([], {
         readers: [{ ...reader, body: "/* authz.agent_tokens */ SELECT 1" }],
       }),
-    ).toEqual([]);
+    ).not.toContain(`AGENT_TOKEN_READER ${READER}`);
   });
 
   it("passes a listed reader, and fails a list entry that reads no token", () => {
-    expect(judge([READER], [reader])).toEqual([]);
-    expect(judge([READER], [])).toEqual(["AGENT_TOKEN_READER_STALE"]);
+    expect(judge({ [READER]: LIMITS }, [reader])).toEqual([]);
+    expect(
+      judge({ [READER]: LIMITS }, [{ ...reader, body: "SELECT 1" }]),
+    ).toEqual(["AGENT_TOKEN_READER_STALE"]);
+  });
+
+  it.each([
+    ["has no limits", ['search_path=""']],
+    ["may run without an end", ['search_path=""', "lock_timeout=2s"]],
+    ["may wait without an end", ['search_path=""', "statement_timeout=5s"]],
+    ["may run for longer", ["statement_timeout=50s", "lock_timeout=2s"]],
+    ["may wait for longer", ["statement_timeout=5s", "lock_timeout=20s"]],
+    ["says 0, which is no limit", ["statement_timeout=0", "lock_timeout=2s"]],
+  ])("fails a listed reader that %s", (_name, settings) => {
+    expect(judge({ [READER]: LIMITS }, [{ ...reader, settings }])).toEqual([
+      "AGENT_TOKEN_READER_LIMIT",
+    ]);
+  });
+
+  it("lets a reader go without limits only for a written reason, and never lets the list leave one out", () => {
+    const free = { ...reader, settings: ['search_path=""'] };
+
+    expect(judge({ [READER]: { because: "a clean-up" } }, [free])).toEqual([]);
+
+    for (const limits of [
+      { because: " " },
+      {},
+      { statement_timeout: "5s" },
+      { lock_timeout: "2s" },
+    ]) {
+      expect(judge({ [READER]: limits }, [reader])).toEqual([
+        "AGENT_TOKEN_READER_LIMIT",
+      ]);
+    }
+  });
+
+  it("fails a view or a rule that names the table", () => {
+    expect(
+      run([], {
+        relations: [
+          { relation: "public.tokens_seen", body: READER_BODY },
+          { relation: "public.other", body: "SELECT 'agent_tokenizer'" },
+        ],
+      }),
+    ).toEqual(["AGENT_TOKEN_RELATION public.tokens_seen"]);
+  });
+
+  describe("whoever calls an agent's entry, however it finds the organization", () => {
+    const BY_SLUG = "public.read_by_slug(p_slug text)";
+
+    const SLUG_BODY =
+      "BEGIN RETURN tenant_guard.agent_read_example((SELECT t.id FROM public.tenants AS t WHERE t.slug = p_slug), p_access_digest, p_address); END;";
+
+    const NO_LIMITS = ['search_path=""'];
+
+    const caller = (settings: string[], body = SLUG_BODY) => ({
+      ...wrapper(body),
+      function: BY_SLUG,
+      settings,
+    });
+
+    const judged = (
+      wrappers: object[],
+      readers: Record<string, Limit> = {},
+      commands: object[] = [opening(), entry()],
+    ) =>
+      agentOpeningExceptions(
+        { commands, wrappers, tokenReaders: [] },
+        { readers, stripComments, entryStatement, outerBlockHasHandler },
+      ).failures.map(
+        (failure: { code: string; function?: string }) =>
+          `${failure.code} ${failure.function}`,
+      );
+
+    it("fails a wrapper that stands in no list, with and without limits", () => {
+      for (const settings of [NO_LIMITS, reader.settings]) {
+        expect(judged([caller(settings)])).toEqual([
+          `AGENT_TOKEN_READER ${BY_SLUG}`,
+        ]);
+      }
+    });
+
+    it("fails a listed wrapper without its limits, and passes it with them", () => {
+      expect(judged([caller(NO_LIMITS)], { [BY_SLUG]: LIMITS })).toEqual([
+        `AGENT_TOKEN_READER_LIMIT ${BY_SLUG}`,
+      ]);
+      expect(judged([caller(reader.settings)], { [BY_SLUG]: LIMITS })).toEqual(
+        [],
+      );
+    });
+
+    it("asks the same of a caller of the limit, and of a quoted or unqualified name", () => {
+      const limit = entry({
+        function:
+          "tenant_guard.count_example(p_tenant_id uuid, p_access_digest bytea)",
+        body: READER_BODY,
+      });
+
+      const counts = SLUG_BODY.replace("agent_read_example", "count_example");
+
+      expect(judged([caller(NO_LIMITS, counts)], {}, [limit])).toEqual([
+        `AGENT_TOKEN_READER ${BY_SLUG}`,
+      ]);
+
+      for (const name of [
+        '"tenant_guard" . "agent_read_example"',
+        "agent_read_example",
+      ]) {
+        expect(
+          judged([
+            caller(
+              NO_LIMITS,
+              SLUG_BODY.replace("tenant_guard.agent_read_example", name),
+            ),
+          ]),
+        ).toEqual([`AGENT_TOKEN_READER ${BY_SLUG}`]);
+      }
+    });
+
+    it("fails a function of the command schemas that calls an entry", () => {
+      const inner = entry({
+        function: "tenant_guard.read_by_slug(p_slug text)",
+        body: SLUG_BODY,
+      });
+
+      expect(judged([], {}, [opening(), entry(), inner])).toEqual([
+        `AGENT_TOKEN_READER ${inner.function}`,
+      ]);
+    });
+
+    it("passes a wrapper that names an entry only in a comment, and one of another command", () => {
+      expect(
+        judged([
+          caller(NO_LIMITS, `/* ${SLUG_BODY} */ SELECT 1`),
+          caller(
+            NO_LIMITS,
+            SLUG_BODY.replace("agent_read_example", "agent_read_example_two"),
+          ),
+        ]),
+      ).toEqual([]);
+    });
+  });
+
+  it("refuses a snapshot that lacks the readers or the views, and does not take it for none", () => {
+    const folder = mkdtempSync(path.join(tmpdir(), "al2898-gate-"));
+
+    try {
+      const psqlBin = path.join(folder, "psql");
+
+      const gate = (snapshot: Record<string, readonly []>) => () => {
+        writeFileSync(
+          psqlBin,
+          `#!/bin/sh\ncat <<'END'\n${JSON.stringify(snapshot)}\nEND\n`,
+          { mode: 0o755 },
+        );
+
+        return runTenantRlsCatalogGate({
+          databaseUrl: "postgresql://nobody@127.0.0.1:1/none",
+          psqlBin,
+          appliedThrough: undefined,
+          authenticatedDefiners: undefined,
+        });
+      };
+
+      const required = (() => {
+        try {
+          gate({})();
+        } catch (error) {
+          return (
+            /has no (.+) lists$/.exec(String(error))?.[1]?.split(", ") ?? []
+          );
+        }
+
+        return [];
+      })();
+
+      const without = (missing: string) =>
+        gate(
+          Object.fromEntries(
+            [
+              ...required,
+              "agent_token_readers",
+              "agent_token_relations",
+            ].flatMap((name) =>
+              name === missing ? [] : [[name, []] as const],
+            ),
+          ),
+        );
+
+      expect(without("none")).not.toThrow();
+      expect(without("agent_token_readers")).toThrow("has no");
+      expect(without("agent_token_relations")).toThrow("has no");
+    } finally {
+      rmSync(folder, { recursive: true });
+    }
   });
 });

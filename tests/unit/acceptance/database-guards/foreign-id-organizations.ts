@@ -326,6 +326,7 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
     "authz.service_accounts": ({ staff: maker }) => ({
       owner_membership_id: maker.assignment,
     }),
+    "private.agent_request_counts": () => ({ bucket: "live" }),
     "private.accounting_account_commands": ({ rows, marker }) => ({
       command_id: rows.get("private.accounting_accounts")?.account_id,
       account_id: rows.get("private.accounting_accounts")?.account_id,

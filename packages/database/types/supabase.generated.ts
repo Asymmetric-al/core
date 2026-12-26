@@ -18584,6 +18584,23 @@ export type Database = {
         Args: { p_user_id: string | null };
         Returns: number;
       };
+      agent_read_accounting_report: {
+        Args: {
+          p_access_digest: string | null;
+          p_address: string | null;
+          p_first_month: string | null;
+          p_last_month: string | null;
+        };
+        Returns: Json;
+      };
+      agent_read_accounting_report_gaps: {
+        Args: {
+          p_access_digest: string | null;
+          p_address: string | null;
+          p_last_month: string | null;
+        };
+        Returns: Json;
+      };
       append_eve_admin_memory_audit: {
         Args: {
           p_action: string | null;
@@ -25856,6 +25873,10 @@ export type Database = {
           p_route_id: string | null;
           p_tenant_id: string;
         };
+        Returns: Json;
+      };
+      take_agent_request: {
+        Args: { p_access_digest: string | null; p_address: string | null };
         Returns: Json;
       };
       take_intake_attempt: {

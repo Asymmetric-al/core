@@ -28,6 +28,7 @@ import {
 import {
   BEGIN_AGENT_COMMAND,
   addRow,
+  AGENT_ENTRIES,
   begin,
   books,
   claimName,
@@ -38,6 +39,7 @@ import {
   otherOrganization,
   refusals,
   refusedWith,
+  renameWebsite,
   request,
   websiteOf,
 } from "./agent-proof-harness";
@@ -190,19 +192,7 @@ const REFUSALS: readonly Refusal[] = [
     "the main address is another name with the same generation",
     "credential",
     "address",
-    async (db, { website }) => {
-      const host = `c-${randomUUID()}.example`;
-      await db.query("SET LOCAL session_replication_role = replica");
-      await db.query(
-        "UPDATE public.site_domains SET host = $2 WHERE host = $1",
-        [website.host, host],
-      );
-      await db.query(
-        "UPDATE public.sites SET primary_domain = $2 WHERE id = $1",
-        [website.site, host],
-      );
-      await db.query("SET LOCAL session_replication_role = origin");
-    },
+    (db, { website }) => renameWebsite(db, website),
   ],
   [
     "the organization has no main address",
@@ -1248,8 +1238,11 @@ describe.skipIf(!ADMIN_URL)(
         const before = await objects();
         const named = new Set(before.map(({ name }) => name));
         expect(
-          after.map(({ name }) => name).filter((name) => !named.has(name)),
-        ).toEqual(NEW_FUNCTIONS.toSorted());
+          after
+            .map(({ name }) => readText(name))
+            .filter((name) => !named.has(name))
+            .toSorted(),
+        ).toEqual([...NEW_FUNCTIONS, ...AGENT_ENTRIES].toSorted());
         await expect(
           one(
             db,

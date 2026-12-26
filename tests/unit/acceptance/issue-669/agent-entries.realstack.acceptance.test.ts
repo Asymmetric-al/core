@@ -6,7 +6,7 @@ import {
   IN_MIGRATE_JOB,
   inTx,
 } from "../issue-2681/wp8a-rest1-harness";
-import { BEGIN_AGENT_COMMAND } from "./agent-proof-harness";
+import { AGENT_ENTRIES, BEGIN_AGENT_COMMAND } from "./agent-proof-harness";
 import { agentEntries, reachOf } from "./agent-reach";
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
@@ -28,7 +28,9 @@ describe.skipIf(!ADMIN_URL)(
         const entries = await agentEntries(db);
         const { asked, reached, written } = await reachOf(db, entries);
 
-        expect(entries).toContain(BEGIN_AGENT_COMMAND);
+        expect(entries).toEqual(
+          [BEGIN_AGENT_COMMAND, ...AGENT_ENTRIES].toSorted(),
+        );
         expect(asked).toEqual([]);
         expect(reached).toEqual(
           expect.arrayContaining([
@@ -41,7 +43,29 @@ describe.skipIf(!ADMIN_URL)(
             "policy tenant_guard_isolation on public.audit_logs",
           ]),
         );
-        expect(written).toEqual(["public.audit_logs"]);
+        expect(written).toEqual([
+          "private.agent_request_counts",
+          "public.audit_logs",
+        ]);
+      }));
+
+    it("takes a token's digest, an address and months from a request, and no id of any row", () =>
+      inTx(db, async () => {
+        const { rows } = await db.query<{ asked: string }>(
+          `SELECT pg_get_function_identity_arguments(p.oid) AS asked
+             FROM pg_proc AS p
+            WHERE (p.pronamespace = 'public'::regnamespace AND p.proname = ANY($1))
+               OR p.oid = ANY($2::regprocedure[])`,
+          [AGENT_ENTRIES.map((entry) => entry.split(/[.(]/)[1]), AGENT_ENTRIES],
+        );
+
+        expect(rows).toHaveLength(AGENT_ENTRIES.length * 2);
+
+        for (const { asked } of rows) {
+          expect(asked).toMatch(
+            /^(?:p_tenant_id uuid, )?p_access_digest bytea, p_address text(?:, p_first_month date)?(?:, p_last_month date)?$/,
+          );
+        }
       }));
   },
 );

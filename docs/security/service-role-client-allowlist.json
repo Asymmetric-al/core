@@ -4,6 +4,17 @@
   "frozen_at": "c541b84b",
   "entries": [
     {
+      "file": "packages/api/src/agents/database.ts",
+      "kind": "admin_client",
+      "count": 1,
+      "lines": [
+        96
+      ],
+      "path_ref": "agents' reads",
+      "reason": "Ruling D-2898 (AL-2898): an agent outside the app is not signed in, so no session client can ask for it. The module hashes the access token it received and calls three functions that only service_role may run: take_agent_request, agent_read_accounting_report and agent_read_accounting_report_gaps. The database finds the organization by the digest and proves the token, the agent, its owner and the right in the transaction that reads. It is the only server module that may call them, and nothing imports it yet.",
+      "follow_up": "none: a new site needs a ruling"
+    },
+    {
       "file": "packages/api/src/auth/auth-links.ts",
       "kind": "service_role_key",
       "count": 1,
