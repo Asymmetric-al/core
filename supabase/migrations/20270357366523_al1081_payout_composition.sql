@@ -56,7 +56,7 @@
 -- the first CREATE TABLE with SQLSTATE 42P07 (duplicate_table) and changes nothing.
 -- Whether the file has committed:
 -- SELECT to_regclass('private.settlement_snapshots') IS NOT NULL;
--- Down: rollback_20270357420020_al1081_payout_composition.sql, which refuses while
+-- Down: rollback_20270357366523_al1081_payout_composition.sql, which refuses while
 -- any snapshot is kept.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
