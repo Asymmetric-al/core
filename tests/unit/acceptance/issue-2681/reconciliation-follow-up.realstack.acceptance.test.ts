@@ -139,7 +139,7 @@ const PATCHED = [
 ];
 
 const ADOPTION = "20270357365020_al3339_parked_payment_adoption.sql";
-const SETTLE_MESSAGE = "20270357365590_al3702_settle_provider_message.sql";
+const SETTLE_MESSAGE = "20270357366510_al3702_settle_provider_message.sql";
 
 const migration = (name: string) =>
   readFileSync(

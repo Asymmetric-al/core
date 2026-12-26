@@ -615,7 +615,7 @@ describe.skipIf(!ADMIN_URL)(
         CORRECTION_MIGRATION,
         OPENINGS_MIGRATION,
         MISSIONARY_MIGRATION,
-        "20270357365590_al3702_settle_provider_message.sql",
+        "20270357366510_al3702_settle_provider_message.sql",
       ];
 
       const later = [
