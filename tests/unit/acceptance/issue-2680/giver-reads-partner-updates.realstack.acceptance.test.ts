@@ -447,6 +447,21 @@ describe.skipIf(!ADMIN_URL)(
         }
       });
 
+      it("an older partners-only update that names no missionary opens to nobody, whoever they gave to or follow", async () => {
+        await postGift({ donor: "dA", worker: "mA", cents: 10_000 });
+        await follow("dC", "mA", "approved");
+        await db.query("set local session_replication_role = replica");
+        await db.query(
+          "update public.posts set ministry_assignment_id = null where id = $1",
+          [post.partners],
+        );
+        await db.query("set local session_replication_role = origin");
+
+        for (const person of [who.giver, who.other]) {
+          await expect(reads(person)).resolves.toEqual(everywhere("everyone"));
+        }
+      });
+
       it("a missionary who gave to another one does not read that one's partners-only updates from the workspace", async () => {
         await db.query(
           "delete from public.account_links where tenant_id = $1 and user_id = $2",

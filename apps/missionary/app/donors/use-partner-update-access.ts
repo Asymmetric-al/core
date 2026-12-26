@@ -90,7 +90,7 @@ export function usePartnerUpdateAccess({
       if (partnerId && (await save(partnerId, true))) {
         setAskedFor((current) => (current === partnerId ? null : current));
         toast.success(
-          `${partner?.name} can no longer read your partners-only updates`,
+          `${partner?.name} is removed from your partners-only updates`,
         );
       }
     },

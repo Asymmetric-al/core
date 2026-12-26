@@ -33,6 +33,10 @@ import type { Donor } from "../../../../apps/missionary/app/donors/donor-types";
 const REMOVE = "Remove from partners-only updates";
 const LET_BACK = "Let back into partners-only updates";
 const STANDING = "Removed from partners-only updates";
+
+const UNKNOWN =
+  "We couldn’t check whether this partner was removed from your partners-only updates. Reload the page to try again.";
+
 const PATH = "/api/missionary/donors/donor-1/update-access";
 
 const mocks = vi.hoisted(() => ({
@@ -167,7 +171,10 @@ describe("AL-3534 a missionary decides who reads their partners-only updates", (
     const { dialog } = await openRemoval();
 
     expect(dialog.textContent).toContain(
-      "They won’t be able to read them, even if they give to you.",
+      "The account linked to this partner won’t be able to read them, even after a gift to you.",
+    );
+    expect(dialog.textContent).toContain(
+      "If this person signs in with an account that isn’t linked to this partner, that account isn’t affected.",
     );
     expect(dialog.textContent).toContain(
       "They can still read your public updates, and you can let them back in at any time.",
@@ -283,9 +290,10 @@ describe("AL-3534 a missionary decides who reads their partners-only updates", (
 
     expect(item.getAttribute("aria-disabled")).toBe("true");
     expect(screen.queryByText(STANDING)).toBeNull();
+    expect(screen.queryByText(UNKNOWN)).toBeNull();
   });
 
-  it("offers the removal when the standing couldn't be read", async () => {
+  it("says so when the standing couldn't be read, and still offers the removal", async () => {
     mocks.rows[0] = donor({ updates_removed: null });
     await renderPage();
     const { menu } = await openMenu();
@@ -294,5 +302,6 @@ describe("AL-3534 a missionary decides who reads their partners-only updates", (
     assert.isNotNull(item);
     expect(item.getAttribute("aria-disabled")).not.toBe("true");
     expect(screen.queryByText(STANDING)).toBeNull();
+    expect(screen.getByText(UNKNOWN)).toBeDefined();
   });
 });

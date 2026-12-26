@@ -275,6 +275,13 @@ function DonorDetailIdentity({
             Removed from partners-only updates
           </Badge>
         ) : null}
+        {selectedDonor.updates_removed === null &&
+        !selectedDonor.is_anonymous ? (
+          <p className="text-sm text-muted-foreground">
+            We couldn’t check whether this partner was removed from your
+            partners-only updates. Reload the page to try again.
+          </p>
+        ) : null}
       </div>
     </div>
   );

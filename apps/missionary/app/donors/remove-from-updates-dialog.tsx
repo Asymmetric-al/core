@@ -48,7 +48,9 @@ export function RemoveFromUpdatesDialog({
             Remove {partnerName} from your partners-only updates?
           </AlertDialogTitle>
           <AlertDialogDescription>
-            They won’t be able to read them, even if they give to you. They can
+            The account linked to this partner won’t be able to read them, even
+            after a gift to you. If this person signs in with an account that
+            isn’t linked to this partner, that account isn’t affected. They can
             still read your public updates, and you can let them back in at any
             time.
           </AlertDialogDescription>

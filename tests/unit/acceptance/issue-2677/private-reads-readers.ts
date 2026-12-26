@@ -705,6 +705,8 @@ export const CHANGES_SOMETHING = {
   set_organization_fund_code: FUND,
   set_organization_fund_shortcuts: FUND,
   set_organization_fund_visibility: FUND,
+  set_partner_update_access:
+    "ends or restores a partner's reading of a missionary's partners-only updates",
   set_recurring_pm: RECURRING,
   skip_recurring_gift: RECURRING,
   start_accounting_setup: "begins a legal entity's accounting setup",

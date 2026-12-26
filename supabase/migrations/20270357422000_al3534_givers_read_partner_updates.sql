@@ -19,7 +19,8 @@
 --    the policy "posts tenant read" (through authz.caller_partner_assignments(),
 --    new), private.caller_can_read_post (comments, authors, reactions) and
 --    private.approved_update_audience (private photos, comment names). Every
---    other condition of the three stays as it is.
+--    other condition of the three stays as it is. A partners-only update that
+--    names no ministry assignment still opens to no partner.
 -- 3. public.set_partner_update_access(...), new: a missionary removes a partner
 --    from their partners-only updates, or lets them back in. It works on the
 --    partners the missionary sees by name, writes one row of public.follows and
@@ -276,6 +277,7 @@ AS $function$
            OR (
              p_post.visibility = 'partners_only'::TEXT
              AND p_role = 'donor'::authz.membership_role
+             AND p_post.ministry_assignment_id IS NOT NULL
              AND EXISTS (
                SELECT 1
                  FROM private.update_partner_assignments(p_tenant_id, p_user_id, p_post.ministry_assignment_id)
@@ -300,6 +302,7 @@ AS $function$
        OR (SELECT authz.assignment_holds('updates.review'))
        OR (
          post.visibility = 'partners_only' AND (SELECT authz.assignment_is('donor'))
+         AND post.ministry_assignment_id IS NOT NULL
          AND EXISTS (
            SELECT 1
              FROM private.update_partner_assignments(post.tenant_id, (SELECT auth.uid()), post.ministry_assignment_id)
