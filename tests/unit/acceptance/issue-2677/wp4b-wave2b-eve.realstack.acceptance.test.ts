@@ -36,10 +36,7 @@ import {
   scanEveSandboxCommand,
   scanEveSandboxWrite,
 } from "../../../../packages/api/src/eve/sandbox/guardrails";
-import {
-  CEILING,
-  runServiceRoleClientGate,
-} from "../../../../scripts/verify/service-role-client-gate.mjs";
+import { CEILING } from "../../../../scripts/verify/service-role-client-gate.mjs";
 import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
@@ -189,10 +186,6 @@ describe("AL-2677 WP4b Wave 2B: guardrails and service-role allowlist", () => {
       expect(entry.kind).toBe("admin_client");
       expect(entry.count).toBe(1);
     }
-
-    const gate = runServiceRoleClientGate();
-    expect(gate.failures).toEqual([]);
-    expect(gate.ok).toBe(true);
   }, 120_000);
 
   it("removes all fifteen Eve tables from rls-deny-by-default-exceptions.json", () => {

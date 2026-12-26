@@ -6,7 +6,6 @@
  * predicate rejects a synthetic mutant). Runtime mutants are mapped in the
  * real-stack and route files.
  */
-import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 
@@ -419,16 +418,6 @@ describe("#2406 static contract", () => {
     expect(hash).toBe(
       "c5cc1775d6914b613730822d920f4ec3ba189cdb5e2f98fadb8981238e76635a",
     );
-  });
-
-  it("#2406 criterion 23: bun run verify:service-role-clients passes", () => {
-    const r = spawnSync(
-      "node",
-      ["scripts/verify/service-role-client-gate.mjs"],
-      { encoding: "utf-8", timeout: 120_000 },
-    );
-
-    expect(r.status, `${r.stdout}\n${r.stderr}`.slice(-2000)).toBe(0);
   });
 
   it("#2406 harness: DEMO matches packages/auth/constants DEMO_TENANT_ID", () => {

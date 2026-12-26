@@ -13,7 +13,6 @@
  * OQ8: a successful upload returns 201 `{ url, path }`.
  * Builder owns C13 (sniffer), C14 (key/extension), C15 (bearer factory).
  */
-import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 
 import { describe, expect, it, test } from "vitest";
@@ -96,17 +95,6 @@ describe("#2308 static contracts (A)", () => {
     expect(read("packages/api/src/upload/image.ts")).not.toContain(
       "@asym/database/supabase/admin",
     );
-  });
-
-  it("C12: bun run verify:service-role-clients passes", () => {
-    const result = spawnSync("bun", ["run", "verify:service-role-clients"], {
-      cwd: ROOT,
-      encoding: "utf-8",
-      timeout: 30_000,
-    });
-
-    expect(result.error).toBeUndefined();
-    expect(result.status, `${result.stdout}${result.stderr}`).toBe(0);
   });
 
   it("C12: the service-role allowlist stays within the reviewed ceilings and does not restore retired allowances", () => {

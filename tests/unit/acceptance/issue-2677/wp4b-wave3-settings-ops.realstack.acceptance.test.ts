@@ -12,7 +12,6 @@ import {
   CALLER_MEDIA_STORE_ALLOWED_EXPORTS,
   CALLER_PRIVILEGED_IMPORT_EXCEPTIONS,
   CEILING,
-  runServiceRoleClientGate,
   scanSource,
 } from "../../../../scripts/verify/service-role-client-gate.mjs";
 import {
@@ -185,9 +184,6 @@ describe("AL-2677 WP4b Wave 3: settings and ops leave the service-role allowlist
     ]);
     expect(readRequiredRow(hub[0]).reason).toMatch(/W4b-R26/);
     expect(CEILING.get(`${HUB} admin_client`)).toBe(1);
-    const gate = runServiceRoleClientGate();
-    expect(gate.failures).toEqual([]);
-    expect(gate.ok).toBe(true);
   }, 120_000);
 
   it("pins the hub's value surface and the caller exceptions that reach it", () => {

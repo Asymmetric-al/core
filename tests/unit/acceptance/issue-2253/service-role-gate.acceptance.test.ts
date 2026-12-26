@@ -5,10 +5,11 @@
  * run it on this checkout. Owned by Acceptance.
  */
 import { spawnSync } from "node:child_process";
+import type { SpawnSyncReturns } from "node:child_process";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { z } from "zod";
 import {
   ALLOWLIST,
@@ -16,13 +17,18 @@ import {
   GATE,
   KEY_RE,
   KINDS,
+  allowlist,
   gate,
   names,
   read,
   removeTempDirs,
+  tempRepo,
 } from "./harness";
 import type { Entry } from "./harness";
-import { CEILING } from "../../../../scripts/verify/service-role-client-gate.mjs";
+import {
+  CEILING,
+  runServiceRoleClientGate,
+} from "../../../../scripts/verify/service-role-client-gate.mjs";
 
 afterAll(removeTempDirs);
 
@@ -202,6 +208,13 @@ describe("#2253 service-role gate on fixtures (8, 9, 10)", () => {
   it("9: exempt paths, tests, build output, definitions, non-sites and shrunk entries of every kind pass (AL-2681 part C-2b: stripe-event-processing left the ceiling, so the workflow wrapper entry is inbound-email-processing at its ceiling of one) (D-18, AL-2910 ruling D-16: the identity directory is no longer exempt, so its fixture moved to the sites of 8, 10) (D-18, AL-2677 WP4b PR 9: the GraphQL handler left the ceiling with the endpoint, so the file holding two sites at its ceiling of two is the contribution-batches route) (D-18, AL-2681: the contribution operations route left the ceiling when its single actions moved to the caller's session, so the one-site operation entry is the launch-readiness route) (AL-2681: the contribution-batches route moved to the caller's session and left the ceiling, and the receipt-files staff route came down to one site, so the file holding two sites at its ceiling of two is the demo-user seed script)", () => {
     const r = gate(CLEAN, CLEAN_LIST);
     expect(r.status, r.out).toBe(0);
+  });
+
+  it("reports an empty failures list and ok for a clean scan through the API used by the checkout command", () => {
+    const root = tempRepo([], { ...CLEAN, [ALLOWLIST]: allowlist(CLEAN_LIST) });
+    const result = runServiceRoleClientGate({ root });
+    expect(result.failures).toEqual([]);
+    expect(result.ok).toBe(true);
   });
 
   it("8, 10: every binding form, value escape, key spelling and handler shape is a site, named with kind and :line (D-18, AL-2910 ruling D-16: an identity-module file is a site of each kind it holds, no longer exempt)", () => {
@@ -430,7 +443,7 @@ const listedOf = (kind: string) =>
       .map((x) => [x.file, x.count]),
   );
 
-describe("#2253 service-role gate on the real tree (9, 11)", () => {
+describe("#2253 service-role gate on the real tree (9)", () => {
   it("9: the allowlist is the frozen v1 list, at or under the reviewed ceiling (removals pass) (D-18: AL-2671 ruling-pin-tax Q1: limits read from the gate's ceiling)", () => {
     const d = doc();
     expect(d, `${ALLOWLIST} exists and is JSON`).not.toBeNull();
@@ -521,10 +534,31 @@ describe("#2253 service-role gate on the real tree (9, 11)", () => {
     expect(Object.keys(counted).length).toBeGreaterThan(0);
     expect(listedOf("visitor_forwarding_fetch")).toEqual(counted);
   });
+});
 
-  it("11: the gate passes on this checkout without counting itself, and its scan equals the allowlist exactly (sites, files, per kind)", () => {
-    const r = spawnSync(process.execPath, [GATE], { encoding: "utf-8" });
-    expect(r.status, `${r.stdout}${r.stderr}`).toBe(0);
+describe("#2253 service-role gate (11): one full checkout scan shared by all criteria because the command fails on any gate or ceiling violation", () => {
+  let result: SpawnSyncReturns<string>;
+
+  beforeAll(() => {
+    result = spawnSync("bun", ["run", "verify:service-role-clients"], {
+      encoding: "utf-8",
+    });
+  });
+
+  it.each([
+    "11: the gate passes on this checkout without counting itself, and its scan equals the allowlist exactly (sites, files, per kind)",
+    "#2308 C12: bun run verify:service-role-clients passes",
+    "#2406 criterion 23: bun run verify:service-role-clients passes",
+    "#2407a criterion 20: verify:service-role-clients passes",
+    "#2419 C7: the service-role client gate passes",
+    "#2546 guarded data path stays within the frozen service-role allowlist",
+    "#2547 chunk primitive adds no service-role client",
+    "#2552 operations command adds no service-role client",
+    "#2677 WP4b wave 2B: the Eve allowlist passes the service-role gate",
+    "#2677 WP4b wave 3: the mail hub passes the service-role gate",
+  ])("%s", () => {
+    expect(result.error).toBeUndefined();
+    expect(result.status, `${result.stdout}${result.stderr}`).toBe(0);
     const d = doc();
 
     if (!d) {
@@ -539,7 +573,9 @@ describe("#2253 service-role gate on the real tree (9, 11)", () => {
 
     const [sites, , files] = live(d);
     const scan = `${sites} sites in ${files} files (${per.join(", ")})`;
-    expect(r.stdout, "the gate's scan equals the allowlist").toContain(scan);
+    expect(result.stdout, "the gate's scan equals the allowlist").toContain(
+      scan,
+    );
     expect(
       z
         .looseObject({
@@ -548,6 +584,6 @@ describe("#2253 service-role gate on the real tree (9, 11)", () => {
         .parse(JSON.parse(read("package.json"))).scripts[
         "verify:service-role-clients"
       ],
-    ).toContain(GATE);
+    ).toBe(`node ${GATE}`);
   });
 });
