@@ -154,6 +154,35 @@ test("shows an organization's Site by its own name and initials, links the name 
   ).toEqual(["/", "/about-us"]);
 });
 
+test("keeps keyboard focus on the skip link when the streamed header replaces its fallback", () => {
+  const view = render(
+    <SiteChromeProvider>
+      <SiteNavbar key="fallback" site={null} />
+    </SiteChromeProvider>,
+  );
+
+  const skip = screen.getByRole("link", { name: "Skip to main content" });
+  skip.focus();
+
+  view.rerender(
+    <SiteChromeProvider>
+      <SiteNavbar
+        key="served"
+        site={{
+          name: "Harbor Light Mission",
+          menu: [{ label: "About us", href: "/about-us" }],
+        }}
+      />
+    </SiteChromeProvider>,
+  );
+
+  expect(screen.getByRole("banner").textContent).toContain(
+    "Harbor Light Mission",
+  );
+  expect(screen.getByRole("link", { name: "Skip to main content" })).toBe(skip);
+  expect(document.activeElement).toBe(skip);
+});
+
 test("shows neither Core's name nor any other while the Site is not known, and no menu", () => {
   render(<SiteNavbar site={null} />);
   const banner = screen.getByRole("banner");

@@ -49,6 +49,28 @@ describe("donor history rows", () => {
     ).toBeFalsy();
   });
 
+  it("gives the marker of a cut list the stored day of the cut, not the day the oldest gift shows", () => {
+    const donations = [
+      gift,
+      { ...gift, id: "older", date: "2025-12-31T17:30:00.000Z" },
+    ];
+
+    const [newer, older] = toDonorHistoryTransactions({
+      donations,
+      donationsComplete: false,
+      donationsCutDay: "2026-01-01",
+    });
+
+    expect(older).toMatchObject({
+      olderGiftsOmitted: true,
+      olderGiftsCutDay: "2026-01-01",
+    });
+    expect(newer).not.toHaveProperty("olderGiftsCutDay");
+    expect(
+      toDonorHistoryTransactions({ donations, donationsComplete: false })[1],
+    ).not.toHaveProperty("olderGiftsCutDay");
+  });
+
   it("names the missionary a gift supports and the fund separately", () => {
     expect(toDonorHistoryTransaction(gift)).toEqual({
       id: "gift-1",

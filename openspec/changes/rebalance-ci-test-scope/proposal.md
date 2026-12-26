@@ -52,12 +52,11 @@ assigned by the program's gap check (issue #2711).
   dedicated, fork-safe `acceptance-tests` job keeps running the whole
   directory with its "no tests executed" guard. Real-database acceptance files
   keep running in `migrate`.
-- **Unit tests run in three shards.** `test-unit` becomes a matrix of three
-  shards (`bun run test:unit --no-coverage --shard=<i>/3`, `fail-fast: false`). Every unit
-  test still runs on every event; Vitest assigns each file to exactly one
-  shard. `ci-gate` reads the matrix result, which is `success` only when every
-  shard succeeded. The slowest shard job is predicted at about 7 minutes,
-  against 12 to 18 for one job; billed minutes rise by about 3 to 5 per run.
+- **Unit tests run in parallel (AL-3450).** Expand `test-unit` from three
+  shards to six. On each event that runs the long tests, Vitest assigns
+  each unit file to exactly one shard. The shards wait for lint and typecheck
+  and cancel siblings on failure only in the merge queue. `ci-gate` requires
+  every shard to succeed.
   An earlier version of this change skipped factory tests on some pull
   requests; it was withdrawn (`design.md` §2).
 - **Shorter required integration path.** `test-e2e-smoke` stops waiting for
@@ -99,9 +98,10 @@ assigned by the program's gap check (issue #2711).
   now fails that push's CI Integration run, and `develop-alert.yml` reports
   failed runs on `develop` in one GitHub issue.
 - **The slow mail job split (AL-3450).** `local-supabase-auth-mail-b` had grown
-  to a median of about 30 minutes and was close to its limit. Two parallel jobs
-  now run its specs, and the required name stays as a gate that fails unless
-  both succeeded (`design.md` §11).
+  to a median of about 30 minutes and was close to its limit. The first split
+  left three mail jobs taking about 20 minutes. Divide the suite across five
+  stacks. Keep `-a` as a required job and `-b` as the required gate over the
+  other four, each of which must succeed (`design.md` §11).
 - **Web Studio's browser tests before the queue (AL-3618).** A pull request that
   changes Web Studio runs the two browser suites that until now ran only after
   a merge, and `ci-gate` requires them. `queue-proof` asks again when GitHub
@@ -166,10 +166,9 @@ assigned by the program's gap check (issue #2711).
 - Documents: `docs/ci.md`, `CONTRIBUTING.md` and `docs/ai/rules/testing.md`
   where they describe the changed placement, and a one-line pointer at the
   top of `openspec/changes/reduce-development-builds/design.md`.
-- Runner time: about a sixth less unit-test worker time on every run; the
-  unit-test job's wall time falls from about 12-18 minutes to about 5-7.5 per
-  shard while its billed minutes rise by about 3 to 5 per run; about five
-  minutes off the required integration path. One extra donor build on
+- Runner time: six shards project a 44% shorter slowest unit job at the cost
+  of 8.5% more unit runner time (`design.md` §2). The separate integration
+  change saves about five minutes on its required path. One extra donor build on
   qualifying develop pull requests, off the required path.
 - Rollback: revert the commits. No data, schema, credential, branch-protection
   or deployment change is involved.

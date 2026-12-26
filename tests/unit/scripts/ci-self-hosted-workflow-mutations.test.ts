@@ -440,7 +440,7 @@ const HOSTED_CI_JOBS = {
 } as const;
 
 describe("hosted-only CI routing", () => {
-  it("places all twelve heavy jobs on full hosted Ubuntu VMs", () => {
+  it("places all fourteen heavy jobs on full hosted Ubuntu VMs", () => {
     let count = 0;
 
     for (const file of WORKFLOWS) {
@@ -455,7 +455,7 @@ describe("hosted-only CI routing", () => {
       }
     }
 
-    expect(count).toBe(12);
+    expect(count).toBe(14);
   });
 
   const stacked = EVENT_SCENARIOS.filter(
