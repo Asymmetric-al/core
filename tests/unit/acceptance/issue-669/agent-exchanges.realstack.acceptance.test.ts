@@ -457,6 +457,18 @@ describe.skipIf(!ADMIN_URL)("AL-2898 credential exchanges", () => {
         [REFRESH, [w.first.refresh, CLIENT, null, null, null]],
         [REVOKE_TOKEN, [w.first.refresh, CLIENT]],
         ["SELECT public.trim_agent_credentials($1)", [1]],
+        [
+          "SELECT tenant_guard.exchange_agent_code($1,$2,$3,NULL,NULL,NULL,NULL,NULL)",
+          [w.tenant, w.code, CLIENT],
+        ],
+        [
+          "SELECT tenant_guard.exchange_agent_refresh($1,$2,$3,NULL,NULL,NULL)",
+          [w.tenant, w.first.refresh, CLIENT],
+        ],
+        [
+          "SELECT tenant_guard.end_agent_connection_by_token($1,$2,$3)",
+          [w.tenant, w.first.access, CLIENT],
+        ],
       ] as const) {
         await expect(
           asCaller(db, w.anna, sql, [...args]),

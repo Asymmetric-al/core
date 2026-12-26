@@ -114,15 +114,22 @@ describe.skipIf(!present)(
         p_client_id: CLIENT,
       });
 
-      await db.query("RESET ROLE");
-      await db.query("SELECT pg_sleep(5.1)");
-      await expect(
-        one(
-          db,
-          `SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE pg_backend_pid()=ANY(pg_blocking_pids(pid))) AS queued`,
-        ),
-      ).resolves.toEqual({ queued: true });
-      await db.query("COMMIT");
+      await db.query(`RESET ROLE;
+        DO $$
+        BEGIN
+          FOR i IN 1..400 LOOP
+            PERFORM pg_stat_clear_snapshot();
+            IF EXISTS (SELECT 1 FROM pg_stat_activity
+                        WHERE pg_backend_pid() = ANY (pg_blocking_pids(pid))) THEN
+              PERFORM pg_sleep(5.05);
+              RETURN;
+            END IF;
+            PERFORM pg_sleep(0.01);
+          END LOOP;
+          RAISE EXCEPTION 'The revocation did not wait for the proof';
+        END;
+        $$;
+        COMMIT;`);
       await expect(ending).resolves.toEqual({ outcome: "done" });
       await expect(
         one(db, "SELECT end_cause FROM authz.agent_connections WHERE id=$1", [
