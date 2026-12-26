@@ -352,6 +352,16 @@ export function noNextGiftNote(
   const starting = monthlyGifts.filter((gift) => gift.status === "pending");
 
   if (
+    verifiedGifts(starting).some(
+      (gift) => gift.invoice_status === "payment_failed",
+    )
+  ) {
+    return olderGiving || continuing.length > 0
+      ? "The first payment of one of your recurring gifts failed."
+      : "The first payment of your monthly gift failed.";
+  }
+
+  if (
     !olderGiving &&
     starting.length === 0 &&
     known.length > 0 &&
@@ -373,14 +383,6 @@ export function noNextGiftNote(
 
   if (olderGiving || continuing.length > 0) {
     return "Your next gift date isn’t set yet.";
-  }
-
-  if (
-    verifiedGifts(starting).some(
-      (gift) => gift.invoice_status === "payment_failed",
-    )
-  ) {
-    return "The first payment of your monthly gift failed.";
   }
 
   if (starting.length > 0) {

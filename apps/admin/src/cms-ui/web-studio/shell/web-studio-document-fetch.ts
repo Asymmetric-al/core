@@ -31,6 +31,11 @@ import {
   WEB_STUDIO_REFUSAL_HEADER,
 } from "../../../cms/auth/web-studio-refusal";
 import {
+  countEditorCalls,
+  EDITOR_CALL_HEADER,
+  EDITOR_LEFT_HEADER,
+} from "../../../cms/editor-calls";
+import {
   documentSaveOf,
   refuseDocumentSave,
   sendDocumentSave,
@@ -212,6 +217,7 @@ export function installWebStudioDocumentFetch(
   }
 
   const original = target.fetch.bind(target);
+  const nextEditorCall = countEditorCalls();
 
   const refused = () =>
     retiredScopeResponse({ errors: [{ message: "Unauthorized" }] });
@@ -283,6 +289,7 @@ export function installWebStudioDocumentFetch(
     if (serverFunction) {
       headers.set(WEB_STUDIO_CLAIM_TENANT_HEADER, scope.tenantId);
       headers.set(WEB_STUDIO_CLAIM_ASSIGNMENT_HEADER, scope.assignmentId);
+      headers.set(EDITOR_CALL_HEADER, nextEditorCall());
 
       if (scope.generation !== undefined) {
         headers.set(
@@ -309,13 +316,17 @@ export function installWebStudioDocumentFetch(
       headers.set(SCOPE_GENERATION_HEADER, String(scope.generation));
     }
 
-    const deliver = leavesWithThePage(
+    const isRelease = leavesWithThePage(
       requestMethod(input, init),
       pathname,
       init,
-    )
-      ? original
-      : send;
+    );
+
+    if (isRelease) {
+      headers.set(EDITOR_LEFT_HEADER, nextEditorCall());
+    }
+
+    const deliver = isRelease ? original : send;
 
     const sendWith = (named: Headers, signal?: AbortSignal) =>
       deliver(input, {
