@@ -4,9 +4,26 @@
 --
 -- Roll the application back first, or at the same time: where the two public
 -- functions are missing, the new application searches as the release before it.
+-- Roll back the task search first if it uses the shared search functions.
+-- PostgreSQL does not track calls from the body of the PL/pgSQL reader.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';
+
+DO $guard$
+BEGIN
+  IF EXISTS (
+    SELECT 1
+      FROM pg_catalog.pg_proc
+     WHERE oid = pg_catalog.to_regprocedure('public.missionary_task_page(text,timestamptz,timestamptz,text,text,text,uuid,text,jsonb,integer)')
+       AND (pg_catalog.strpos(prosrc, 'authz.search_term(') > 0
+         OR pg_catalog.strpos(prosrc, 'authz.search_matches(') > 0)
+  ) THEN
+    RAISE EXCEPTION 'Roll back the task search first. It still uses the shared search functions.'
+      USING ERRCODE = '2BP01';
+  END IF;
+END
+$guard$;
 
 DO $patch$
 DECLARE
