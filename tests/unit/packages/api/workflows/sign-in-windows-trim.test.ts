@@ -10,6 +10,7 @@ vi.hoisted(() => {
 
 const state = {
   trim: vi.fn<() => Promise<number>>(),
+  trimCredentials: vi.fn<() => Promise<number>>(),
   scan: vi.fn(async () => ({
     retried: 0,
     scanned: 0,
@@ -49,6 +50,7 @@ const trimRequest = vi.fn<typeof fetch>(async (input, init) => {
 });
 
 const dispatchRecoveryScan = createDispatchRecoveryScan({
+  trimCredentials: state.trimCredentials,
   requestSweeps: async () => ({ requested: 0, failed: 0 }),
   requireClient: state.client,
   scan: state.scan,
@@ -65,6 +67,7 @@ const dispatchRecoveryScan = createDispatchRecoveryScan({
 beforeEach(() => {
   vi.stubGlobal("fetch", trimRequest);
   state.trim.mockReset().mockResolvedValue(4);
+  state.trimCredentials.mockReset().mockResolvedValue(3);
   state.scan.mockReset();
   state.client.mockReset();
 });
@@ -148,7 +151,23 @@ describe("the sign-in limits' ended windows go on a schedule that already runs (
       failScan();
       const { error } = await oneTick();
       expect(state.trim).toHaveBeenCalledWith();
+      expect(state.trimCredentials).toHaveBeenCalledOnce();
       expect(error).toHaveProperty("message", expect.stringContaining(message));
     },
   );
+
+  it("clears agents' old credentials in the same tick, and logs a failure by its code alone (AL-2898)", async () => {
+    await oneTick();
+    expect(state.trimCredentials).toHaveBeenCalledOnce();
+    trimRequest.mockClear();
+    state.trimCredentials.mockRejectedValueOnce(new Error("a secret"));
+
+    const errors = vi.spyOn(console, "error").mockReturnValue(undefined);
+
+    const { result } = await oneTick();
+    expect(result).toMatchObject({ retried: 0 });
+    expect(errors.mock.calls).toEqual([
+      ["[agents] agent_credentials_trim_failed"],
+    ]);
+  });
 });

@@ -1,4 +1,5 @@
 import { sweepAgedPendingContributionRefunds } from "../../admin/contribution-operations/pending-refund-sweep";
+import { trimAgentCredentials } from "../../agents/database";
 import { trimSignInWindows } from "../../identity/sign-in-limits";
 import { requireWorkflowAdminClient } from "../admin-client";
 import { CHUNK_RETRIES, runChunkEvent } from "../chunk-job";
@@ -40,6 +41,16 @@ async function trimEndedSignInWindows(): Promise<void> {
   }
 }
 
+async function trimOldAgentCredentials(
+  trim: typeof trimAgentCredentials,
+): Promise<void> {
+  try {
+    await trim();
+  } catch {
+    console.error("[agents] agent_credentials_trim_failed");
+  }
+}
+
 /**
  * Scheduled dispatch recovery scan: finds workflow dispatch requests that
  * were stored but never successfully handed to workflow orchestration and
@@ -53,6 +64,7 @@ export function createDispatchRecoveryScan({
   recoverChunks = recoverStaleChunks,
   requestSweeps = requestImportSweeps,
   reportSweepFailure = reportSweepRequestFailure,
+  trimCredentials = trimAgentCredentials,
 } = {}) {
   return inngest.createFunction(
     {
@@ -89,7 +101,10 @@ export function createDispatchRecoveryScan({
 
           return { ...dispatch.value, chunks: chunks.value, refunds };
         } finally {
-          await trimEndedSignInWindows();
+          await Promise.all([
+            trimEndedSignInWindows(),
+            trimOldAgentCredentials(trimCredentials),
+          ]);
         }
       }),
   );
