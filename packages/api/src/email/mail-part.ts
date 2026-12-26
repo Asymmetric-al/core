@@ -86,10 +86,16 @@ const sweepResponseSchema = z.object({
     .default([]),
 });
 
+type Sweep = z.infer<typeof sweepResponseSchema>;
+
 const TARGET_KEY_PREFIX = "receipt-reissue/";
 const SERIALIZATION_FAILURE = "40001";
 
-export const MAIL_PART_LIMIT = 25;
+export const MAIL_PART_LIMIT = 100;
+export const MAIL_PART_REQUEST_LIMIT = 25;
+export const MAIL_PART_BUDGET_MS = 120_000;
+export const MAIL_PART_FAILURE_STOP = 25;
+export const MAIL_PART_SENDER_STOP = 5;
 
 export interface MailPartResult {
   expired: number;
@@ -101,7 +107,23 @@ export interface MailPartResult {
   skipped: number;
   deferred: number;
   failures: number;
+  left: number;
   error?: string;
+}
+
+type MailStep = "sent" | "refused" | "failed" | "other";
+
+interface MailRun {
+  supabaseAdmin: MailClient;
+  client: MailClient;
+  deps: MailDependencies;
+  result: MailPartResult;
+}
+
+interface DueMail {
+  key: string;
+  tenantId: string | undefined;
+  send: () => Promise<MailStep>;
 }
 
 interface SweptRecord {
@@ -162,6 +184,20 @@ async function storedTargetPins(
     templateVersion: parsed.data.receipt_template_version,
     sha256: parsed.data.receipt_sha256,
   };
+}
+
+function stepOf({
+  called,
+  status,
+}: {
+  called: boolean;
+  status: string;
+}): MailStep {
+  if (!called) {
+    return "other";
+  }
+
+  return status === "sent" ? "sent" : "refused";
 }
 
 function countDelivery(result: MailPartResult, outcome: MailOutcome) {
@@ -307,11 +343,397 @@ export async function deliverReceiptRequest(
   }
 }
 
+async function finishRecord(
+  { supabaseAdmin, client, deps, result }: MailRun,
+  row: SweptRecord | null,
+): Promise<MailStep> {
+  result.listed += 1;
+
+  if (!row || row.purpose !== "receipt" || row.sourceKind !== "staged_gift") {
+    result.skipped += 1;
+
+    return "other";
+  }
+
+  try {
+    if (!("from" in supabaseAdmin)) {
+      throw new Error(
+        "An admin database client is required to rebuild staged gift receipts.",
+      );
+    }
+
+    const pins = await storedTargetPins(supabaseAdmin, row);
+
+    if (pins) {
+      const taken = await prepareReceiptTarget({
+        supabaseAdmin,
+        tenantId: row.tenantId,
+        stagedGiftId: row.sourceId,
+        pins,
+      });
+
+      if (
+        taken.recipient.kind !== row.recipientKind ||
+        taken.recipient.id !== row.recipientId
+      ) {
+        await abandonMail(client, {
+          tenantId: row.tenantId,
+          id: row.id,
+          sourceId: row.sourceId,
+        });
+        result.abandoned += 1;
+
+        return "other";
+      }
+
+      const outcome = await deliverMail(
+        client,
+        { ...taken, submissionKey: row.submissionKey, takeUp: true },
+        deps,
+      );
+
+      countDelivery(result, outcome);
+
+      return stepOf(outcome);
+    }
+
+    const { withheld, submission: rebuilt } = await rebuildStagedGiftReceipt({
+      supabaseAdmin,
+      tenantId: row.tenantId,
+      stagedGiftId: row.sourceId,
+    });
+
+    if (withheld !== null) {
+      const ended = await withholdMail(client, {
+        tenantId: row.tenantId,
+        id: row.id,
+        sourceId: row.sourceId,
+        code: withheld,
+      });
+
+      if (ended.withheld) {
+        result.withheld += 1;
+      }
+
+      return "other";
+    }
+
+    if (
+      rebuilt.recipient.kind !== row.recipientKind ||
+      rebuilt.recipient.id !== row.recipientId
+    ) {
+      await abandonMail(client, {
+        tenantId: row.tenantId,
+        id: row.id,
+        sourceId: row.sourceId,
+      });
+      result.abandoned += 1;
+
+      return "other";
+    }
+
+    const outcome = await deliverMail(
+      client,
+      {
+        ...rebuilt,
+        submissionKey: row.submissionKey,
+        followUp: false,
+        takeUp: true,
+        resendOf: null,
+      },
+      deps,
+    );
+
+    if (outcome.called) {
+      result.called += 1;
+    }
+
+    if (outcome.status === "sent") {
+      result.sent += 1;
+    }
+
+    if (
+      (outcome.errorCode === "receipt_superseded" ||
+        outcome.errorCode === "gift_refunded") &&
+      !outcome.called
+    ) {
+      result.withheld += 1;
+    } else if (outcome.status === "unknown" && !outcome.called) {
+      result.abandoned += 1;
+    }
+
+    return stepOf(outcome);
+  } catch (error_) {
+    result.failures += 1;
+    console.warn("The mail schedule left a delivery record for its next run", {
+      recordId: row.id,
+      tenantId: row.tenantId,
+      error: withoutAddress(
+        error_ instanceof Error ? error_.message : String(error_),
+      ),
+    });
+
+    return "failed";
+  }
+}
+
+async function sendReissue(
+  { supabaseAdmin, client, deps, result }: MailRun,
+  task: ReceiptReissueDue | undefined,
+): Promise<MailStep> {
+  if (!task) {
+    return "other";
+  }
+
+  try {
+    if (!("from" in supabaseAdmin)) {
+      throw new Error(
+        "An admin database client is required to prepare staged gift receipts.",
+      );
+    }
+
+    const submission = await prepareStagedGiftReceipt({
+      supabaseAdmin,
+      tenantId: task.tenant_id,
+      stagedGiftId: task.staged_gift_id,
+    });
+
+    const outcome = await deliverMail(
+      client,
+      {
+        ...submission,
+        submissionKey: `receipt-reissue/${task.facts_id}`,
+        followUp: false,
+        metadata: {
+          ...submission.metadata,
+          restriction_reissue: task.facts_id,
+        },
+      },
+      deps,
+    );
+
+    result.listed++;
+
+    if (outcome.called) {
+      result.called++;
+    }
+
+    if (outcome.called && outcome.status === "sent") {
+      result.sent++;
+    }
+
+    return stepOf(outcome);
+  } catch (error_) {
+    if (isRecord(error_) && error_.code === SERIALIZATION_FAILURE) {
+      result.skipped += 1;
+
+      return "other";
+    }
+
+    result.failures++;
+    console.warn("Receipt reissue could not be opened", {
+      factsId: task.facts_id,
+      error: withoutAddress(
+        error_ instanceof Error ? error_.message : String(error_),
+      ),
+    });
+
+    return "failed";
+  }
+}
+
+async function sendRequested(
+  { supabaseAdmin, deps, result }: MailRun,
+  request: Sweep["receipt_requests"][number],
+): Promise<MailStep> {
+  result.listed += 1;
+
+  try {
+    if (!("from" in supabaseAdmin)) {
+      throw new Error(
+        "An admin database client is required to prepare receipt mail.",
+      );
+    }
+
+    const outcome = await deliverReceiptRequest(
+      supabaseAdmin,
+      {
+        tenantId: request.tenant_id,
+        stagedGiftId: request.staged_gift_id,
+        id: request.dispatch_id,
+      },
+      deps,
+    );
+
+    if (outcome.called) {
+      countDelivery(result, outcome);
+    } else {
+      result.skipped += 1;
+    }
+
+    return stepOf(outcome);
+  } catch {
+    result.failures += 1;
+
+    return "failed";
+  }
+}
+
+async function sendTarget(
+  { supabaseAdmin, client, deps, result }: MailRun,
+  target: z.infer<typeof targetDueSchema> | undefined,
+): Promise<MailStep> {
+  if (!target) {
+    result.skipped += 1;
+
+    return "other";
+  }
+
+  result.listed += 1;
+
+  const defer = async (reason: ReceiptTargetFailure) => {
+    const answer = await deferMailTarget(client, {
+      tenantId: target.tenant_id,
+      stagedGiftId: target.staged_gift_id,
+      factsId: target.facts_id,
+      reason,
+    });
+
+    if (answer.deferred) {
+      result.deferred += 1;
+    }
+  };
+
+  try {
+    if (!("from" in supabaseAdmin)) {
+      throw new Error(
+        "An admin database client is required to prepare receipt mail.",
+      );
+    }
+
+    let outcome: MailOutcome;
+
+    try {
+      const submission = await prepareReceiptTarget({
+        supabaseAdmin,
+        tenantId: target.tenant_id,
+        stagedGiftId: target.staged_gift_id,
+        pins: {
+          factsId: target.facts_id,
+          factsVersion: target.facts_version,
+          fileId: target.file_id,
+          templateVersion: target.template_version,
+          sha256: target.sha256,
+        },
+      });
+
+      if (submission.recipient.id !== target.donor_id) {
+        await defer("recipient_changed");
+
+        return "other";
+      }
+
+      outcome = await deliverMail(client, submission, deps);
+    } catch (error_) {
+      if (isRecord(error_) && error_.code === SERIALIZATION_FAILURE) {
+        result.skipped += 1;
+
+        return "other";
+      }
+
+      if (
+        error_ instanceof ApiHttpError &&
+        error_.code === "receipt_file_not_ready"
+      ) {
+        await defer("receipt_file_not_ready");
+
+        return "other";
+      }
+
+      await defer("receipt_preparation_failed");
+
+      return "failed";
+    }
+
+    if (!outcome.recordId && outcome.errorCode === "sender_missing") {
+      await defer("sender_missing");
+    } else if (!outcome.recordId && outcome.errorCode === "recipient_invalid") {
+      await defer("recipient_invalid");
+    }
+
+    countDelivery(result, outcome);
+
+    return stepOf(outcome);
+  } catch (error_) {
+    result.failures += 1;
+    console.warn("A queued receipt mail was left for its next run", {
+      factsId: target.facts_id,
+      tenantId: target.tenant_id,
+      error: withoutAddress(
+        error_ instanceof Error ? error_.message : String(error_),
+      ),
+    });
+
+    return "failed";
+  }
+}
+
+function byTurns(lists: DueMail[][]) {
+  const longest = Math.max(...lists.map((list) => list.length));
+
+  return Array.from({ length: longest }, (_, turn) =>
+    lists.flatMap((list) => list.slice(turn, turn + 1)),
+  ).flat();
+}
+
+function dueMail(run: MailRun, sweep: Sweep): DueMail[] {
+  return byTurns([
+    sweep.receipt_requests.map((request) => ({
+      key: `request/${request.dispatch_id}`,
+      tenantId: request.tenant_id,
+      send: () => sendRequested(run, request),
+    })),
+    sweep.rows.map((value) => {
+      const row = sweptRecord(value);
+
+      return {
+        key: `record/${row?.id ?? JSON.stringify(value)}`,
+        tenantId: row?.tenantId,
+        send: () => finishRecord(run, row),
+      };
+    }),
+    sweep.reissues.map((value) => {
+      const { data } = reissueDueSchema.safeParse(value);
+
+      return {
+        key: `reissue/${data?.facts_id ?? JSON.stringify(value)}`,
+        tenantId: data?.tenant_id,
+        send: () => sendReissue(run, data),
+      };
+    }),
+    sweep.targets.map((value) => {
+      const { data } = targetDueSchema.safeParse(value);
+
+      return {
+        key: `target/${data?.facts_id ?? JSON.stringify(value)}`,
+        tenantId: data?.tenant_id,
+        send: () => sendTarget(run, data),
+      };
+    }),
+  ]);
+}
+
 export async function runMailPart(input: {
   supabaseAdmin: MailClient;
   deps: MailDependencies;
   limit?: number;
+  budgetMs?: number;
+  now?: () => number;
 }): Promise<MailPartResult> {
+  const now = input.now ?? Date.now;
+  const deadline = now() + (input.budgetMs ?? MAIL_PART_BUDGET_MS);
+  const limit = input.limit ?? MAIL_PART_LIMIT;
+
   const client =
     "from" in input.supabaseAdmin
       ? mailClient(input.supabaseAdmin)
@@ -327,327 +749,77 @@ export async function runMailPart(input: {
     skipped: 0,
     deferred: 0,
     failures: 0,
+    left: 0,
   };
 
-  const { data, error } = await client.rpc("mail_delivery_sweep", {
-    p_limit: input.limit ?? MAIL_PART_LIMIT,
-    p_purpose: "receipt",
-    p_source_kind: "staged_gift",
-  });
+  const run = { ...input, client, result };
+  const listed = new Set<string>();
+  const tried = new Set<string>();
+  const refusedInARow = new Map<string | undefined, number>();
+  let failuresInARow = 0;
+  let more = true;
 
-  const parsedSweep = sweepResponseSchema.safeParse(data);
+  const goesOn = () =>
+    failuresInARow < MAIL_PART_FAILURE_STOP && now() < deadline;
 
-  if (error || !parsedSweep.success) {
-    return {
-      ...result,
-      error: `mail_delivery_sweep: ${error?.message ?? "no answer"}`,
-    };
-  }
-
-  result.expired = parsedSweep.data.expired;
-  const rows = parsedSweep.data.rows;
-  result.listed = rows.length;
-
-  for (const value of rows) {
-    const row = sweptRecord(value);
-
-    if (!row || row.purpose !== "receipt" || row.sourceKind !== "staged_gift") {
-      result.skipped += 1;
-      continue;
+  const count = ({ tenantId }: DueMail, step: MailStep) => {
+    if (step === "sent") {
+      failuresInARow = 0;
+      refusedInARow.delete(tenantId);
+    } else if (step !== "other") {
+      failuresInARow += 1;
     }
 
-    try {
-      if (!("from" in input.supabaseAdmin)) {
-        throw new Error(
-          "An admin database client is required to rebuild staged gift receipts.",
-        );
-      }
-
-      const pins = await storedTargetPins(input.supabaseAdmin, row);
-
-      if (pins) {
-        const taken = await prepareReceiptTarget({
-          supabaseAdmin: input.supabaseAdmin,
-          tenantId: row.tenantId,
-          stagedGiftId: row.sourceId,
-          pins,
-        });
-
-        if (
-          taken.recipient.kind !== row.recipientKind ||
-          taken.recipient.id !== row.recipientId
-        ) {
-          await abandonMail(client, {
-            tenantId: row.tenantId,
-            id: row.id,
-            sourceId: row.sourceId,
-          });
-          result.abandoned += 1;
-          continue;
-        }
-
-        const outcome = await deliverMail(
-          client,
-          { ...taken, submissionKey: row.submissionKey, takeUp: true },
-          input.deps,
-        );
-
-        countDelivery(result, outcome);
-        continue;
-      }
-
-      const { withheld, submission: rebuilt } = await rebuildStagedGiftReceipt({
-        supabaseAdmin: input.supabaseAdmin,
-        tenantId: row.tenantId,
-        stagedGiftId: row.sourceId,
-      });
-
-      if (withheld !== null) {
-        const ended = await withholdMail(client, {
-          tenantId: row.tenantId,
-          id: row.id,
-          sourceId: row.sourceId,
-          code: withheld,
-        });
-
-        if (ended.withheld) {
-          result.withheld += 1;
-        }
-
-        continue;
-      }
-
-      if (
-        rebuilt.recipient.kind !== row.recipientKind ||
-        rebuilt.recipient.id !== row.recipientId
-      ) {
-        await abandonMail(client, {
-          tenantId: row.tenantId,
-          id: row.id,
-          sourceId: row.sourceId,
-        });
-        result.abandoned += 1;
-        continue;
-      }
-
-      const outcome = await deliverMail(
-        client,
-        {
-          ...rebuilt,
-          submissionKey: row.submissionKey,
-          followUp: false,
-          takeUp: true,
-          resendOf: null,
-        },
-        input.deps,
-      );
-
-      if (outcome.called) {
-        result.called += 1;
-      }
-
-      if (outcome.status === "sent") {
-        result.sent += 1;
-      }
-
-      if (
-        (outcome.errorCode === "receipt_superseded" ||
-          outcome.errorCode === "gift_refunded") &&
-        !outcome.called
-      ) {
-        result.withheld += 1;
-      } else if (outcome.status === "unknown" && !outcome.called) {
-        result.abandoned += 1;
-      }
-    } catch (error_) {
-      result.failures += 1;
-      console.warn(
-        "The mail schedule left a delivery record for its next run",
-        {
-          recordId: row.id,
-          tenantId: row.tenantId,
-          error: withoutAddress(
-            error_ instanceof Error ? error_.message : String(error_),
-          ),
-        },
-      );
+    if (step === "refused") {
+      refusedInARow.set(tenantId, (refusedInARow.get(tenantId) ?? 0) + 1);
     }
-  }
+  };
 
-  for (const rawTask of parsedSweep.data.reissues) {
-    const parsedTask = reissueDueSchema.safeParse(rawTask);
+  while (more && goesOn()) {
+    const { data, error } = await client.rpc("mail_delivery_sweep", {
+      p_limit: limit,
+      p_purpose: "receipt",
+      p_source_kind: "staged_gift",
+    });
 
-    if (!parsedTask.success) {
-      continue;
+    const sweep = sweepResponseSchema.safeParse(data);
+
+    if (error || !sweep.success) {
+      const before =
+        tried.size > 0 ? ` after ${tried.size} tried, ${result.sent} sent` : "";
+
+      return {
+        ...result,
+        error: `mail_delivery_sweep${before}: ${error?.message ?? "no answer"}`,
+      };
     }
 
-    const task = parsedTask.data;
+    result.expired += sweep.data.expired;
+    const triedBefore = tried.size;
 
-    try {
-      if (!("from" in input.supabaseAdmin)) {
-        throw new Error(
-          "An admin database client is required to prepare staged gift receipts.",
-        );
+    const mails = dueMail(run, sweep.data).filter(({ key }) => !tried.has(key));
+
+    for (const mail of mails) {
+      listed.add(mail.key);
+
+      const waits =
+        !goesOn() ||
+        (refusedInARow.get(mail.tenantId) ?? 0) >= MAIL_PART_SENDER_STOP;
+
+      if (!waits) {
+        tried.add(mail.key);
+        count(mail, await mail.send());
       }
-
-      const submission = await prepareStagedGiftReceipt({
-        supabaseAdmin: input.supabaseAdmin,
-        tenantId: task.tenant_id,
-        stagedGiftId: task.staged_gift_id,
-      });
-
-      const outcome = await deliverMail(
-        client,
-        {
-          ...submission,
-          submissionKey: `receipt-reissue/${task.facts_id}`,
-          followUp: false,
-          metadata: {
-            ...submission.metadata,
-            restriction_reissue: task.facts_id,
-          },
-        },
-        input.deps,
-      );
-
-      result.listed++;
-
-      if (outcome.called) {
-        result.called++;
-      }
-
-      if (outcome.called && outcome.status === "sent") {
-        result.sent++;
-      }
-    } catch (error_) {
-      result.failures++;
-      console.warn("Receipt reissue could not be opened", {
-        factsId: task.facts_id,
-        error: withoutAddress(
-          error_ instanceof Error ? error_.message : String(error_),
-        ),
-      });
-    }
-  }
-
-  for (const request of parsedSweep.data.receipt_requests) {
-    result.listed += 1;
-
-    try {
-      if (!("from" in input.supabaseAdmin)) {
-        throw new Error(
-          "An admin database client is required to prepare receipt mail.",
-        );
-      }
-
-      const outcome = await deliverReceiptRequest(
-        input.supabaseAdmin,
-        {
-          tenantId: request.tenant_id,
-          stagedGiftId: request.staged_gift_id,
-          id: request.dispatch_id,
-        },
-        input.deps,
-      );
-
-      if (outcome.called) {
-        countDelivery(result, outcome);
-      } else {
-        result.skipped += 1;
-      }
-    } catch {
-      result.failures += 1;
-    }
-  }
-
-  for (const rawTarget of parsedSweep.data.targets) {
-    const parsedTarget = targetDueSchema.safeParse(rawTarget);
-
-    if (!parsedTarget.success) {
-      result.skipped += 1;
-      continue;
     }
 
-    const target = parsedTarget.data;
-    result.listed += 1;
+    const { rows, reissues, receipt_requests, targets } = sweep.data;
 
-    const defer = async (reason: ReceiptTargetFailure) => {
-      const answer = await deferMailTarget(client, {
-        tenantId: target.tenant_id,
-        stagedGiftId: target.staged_gift_id,
-        factsId: target.facts_id,
-        reason,
-      });
+    const full =
+      receipt_requests.length >= Math.min(limit, MAIL_PART_REQUEST_LIMIT) ||
+      [rows, reissues, targets].some((list) => list.length >= limit);
 
-      if (answer.deferred) {
-        result.deferred += 1;
-      }
-    };
-
-    try {
-      if (!("from" in input.supabaseAdmin)) {
-        throw new Error(
-          "An admin database client is required to prepare receipt mail.",
-        );
-      }
-
-      let outcome: MailOutcome;
-
-      try {
-        const submission = await prepareReceiptTarget({
-          supabaseAdmin: input.supabaseAdmin,
-          tenantId: target.tenant_id,
-          stagedGiftId: target.staged_gift_id,
-          pins: {
-            factsId: target.facts_id,
-            factsVersion: target.facts_version,
-            fileId: target.file_id,
-            templateVersion: target.template_version,
-            sha256: target.sha256,
-          },
-        });
-
-        if (submission.recipient.id !== target.donor_id) {
-          await defer("recipient_changed");
-          continue;
-        }
-
-        outcome = await deliverMail(client, submission, input.deps);
-      } catch (error_) {
-        if (isRecord(error_) && error_.code === SERIALIZATION_FAILURE) {
-          result.skipped += 1;
-          continue;
-        }
-
-        await defer(
-          error_ instanceof ApiHttpError &&
-            error_.code === "receipt_file_not_ready"
-            ? "receipt_file_not_ready"
-            : "receipt_preparation_failed",
-        );
-        continue;
-      }
-
-      if (!outcome.recordId && outcome.errorCode === "sender_missing") {
-        await defer("sender_missing");
-      } else if (
-        !outcome.recordId &&
-        outcome.errorCode === "recipient_invalid"
-      ) {
-        await defer("recipient_invalid");
-      }
-
-      countDelivery(result, outcome);
-    } catch (error_) {
-      result.failures += 1;
-      console.warn("A queued receipt mail was left for its next run", {
-        factsId: target.facts_id,
-        tenantId: target.tenant_id,
-        error: withoutAddress(
-          error_ instanceof Error ? error_.message : String(error_),
-        ),
-      });
-    }
+    result.left = listed.size - tried.size;
+    more = full && tried.size > triedBefore;
   }
 
   return result;
