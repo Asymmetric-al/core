@@ -571,6 +571,48 @@ longest runs after 18:00 UTC on 24 December.
 - **Rejected: a third part.** The longest job would then be `a`, so the queue
   would gain about nothing for three more jobs in its three groups.
 
+#### Five independent mail jobs (AL-3450, 26 December 2026)
+
+After the first split, the last 14 passing Local Supabase merge groups through
+05:00 UTC (runs 51889041956 to 51898266842) took median job times of 17:40
+for `a`, 19:14 for `b-1` and 19:51 for `b-2`. Split all three. Each new job
+starts its own stack and app servers. The required `a` still runs the seeded
+CMS journey in strict mode. The required `b` reads all four results and fails
+if any part fails, is cancelled or is skipped when tests should run.
+
+The 23 specs in the table above still match the configuration. These are the
+new assignments and sums of the historical per-spec minutes, before setup.
+
+| Job   | Specs (omit the `auth-` prefix)                                                        | Typical | Slow |
+| ----- | -------------------------------------------------------------------------------------- | ------- | ---- |
+| `a`   | Original `a` except request-scope-reads, add-partner and operator-area                 | 8.2     | 8.9  |
+| `b-1` | session-cookie                                                                         | 8.1     | 10.5 |
+| `b-2` | Original `b-2` except member-care, sealed-care, password-recovery and sites-settings   | 7.4     | 9.9  |
+| `b-3` | accounting-doorway, field-accounts-doorway, bank-evidence, member-care and sealed-care | 7.0     | 9.2  |
+| `b-4` | request-scope-reads, add-partner, operator-area, password-recovery and sites-settings  | 8.7     | 9.7  |
+
+Keep the three pairs that compile the same pages together. Moving
+`sites-settings` to `b-4` lowers the estimated median by 27 seconds. A sixth
+job would repeat setup while leaving the longest single spec intact.
+
+For each sampled run, reserve one minute of each mail step for starting the
+servers. Divide the rest of that step among its original specs in proportion
+to their typical minutes above. Sum those seconds for each new group and add
+the minute back. Keep each job's measured time outside the mail step and use
+that run's median of the three overheads for each added job. Keep the proof
+and gate durations. Compare the longest of the proof, `a` and the slowest
+`b` part plus its gate, assuming simultaneous starts.
+
+The median path falls from 20:17 to a forecast 14:28 (29%). Allowing 30 to
+90 seconds for server startup gives 14:18 to 14:38. Multiplying the medians
+by the 721 successful merge groups in the preceding 30 days gives 244 to
+174 cumulative hours on this path. Summing job durations per run first gives
+822 to 912 runner-hours over the same volume. Standard hosted runners are
+free here. These estimates exclude new page compilation costs and runner
+waits. Actual median elapsed time from workflow creation was 22:07. Two more
+jobs per group can increase contention, and other required workflows can
+still finish later. Compare both wait and execution time after merge.
+
 ### 12. The slow program database jobs are split into four shards (AL-3450)
 
 After #3802 split `local-supabase-auth-mail-b` (bringing all three mail jobs to

@@ -254,6 +254,21 @@
       a median of 18.8 minutes (max 21.3), `-b-2` 20.1 (max 21.8), `-a` 19.0
       (max 19.9), and the gate passed after both halves.
 
+### Five independent mail jobs (AL-3450)
+
+- [x] 15.5 Compare the three current jobs with a five-job split using the
+      per-spec timings in §11 and 14 recent passing merge groups. Include
+      repeated setup, runner use and limits on the estimate.
+- [x] 15.6 Extend the workflow tests first. Divide the specs across five fresh
+      stacks, retain strict CMS coverage and require all four parts of the
+      existing mail gate. Playwright discovery matched all 376 entries in 23
+      specs. The gate script passed only the all-success case across all 256
+      combinations of success, failure, cancellation and skip.
+- [x] 15.7 Update the Local Supabase instructions in `docs/ci.md`.
+- [ ] 15.8 After merge, confirm the pull request skips, the five parallel
+      jobs and the gate in GitHub. Compare elapsed time, runner wait and
+      runner use against §11 before considering further splits.
+
 ## 16. The program database jobs split into four shards (AL-3450)
 
 - [x] 16.1 Measure per-file medians across six passing merge-queue runs and
