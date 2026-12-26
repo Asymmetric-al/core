@@ -747,6 +747,58 @@ export function findDownOwnershipViolations(
   return violations;
 }
 
+const PATCHED_FUNCTION_BLOCK_RE = /\bDO\s+(\$\w*\$)([\s\S]*?)\1/gi;
+const SET_GUARD_ROLE_RE = /\bSET\s+LOCAL\s+ROLE\s+"?tenant_guard"?\s*;/i;
+const ROLE_CHANGE_RE = /\b(?:SET\s+(?:LOCAL\s+)?ROLE\s+\S+|RESET\s+ROLE)/gi;
+
+export function findPatchedOwnershipViolations(
+  sql,
+  { file = "<inline>", postgresOwnedFunctions = new Set() } = {},
+) {
+  const code = String(sql).replaceAll(/^[ \t]*--.*$/gm, (line) =>
+    " ".repeat(line.length),
+  );
+
+  const postgresOwnedNames = new Set(
+    [...postgresOwnedFunctions].map((fn) => fn.split("(")[0]),
+  );
+
+  const violations = [];
+
+  for (const block of code.matchAll(PATCHED_FUNCTION_BLOCK_RE)) {
+    const body = block[2];
+
+    if (!/pg_get_functiondef/i.test(body) || !/\bEXECUTE\b/i.test(body)) {
+      continue;
+    }
+
+    const [outerRole = ""] =
+      code.slice(0, block.index).match(ROLE_CHANGE_RE)?.slice(-1) ?? [];
+
+    if (/tenant_guard/i.test(outerRole) || SET_GUARD_ROLE_RE.test(body)) {
+      continue;
+    }
+
+    const targets = new Set(
+      [...body.matchAll(/'(tenant_guard\.\w+)\s*\(/g)].map((match) => match[1]),
+    );
+
+    for (const fn of targets) {
+      if (!postgresOwnedNames.has(fn)) {
+        violations.push({
+          file,
+          line: code.slice(0, block.index).split("\n").length,
+          kind: "REPLACE FUNCTION",
+          fn,
+          detail: `${fn} is replaced from its own text outside SET LOCAL ROLE tenant_guard ... RESET ROLE`,
+        });
+      }
+    }
+  }
+
+  return violations;
+}
+
 export function verifyDownSqlOwnership({
   migrationsDir = defaultMigrationsDir,
   log = console.log,
@@ -766,13 +818,20 @@ export function verifyDownSqlOwnership({
   for (const file of files) {
     const sql = readFileSync(path.join(migrationsDir, file), "utf-8");
     const isRollbackFile = ROLLBACK_FILE_RE.test(file);
+
+    const ownedByPostgres = isRollbackFile
+      ? postgresOwnedFunctions
+      : (afterFile.get(file) ?? postgresOwnedFunctions);
+
     violations.push(
       ...findDownOwnershipViolations(sql, {
         file,
         isRollbackFile,
-        postgresOwnedFunctions: isRollbackFile
-          ? postgresOwnedFunctions
-          : (afterFile.get(file) ?? postgresOwnedFunctions),
+        postgresOwnedFunctions: ownedByPostgres,
+      }),
+      ...findPatchedOwnershipViolations(sql, {
+        file,
+        postgresOwnedFunctions: ownedByPostgres,
       }),
     );
   }

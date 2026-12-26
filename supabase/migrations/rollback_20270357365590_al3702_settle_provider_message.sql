@@ -5,6 +5,7 @@ BEGIN;
 SET LOCAL lock_timeout = '5s';
 SET LOCAL search_path = '';
 
+GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
 DO $patch$
 DECLARE
  change record; definition text;
@@ -100,9 +101,13 @@ $new$),
    IF length(definition)-length(replace(definition,change.old_text,''))<>length(change.old_text) THEN
      RAISE EXCEPTION 'Unexpected % text',change.target;
    END IF;
+   -- Only its owner may replace a function, and those of tenant_guard have their own.
+   IF starts_with(change.target,'tenant_guard.') THEN SET LOCAL ROLE tenant_guard; END IF;
    EXECUTE replace(definition,change.old_text,change.new_text);
+   RESET ROLE;
  END LOOP;
 END $patch$;
+REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
 
 REVOKE UPDATE(stripe_refund_ids) ON public.donations FROM tenant_guard;
 DROP TRIGGER IF EXISTS finish_dead_letter_task ON public.stripe_connect_events;

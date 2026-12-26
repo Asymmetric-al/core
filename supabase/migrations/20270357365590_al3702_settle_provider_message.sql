@@ -1,3 +1,4 @@
+-- EXPAND-EXCEPTION: The revoke removes only the temporary schema CREATE grant made in this transaction to replace a function as its owner. Runtime privileges are unchanged.
 -- LOCK-REVIEWED: issue=AL-3702 The DO block replaces functions, one of which now also reads public.donations. The block itself reads and locks no table.
 -- AL-3702. A person settles a refund or dispute message of the payment provider that
 -- Giving could not record.
@@ -700,6 +701,7 @@ GRANT EXECUTE ON FUNCTION private.stopped_provider_message(uuid,uuid) TO tenant_
 GRANT EXECUTE ON FUNCTION private.decide_provider_message(tenant_guard.command_context,uuid,integer,text,text,jsonb) TO tenant_guard;
 GRANT UPDATE(stripe_refund_ids) ON public.donations TO tenant_guard;
 
+GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
 DO $patch$
 DECLARE
  change record; definition text;
@@ -800,9 +802,13 @@ $new$),
    IF length(definition)-length(replace(definition,change.old_text,''))<>length(change.old_text) THEN
      RAISE EXCEPTION 'Unexpected % text',change.target;
    END IF;
+   -- Only its owner may replace a function, and those of tenant_guard have their own.
+   IF starts_with(change.target,'tenant_guard.') THEN SET LOCAL ROLE tenant_guard; END IF;
    EXECUTE replace(definition,change.old_text,change.new_text);
+   RESET ROLE;
  END LOOP;
 END $patch$;
+REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
 
 COMMENT ON FUNCTION private.stopped_provider_message(uuid,uuid) IS
   'What stopped a refund or dispute message of the payment provider, what Core holds of it, and which decision a person may take on it (AL-3702).';

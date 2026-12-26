@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import {
   findDownOwnershipViolations,
+  findPatchedOwnershipViolations,
   verifyDownSqlOwnership,
 } from "../../../scripts/verify/down-sql-ownership.mjs";
 
@@ -436,5 +437,80 @@ describe("AL-2671 lane A3: migration gate hardening (Down ownership)", () => {
       ["DROP FUNCTION", "tenant_guard.foo(uuid)", 4],
       ["DROP FUNCTION", "tenant_guard.bar(uuid)", 6],
     ]);
+  });
+});
+
+describe("AL-3702: functions replaced from their own text", () => {
+  const patch = (body: string, target = "tenant_guard.cmd(uuid)") =>
+    [
+      "BEGIN;",
+      "DO $patch$",
+      "DECLARE change record; definition text;",
+      "BEGIN",
+      ` FOR change IN SELECT * FROM (VALUES ('${target}',$old$a$old$,$new$b$new$)) v(target,old_text,new_text) LOOP`,
+      "   definition:=pg_catalog.pg_get_functiondef(change.target::regprocedure);",
+      body,
+      " END LOOP;",
+      "END $patch$;",
+      "COMMIT;",
+    ].join("\n");
+
+  const REPLACED =
+    "   EXECUTE replace(definition,change.old_text,change.new_text);";
+
+  it("flags a replacement that doesn't become the owner", () => {
+    expect(
+      findPatchedOwnershipViolations(patch(REPLACED), {
+        file: "rollback_20270357365590_patch.sql",
+      }),
+    ).toEqual([
+      expect.objectContaining({
+        file: "rollback_20270357365590_patch.sql",
+        line: 2,
+        kind: "REPLACE FUNCTION",
+        fn: "tenant_guard.cmd",
+      }),
+    ]);
+  });
+
+  it("doesn't take a comment for the change of role", () => {
+    expect(
+      findPatchedOwnershipViolations(
+        patch(`   -- SET LOCAL ROLE tenant_guard;\n${REPLACED}`),
+      ),
+    ).toHaveLength(1);
+  });
+
+  it("flags a replacement after the role was given back", () => {
+    expect(
+      findPatchedOwnershipViolations(
+        `SET LOCAL ROLE tenant_guard;\nRESET ROLE;\n${patch(REPLACED)}`,
+      ),
+    ).toHaveLength(1);
+  });
+
+  it.each([
+    [
+      "inside the block",
+      patch(`   SET LOCAL ROLE tenant_guard;\n${REPLACED}\n   RESET ROLE;`),
+    ],
+    [
+      "around the block",
+      `SET LOCAL ROLE tenant_guard;\n${patch(REPLACED)}\nRESET ROLE;`,
+    ],
+    [
+      "never, for a function of another schema",
+      patch(REPLACED, "private.cmd(uuid)"),
+    ],
+  ])("passes when the role changes %s", (_when, sql) => {
+    expect(findPatchedOwnershipViolations(sql)).toEqual([]);
+  });
+
+  it("passes for a function that postgres owns", () => {
+    expect(
+      findPatchedOwnershipViolations(patch(REPLACED), {
+        postgresOwnedFunctions: new Set(["tenant_guard.cmd(uuid)"]),
+      }),
+    ).toEqual([]);
   });
 });
