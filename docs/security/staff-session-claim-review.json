@@ -53,7 +53,7 @@
         },
         {
           "signature": "tenant_guard.start_agent_connection(p_tenant_id uuid, p_request_id uuid, p_client_id text, p_redirect_uri text, p_state text, p_challenge text, p_capabilities text[], p_address text)",
-          "bodySha256": "e91e98a65a5808710fb94a04c12a861a58b7ed7b86f4770640308441a0415450"
+          "bodySha256": "66192e7205a41d454d880c8431e9019c375f5dfac34661b750c109456fac3af8"
         }
       ]
     }
