@@ -26,6 +26,7 @@ import {
 import {
   allow,
   answerOf,
+  ask,
   asking,
   connected,
   disconnect,
@@ -143,6 +144,32 @@ describe.skipIf(!ADMIN_URL)(
 
       expect(won).toMatchObject({ ok: true });
       expect(lost).toMatchObject(hint("55000", "AGENT_CONNECTION_LIMIT"));
+    });
+
+    it("counts a question that is being asked when the 20th place is taken", async () => {
+      const id = await committed(async (db) => {
+        const first = await named(db, w);
+        await db.query("RESET ROLE");
+        await db.query(
+          `INSERT INTO authz.agent_authorization_requests (id, tenant_id, assignment_id, session_id, client_id, redirect_uri, code_challenge, issued_for_host, host_generation, created_at, expires_at)
+           SELECT gen_random_uuid(), tenant_id, assignment_id, session_id, client_id, redirect_uri, code_challenge, issued_for_host, host_generation, created_at, expires_at
+             FROM authz.agent_authorization_requests, generate_series(1, 18) WHERE id = $1`,
+          [first],
+        );
+
+        return first;
+      });
+
+      const [won, lost] = await inOrder(
+        (db) => ask(db, w, w.person),
+        (db) => ask(db, w, w.person),
+      );
+
+      expect(won).toMatchObject({ ok: true });
+      expect(lost).toMatchObject(hint("55000", "AGENT_REQUEST_LIMIT"));
+      await expect(
+        committed((db) => ask(db, w, w.person, { id })),
+      ).resolves.toMatchObject({ ok: true });
     });
 
     it("takes one of two answers to the same request", async () => {
