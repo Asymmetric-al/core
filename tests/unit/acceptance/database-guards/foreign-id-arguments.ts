@@ -150,7 +150,10 @@ const NAMED_ROW = new Map<string, string | null>(
       "private.field_support_assignments",
     "read_offered_resources.after_id": "public.workspace_resources",
     "read_workspace_resources.after_id": "public.workspace_resources",
+    "create_crm_person.operation_id": null,
     "record_data_import_file.file_id": null,
+    "read_data_imports.started_by":
+      "public.imports_migration_imports:created_by",
     "resume_recurring_gift.group": "paused gift",
     "sealed_care_case_log.before_id": "private.sealed_care_log",
     "set_assignment_legal_entity.membership_id": "colleague membership",
@@ -332,6 +335,8 @@ const NEW_ROW_ID = new Map(
     "create_field_support_assignment.command_id":
       "private.field_support_assignments:command_id",
     "create_crm_note.idempotency_key": "public.crm_notes:idempotency_key",
+    "create_ministry_update.create_key":
+      "private.ministry_update_create_keys:create_key",
     "decide_accounting_donor_terms.command_id":
       "private.accounting_terms_decisions:command_id",
     "create_crm_note.request_id": "public.crm_command_logs:request_id",
@@ -349,6 +354,8 @@ const NEW_ROW_ID = new Map(
       "private.accounting_board_designations:command_id",
     "publish_workspace_resource.command_id":
       "public.workspace_resource_publications:command_id",
+    "record_missionary_partner_activity.idempotency_key":
+      "public.crm_command_logs:idempotency_key",
     "request_contribution_change.key":
       "public.contribution_correction_requests:request_command_id",
     "request_gift_refund.command":
@@ -591,6 +598,7 @@ const VALUES = new Map<string, Json>(
     "create_field_support_assignment.currency": "usd",
     "create_field_support_assignment.currency_version": 0,
     "create_giving_source_code.code": "sweep-code",
+    "create_ministry_update.visibility": "public",
     "create_organization_fund.name": "Sweep fund",
     "create_organization_fund.public_visibility": "listed",
     "create_organization_fund.restriction_class": "unrestricted",
@@ -647,6 +655,11 @@ const VALUES = new Map<string, Json>(
     "record_board_designation.decided_by": "The board",
     "record_board_designation.decided_on": "2026-02-15",
     "record_board_designation.name": "Building reserve",
+    "read_data_imports.from": null,
+    "read_data_imports.kind": null,
+    "read_data_imports.needs_attention": false,
+    "read_data_imports.status": null,
+    "read_data_imports.to": null,
     "record_data_import_columns.separator": ",",
     "record_data_import_columns.text_encoding": "windows-1252",
     "record_data_import_file.file_type": "csv",

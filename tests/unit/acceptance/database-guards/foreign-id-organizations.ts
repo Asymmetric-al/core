@@ -546,6 +546,10 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
       retention_class: "statement",
       ready_at: minutesFromNow(0),
     }),
+    "private.ministry_update_create_keys": ({ missionary }) => ({
+      author_user_id: missionary.user,
+      create_key: randomUUID(),
+    }),
     "private.import_batches": ({ side, marker, staff: actor }) => {
       const id = randomUUID();
 
@@ -605,6 +609,19 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
       requester_assignment_id: requester.assignment,
       request_command_id: randomUUID(),
       status: "decision_pending",
+    }),
+    "public.crm_audit_events": ({ rows, staff: actor }) => ({
+      actor_profile_id: actor.user,
+      actor_kind: "human",
+      operation: "person.create",
+      resource_type: "party",
+      resource_id: rows.get("public.parties")?.id,
+      source_surface: "crm_record",
+    }),
+    "public.crm_person_receipts": ({ rows }) => ({
+      identity: `crm/${randomUUID()}`,
+      values_digest: "a".repeat(64),
+      party_id: rows.get("public.parties")?.id,
     }),
     "public.crm_command_logs": () => ({
       idempotency_key: randomUUID(),

@@ -1699,6 +1699,7 @@ describe("CRM record owner", () => {
       isError: false,
       isLoading: false,
       isFetchingMore: false,
+      isUpdating: false,
       hasMore: false,
       tableError: null,
       columnFilters: [],

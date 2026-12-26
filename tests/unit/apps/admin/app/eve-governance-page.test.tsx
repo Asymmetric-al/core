@@ -507,4 +507,125 @@ describe("Eve governance admin view", () => {
     expect(tone("Completed: governance allowed")).toBe("success");
     expect(tone("Stopped: release disabled")).toBe("warning");
   });
+
+  it("AL-3339 Unit 5: keeps rendered kill-switch controls when a kept data isError is true (a failed background poll)", () => {
+    const view = render(
+      <EveGovernanceView
+        data={{
+          system: {
+            source: "persisted",
+            releaseEnabled: false,
+            emergencyOff: false,
+            killSwitchState: createClearedEveKillSwitchState(),
+            policyStatus: "ready",
+            stateVersion: 1,
+            updatedAt: "2026-07-17T00:00:00.000Z",
+          },
+          auditHistory: [],
+          recentRuns: [],
+        }}
+        isError
+        isLoading={false}
+      />,
+    );
+
+    expect(
+      view.getByRole("heading", { name: "Kill-switch controls" }),
+    ).toBeTruthy();
+    expect(view.queryByText(/Could not load Eve governance state/i)).toBeNull();
+  });
+
+  it("AL-3339 Unit 5: does not re-scroll to a #section after kept data isError toggles back", () => {
+    window.history.replaceState(null, "", "/#eve-emergency-controls");
+    const scroll = vi.fn();
+
+    const originalScrollDescriptor = Object.getOwnPropertyDescriptor(
+      Element.prototype,
+      "scrollIntoView",
+    );
+
+    Object.defineProperty(Element.prototype, "scrollIntoView", {
+      configurable: true,
+      writable: true,
+      value(this: Element) {
+        scroll(this.id);
+      },
+    });
+
+    const frames: FrameRequestCallback[] = [];
+
+    vi.stubGlobal(
+      "requestAnimationFrame",
+      vi.fn((frame: FrameRequestCallback) => {
+        frames.push(frame);
+
+        return frames.length;
+      }),
+    );
+    vi.stubGlobal("cancelAnimationFrame", vi.fn());
+
+    const data = {
+      system: {
+        source: "persisted" as const,
+        releaseEnabled: false,
+        emergencyOff: false,
+        killSwitchState: createClearedEveKillSwitchState(),
+        policyStatus: "ready" as const,
+        stateVersion: 1,
+        updatedAt: "2026-07-17T00:00:00.000Z",
+      },
+      auditHistory: [] as EveAuditEventRecord[],
+      recentRuns: [] as never[],
+    };
+
+    const runAllFrames = () => {
+      const pending = frames.splice(0);
+
+      for (const frame of pending) {
+        frame(0);
+      }
+    };
+
+    try {
+      const view = render(
+        <EveGovernanceView data={data} isError={false} isLoading={false} />,
+      );
+
+      runAllFrames();
+
+      const loadScrolls = scroll.mock.calls.filter(
+        ([id]) => id === "eve-emergency-controls",
+      ).length;
+
+      expect(loadScrolls).toBeGreaterThanOrEqual(1);
+
+      view.rerender(
+        <EveGovernanceView data={data} isError isLoading={false} />,
+      );
+      view.rerender(
+        <EveGovernanceView data={data} isError={false} isLoading={false} />,
+      );
+
+      runAllFrames();
+
+      const totalScrolls = scroll.mock.calls.filter(
+        ([id]) => id === "eve-emergency-controls",
+      ).length;
+
+      expect(totalScrolls).toBe(loadScrolls);
+    } finally {
+      if (originalScrollDescriptor) {
+        Object.defineProperty(
+          Element.prototype,
+          "scrollIntoView",
+          originalScrollDescriptor,
+        );
+      } else {
+        Reflect.deleteProperty(Element.prototype, "scrollIntoView");
+      }
+
+      window.history.replaceState(null, "", "/");
+      vi.unstubAllGlobals();
+    }
+  });
 });

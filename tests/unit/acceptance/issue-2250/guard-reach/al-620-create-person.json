@@ -1,0 +1,17 @@
+{
+  "reasons": [
+    "AL-620: the command that creates a person cleans names and phones and compares e-mail addresses through three postgres-owned private invokers, which read nothing. private.crm_person_state(uuid,uuid), a postgres-owned definer, says for the entered organization whether a person was archived or merged, so that a repeated call can answer. It gives no name and no other ID.",
+    "AL-620: both entries of the command share three postgres-owned invokers: tenant_guard.person_values(jsonb) checks and cleans the given values, tenant_guard.person_receipt_answer(uuid,text,jsonb) answers a repeated call, and tenant_guard.create_person(uuid,text,uuid,text,jsonb,uuid[]) writes the person. They run with the guard's own rights.",
+    "AL-620: private.insert_crm_donor(uuid,uuid,text,text,text,jsonb), a postgres-owned definer, writes the donor row of a new person for the entered organization, so the guard itself still holds no email column of donors."
+  ],
+  "entries": [
+    "private.crm_email_key(text) EXECUTE",
+    "private.crm_name_text(text) EXECUTE",
+    "private.crm_person_state(uuid,uuid) EXECUTE",
+    "private.crm_phone_text(text) EXECUTE",
+    "private.insert_crm_donor(uuid,uuid,text,text,text,jsonb) EXECUTE",
+    "tenant_guard.create_person(uuid,text,uuid,text,jsonb,uuid[]) EXECUTE",
+    "tenant_guard.person_receipt_answer(uuid,text,jsonb) EXECUTE",
+    "tenant_guard.person_values(jsonb) EXECUTE"
+  ]
+}
