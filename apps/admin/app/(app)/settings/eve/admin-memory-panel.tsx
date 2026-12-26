@@ -494,6 +494,7 @@ function MemoryProfileSection({
           title="Memory change not confirmed"
           write={unconfirmed.write}
           readFailed={unconfirmed.readFailed}
+          readLabel="Reload Eve memory"
           onReadAgain={unconfirmed.onReadAgain}
         />
         {refused ? (

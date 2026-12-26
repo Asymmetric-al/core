@@ -1,4 +1,4 @@
--- Rollback of 20270357365560_al3702_missionary_gifts.sql. Operator use only; the
+-- Rollback of 20270357366140_al3702_missionary_gifts.sql. Operator use only; the
 -- migration runner never applies it. Run it only while that migration is the newest
 -- applied and after the application that shows gifts toward missionaries is rolled back.
 -- It refuses while an admitted gift, an entry or a decision on gifts toward missionaries

@@ -60,7 +60,7 @@
 --    from the day the provider decided it. The provider's messages say these days
 --    (private.gift_refund_made_at, private.gift_refund_failed_at,
 --    private.gift_dispute_days), in whatever order Giving worked them off;
---    20270357365545 finds them. Where Core asked the provider for a refund, its answer
+--    20270357366120 finds them. Where Core asked the provider for a refund, its answer
 --    counts like a message, and it names the day the money left. A refund whose money
 --    left and came back is a change also when only the message that it came back names
 --    the money.
@@ -120,7 +120,7 @@
 -- ADD COLUMN attested with SQLSTATE 42701 (duplicate_column) and changes nothing.
 -- Whether the file has committed:
 -- SELECT to_regclass('private.accounting_opening_files') IS NOT NULL;
--- Down: rollback_20270357365550_al3702_openings.sql, which refuses while a package,
+-- Down: rollback_20270357366130_al3702_openings.sql, which refuses while a package,
 -- an evidence file or an entry exists.
 
 BEGIN;
@@ -1038,12 +1038,21 @@ BEGIN
 
   RETURN QUERY
     WITH gift AS (
+      -- NULL asks for every gift. A separate branch lets a cached plan look
+      -- up specific IDs by index even when it cannot see the array yet.
       SELECT g.id
         FROM public.posted_gifts AS g
        WHERE g.tenant_id = p_tenant_id
          AND g.legal_entity_id = p_legal_entity_id
          AND g.gift_date < p_before
-         AND (p_gift_ids IS NULL OR g.id = ANY (p_gift_ids))
+         AND p_gift_ids IS NULL
+      UNION ALL
+      SELECT g.id
+        FROM public.posted_gifts AS g
+       WHERE g.tenant_id = p_tenant_id
+         AND g.legal_entity_id = p_legal_entity_id
+         AND g.gift_date < p_before
+         AND g.id = ANY (p_gift_ids)
     ), entry AS (
       SELECT e.id, e.posted_gift_id AS gift_id, e.posted_gift_line_id AS line_id,
              e.amount_delta_cents AS delta,
@@ -1075,8 +1084,14 @@ BEGIN
     SELECT t.posted_gift_id, t.line_number, t.fund_id,
            GREATEST(0, COALESCE(h.cents, t.amount + COALESCE(c.delta, 0)))::BIGINT
       FROM gift
-      JOIN private.posted_gift_line_targets AS t
-        ON t.tenant_id = p_tenant_id AND t.posted_gift_id = gift.id
+     -- Keep the lookup per gift even with a generic plan. OFFSET 0 prevents the
+     -- planner from joining the entire line history to a short list of gifts.
+     CROSS JOIN LATERAL (
+       SELECT l.id, l.posted_gift_id, l.line_number, l.fund_id, l.amount
+         FROM private.posted_gift_line_targets AS l
+        WHERE l.tenant_id = p_tenant_id AND l.posted_gift_id = gift.id
+       OFFSET 0
+     ) AS t
       LEFT JOIN change AS c ON c.line_id = t.id
       LEFT JOIN replayed AS h ON h.line_id = t.id;
 END;
@@ -1614,15 +1629,25 @@ AS $$
       FROM (SELECT 1) AS asked
       LEFT JOIN private.accounting_policy_in_force(
         p_tenant_id, p_legal_entity_id, 'posted_contributions') AS v ON TRUE
+  ), named_gift AS MATERIALIZED (
+    -- The line may name a posted gift or its donation. Look up each distinct name
+    -- once by either key. If both keys name the same gift, it still counts once.
+    SELECT n.reference, n.opening_date, g.id, g.donation_id, g.gift_date
+      FROM (SELECT DISTINCT gift_id AS reference, opening_date FROM line WHERE gift_id IS NOT NULL) AS n
+     CROSS JOIN LATERAL (
+       SELECT p.id, p.donation_id, p.gift_date FROM public.posted_gifts AS p
+        WHERE p.tenant_id = p_tenant_id AND p.legal_entity_id = p_legal_entity_id
+          AND p.id = n.reference
+       UNION
+       SELECT p.id, p.donation_id, p.gift_date FROM public.posted_gifts AS p
+        WHERE p.tenant_id = p_tenant_id AND p.legal_entity_id = p_legal_entity_id
+          AND p.donation_id = n.reference
+     ) AS g
   ), gift_part AS MATERIALIZED (
     SELECT k.posted_gift_id, k.fund_id, pg_catalog.sum(k.amount)::BIGINT AS amount
       FROM (
-        SELECT pg_catalog.min(l.opening_date) AS opening_date, pg_catalog.array_agg(g.id) AS ids
-          FROM line AS l
-          JOIN public.posted_gifts AS g
-            ON g.tenant_id = p_tenant_id
-           AND g.legal_entity_id = p_legal_entity_id
-           AND l.gift_id IN (g.id, g.donation_id)
+        SELECT pg_catalog.min(g.opening_date) AS opening_date, pg_catalog.array_agg(g.id) AS ids
+          FROM named_gift AS g
       ) AS n
      CROSS JOIN private.accounting_gifts_left(
        p_tenant_id, p_legal_entity_id, n.opening_date, n.ids) AS k
@@ -1682,10 +1707,7 @@ AS $$
         ON n.tenant_id = p_tenant_id
        AND n.legal_entity_id = p_legal_entity_id
        AND n.id = l.fund_id
-      LEFT JOIN public.posted_gifts AS g
-        ON g.tenant_id = p_tenant_id
-       AND g.legal_entity_id = p_legal_entity_id
-       AND l.gift_id IN (g.id, g.donation_id)
+      LEFT JOIN named_gift AS g ON g.reference = l.gift_id
       LEFT JOIN gift_part AS k
         ON k.posted_gift_id = g.id AND k.fund_id = l.fund_id
   ), dispute AS MATERIALIZED (

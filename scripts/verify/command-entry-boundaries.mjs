@@ -88,6 +88,12 @@ const saveMinistryUpdate =
 const saveMinistryUpdateReason =
   "AL-2680 WP7 PR 1e (issue 2850 items 27 and 28): submit_ministry_update's save, with the same opening, checks, preconditions (40001 when the stored updated_at or the draft state moved) and audit row, answering the update's id with the updated_at its own write stored, so the next save's expectation comes from that write. WP7 2a applies the same own-image requirement and automatic approval media uses as submit; it takes no owner, assignment, Party or profile argument. AL-2678 WP5-Expand (D-18, 20270143010000): as submit, the worker row's login is the sole account link to its Party and must be the caller's, never missionaries.profile_id";
 
+const createMinistryUpdate =
+  "tenant_guard.create_ministry_update(p_tenant_id uuid, p_create_key uuid, p_title text, p_content text, p_media jsonb, p_visibility text, p_post_type text, p_publish boolean)";
+
+const createMinistryUpdateReason =
+  "AL-3339 ISM-06: the composer's create, keyed so that a save sent again after a lost answer reaches the update its key created. It opens as save_ministry_update does and checks the worker record's link to the sign-in on every path, then serializes on the caller's key and locks the keyed update. It creates through save_ministry_update and records the key in private.ministry_update_create_keys, answers the same words without a write, saves other words through save_ministry_update while the update holds the revision last stored under the key, or writes nothing and answers changed. It takes no owner, assignment, Party or profile argument";
+
 const submitProfileRevision =
   "tenant_guard.submit_profile_revision(p_tenant_id uuid, p_story text, p_tagline text, p_display_name text, p_photo_asset_id uuid)";
 
@@ -147,6 +153,10 @@ export const reviewedOwnMinistry = Object.freeze({
     reason: saveMinistryUpdateReason,
     digest: "b7be7fb1d9af702dc57f43fe767d29c6ad776b596a74c23fb42db56470f608b9",
   }),
+  [createMinistryUpdate]: Object.freeze({
+    reason: createMinistryUpdateReason,
+    digest: "2cfcbc7c46764d9aa423989ac0143f2da3e8e793c48d17c7804a67778fe33c13",
+  }),
   [withdrawOwnMinistryUpdate]: Object.freeze({
     reason: withdrawOwnMinistryUpdateReason,
     digest: "9d208e64528a4a7bc3e794e9cee10cb488b903ffa6158c77f3eeb225653dd6d4",
@@ -201,6 +211,10 @@ export const ownMinistryEntries = Object.freeze([
   Object.freeze({
     function: saveMinistryUpdate,
     reason: saveMinistryUpdateReason,
+  }),
+  Object.freeze({
+    function: createMinistryUpdate,
+    reason: createMinistryUpdateReason,
   }),
 ]);
 

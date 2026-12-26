@@ -279,7 +279,7 @@ export function FollowUpsGrid({
         renderMobileRow={(row) => (
           <Item variant="outline" role="presentation">
             <ItemContent>
-              <div className="flex items-start justify-between gap-3">
+              <div className="flex items-start justify-between gap-3 wrap-anywhere">
                 <ItemTitle>{row.original.summary}</ItemTitle>
                 <Urgency item={row.original} />
               </div>

@@ -170,6 +170,74 @@ test.each(["request", "decision"])(
   },
 );
 
+test("keeps typed request text and the saved list on a transient reread failure (ISM-04)", async () => {
+  let reads = 0;
+
+  const fetcher = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => {
+    if (init?.method === "POST" || init?.method === "PATCH") {
+      return Response.json({});
+    }
+
+    reads++;
+
+    if (reads === 1) {
+      return Response.json({ ...gift, requests: [] });
+    }
+
+    return Response.json({ error: "Transient" }, { status: 503 });
+  });
+
+  vi.stubGlobal("fetch", fetcher);
+  render(panel(giftId));
+
+  const amount = await screen.findByLabelText("Amount (USD)");
+  fireEvent.change(amount, { target: { value: "2.50" } });
+  fireEvent.change(screen.getByLabelText("Request reason"), {
+    target: { value: "Save me through 503" },
+  });
+
+  await act(async () => {
+    await getQueryClient().refetchQueries();
+  });
+
+  await screen.findByText(/may be out of date/i);
+  expect(screen.getByLabelText("Request reason")).toHaveProperty(
+    "value",
+    "Save me through 503",
+  );
+  expect(screen.getByLabelText("Amount (USD)")).toHaveProperty("value", "2.50");
+});
+
+test("withdraws the panel on a 403 reread (ISM-04)", async () => {
+  let reads = 0;
+
+  const fetcher = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => {
+    if (init?.method === "POST" || init?.method === "PATCH") {
+      return Response.json({});
+    }
+
+    reads++;
+
+    if (reads === 1) {
+      return Response.json({ ...gift, requests: [] });
+    }
+
+    return Response.json({ error: "Denied" }, { status: 403 });
+  });
+
+  vi.stubGlobal("fetch", fetcher);
+  render(panel(giftId));
+
+  await screen.findByLabelText("Request reason");
+  await act(async () => {
+    await getQueryClient().refetchQueries();
+  });
+
+  await waitFor(() => {
+    expect(screen.queryByLabelText("Request reason")).toBeNull();
+  });
+});
+
 test.each([
   [200, "Could not confirm whether the request was saved."],
   [502, "Could not save the request."],
