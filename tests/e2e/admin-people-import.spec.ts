@@ -828,19 +828,29 @@ test("sends a large file in parts, over a lost connection, and gives it up on Ca
   ).toHaveAttribute("aria-valuenow", "44");
   await picture(page, "sending");
 
+  await expect
+    .poll(() => imports().asked.filter((name) => name === "PUT part"))
+    .toHaveLength(2);
+
+  const partsSent = () =>
+    imports().parts.map(({ byteLength, status }) => [byteLength, status]);
+
   const cancelled = page.waitForResponse(
-    (response) => response.request().method() === "DELETE",
+    (response) =>
+      response.request().method() === "DELETE" &&
+      new URL(response.url()).pathname.endsWith("/file"),
   );
 
   await press(page, button(page, "Cancel"));
   await expect(button(page, "Choose a file")).toBeFocused();
   await expect(page.getByRole("progressbar")).toHaveCount(0);
-  await cancelled;
+  expect((await cancelled).status()).toBe(200);
   expect(imports().asked).toContain("DELETE file");
   passOn();
-  await expect
-    .poll(() => imports().parts.map(({ status }) => status))
-    .toEqual([200, 403]);
+  await expect.poll(partsSent).toEqual([
+    [4_194_304, 200],
+    [4_194_304, 403],
+  ]);
 
   imports().asked.length = 0;
   imports().calls.length = 0;
@@ -849,9 +859,7 @@ test("sends a large file in parts, over a lost connection, and gives it up on Ca
   imports().loseAnswerTo("PUT file");
   await input(page).setInputFiles(csv("people.csv", people));
   await expect(heading(page, "Which row names your columns?")).toBeFocused();
-  expect(
-    imports().parts.map(({ byteLength, status }) => [byteLength, status]),
-  ).toEqual([
+  expect(partsSent()).toEqual([
     [4_194_304, 200],
     [4_194_304, 200],
     [949_212, 200],

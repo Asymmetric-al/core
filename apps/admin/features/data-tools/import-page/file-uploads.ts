@@ -1,4 +1,3 @@
-import { SIGNED_OUT } from "@asym/api/admin/imports-migration/import-words";
 import { readDocumentScopeForSend } from "@asym/database/document-scope";
 import { watchWaitingChange } from "@asym/database/session-hold";
 import type { FileTransferPort } from "@asym/ui/components/primitives/file-drop-zone";
@@ -148,7 +147,7 @@ export function createFileUploads({
       const scope = readDocumentScopeForSend();
 
       if (sessionEnded() || scope.kind !== "scoped") {
-        throw new RefusedWriteError(SIGNED_OUT.happened, 401, null);
+        throw new RefusedWriteError("sign_in_needed", 401, null);
       }
     };
 
