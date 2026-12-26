@@ -375,7 +375,7 @@ function Posts({
   ];
 
   return (
-    <div className="flex flex-col gap-4">
+    <div className="flex flex-col gap-2 sm:gap-4">
       <PostPager page={page} />
       <div className="flex flex-wrap items-center gap-2">
         <Input
@@ -392,7 +392,7 @@ function Posts({
         />
         <PostFilter
           label="Filter post type"
-          items={values("post_type", "All post types", postType)}
+          items={values("post_type", "All types", postType)}
           value={postType}
           onChange={setPostType}
         />
@@ -629,11 +629,7 @@ function ModerationQueuePage({
   }
 
   return (
-    <PageShell
-      title="Moderation"
-      description="Review real ministry updates and recent comments from your organization."
-      density="compact"
-    >
+    <PageShell title="Moderation" density="compact">
       <div className="flex flex-col gap-4 sm:gap-6">
         {notice}
         <Alert role="note">
@@ -643,8 +639,8 @@ function ModerationQueuePage({
             author approves it, unless staff have confirmed the missionary’s
             security level as Standard, the missionary is not marked do not
             publish and their publication policy publishes it without review.
-            Hiding, pinning and deleting are not connected here yet. Website
-            ministry updates are managed separately in Web Studio.
+            You can’t hide, pin or delete posts here. Manage website updates in
+            Web Studio.
           </AlertDescription>
         </Alert>
         {posts.isError ? null : (
@@ -654,7 +650,7 @@ function ModerationQueuePage({
               label="Posts"
               state={posts.isPending ? "loading" : "ready"}
               value={posts.data?.stats.total}
-              detail="All posts in your organization"
+              detail="Organization total"
             />
             <MetricCard
               compactOnPhone
@@ -669,14 +665,14 @@ function ModerationQueuePage({
               state={reviewCountState}
               unavailableReason="Couldn’t load the review count."
               value={review.data?.total}
-              detail="Submitted by missionaries"
+              detail="From missionaries"
             />
             <MetricCard
               compactOnPhone
               label="Hidden posts"
               state={posts.isPending ? "loading" : "ready"}
               value={posts.data?.stats.hidden}
-              detail="Hidden from the feed"
+              detail="Off the feed"
             />
           </MetricGrid>
         )}
