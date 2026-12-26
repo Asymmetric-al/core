@@ -409,7 +409,12 @@ export function ownerDoubles(bound?: OwnerPorts) {
           answers.wrote?.(identity) ??
           (added === undefined
             ? crm.wrote(`${tenantId}/${identity}`)
-            : { outcome: "written", personId: added, did: ["added"] })
+            : {
+                outcome: "written",
+                personId: added,
+                requested: 1,
+                did: ["added"],
+              })
         );
       });
     },

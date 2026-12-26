@@ -3,7 +3,7 @@ import { z } from "zod";
 import type { AccessSubject } from "./data-tools-access";
 import { lockedAmong } from "./field-rights";
 import type { FieldRights } from "./field-rights";
-import { ADDITION_RESULTS } from "./import-owners";
+import { ADDITION_RESULTS, PERSON_REFUSALS } from "./import-owners";
 import type { FoundWrite, ImportOwners } from "./import-owners";
 
 export type GateOwners = FieldRights & Pick<ImportOwners, "writesOf">;
@@ -33,7 +33,8 @@ const foundWrites: z.ZodType<readonly FoundWrite[]> = z.array(
     z.object({
       outcome: z.literal("written"),
       personId: z.guid(),
-      did: z.array(z.enum(ADDITION_RESULTS)),
+      requested: z.int().nonnegative(),
+      did: z.array(z.enum([...ADDITION_RESULTS, ...PERSON_REFUSALS])),
     }),
     z.object({ outcome: z.literal("not_written") }),
     z.object({ outcome: z.literal("unknown") }),
@@ -51,7 +52,12 @@ export async function writtenAmong(
 
   if (
     answers.length !== identities.length ||
-    answers.some(({ outcome }) => outcome === "unknown")
+    answers.some(
+      (answer) =>
+        answer.outcome === "unknown" ||
+        (answer.outcome === "written" &&
+          answer.did.length !== answer.requested),
+    )
   ) {
     throw new Error("temporarily_unavailable");
   }

@@ -356,7 +356,8 @@ export type FoundWrite =
   | {
       readonly outcome: "written";
       readonly personId: string;
-      readonly did: readonly AdditionResult[];
+      readonly requested: number;
+      readonly did: readonly (AdditionResult | PersonRefusal)[];
     }
   | { readonly outcome: "not_written" }
   | { readonly outcome: "unknown" };

@@ -20,7 +20,6 @@ import type {
 } from "./import-owners";
 import {
   additionFields,
-  answersOwed,
   householdFieldsOf,
   ownPortWrites,
   partIdentity,
@@ -101,7 +100,6 @@ export function createProgress() {
   let kept = false;
   let isLost = false;
   let isChanged = false;
-  let isPartly = false;
   let locked: readonly string[] | undefined;
   let code: PersonRefusal | undefined;
 
@@ -117,21 +115,25 @@ export function createProgress() {
     lost() {
       isLost = true;
     },
-    partly() {
-      isPartly = true;
-    },
     ended(fields: readonly string[]) {
       locked = fields;
     },
-    now: () => ({ wrote, kept, isLost, isChanged, isPartly, locked, code }),
+    now: () => ({ wrote, kept, isLost, isChanged, locked, code }),
   };
 }
 
 export type Progress = ReturnType<typeof createProgress>;
 
-const didAll = (progress: Progress, did: readonly AdditionResult[]) => {
+const didAll = (
+  progress: Progress,
+  did: readonly (AdditionResult | PersonRefusal)[],
+) => {
   for (const result of did) {
-    progress.did(result);
+    if (isResult(result)) {
+      progress.did(result);
+    } else {
+      progress.refused(result);
+    }
   }
 };
 
@@ -255,11 +257,9 @@ const evidenceAndHousehold = (
 ];
 
 const reasonOf = (progress: Progress): RowReason | undefined => {
-  const { isLost, isPartly, code } = progress.now();
+  const { isLost, code } = progress.now();
 
-  return isLost
-    ? "row_unfinished"
-    : (code ?? (isPartly ? "row_unfinished" : undefined));
+  return isLost ? "row_unfinished" : code;
 };
 
 const refusedStop = ({
@@ -353,13 +353,10 @@ const answerFor = (
     throw new Error("unexpected_failure");
   }
 
-  for (const { did } of answer.fields) {
-    if (isResult(did)) {
-      progress.did(did);
-    } else {
-      progress.refused(did);
-    }
-  }
+  didAll(
+    progress,
+    answer.fields.map(({ did }) => did),
+  );
 
   return false;
 };
@@ -370,7 +367,6 @@ async function fillIn(
   progress: Progress,
   request: PersonFilledIn,
   fields: readonly string[],
-  owed: number,
 ): Promise<boolean> {
   const passed = await gate({
     identity: request.identity,
@@ -391,11 +387,11 @@ async function fillIn(
   }
 
   if (passed.by === "earlier_write") {
-    didAll(progress, passed.found.did);
-
-    if (passed.found.did.length < owed) {
-      progress.partly();
+    if (passed.found.personId !== request.record.id) {
+      throw new Error("temporarily_unavailable");
     }
+
+    didAll(progress, passed.found.did);
 
     return false;
   }
@@ -414,14 +410,16 @@ export async function fillInRow(
   gate: WriteGate,
   known: KnownWrites,
   bound: BoundWrite,
-  { use, confirmed_on: today, lost_fields: lost }: ImportChunkRows,
+  { use, confirmed_on: today }: ImportChunkRows,
   row: MatchedRow,
 ): Promise<WrittenRow> {
   const { ordinal, effects, changes, record_id: personId } = row;
   const progress = createProgress();
 
-  for (const { did } of known.values()) {
-    didAll(progress, did);
+  for (const [identity, found] of known) {
+    if (identity !== bound.identity) {
+      didAll(progress, found.did);
+    }
   }
 
   const writes = ownPortWrites(
@@ -474,11 +472,6 @@ export async function fillInRow(
         additions,
       },
       [...additionFields(use, effects, additions), ...sourceFields],
-      answersOwed(
-        use,
-        additions,
-        row.withheld_changes.filter((key) => lost.includes(key)),
-      ),
     ));
 
   if (progress.now().isLost) {

@@ -362,21 +362,3 @@ export function additionFields(
       : [addition.field];
   });
 }
-
-export function answersOwed(
-  use: ColumnUse,
-  additions: readonly PersonAddition[],
-  lostChanges: readonly string[],
-): number {
-  const lost = use.fields.filter(
-    ({ key, kind }) =>
-      lostChanges.includes(key) &&
-      !OWN_PORT.has(kind) &&
-      !NO_CHANGE_ALONE.has(kind),
-  );
-
-  return new Set([
-    ...additions.map(({ field }) => field),
-    ...lost.map((field) => detailOf(field)),
-  ]).size;
-}
