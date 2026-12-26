@@ -407,7 +407,8 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
 
       const one = paying(members);
       const wrong = { ...one, paid: { ...one.paid, amount: 5000 } };
-      await pass(providerOf(wrong));
+      const other = paying([component({ amount: 700, fee: 0, created: at })]);
+      await pass(providerOf(wrong, other));
       const first = await told(one.paid.id, { limit: 3 });
       const after = first.composition?.next_after ?? null;
       expect(after).not.toBeNull();
@@ -415,7 +416,13 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
         told(one.paid.id, { limit: 3, after }),
       ).resolves.toMatchObject({ outcome: "found" });
 
-      for (const unknown of ["1/txn_nothing", "txn_nothing", "", "2/"]) {
+      for (const unknown of [
+        `1/${other.members[0]?.id}`,
+        "1/txn_nothing",
+        "txn_nothing",
+        "",
+        "2/",
+      ]) {
         await expect(
           told(one.paid.id, { limit: 3, after: unknown }),
         ).resolves.toStrictEqual({ outcome: "list_changed" });
@@ -423,10 +430,13 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
 
       await waitFor(24);
       await pass(
-        providerOf({
-          ...wrong,
-          members: members.filter((_, place) => place !== 5),
-        }),
+        providerOf(
+          {
+            ...wrong,
+            members: members.filter((_, place) => place !== 5),
+          },
+          other,
+        ),
       );
       expect((await told(one.paid.id)).payout?.state).toBe("exact");
       await expect(

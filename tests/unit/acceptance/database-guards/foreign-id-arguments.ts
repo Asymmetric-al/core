@@ -244,8 +244,6 @@ const NAMED_ROW = new Map<string, string | null>(
     "read_bank_evidence.before_observation_id":
       "private.bank_evidence_observations:observation_id",
     "read_bank_evidence.statement_id": "live bank statement:statement_id",
-    "read_payout.after_transaction_id":
-      "private.settlement_components:component_id",
     "read_payout.payout_id": "private.processor_payouts:payout_id",
     "read_payouts.before_payout_id": "private.processor_payouts:payout_id",
     "withdraw_bank_evidence.observation_id":
@@ -585,6 +583,7 @@ const VALUES = new Map<string, Json>(
     "import_bank_statement.file_sha256": "a".repeat(64),
     "read_bank_evidence.before_date": "2026-02-15",
     "read_bank_evidence.limit": 50,
+    "read_payout.after": null,
     "read_payout.limit": 50,
     "read_payouts.before_created_at": "2100-01-01",
     "read_payouts.limit": 50,
