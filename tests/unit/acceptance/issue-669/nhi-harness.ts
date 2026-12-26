@@ -53,7 +53,7 @@ export const liveAgentBackward = () =>
     readFileSync(`supabase/migrations/rollback_${LIVE_AGENT}`, "utf-8"),
   );
 
-const LIMIT_STOP = "20270357364760_al2310_make_limit_stop_agents.sql";
+const LIMIT_STOP = "20270357365578_al2310_make_limit_stop_agents.sql";
 
 export const limitStopForward = () =>
   transactionBody(readFileSync(`supabase/migrations/${LIMIT_STOP}`, "utf-8"));
