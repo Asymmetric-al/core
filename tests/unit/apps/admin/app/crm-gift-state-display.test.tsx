@@ -296,6 +296,7 @@ describe("AL-2671 FR-68, FR-77, FR-116: a gift's state in CRM gift history", () 
         },
       ],
       timelineActivityTruncated: false,
+      timelineCommunicationTruncated: false,
       duplicateWarnings: [],
       support: {
         lifetimeGivingCents: 0,
