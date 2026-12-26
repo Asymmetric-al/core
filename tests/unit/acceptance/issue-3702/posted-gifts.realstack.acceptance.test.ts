@@ -1,7 +1,10 @@
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
-import { copyWithTermsOwner } from "../issue-1041/accounting-effects-harness";
+import {
+  TERMS_OWNER,
+  copyWithTermsOwner,
+} from "../issue-1041/accounting-effects-harness";
 import type { Books } from "../issue-1041/accounting-effects-harness";
 import { underFirstRules } from "../issue-1041/accounting-policy-harness";
 import { CORRECTION_MIGRATION } from "../issue-1090/correction-policy-harness";
@@ -38,6 +41,7 @@ import {
 import { hardClose, month, softClose } from "./accounting-periods-harness";
 import { accountFor, accountsOf, addFund } from "./chart-of-accounts-harness";
 import { confirmNativePolicy } from "./native-books-harness";
+import { MISSIONARY_MIGRATION } from "./missionary-gifts-harness";
 import {
   AGENT,
   CONDITIONAL,
@@ -47,6 +51,7 @@ import {
   linesFor,
   postedFor,
   released,
+  OPENINGS_MIGRATION,
   sqlOf,
 } from "./posted-gifts-harness";
 
@@ -605,8 +610,19 @@ describe.skipIf(!ADMIN_URL)(
     describe("the migration", () => {
       const up = sqlOf(POSTING_MIGRATION);
       const down = sqlOf(`rollback_${POSTING_MIGRATION}`);
-      const later = sqlOf(CORRECTION_MIGRATION);
-      const laterUndone = sqlOf(`rollback_${CORRECTION_MIGRATION}`);
+
+      const LATER = [
+        CORRECTION_MIGRATION,
+        OPENINGS_MIGRATION,
+        MISSIONARY_MIGRATION,
+      ];
+
+      const later = [...LATER.map(sqlOf), TERMS_OWNER].join("\n");
+
+      const laterUndone = [
+        ...LATER.toReversed().map((name) => sqlOf(`rollback_${name}`)),
+        TERMS_OWNER,
+      ].join("\n");
 
       const definitions = async () =>
         readRows(

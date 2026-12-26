@@ -1,7 +1,5 @@
 "use client";
 
-import "./staff-idle-limit.css";
-
 import { runSessionEndCleanups } from "@asym/auth/client-session";
 import { signOutOnServer } from "@asym/auth/client-signout";
 import { reloadDocument } from "@asym/database/document-reload";
@@ -381,9 +379,15 @@ export function StaffIdleLimit({
     const target = returnFocus.current;
     returnFocus.current = null;
 
-    if (target?.isConnected) {
-      target.focus({ preventScroll: true });
-    }
+    queueMicrotask(() => {
+      if (
+        target?.isConnected &&
+        concealment.current &&
+        !concealment.current.hasAttribute(CONCEALED)
+      ) {
+        target.focus({ preventScroll: true });
+      }
+    });
   }, [shownAfterEnd]);
   const ended = status === "ended";
 

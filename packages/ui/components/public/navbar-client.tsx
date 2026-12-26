@@ -7,7 +7,14 @@ import {
 } from "@asym/auth/tenant-navigation";
 import { useIsHydrated } from "@asym/lib/hooks/use-locale-format";
 import { ExternalLink, Menu } from "lucide-react";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import type { ComponentProps, ReactNode } from "react";
 
 import { SkipLink } from "../primitives/skip-link";
@@ -42,6 +49,25 @@ const BAR_CLASS =
 
 const PUBLIC_SKIP_LINK_CLASS =
   "focus:absolute focus:left-4 focus:outline-none focus:ring-2 focus:ring-ring";
+
+const SkipLinkInLayout = createContext(false);
+
+function PublicSkipLink() {
+  return useContext(SkipLinkInLayout) ? null : (
+    <SkipLink targetId="main-content" className={PUBLIC_SKIP_LINK_CLASS} />
+  );
+}
+
+export function SiteSkipLinkProvider({ children }: { children: ReactNode }) {
+  return (
+    <>
+      <PublicSkipLink />
+      <SkipLinkInLayout.Provider value={true}>
+        {children}
+      </SkipLinkInLayout.Provider>
+    </>
+  );
+}
 
 const BAR_ROW_CLASS =
   "container-responsive flex min-h-10 items-center justify-between gap-4";
@@ -191,7 +217,7 @@ function MenuBar({
     <Sheet open={isMobileMenuOpen} onOpenChange={setIsMobileMenuOpen}>
       {isHydrated ? <CurrentPathname onChange={setPathname} /> : null}
       <header>
-        <SkipLink targetId="main-content" className={PUBLIC_SKIP_LINK_CLASS} />
+        <PublicSkipLink />
         <nav className={BAR_CLASS} aria-label="Main navigation">
           <div className={BAR_ROW_CLASS}>
             {brand}
@@ -286,7 +312,7 @@ export function NavbarClient({
 
   return (
     <header>
-      <SkipLink targetId="main-content" className={PUBLIC_SKIP_LINK_CLASS} />
+      <PublicSkipLink />
       <Bar
         className={BAR_CLASS}
         aria-label={Bar === "nav" ? "Main navigation" : undefined}

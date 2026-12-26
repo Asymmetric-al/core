@@ -756,6 +756,27 @@ const READERS = {
           )(org, x),
       ),
   },
+  "tenant_guard.read_field_support_sources(uuid,uuid,text,uuid,text,text,uuid)":
+    {
+      audience: "public",
+      calls: asStaff(
+        (o) =>
+          `select public.read_field_support_sources(${t(o)}, '${ids[o].entity}', 'all', null, null, null, null) as r`,
+        { capability: "field_accounts.view_assignments" },
+        (o) => [...unmasked(o, (n) => [n.staff]), ...maskedPublic(o)],
+      ),
+      cross: (org, x) =>
+        [
+          `${t(x)}, '${ids[x].entity}'`,
+          `${t(org)}, '${ids[x].entity}'`,
+        ].flatMap((args) =>
+          crossAs(
+            { kind: "staff", role: "finance" },
+            () =>
+              `select public.read_field_support_sources(${args}, 'all', null, null, null, null) as r`,
+          )(org, x),
+        ),
+    },
 } satisfies Record<string, Reader>;
 
 const NOT_CALLED = {
@@ -826,6 +847,10 @@ const SERVES_NO_WORKER_NAME = {
     "donors' names",
   "public.crm_donors_list(uuid)": "donors' names",
   "public.search_crm_donors(uuid,text)": "donors' names",
+  "public.search_donor_ids(uuid,text,integer)":
+    "the ids of the donors it matched; no name of anyone",
+  "public.search_support_tickets(uuid,text,text[],text,text,uuid,integer)":
+    "support tickets, with the contact's name as it was given",
   "public.staff_contribution_list(uuid[],uuid[],text[],uuid[],text[],text[],text[],text[],date,date,numeric,numeric,boolean,text,uuid[],text,boolean,text,uuid,integer)":
     "the givers' names; a gift's worker is an id",
   "public.staff_gift_list(uuid[],uuid[],text[],uuid[],text[],text[],text[],text[],date,date,numeric,numeric,boolean,text,uuid[],text,boolean,text,uuid,integer)":
@@ -885,6 +910,10 @@ const SERVES_NO_WORKER_NAME = {
     "imports by name, status and counts, and the login name of the staff member who started each, never of one whose own record is restricted or high risk; ministry administrators only (AL-2562)",
   "tenant_guard.read_accounting_books(uuid,uuid)":
     "the preparations of a legal entity's books and the login names of the staff members who prepared and decided each (AL-3702, to be decided with FR-124)",
+  "tenant_guard.approve_native_books(uuid,uuid,bigint,text,boolean,text,uuid,uuid)":
+    "whether the books of a legal entity started, or the one reason why not; it returns no name (AL-3702)",
+  "tenant_guard.read_opening_package(uuid,uuid,bigint)":
+    "the balances of an opening and what staff wrote about each, the login names of the staff members who saved a version or kept a file, and the names of funds that have no worker (funds_missionary_kind_check); a worker's fund comes back without its name (AL-3702, to be decided with FR-124)",
   "tenant_guard.read_accounting_chart(uuid,uuid)":
     "accounts, board designations with the login name of the staff member who recorded each, and the names of funds that have no worker (funds_missionary_kind_check) (AL-3702, to be decided with FR-124)",
   "tenant_guard.read_bank_evidence(uuid,uuid,uuid,uuid,boolean,date,uuid,integer)":
@@ -894,7 +923,7 @@ const SERVES_NO_WORKER_NAME = {
   "tenant_guard.read_accounting_entries(uuid,uuid,date,uuid,uuid,uuid,text)":
     "entries, ids of the gift and release each comes from, and the login name of the staff member who posted each (AL-3702, to be decided with FR-124)",
   "tenant_guard.read_accounting_entry(uuid,uuid,uuid)":
-    "one entry, ids of the gift and release it comes from, the login name of the staff member who posted it, and the names of funds that have no worker (funds_missionary_kind_check) (AL-3702, to be decided with FR-124)",
+    "one entry, ids of the gift and release it comes from, the login name of the staff member who posted it, the names of funds that have no worker (funds_missionary_kind_check), and whether a line is toward a missionary but never which one, which issue-3702/missionary-gifts.realstack covers (AL-3702, to be decided with FR-124)",
   "tenant_guard.post_accounting_entry(uuid,uuid,jsonb,text,uuid,uuid)":
     "ids and why an entry would be refused; the names of its accounts and funds only go into the digest it compares",
   "tenant_guard.preview_accounting_entry(uuid,uuid,jsonb)":
@@ -929,6 +958,8 @@ const SERVES_NO_WORKER_NAME = {
     "the names finance staff gave support assignments, for finance staff and administrators only, and legal entities' names",
   "tenant_guard.create_field_support_assignment(uuid,uuid,text,text,bigint,boolean,uuid,uuid)":
     "ids and a currency, never the name it was given",
+  "tenant_guard.set_field_support_source(uuid,uuid,uuid,jsonb,uuid,uuid)":
+    "ids and a number",
   "tenant_guard.read_accounting_donor_terms(uuid,uuid)":
     "organization funds' names and words, and the login name of the staff member who decided; it leaves out the name, words and reason of a missionary's fund, which issue-3702/donor-terms.realstack covers",
   "tenant_guard.read_accounting_policy(uuid,uuid,text,integer,jsonb)":

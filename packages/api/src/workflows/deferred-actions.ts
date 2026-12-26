@@ -15,6 +15,13 @@ export type DeferredAction =
       readonly reason?: string;
     };
 
+const IMPORT_CHUNK_FUNCTIONS = [
+  "tenant_guard.claim_import_chunk",
+  "tenant_guard.stage_import_chunk",
+  "tenant_guard.apply_import_chunk",
+  "tenant_guard.reverse_import_chunk",
+];
+
 export const DEFERRED_ACTIONS: readonly DeferredAction[] = [
   {
     name: "workflows/chunk.requested/import_plan",
@@ -41,12 +48,12 @@ export const DEFERRED_ACTIONS: readonly DeferredAction[] = [
   {
     name: "import-schedule",
     class: "proves_assignment",
-    functions: [
-      "tenant_guard.claim_import_chunk",
-      "tenant_guard.stage_import_chunk",
-      "tenant_guard.apply_import_chunk",
-      "tenant_guard.reverse_import_chunk",
-    ],
+    functions: IMPORT_CHUNK_FUNCTIONS,
+  },
+  {
+    name: "imports/run.requested",
+    class: "proves_assignment",
+    functions: IMPORT_CHUNK_FUNCTIONS,
   },
   {
     name: "site-publish",
