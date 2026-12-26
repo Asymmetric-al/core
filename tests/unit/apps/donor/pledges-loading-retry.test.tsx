@@ -319,7 +319,7 @@ test("keeps the loaded gifts and shows a retained notice on a transient 500 refr
 });
 
 test("the retained Retry button triggers a refetch and clears the notice on success", async () => {
-  const pending = deferred<Response>();
+  const pending = Promise.withResolvers<Response>();
   state.refetch.mockReturnValue(pending.promise);
   state.data = loaded;
   state.error = Object.assign(new Error("Server error"), { status: 500 });
