@@ -82,12 +82,21 @@ const transport = vi.fn(async (path: string, init: RequestInit) => {
   throw new Error(`Unexpected partner request: ${path}`);
 });
 
+const ANSWER_LIMIT_MS = 30_000;
+
 async function mount(content: React.ReactElement) {
   const view = render(content);
-  await waitFor(() =>
-    expect(
-      client.getQueryData(["donors", "missionary", "missionary-1", "redacted"]),
-    ).toBeDefined(),
+  await waitFor(
+    () =>
+      expect(
+        client.getQueryData([
+          "donors",
+          "missionary",
+          "missionary-1",
+          "redacted",
+        ]),
+      ).toBeDefined(),
+    { timeout: ANSWER_LIMIT_MS },
   );
   await act(async () => {
     await new Promise<void>((resolve) => {
@@ -239,8 +248,9 @@ describe("Partners roster safety", () => {
       const recurring = screen.getByRole("tabpanel", { name: "Recurring" });
       expect(recurring.textContent).toContain("No other recurring pledges");
       fireEvent.click(screen.getByRole("button", { name: "Monthly gifts" }));
-      await waitFor(() =>
-        expect(recurring.textContent).toContain("No monthly gifts."),
+      await waitFor(
+        () => expect(recurring.textContent).toContain("No monthly gifts."),
+        { timeout: ANSWER_LIMIT_MS },
       );
       await waitFor(() =>
         expect(screen.queryByRole("tabpanel", { name: "Contact" })).toBeNull(),

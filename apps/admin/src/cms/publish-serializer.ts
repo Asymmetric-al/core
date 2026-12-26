@@ -940,6 +940,7 @@ export function serializeNavigationForPublish(
 
     const sourceLabel = `Navigation item "${itemLabel}"`;
     let href: string;
+    let isExternalWebAddress = false;
 
     if (pageId) {
       const resolved = sitePagePaths.get(pageId);
@@ -970,6 +971,7 @@ export function serializeNavigationForPublish(
       );
     } else if (rawHref && isSafeExternalHref(rawHref)) {
       href = rawHref;
+      isExternalWebAddress = true;
       collectAddressRefs(
         href,
         sourceLabel,
@@ -1000,7 +1002,7 @@ export function serializeNavigationForPublish(
     return {
       label: itemLabel,
       href,
-      openInNewTab: item.openInNewTab === true,
+      openInNewTab: isExternalWebAddress && item.openInNewTab === true,
     };
   });
 

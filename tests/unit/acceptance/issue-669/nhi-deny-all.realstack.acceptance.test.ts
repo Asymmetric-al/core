@@ -42,19 +42,46 @@ const AGENT_FIELDS = [
   "tenant_id",
   "owner_membership_id",
   "display_name",
-  "is_active",
-  "credential_epoch",
   "sender_constraint",
   "created_at",
 ].map((column) => `UPDATE authz.service_accounts SET ${column} = ${column}`);
+
+const GUARD_COLUMNS: Record<(typeof TABLES)[number], string[]> = {
+  "authz.service_accounts": [
+    "credential_epoch tenant_guard UPDATE",
+    "display_name tenant_guard INSERT",
+    "id tenant_guard INSERT",
+    "is_active tenant_guard UPDATE",
+    "owner_membership_id tenant_guard INSERT",
+    "stop_cause tenant_guard UPDATE",
+    "stopped_at tenant_guard UPDATE",
+    "tenant_id tenant_guard INSERT",
+    "updated_at tenant_guard UPDATE",
+  ],
+  "authz.service_account_capability_grants": [
+    "capability tenant_guard INSERT",
+    "expires_at tenant_guard INSERT",
+    "granted_by_assignment_id tenant_guard INSERT",
+    "service_account_id tenant_guard INSERT",
+    "tenant_id tenant_guard INSERT",
+  ],
+};
+
+const DELETE_GRANTS = "DELETE FROM authz.service_account_capability_grants";
+
+const GUARD_WRITERS: Record<(typeof TABLES)[number], string[]> = {
+  "authz.service_accounts": [],
+  "authz.service_account_capability_grants": ["tenant_guard DELETE"],
+};
 
 const REFUSALS = [
   ...REQUEST_ROLES.map((name) => [name, [...READS, ...WRITES]] as const),
   [
     "tenant_guard",
     [
-      ...WRITES,
+      ...WRITES.filter((sql) => sql !== DELETE_GRANTS),
       ...AGENT_FIELDS,
+      "INSERT INTO authz.service_accounts (tenant_id, credential_epoch) VALUES (gen_random_uuid(), 1)",
       "UPDATE authz.service_account_capability_grants SET expires_at = NULL",
       "SELECT id FROM authz.service_account_capability_grants FOR SHARE",
     ],
@@ -86,7 +113,7 @@ describe.skipIf(!ADMIN_URL)(
                     ARRAY(SELECT concat_ws(' ', p.polname, p.polcmd, p.polroles::regrole[], p.polpermissive,
                                            pg_get_expr(p.polqual, p.polrelid), pg_get_expr(p.polwithcheck, p.polrelid))
                             FROM pg_policy AS p WHERE p.polrelid = c.oid) AS policies,
-                    ARRAY(SELECT DISTINCT a.grantee::regrole::text
+                    ARRAY(SELECT concat_ws(' ', a.grantee::regrole, a.privilege_type)
                             FROM aclexplode(coalesce(c.relacl, acldefault('r', c.relowner))) AS a
                            WHERE a.grantee <> c.relowner AND a.privilege_type <> 'SELECT') AS writers,
                     ARRAY(SELECT DISTINCT a.grantee::regrole::text
@@ -94,7 +121,8 @@ describe.skipIf(!ADMIN_URL)(
                            WHERE a.grantee <> c.relowner) AS holders,
                     ARRAY(SELECT concat_ws(' ', a.attname, g.grantee::regrole, g.privilege_type)
                             FROM pg_attribute AS a, aclexplode(a.attacl) AS g
-                           WHERE a.attrelid = c.oid) AS column_grants
+                           WHERE a.attrelid = c.oid
+                           ORDER BY a.attname COLLATE "C") AS column_grants
                FROM pg_class AS c WHERE c.oid = $1::regclass`,
             [table],
           ),
@@ -105,12 +133,9 @@ describe.skipIf(!ADMIN_URL)(
           policies: [
             `tenant_guard_isolation * {tenant_guard} t ${ENTERED} ${ENTERED}`,
           ],
-          writers: [],
+          writers: GUARD_WRITERS[table],
           holders: ["tenant_guard"],
-          column_grants:
-            table === "authz.service_accounts"
-              ? ["updated_at tenant_guard UPDATE"]
-              : [],
+          column_grants: GUARD_COLUMNS[table],
         });
       },
     );
@@ -139,6 +164,8 @@ describe.skipIf(!ADMIN_URL)(
           "sender_constraint",
           "created_at",
           "updated_at",
+          "stopped_at",
+          "stop_cause",
         ],
         "authz.service_account_capability_grants": [
           "id",
