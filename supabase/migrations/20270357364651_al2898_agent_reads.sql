@@ -381,11 +381,6 @@ $$;
 COMMENT ON FUNCTION public.agent_read_accounting_report_gaps(BYTEA, TEXT, DATE) IS
   'Finds the organization of an agent''s token by its SHA-256 digest and reads what a report may be missing with tenant_guard.agent_read_accounting_report_gaps (AL-2898). Through PostgREST it ends after 5 seconds (57014), and it waits at most 2 seconds for one lock (55P03). For Core''s server alone: EXECUTE for service_role only.';
 
-GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
-ALTER FUNCTION tenant_guard.take_agent_request(UUID, BYTEA, TEXT) OWNER TO tenant_guard;
-ALTER FUNCTION tenant_guard.agent_read_accounting_report(UUID, BYTEA, TEXT, DATE, DATE) OWNER TO tenant_guard;
-ALTER FUNCTION tenant_guard.agent_read_accounting_report_gaps(UUID, BYTEA, TEXT, DATE) OWNER TO tenant_guard;
-REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
 ALTER FUNCTION public.take_agent_request(BYTEA, TEXT) OWNER TO postgres;
 ALTER FUNCTION public.agent_read_accounting_report(BYTEA, TEXT, DATE, DATE) OWNER TO postgres;
 ALTER FUNCTION public.agent_read_accounting_report_gaps(BYTEA, TEXT, DATE) OWNER TO postgres;
@@ -409,6 +404,14 @@ GRANT EXECUTE ON FUNCTION tenant_guard.agent_read_accounting_report_gaps(UUID, B
 GRANT EXECUTE ON FUNCTION public.take_agent_request(BYTEA, TEXT) TO service_role;
 GRANT EXECUTE ON FUNCTION public.agent_read_accounting_report(BYTEA, TEXT, DATE, DATE) TO service_role;
 GRANT EXECUTE ON FUNCTION public.agent_read_accounting_report_gaps(BYTEA, TEXT, DATE) TO service_role;
+
+-- The hand-over comes last: on the hosted database postgres is no superuser, and a grant or
+-- revoke on a function it no longer owns does nothing there.
+GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
+ALTER FUNCTION tenant_guard.take_agent_request(UUID, BYTEA, TEXT) OWNER TO tenant_guard;
+ALTER FUNCTION tenant_guard.agent_read_accounting_report(UUID, BYTEA, TEXT, DATE, DATE) OWNER TO tenant_guard;
+ALTER FUNCTION tenant_guard.agent_read_accounting_report_gaps(UUID, BYTEA, TEXT, DATE) OWNER TO tenant_guard;
+REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
 
 NOTIFY pgrst, 'reload schema';
 
