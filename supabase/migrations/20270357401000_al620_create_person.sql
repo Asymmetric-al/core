@@ -185,8 +185,6 @@ SELECT field.record_type, field.field_key, surfaces.surface, false, false, false
  CROSS JOIN unnest(ARRAY['mission_control', 'donor', 'missionary', 'public', 'export']) AS surfaces (surface)
 ON CONFLICT ON CONSTRAINT field_policies_lookup_key DO NOTHING;
 
-GRANT INSERT (email) ON TABLE public.donors TO tenant_guard;
-
 -- How the CRM stores a name and a phone number, and how it compares an e-mail address: without
 -- invisible characters and extra spaces, and NULL when nothing is left. The check of an import
 -- before Confirm uses the same three functions.
@@ -285,6 +283,38 @@ ALTER FUNCTION private.crm_person_state(uuid, uuid) OWNER TO postgres;
 REVOKE ALL ON FUNCTION private.crm_person_state(uuid, uuid)
   FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION private.crm_person_state(uuid, uuid) TO tenant_guard;
+
+-- The donor row of a new person. The guard holds no e-mail column of donors, so this function writes
+-- it, for the entered organization only. The address stays unproven.
+CREATE FUNCTION private.insert_crm_donor(
+  p_tenant_id uuid,
+  p_party_id uuid,
+  p_name text,
+  p_email text,
+  p_phone text,
+  p_address jsonb
+)
+RETURNS void
+LANGUAGE plpgsql
+VOLATILE
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+BEGIN
+  IF (NULLIF(pg_catalog.current_setting('app.current_tenant_id', true), '')::uuid = p_tenant_id) IS NOT TRUE THEN
+    RAISE EXCEPTION 'insert_crm_donor: the transaction did not enter this organization'
+      USING ERRCODE = '42501';
+  END IF;
+
+  INSERT INTO public.donors (tenant_id, party_id, type, name, email, phone, address)
+  VALUES (p_tenant_id, p_party_id, 'individual', p_name, p_email, p_phone, p_address);
+END;
+$$;
+
+ALTER FUNCTION private.insert_crm_donor(uuid, uuid, text, text, text, jsonb) OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.insert_crm_donor(uuid, uuid, text, text, text, jsonb)
+  FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION private.insert_crm_donor(uuid, uuid, text, text, text, jsonb) TO tenant_guard;
 
 -- The cleaned values of a list of {field, value}, or NULL when one of them cannot be accepted.
 -- An empty text is a value that was not given. An address is kept in the form NFKC, because mail
@@ -465,11 +495,9 @@ BEGIN
   BEGIN
     v_party := public.donor_party_for_insert(p_tenant_id, NULL, v_name, NULL);
 
-    INSERT INTO public.donors (tenant_id, party_id, type, name, email, phone, address)
-    VALUES (
+    PERFORM private.insert_crm_donor(
       p_tenant_id,
       v_party,
-      'individual',
       v_name,
       p_person ->> 'email',
       p_person ->> 'phone',

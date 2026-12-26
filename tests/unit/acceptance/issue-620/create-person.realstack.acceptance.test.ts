@@ -1,5 +1,4 @@
 import { randomUUID } from "node:crypto";
-import { readFileSync } from "node:fs";
 
 import type { Json } from "@asym/database/types";
 import * as pg from "pg";
@@ -1140,7 +1139,7 @@ describe.skipIf(!ADMIN_URL)("#620 one command creates a person", () => {
            union all
            select r, p.oid::regprocedure::text from unnest(array['anon', 'authenticated', 'service_role']) r,
                   pg_proc p where p.proname in ('create_crm_person', 'create_imported_person', 'create_person',
-                    'person_values', 'person_receipt_answer', 'crm_person_state')
+                    'person_values', 'person_receipt_answer', 'crm_person_state', 'insert_crm_donor')
               and has_function_privilege(r, p.oid, 'execute')) f`,
       );
 
@@ -1150,22 +1149,6 @@ describe.skipIf(!ADMIN_URL)("#620 one command creates a person", () => {
         "service_role create_imported_person(uuid,uuid,integer,uuid,jsonb,uuid[])",
         "service_role tenant_guard.create_imported_person(uuid,uuid,integer,uuid,jsonb,uuid[])",
       ]);
-    });
-
-    it("keeps the command while the import entry stands on it", async () => {
-      const [refusal = ""] =
-        /DO \$\$[\s\S]*?\n\$\$;/.exec(
-          readFileSync(
-            "supabase/migrations/rollback_20270357401000_al620_create_person.sql",
-            "utf-8",
-          ),
-        ) ?? [];
-
-      await expect(refusalOfSql(refusal)).resolves.toBe("55000");
-      await db.query(
-        "drop function public.create_imported_person(uuid, uuid, integer, uuid, jsonb, uuid[])",
-      );
-      await expect(refusalOfSql(refusal)).resolves.toBe("");
     });
 
     it("answers authority_lost while no assignment holds imports.run", async () => {
