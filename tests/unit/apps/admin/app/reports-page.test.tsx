@@ -573,6 +573,20 @@ describe("apps/admin/app/(app)/reports/page-client", () => {
     expect(view.queryByText("Giving by fund")).toBeNull();
   });
 
+  it("asks staff to wait while the first report loads, since the page loads it itself", () => {
+    const view = render(
+      <ReportsPageView isLoading isError={false} report={null} />,
+    );
+
+    const button = view.getByRole("button", { name: "Export CSV" });
+    expect(button.hasAttribute("disabled")).toBe(true);
+    expect(
+      document.querySelector(
+        `[id="${button.getAttribute("aria-describedby")}"]`,
+      )?.textContent,
+    ).toBe("Wait for the report to finish loading.");
+  });
+
   it("derives KPI cards from real report totals", () => {
     const kpis = deriveReportKpis(createReport());
 

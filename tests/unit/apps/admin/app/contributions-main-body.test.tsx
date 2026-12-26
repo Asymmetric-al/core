@@ -605,7 +605,7 @@ describe("staff monthly gifts", () => {
   });
 
   const hint =
-    "Gifts marked “Unverified donor” or “Donor not shown” are listed only in Contributions.";
+    "Gifts marked “Unverified donor” or “Donor not shown” aren’t listed on this record. Look in Contributions or CRM Relationships.";
 
   it.each([true, false])(
     "gives one answer on a donor's record with nothing to show, for a reader who may act %s",
@@ -644,7 +644,7 @@ describe("staff monthly gifts", () => {
   it("keeps the hint out of the organization's list", async () => {
     await open(vi.fn<typeof fetch>().mockResolvedValueOnce(page([gift])));
     await expect(screen.findByText(/Maria Chen/)).resolves.toBeTruthy();
-    expect(screen.queryByText(/listed only in Contributions/)).toBeNull();
+    expect(screen.queryByText(/listed on this record/)).toBeNull();
   });
 
   it("keeps the wording of an empty older page and the hint on a donor's record", async () => {

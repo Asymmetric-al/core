@@ -24,7 +24,7 @@ function previewQueries(rows: SupportConversation[]) {
   const { client, wrapper } = supportQueries();
 
   function setRows(next: SupportConversation[]) {
-    client.setQueryData(keys.conversations, next);
+    client.setQueryData(keys.conversations, { conversations: next });
   }
 
   setRows(rows);

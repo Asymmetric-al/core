@@ -50,10 +50,15 @@ vi.mock("@supabase/ssr", () => ({
         }),
       };
     },
-    rpc: async (fn: string) =>
+    rpc: (fn: string) =>
       fn === "check_staff_session"
-        ? { data: { state: "unrestricted" }, error: null }
-        : { data: state.rows, error: null },
+        ? {
+            abortSignal: async () => ({
+              data: { state: "unrestricted" },
+              error: null,
+            }),
+          }
+        : Promise.resolve({ data: state.rows, error: null }),
   }),
 }));
 

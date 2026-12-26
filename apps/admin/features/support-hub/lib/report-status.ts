@@ -6,6 +6,7 @@ type ReportReadOutcome = SupportReadOutcome | SupportReadOutcome[];
 
 interface ReportStatus {
   isError?: boolean;
+  isStale?: boolean;
   isLoading?: boolean;
   isReady?: boolean;
   refetch?: () => Promise<ReportReadOutcome>;
@@ -49,7 +50,8 @@ function refetchFailed(
 }
 
 export function useReportStatus(states: ReportStatus[]) {
-  const isError = states.some((state) => state.isError);
+  const isError = states.some((state) => state.isError && !state.isStale);
+  const isStale = !isError && states.some((state) => state.isStale);
 
   const isLoading = states.some(
     (state) => state.isLoading || state.isReady === false,
@@ -89,7 +91,7 @@ export function useReportStatus(states: ReportStatus[]) {
   };
 
   React.useLayoutEffect(() => {
-    if (isError || isLoading || !retryFocusRef.current) {
+    if (isError || isStale || isLoading || !retryFocusRef.current) {
       return;
     }
 
@@ -99,7 +101,15 @@ export function useReportStatus(states: ReportStatus[]) {
     if (document.activeElement === document.body) {
       focusReportStart(rootRef.current);
     }
-  }, [isError, isLoading]);
+  }, [isError, isLoading, isStale]);
 
-  return { isError, isLoading, isRetrying, failedRetries, retry, rootRef };
+  return {
+    isError,
+    isStale,
+    isLoading,
+    isRetrying,
+    failedRetries,
+    retry,
+    rootRef,
+  };
 }

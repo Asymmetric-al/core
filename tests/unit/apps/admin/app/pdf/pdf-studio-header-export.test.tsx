@@ -305,6 +305,25 @@ describe("PDF Studio export menu", () => {
     expect(actions.onExportHtml).toHaveBeenCalledOnce();
   });
 
+  it("keeps the free-mode restriction and horizontal guidance in one note", () => {
+    renderHeader(true, "unlayer", false);
+    const note = screen.getByRole("note");
+    expect(note.textContent).toContain("Free mode can't make PDFs");
+    expect(note.textContent).toMatch(/Scroll left or right.*editor.*tools/);
+  });
+
+  it("keeps the horizontal guidance when classic PDF export is available", () => {
+    renderHeader(false, "unlayer", false);
+    expect(screen.getByRole("note").textContent).toMatch(
+      /Scroll left or right.*editor.*tools/,
+    );
+  });
+
+  it("leaves the native editor free of screen-size and classic export notices", () => {
+    renderHeader(false, "asym_pdf_document_builder", false);
+    expect(screen.queryByRole("note")).toBeNull();
+  });
+
   it("opens saved templates directly from the toolbar", () => {
     renderHeader(false, "unlayer", false);
     const open = screen.getByRole("button", { name: "Open template" });

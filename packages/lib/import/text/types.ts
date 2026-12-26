@@ -17,6 +17,24 @@ export interface ImportTextBounds {
   readonly maxColumns: number;
 }
 
+export interface ImportWorkbookBounds {
+  readonly maxFileBytes: number;
+  readonly maxMembers: number;
+  readonly maxExpandedBytes: number;
+  readonly maxExpansionRatio: number;
+  readonly maxHeldBytes: number;
+  readonly maxRowBytes: number;
+  readonly maxXmlDepth: number;
+  readonly maxXmlAttributes: number;
+  readonly maxXmlPrefixes: number;
+  readonly maxNameLength: number;
+  readonly maxFormatLength: number;
+  readonly maxMergedAreas: number;
+  readonly maxFormulaAreas: number;
+  readonly maxFilledSlots: number;
+  readonly maxTextBytes: number;
+}
+
 export interface ImportTargetField {
   readonly key: string;
   readonly cardinality: "single" | "multiple";
@@ -29,6 +47,7 @@ export interface ImportTargetProfile {
   readonly purpose: string;
   readonly fields: readonly ImportTargetField[];
   readonly bounds: ImportTextBounds;
+  readonly workbook?: ImportWorkbookBounds | undefined;
 }
 
 export interface PlanRevisions {

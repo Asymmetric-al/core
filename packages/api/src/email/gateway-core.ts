@@ -35,7 +35,8 @@ export type MailPurpose =
   | "auth_address_change_current"
   | "auth_address_change_new"
   | "auth_address_changed"
-  | "auth_account_claim";
+  | "auth_account_claim"
+  | "auth_monthly_gift_proof";
 
 const RECEIPT_PURPOSES: ReadonlySet<MailPurpose> = new Set([
   "receipt",

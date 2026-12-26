@@ -16,6 +16,7 @@ import {
   clearBuildOutput,
   runnerEnv,
   runnerPorts,
+  runSpecs,
   specArguments,
   stopTree,
 } from "../../../scripts/e2e/run-staff-idle-limit.mjs";
@@ -58,6 +59,65 @@ describe("the staff idle limit runner", () => {
         "--workers=1",
       ]),
     );
+  });
+
+  describe("the tenant address spec on the same build", () => {
+    const IDLE = "tests/e2e/staff-idle-limit.spec.ts";
+    const TENANT = "tests/e2e/admin-tenant-address.spec.ts";
+
+    async function record(args: string[], failing?: string) {
+      const steps: string[] = [];
+
+      const code = await runSpecs(args, {
+        runSpec: (command) => {
+          const spec = command.find((word) => word.endsWith(".spec.ts")) ?? "";
+          steps.push(spec);
+
+          return spec === failing ? 1 : 0;
+        },
+        resetStub: () => {
+          steps.push("reset");
+
+          return Promise.resolve();
+        },
+      });
+
+      return { steps, code };
+    }
+
+    it("follows the idle limit spec, once the stub has its rows and its clock back", async () => {
+      await expect(record([])).resolves.toEqual({
+        steps: [IDLE, "reset", TENANT],
+        code: 0,
+      });
+      expect(specArguments([], TENANT)).toEqual(
+        expect.arrayContaining([
+          "playwright.admin.config.ts",
+          TENANT,
+          "--project=admin-boneyard",
+          "--retries=0",
+          "--output=test-results/admin-tenant-address",
+        ]),
+      );
+      expect(specArguments([], TENANT)).not.toContain(IDLE);
+    });
+
+    it.each([IDLE, TENANT])(
+      "fails when %s fails, and runs both",
+      async (spec) => {
+        await expect(record([], spec)).resolves.toEqual({
+          steps: [IDLE, "reset", TENANT],
+          code: 1,
+        });
+      },
+    );
+
+    it("is left out when a person passes arguments, which name idle limit cases", async () => {
+      await expect(record(["--grep", "60 minutes"])).resolves.toEqual({
+        steps: [IDLE],
+        code: 0,
+      });
+    });
   });
 
   it("runs in the instant-nav job on its own scope decision, by its package script", () => {

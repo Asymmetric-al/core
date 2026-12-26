@@ -9,6 +9,7 @@ import {
   AUTH_MAIL_TENANT_ID,
   createConfirmedUser,
   deleteUser,
+  liveSessionCookies,
   readAuthMailEnv,
   uniqueTestEmail,
   waitForHydratedForm,
@@ -584,12 +585,7 @@ test("a private invitation opened by somebody signed in with another account is 
         .getByText("You signed out in this browser.")
         .filter({ visible: true }),
     ).toBeVisible();
-    expect(
-      (await page.context().cookies()).filter(
-        ({ name }) =>
-          name === "asym-session" || /^sb-.+-auth-token(\.\d+)?$/.test(name),
-      ),
-    ).toEqual([]);
+    expect(await liveSessionCookies(page)).toEqual([]);
     await expectTheSecretKept();
 
     await waitForHydratedForm(page);

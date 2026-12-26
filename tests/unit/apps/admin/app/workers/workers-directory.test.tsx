@@ -1019,3 +1019,35 @@ describe("AL-2674: Add worker reads its route's answer through the routes' schem
     expect(posted).toBe(1);
   });
 });
+
+describe("AL-3338 UI-075: the workers' table footer", () => {
+  it("pages a long roster and drops the dead pager when a search finds no worker", async () => {
+    fetchMock.mockResolvedValue(
+      reply(200, {
+        workers: Array.from({ length: 25 }, (_, index) =>
+          worker(`00000000-0000-4000-8000-${String(index).padStart(12, "0")}`),
+        ),
+      }),
+    );
+    show();
+    await screen.findByRole("table", { name: "Workers" });
+    expect(screen.getByText("Page 1 of 2")).toBeTruthy();
+    expect(
+      screen.getByRole("combobox", { name: "Rows per page" }),
+    ).toBeTruthy();
+
+    fireEvent.change(screen.getByRole("textbox", { name: "Search workers" }), {
+      target: { value: "nobody by this name" },
+    });
+
+    await waitFor(() =>
+      expect(screen.queryByText(/^Page \d+ of \d+$/)).toBeNull(),
+    );
+    expect(
+      screen.queryByRole("button", { name: /^Go to .* page$/ }),
+    ).toBeNull();
+    expect(
+      screen.queryByRole("combobox", { name: "Rows per page" }),
+    ).toBeNull();
+  });
+});

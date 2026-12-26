@@ -1928,7 +1928,7 @@ test.describe("UI SDK flows in the real Mission Control", () => {
       await more.click();
 
       const newNative = page.getByRole("menuitem", {
-        name: "New native document",
+        name: "New native template",
       });
 
       await expect(newNative).toBeVisible();

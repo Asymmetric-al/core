@@ -49,7 +49,7 @@ export function formatLastContact(lastCheckIn: string | null): string {
   const elapsed = getDaysSince(lastCheckIn);
 
   if (elapsed === null) {
-    return "No check-in yet";
+    return "No contact yet";
   }
 
   const days = Math.max(0, elapsed);

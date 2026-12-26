@@ -701,8 +701,8 @@ export function DonorTasksView({
           <AlertDialogHeader>
             <AlertDialogTitle>Delete {taskToDelete?.title}?</AlertDialogTitle>
             <AlertDialogDescription>
-              Delete this task from your task list? This action cannot be
-              undone.
+              This task will be permanently deleted from this partner’s record
+              and from Tasks. This can’t be undone.
             </AlertDialogDescription>
           </AlertDialogHeader>
           {deletePending ? (

@@ -714,4 +714,34 @@ describe("CRM notes workspace", () => {
       expect.anything(),
     );
   });
+
+  it("starts at the first note and can load more after a sort returns the same rows mid-load", async () => {
+    vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(480);
+    seed(notesState({ hasMore: true }));
+    render(<NotesPage />, { wrapper: QueryProvider });
+
+    const table = screen.getByRole("table");
+    const scroller = table.closest('div[style*="overflow: auto"]');
+    assert.isNotNull(scroller);
+
+    const nextPages = () =>
+      transport.mock.calls.filter(([path]) => path.includes("after="));
+
+    const scrollToEnd = () =>
+      fireEvent.scroll(scroller, { target: { scrollTop: 100_000 } });
+
+    scrollToEnd();
+    expect(nextPages()).toHaveLength(1);
+
+    const header = within(table).getByRole("button", { name: /^Updated/ });
+    header.focus();
+    fireEvent.click(header);
+    pending.resolve(response.clone());
+    await waitFor(() => expect(scroller.scrollTop).toBe(0));
+    expect(document.activeElement).toBe(header);
+    expect(nextPages()).toHaveLength(1);
+
+    scrollToEnd();
+    expect(nextPages()).toHaveLength(2);
+  });
 });

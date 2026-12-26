@@ -893,6 +893,10 @@ describe("values that look like an identifier", () => {
       ...[" ", " - ", "- ", "\u2009"].map((gap) =>
         NEVER_ISSUED_SSN.replaceAll("-", gap),
       ),
+      "900 00-0000",
+      "900-00 0000",
+      "900 - 00 0000",
+      "900\u201100 0000",
       "SSN 900000000",
       "ssn:900000000",
       "SSN#900000000",
@@ -1305,7 +1309,7 @@ describe("the version of the rules", () => {
     ).toEqual({
       version: "3",
       digest:
-        "0eb57457496343524f134b2cc060b652b4cb118cffef2224bf84b17883ea6a14",
+        "6bfe803bb9195fceaf3db5cddb399a30fbac6c8a62582d1cf870b4ed4b7c2003",
     });
   });
 });

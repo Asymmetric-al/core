@@ -79,7 +79,7 @@ export function ReportScopeSelect({
   const plural = activeKind === "inbox" ? "inboxes" : `${activeKind}s`;
   let status: string | undefined;
 
-  if (source?.isError) {
+  if (source?.isError && !source.isStale) {
     status = `${kindLabel(plural)} unavailable.`;
   } else if (source?.isLoading) {
     status = `Loading ${plural}…`;

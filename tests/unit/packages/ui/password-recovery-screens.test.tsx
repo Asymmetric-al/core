@@ -393,19 +393,32 @@ describe("choosing a new password", () => {
     }
   });
 
-  it("explains an expired or reused link and offers a new one", () => {
+  it("guides visitors without a recovery session instead of calling the link expired", () => {
     render(<ResetPasswordScreen appId="donor" recovery={null} />);
 
     expect(
-      screen.getByRole("heading", { name: "This link has expired" }),
+      screen.getByRole("heading", { name: "Open your reset link" }),
     ).toBeTruthy();
-    expect(screen.getByText(/has expired or was already used/)).toBeTruthy();
+    expect(
+      screen.getByText(/check your email for a password reset link/i),
+    ).toBeTruthy();
+    expect(
+      screen.getByText(/if your link has expired or was already used/i),
+    ).toBeTruthy();
+    expect(screen.queryByText(/this link has expired/i)).toBeNull();
     expect(
       screen
-        .getByRole("link", { name: "Send a new link" })
+        .getByRole("link", { name: "Request a reset link" })
         .getAttribute("href"),
     ).toBe("/forgot-password");
+    expect(
+      screen
+        .getByRole("link", { name: "Back to sign in" })
+        .getAttribute("href"),
+    ).toBe("/login");
     expect(screen.queryByLabelText("New password")).toBeNull();
+    expect(recoveryRoute).not.toHaveBeenCalled();
+    expect(passwordRoute).not.toHaveBeenCalled();
   });
 
   it("never tells a person whose link failed that it works only in the browser that asked for it, which the sent answer contradicts (UI-007)", async () => {
@@ -421,7 +434,7 @@ describe("choosing a new password", () => {
     render(<ResetPasswordScreen appId="donor" recovery={null} />);
 
     const card = screen
-      .getByRole("heading", { name: "This link has expired" })
+      .getByRole("heading", { name: "Open your reset link" })
       .closest("[data-slot='auth-shell']");
 
     assert(card);

@@ -225,3 +225,95 @@ describe("a refused menu names the link and the field", () => {
     expect(text).toMatch(/Link 2 > Page, label$/);
   });
 });
+
+describe("AL-3339 ISM-03a: a menu is refused on save when visitors would not see all of it", () => {
+  const link = (label: string, path = label) => ({
+    label,
+    href: `https://x.test/${path}`,
+  });
+
+  const links = (count: number) =>
+    Array.from({ length: count }, (_, index) =>
+      link(`Page ${index}`, `${index}`),
+    );
+
+  it("keeps 12 links and refuses 13 at the list", () => {
+    expect(refusalsOf(links(12))).toEqual([]);
+    expect(refusalsOf(links(13))).toEqual([
+      expect.objectContaining({
+        path: "items",
+        message: "A menu shows at most 12 links. Remove some.",
+      }),
+    ]);
+  });
+
+  it("counts characters, so 60 emoji pass and 61 do not", () => {
+    expect(paths([link("🌍".repeat(60), "a")])).toEqual([]);
+    expect(paths([link("🌍".repeat(61), "a")])).toEqual(["items.0.label"]);
+  });
+
+  it.each([
+    ["a".repeat(61), "Use 60 characters or fewer."],
+    [
+      "Give\u2028now",
+      "This text has a hidden character, such as a line break. Type it again.",
+    ],
+    [
+      "Give\u202Enow",
+      "This text has a hidden character, such as a line break. Type it again.",
+    ],
+    ["   ", "Write the text visitors see."],
+  ])("refuses the label %j with its own cause", (label, message) => {
+    expect(refusalsOf([link("Home"), link(label, "b")])).toEqual([
+      expect.objectContaining({ path: "items.1.label", message }),
+    ]);
+  });
+
+  it("names the link and its label field", () => {
+    expect(refusalText([link("Home"), link("   ", "b")])).toMatch(
+      /Link 2 > Label$/,
+    );
+  });
+
+  it.each([
+    ["page", { page: "p" }, { page: { id: "p" } }],
+    ["address", { href: "https://x.test/a" }, { href: "HTTPS://X.test:443/a" }],
+  ])("refuses a second link to one %s, naming the first", (_kind, one, two) => {
+    const items = [
+      link("Home"),
+      { label: "Give", ...one },
+      { label: "Again", ...two },
+    ];
+
+    expect(refusalsOf(items)).toEqual([
+      expect.objectContaining({
+        path: "items.2",
+        message: "Link 2 already points here. Remove one.",
+      }),
+    ]);
+    expect(refusalText(items)).toMatch(/Link 3 \("Again"\)$/);
+  });
+
+  it("keeps addresses that differ by query", () => {
+    expect(paths([link("A", "a?b=1"), link("B", "a?b=2")])).toEqual([]);
+  });
+
+  it("shows both limits in the form before they are reached", () => {
+    const items = req.payload.config.collections
+      .find(({ slug }) => slug === "navigation")
+      ?.fields.find((field) => "name" in field && field.name === "items");
+
+    if (items?.type !== "array") {
+      throw new Error("Missing items array field");
+    }
+
+    const label = items.fields.find(
+      (field) => "name" in field && field.name === "label",
+    );
+
+    expect(items.maxRows).toBe(12);
+    expect(label).toMatchObject({
+      admin: { description: "Up to 60 characters." },
+    });
+  });
+});

@@ -236,7 +236,7 @@ export function ReportsPageView({
   } else if (isUpdating) {
     exportReason = "Wait for the report to finish updating.";
   } else if (!report || isLoading) {
-    exportReason = "Load a report before exporting.";
+    exportReason = "Wait for the report to finish loading.";
   }
 
   const queryError = errorMessage ?? "Could not load report data.";

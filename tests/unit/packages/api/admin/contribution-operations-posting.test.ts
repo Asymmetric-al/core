@@ -209,7 +209,7 @@ function makeAdminStub(options: {
         return Response.json(null);
       }
 
-      if (name === "staff_contribution_list") {
+      if (name === "staff_gift_list") {
         const params = await parsePostgrestJsonBody(
           init,
           z.record(z.string(), z.json()),
@@ -282,7 +282,7 @@ function stubSession(
 
     if (
       !pathname.includes("/rpc/") ||
-      pathname.endsWith("/rpc/staff_contribution_list")
+      pathname.endsWith("/rpc/staff_gift_list")
     ) {
       return await tables.read(input, init);
     }

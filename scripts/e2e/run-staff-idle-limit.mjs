@@ -9,6 +9,7 @@ const repoRoot = path.resolve(import.meta.dirname, "../..");
 
 const ANSWER_LIMIT_MS = 300_000;
 const SPEC = "tests/e2e/staff-idle-limit.spec.ts";
+const TENANT_SPEC = "tests/e2e/admin-tenant-address.spec.ts";
 const TASKKILL_NOT_FOUND = 128;
 
 export function runnerPorts(env = process.env) {
@@ -36,7 +37,7 @@ export function runnerEnv(ports, env = process.env) {
   );
 }
 
-export function specArguments(args = []) {
+export function specArguments(args = [], spec = SPEC) {
   return [
     "scripts/run-with-ci-env.mjs",
     "--",
@@ -45,12 +46,29 @@ export function specArguments(args = []) {
     "test",
     "-c",
     "playwright.admin.config.ts",
-    SPEC,
+    spec,
     "--project=admin-boneyard",
     "--retries=0",
-    "--output=test-results/staff-idle-limit",
+    `--output=test-results/${path.basename(spec, ".spec.ts")}`,
     ...args,
   ];
+}
+
+/**
+ * @param {string[]} args Playwright arguments for the idle limit spec, which then runs alone.
+ * @param {{ runSpec: (command: string[]) => number, resetStub: () => Promise<void> }} steps How to run one spec, and how to give the stub its rows and its clock back.
+ * @returns {Promise<number>} The first exit code that is not 0, or 0.
+ */
+export async function runSpecs(args, { runSpec, resetStub }) {
+  const idleLimit = runSpec(specArguments(args));
+
+  if (args.length > 0) {
+    return idleLimit;
+  }
+
+  await resetStub();
+
+  return runSpec(specArguments([], TENANT_SPEC)) || idleLimit;
 }
 
 function start(args, env) {
@@ -232,7 +250,19 @@ async function serveAndTest(args, ports, env, children) {
     return 1;
   }
 
-  return run(specArguments(args), env);
+  return runSpecs(args, {
+    runSpec: (command) => run(command, env),
+    resetStub: async () => {
+      const answer = await fetch(
+        `http://127.0.0.1:${ports.stub}/__stub/reset`,
+        { method: "POST", signal: AbortSignal.timeout(30_000) },
+      );
+
+      if (!answer.ok) {
+        throw new Error(`The Supabase stub's reset answered ${answer.status}`);
+      }
+    },
+  });
 }
 
 async function main(args) {

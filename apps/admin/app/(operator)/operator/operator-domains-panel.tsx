@@ -1,5 +1,6 @@
 "use client";
 
+import { organizationIdSchema } from "@asym/api/domains/operator-answers";
 import { isWebsiteName } from "@asym/api/domains/website-name";
 import {
   Alert,
@@ -15,7 +16,11 @@ import {
   CardHeader,
   CardTitle,
 } from "@asym/ui/components/shadcn/card";
-import { Field, FieldLabel } from "@asym/ui/components/shadcn/field";
+import {
+  Field,
+  FieldError,
+  FieldLabel,
+} from "@asym/ui/components/shadcn/field";
 import { Input } from "@asym/ui/components/shadcn/input";
 import { useId, useRef, useState } from "react";
 
@@ -41,6 +46,8 @@ import {
 import { runDetached } from "@/lib/detached";
 
 const START = "start";
+
+const INCOMPLETE_ID = "Enter the complete organization ID.";
 
 function attachThing(host: string) {
   return `attach:${host}`;
@@ -78,11 +85,13 @@ function checked(
 
 export function OperatorDomainsPanel() {
   const tenantInputId = useId();
+  const tenantErrorId = useId();
   const hostInputId = useId();
   const startReasonId = useId();
   const attachReasonId = useId();
 
   const [tenantId, setTenantId] = useState("");
+  const [incompleteId, setIncompleteId] = useState(false);
   const [loadedTenantId, setLoadedTenantId] = useState<string | null>(null);
   const [state, setState] = useState<OperatorDomains | null>(null);
   const [firstHost, setFirstHost] = useState("");
@@ -219,16 +228,19 @@ export function OperatorDomainsPanel() {
       <CardContent className="flex flex-col gap-4">
         <div className="flex flex-wrap items-end gap-2">
           <div className="min-w-0 flex-1">
-            <Field>
+            <Field data-invalid={incompleteId || undefined}>
               <FieldLabel htmlFor={tenantInputId}>Organization ID</FieldLabel>
               <Input
                 id={tenantInputId}
                 dir="ltr"
                 value={tenantId}
+                aria-invalid={incompleteId || undefined}
+                aria-describedby={incompleteId ? tenantErrorId : undefined}
                 placeholder="00000000-0000-0000-0000-000000000000"
                 onChange={(event) => {
                   const nextValue = event.target.value;
                   setTenantId(nextValue);
+                  setIncompleteId(false);
                   selectedTenantId.current = nextValue.trim();
 
                   if (
@@ -249,6 +261,14 @@ export function OperatorDomainsPanel() {
             type="button"
             disabled={busy || tenantId.trim().length === 0}
             onClick={() => {
+              if (!organizationIdSchema.safeParse(tenantId.trim()).success) {
+                setError(null);
+                setMessage(null);
+                setIncompleteId(true);
+
+                return;
+              }
+
               if (tenantId.trim() === loadedTenantId) {
                 reread.readAgain();
               } else {
@@ -259,6 +279,10 @@ export function OperatorDomainsPanel() {
             Load domains
           </Button>
         </div>
+
+        {incompleteId ? (
+          <FieldError id={tenantErrorId}>{INCOMPLETE_ID}</FieldError>
+        ) : null}
 
         {error ? (
           <Alert variant="destructive" role="alert">

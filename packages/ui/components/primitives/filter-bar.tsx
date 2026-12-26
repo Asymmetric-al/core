@@ -167,7 +167,7 @@ export function FilterBar({
                 onReset();
               }}
             >
-              Clear all
+              Reset filters
             </Button>
           )}
         </div>

@@ -48,10 +48,37 @@ beforeEach(portal.begin);
 
 afterEach(portal.end);
 
-test("offers account switching when the entry site is missing", async () => {
+test("directs signed-out donors to sign in with the address they gave with", async () => {
+  portal.state.role = "out";
+  const { errors, markup } = await renderPage();
+  expect(errors).toEqual([]);
+  expect(markup).toContain("email address you used to give");
+  expect(markup).toContain("/login?next=%2Fauth%2Fclaim");
+  expect(markup).not.toContain("Email me a link");
+});
+
+test("explains the conditional email once and how to use the link", async () => {
+  portal.state.claimed = false;
+  const { errors, markup } = await renderPage();
+  expect(errors).toEqual([]);
+  expect(markup.match(/email address/gi)).toHaveLength(1);
+  expect(markup).toMatch(/If .*email address.*one-time link/);
+  expect(markup).toContain("in this browser");
+  expect(markup).toContain("within one hour");
+  expect(markup).toContain("signed in to this account");
+  expect(markup).toContain("Email me a link");
+});
+
+test("helps donors find the portal without guessing a site or offering a claim", async () => {
   portal.state.entry = false;
   const { errors, markup } = await renderPage();
   expect(errors).toEqual([]);
+  expect(markup).toContain("your organization’s website");
+  expect(markup).toContain("Donor Portal under Giving");
+  expect(markup).toContain("ask the organization for its portal link");
+  expect(markup).not.toContain("come back here");
+  expect(markup).not.toContain("href=");
+  expect(markup).not.toContain("Email me a link");
   expect(markup).toContain("Switch account");
   expect(portal.seen.links).not.toHaveBeenCalled();
 });
@@ -63,6 +90,7 @@ test("shows the scoped giving link after portal admission", async () => {
   expect(portal.seen.links).toHaveBeenCalledWith(scope);
   expect(markup).toContain('href="/selected/donor-dashboard"');
   expect(markup).toContain("Go to your giving");
+  expect(markup).not.toContain("one-time link");
   expect(errors.some(isRedirectError)).toBe(false);
 });
 

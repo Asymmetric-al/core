@@ -139,7 +139,7 @@ describe("memoized pagination chrome behavior", () => {
     await chooseRowsPerPage("20");
 
     await waitFor(() => {
-      expect(screen.getByText("Page 1 of 1")).toBeTruthy();
+      expect(screen.queryByText(/^Page \d+ of \d+$/)).toBeNull();
     });
     expect(screen.getByText("Mallory")).toBeTruthy();
     expect(screen.getByText("Grace")).toBeTruthy();
@@ -160,12 +160,12 @@ describe("memoized action bar behavior", () => {
 
     expect(screen.getByText("selected")).toBeTruthy();
     expect(screen.getByText("1")).toBeTruthy();
-    expect(screen.getByText("1 of 4 row(s) selected")).toBeTruthy();
+    expect(screen.getByText("1 of 4 rows selected")).toBeTruthy();
 
     fireEvent.click(screen.getByRole("button", { name: "Clear selection" }));
 
     expect(screen.queryByText("selected")).toBeNull();
-    expect(screen.getByText("0 of 4 row(s) selected")).toBeTruthy();
+    expect(screen.getByText("0 of 4 rows selected")).toBeTruthy();
   });
 });
 

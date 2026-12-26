@@ -147,7 +147,7 @@ function RecoveryUnavailable({ loginHref }: { loginHref: string }) {
   );
 }
 
-function ExpiredRecoveryLink({
+function ResetLinkRequired({
   requestHref,
   loginHref,
 }: {
@@ -159,16 +159,16 @@ function ExpiredRecoveryLink({
       <AuthCard>
         <AuthCardHeader>
           <AuthMark icon={<LinkIcon />} />
-          <AuthCardTitle>This link has expired</AuthCardTitle>
+          <AuthCardTitle>Open your reset link</AuthCardTitle>
           <AuthCardDescription>
-            A reset link works once and for a limited time. This one has expired
-            or was already used.
+            Check your email for a password reset link. If your link has expired
+            or was already used, request a new one.
           </AuthCardDescription>
         </AuthCardHeader>
         <AuthCardContent>
           <div className="flex flex-col gap-3">
             <ButtonLink render={<Link href={requestHref} />}>
-              Send a new link
+              Request a reset link
             </ButtonLink>
             <ButtonLink variant="ghost" render={<Link href={loginHref} />}>
               Back to sign in
@@ -398,7 +398,7 @@ export function ResetPasswordScreen({
 
   if (!recovery) {
     return (
-      <ExpiredRecoveryLink requestHref={requestHref} loginHref={loginHref} />
+      <ResetLinkRequired requestHref={requestHref} loginHref={loginHref} />
     );
   }
 

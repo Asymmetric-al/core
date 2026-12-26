@@ -266,7 +266,7 @@ describe("DataTable sorting", () => {
 
     fireEvent.click(malloryCheckbox);
 
-    expect(screen.getByText("1 of 10 row(s) selected")).toBeTruthy();
+    expect(screen.getByText("1 of 10 rows selected")).toBeTruthy();
 
     fireEvent.click(screen.getByRole("button", { name: "Name" }));
 
@@ -277,7 +277,7 @@ describe("DataTable sorting", () => {
     expect(rowByName(container, "Ada").getAttribute("data-state")).not.toBe(
       "selected",
     );
-    expect(screen.getByText("1 of 10 row(s) selected")).toBeTruthy();
+    expect(screen.getByText("1 of 10 rows selected")).toBeTruthy();
   });
 });
 
@@ -334,7 +334,9 @@ describe("DataTable searching", () => {
     });
 
     // The engine applies the page reset in a queued microtask, not synchronously.
-    await expect(screen.findByText("Page 1 of 1")).resolves.toBeTruthy();
+    await waitFor(() =>
+      expect(screen.queryByText(/^Page \d+ of \d+$/)).toBeNull(),
+    );
     expect(visibleNames(container)).toEqual(["Mallory"]);
   });
 });
@@ -363,7 +365,7 @@ describe("DataTable pagination", () => {
 
     await chooseRowsPerPage("20");
     expect(visibleNames(container)).toEqual(namesInDataOrder);
-    expect(screen.getByText("Page 1 of 1")).toBeTruthy();
+    expect(screen.queryByText(/^Page \d+ of \d+$/)).toBeNull();
   });
 
   it("pages forward and backward with the next and previous buttons", () => {
@@ -408,7 +410,7 @@ describe("DataTable pagination", () => {
     await waitFor(() => {
       expect(visibleNames(container)).toEqual(namesInDataOrder);
     });
-    expect(screen.getByText("Page 1 of 1")).toBeTruthy();
+    expect(screen.queryByText(/^Page \d+ of \d+$/)).toBeNull();
   });
 });
 
@@ -420,7 +422,7 @@ describe("DataTable row selection", () => {
 
     fireEvent.click(screen.getByRole("checkbox", { name: "Select all" }));
 
-    expect(screen.getByText("5 of 10 row(s) selected")).toBeTruthy();
+    expect(screen.getByText("5 of 10 rows selected")).toBeTruthy();
 
     const rowCheckboxes = screen.getAllByRole("checkbox", {
       name: "Select row",
@@ -462,7 +464,7 @@ describe("DataTable row selection", () => {
     fireEvent.click(clearSelectionButton);
 
     expect(screen.queryByText("selected")).toBeNull();
-    expect(screen.getByText("0 of 10 row(s) selected")).toBeTruthy();
+    expect(screen.getByText("0 of 10 rows selected")).toBeTruthy();
   });
 
   it("passes the selected original rows to action bar actions", () => {

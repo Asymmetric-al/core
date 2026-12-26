@@ -121,6 +121,7 @@ const personRecordSchema = z.object({
     }),
   ),
   posted_rows: z.array(z.json()),
+  imported_rows: z.array(z.json()).optional(),
   disputes: z.array(
     z.object({
       donation_id: z.string(),

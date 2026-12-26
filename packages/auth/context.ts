@@ -74,7 +74,7 @@ import {
 } from "./request-headers";
 import type { NameTenantState, RequestHeaderReader } from "./request-headers";
 import { SessionEndedError } from "./session-ended-error";
-import { readStaffSession } from "./staff-session";
+import { endedByTimeLimit, readStaffSession } from "./staff-session";
 import type { StaffSessionState } from "./staff-session";
 
 import type { Capability } from "./capabilities/registry";
@@ -460,7 +460,7 @@ async function nameEndedSession(
 ): Promise<boolean> {
   const staffSession = await session.readStaffSession?.();
 
-  if (staffSession?.state !== "expired") {
+  if (!staffSession || !endedByTimeLimit(staffSession)) {
     return false;
   }
 

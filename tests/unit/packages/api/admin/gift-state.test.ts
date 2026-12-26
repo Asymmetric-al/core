@@ -312,21 +312,52 @@ describe("one derivation of a gift's state (FR-68, FR-77)", () => {
     });
   });
 
-  it("a gift in the older format carries none of the new facts and keeps today's words", () => {
+  it("a gift in the older format carries no state, date or dispute of its own, and no receipt is due for it (red: Queued, though none is ever made)", () => {
     const shared = gift({
-      intakeFormat: null,
+      intakeFormat: "legacy_header",
       staged: { status: "needs_review", giftDate: null },
     });
 
     expect(Object.keys(shared)).not.toEqual(
       expect.arrayContaining(["postingState"]),
     );
-    expect(shared).not.toHaveProperty("receiptDue");
     expect(shared).not.toHaveProperty("giftDatePending");
     expect(shared).not.toHaveProperty("dispute");
     expect(sharedGiftStatus(shared)).toBe("completed");
     expect(sharedGiftMoneyBucket(shared)).toBe("received");
-    expect(sharedReceiptDisplay(shared, null).label).toBe("Queued");
+    expect(sharedReceiptDisplay(shared, null)).toEqual({
+      status: "not_sent",
+      label: "Not due",
+    });
+  });
+
+  it.each([
+    ["sent", "Sent"],
+    ["failed", "Failed"],
+    ["suppressed", "Not sent"],
+  ])(
+    "an older gift whose receipt is recorded as %s keeps saying %s",
+    (receipt, label) => {
+      const shared = gift({
+        intakeFormat: "legacy_header",
+        staged: { status: "posted", giftDate: DATED, receipt },
+      });
+
+      expect(shared).not.toHaveProperty("receiptDue");
+      expect(sharedReceiptDisplay(shared, null).label).toBe(label);
+    },
+  );
+
+  it("an older gift with a delivery record shows that record", () => {
+    const shared = projectCurrentReceiptFields(
+      gift({ intakeFormat: "legacy_header" }),
+      "pending",
+      delivery("held"),
+    );
+
+    expect(sharedReceiptDisplay(shared, delivery("held")).label).toBe(
+      "Held · v1",
+    );
   });
 
   it("a gift with a posted header is posted whatever its staged row says", () => {

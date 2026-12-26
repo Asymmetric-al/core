@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
 import { getPDFStudioConfig } from "@asym/config/pdf-studio";
+import { starterPdfTemplateFixtureByCategory } from "@asym/pdf-template-schema";
 import {
   AlertDialog,
   AlertDialogCancel,
@@ -24,6 +25,7 @@ import {
 } from "@testing-library/react";
 import { useImperativeHandle, useLayoutEffect } from "react";
 import type { Ref } from "react";
+import { toast } from "sonner";
 import { setPlatform } from "../../../../../../packages/ui/node_modules/@ui-sdk/core/dist/testing.js";
 import {
   afterEach,
@@ -213,6 +215,32 @@ async function mountStudioWithEditor() {
   return documentEditor;
 }
 
+async function openReceiptTemplate(format: "HTML" | "JSON") {
+  const receipt = savedTemplateRow("tmpl_receipt");
+
+  const template =
+    format === "HTML"
+      ? receipt
+      : {
+          ...receipt,
+          engine: "asym_pdf_document_builder",
+          design: starterPdfTemplateFixtureByCategory.donation_receipt.template,
+        };
+
+  const fetchTemplates = vi.fn(async () =>
+    Response.json({ success: true, templates: [template] }),
+  );
+
+  vi.stubGlobal("fetch", fetchTemplates);
+  await mountStudioWithEditor();
+  fireEvent.click(screen.getByRole("button", { name: "Open template" }));
+  fireEvent.click(
+    await screen.findByRole("button", { name: /Receipt template/ }),
+  );
+
+  return fetchTemplates;
+}
+
 describe("PDF Studio controls", () => {
   it("keeps the legacy iframe in a named focusable viewport through readiness and unsaved updates", async () => {
     render(<studio.default />);
@@ -278,10 +306,37 @@ describe("PDF Studio controls", () => {
     );
 
     expect(hint?.textContent).toContain("team members");
+    expect(description.hasAttribute("placeholder")).toBe(false);
     view.rerender(<studio.PDFSaveDialogSection {...props} isSaving />);
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     expect(props.onOpenChange).not.toHaveBeenCalled();
   });
+
+  it.each(["HTML", "JSON"] as const)(
+    "offers the %s source without claiming it was optimized",
+    async (format) => {
+      await openReceiptTemplate(format);
+      fireEvent.click(screen.getByRole("button", { name: "Export" }));
+      fireEvent.click(
+        await screen.findByRole("menuitem", {
+          name: new RegExp(`Export as ${format}`),
+        }),
+      );
+
+      const dialog = await screen.findByRole("dialog", {
+        name: new RegExp(`Export.*${format}`),
+        description: new RegExp(`copy or download.*${format}`, "i"),
+      });
+
+      expect(
+        within(dialog).getByRole("button", { name: `Copy ${format}` }),
+      ).toBeTruthy();
+      expect(
+        within(dialog).getByRole("button", { name: "Download" }),
+      ).toBeTruthy();
+      expect(within(dialog).queryByText("Optimized")).toBeNull();
+    },
+  );
 
   it("preserves a dirty document until replacement is confirmed", () => {
     const { result } = renderHook(() => studio.usePDFStudioController());
@@ -491,7 +546,7 @@ describe("PDF Studio controls", () => {
     expect(archive.textContent).toContain("discards any unsaved changes");
     await leave(archive, buttonIn(archive, "Cancel"));
 
-    await chooseMoreAction(/New document/);
+    await chooseMoreAction(/^New template$/);
 
     const discard = await expectPaused(
       "alertdialog",
@@ -797,5 +852,37 @@ describe("PDF Studio controls", () => {
     expect(screen.queryByText("No saved PDF templates yet.")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(retry).toHaveBeenCalledOnce();
+  });
+
+  it("announces JSON downloaded for native templates and HTML downloaded for Unlayer templates", () => {
+    const toastSuccess = vi.spyOn(toast, "success");
+
+    const createObjectUrl = vi
+      .spyOn(URL, "createObjectURL")
+      .mockReturnValue("blob:pdf-studio-download");
+
+    const revokeObjectUrl = vi
+      .spyOn(URL, "revokeObjectURL")
+      .mockReturnValue(undefined);
+
+    const anchorClick = vi
+      .spyOn(HTMLAnchorElement.prototype, "click")
+      .mockReturnValue(undefined);
+
+    try {
+      const { result } = renderHook(() => studio.usePDFStudioController());
+
+      act(() => result.current.handleDownloadHtml());
+      expect(toastSuccess).toHaveBeenLastCalledWith("HTML downloaded");
+
+      act(() => result.current.handleNewNativeTemplate());
+      act(() => result.current.handleDownloadHtml());
+      expect(toastSuccess).toHaveBeenLastCalledWith("JSON downloaded");
+    } finally {
+      toastSuccess.mockRestore();
+      createObjectUrl.mockRestore();
+      revokeObjectUrl.mockRestore();
+      anchorClick.mockRestore();
+    }
   });
 });

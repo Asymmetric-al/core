@@ -42,6 +42,8 @@ function NotesPage() {
     <Workspace
       grid={{
         hasIncompleteRows: false,
+        dataUpdatedAt: 0,
+        listKey: "list",
         totalCount: null,
         configured: notes.configured,
         createNote: notes.createNote,

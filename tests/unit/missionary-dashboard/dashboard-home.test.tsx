@@ -30,6 +30,7 @@ import {
 import type { Task } from "@asym/lib/hooks/use-tasks";
 import { PENDING_FOLLOW_REQUESTS_QUERY_KEY as followers } from "../../../packages/database/hooks/missionary-portal";
 import type { MissionaryPortalSnapshot } from "../../../packages/database/hooks/missionary-portal";
+import { metricsPath } from "../../fixtures/missionary-metrics";
 
 function session(id: string) {
   const email = "staff@example.test";
@@ -101,7 +102,7 @@ const transport = vi.fn(async (path: string, init: RequestInit) => {
     }
 
     for (const id of ["auth-fixture", "explicit-fixture"]) {
-      if (path === `/api/missionaries/${id}/metrics?months=25`) {
+      if (path === metricsPath(id)) {
         metricRequests(id);
 
         if (metricFailure) {
@@ -219,7 +220,6 @@ const snapshot = {
     raisedCents: 200_000,
     recurringMonthlyCents: 200_000,
     percentFunded: 40,
-    activeDonorCount: 3,
     giftCount: 7,
     lastGiftAt: null,
   },
@@ -375,7 +375,10 @@ describe("missionary home", () => {
 
   it.each([
     { data: { support: snapshot.support }, count: "Unavailable" },
-    { data: { support: snapshot.support, donorRelationships: [] }, count: "0" },
+    {
+      data: { support: { ...snapshot.support, monthlyPartnerCount: 0 } },
+      count: "0",
+    },
   ])(
     "keeps monthly support visible when the partner count is $count",
     async ({ data, count }) => {

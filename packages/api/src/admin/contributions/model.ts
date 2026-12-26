@@ -142,6 +142,7 @@ type RawDonation = {
   refund_amount: number;
   source: string | null;
   intake_format?: string | null;
+  recorded_outside_asym?: boolean | null;
   created_at: string | null;
   updated_at: string | null;
 };
@@ -386,6 +387,7 @@ export function buildContributionGridRow({
     refundBasis,
     amountNetOfRefunds,
     isPosted,
+    recordedOutsideAsym: donation.recorded_outside_asym === true,
     dispute,
   });
 

@@ -42,6 +42,7 @@ const BASE_CI_GATE_NEEDS = [
   "build",
   "affected-tests",
   "affected-database",
+  "affected-cms",
   "test-unit",
   "acceptance-tests",
 ];
@@ -212,7 +213,7 @@ describe("#2221 criterion 4: ci-gate is unchanged and does not depend on the new
     }
 
     const outputs = {
-      "compilation-plan": { requested: "true", database: "true" },
+      "compilation-plan": { requested: "true", database: "true", cms: "true" },
     };
 
     expect(
@@ -236,19 +237,24 @@ describe("#2221 criterion 6: permissions", () => {
     });
   });
 
-  it("the early database check may read the organization's database image and write nothing", () => {
-    expect(
-      Object.fromEntries(allJobs())["affected-database"]?.permissions,
-    ).toStrictEqual({ contents: "read", packages: "read" });
-  });
+  it.each(["affected-database", "affected-cms"])(
+    "%s may read the organization's database image and write nothing",
+    (id) => {
+      expect(Object.fromEntries(allJobs())[id]?.permissions).toStrictEqual({
+        contents: "read",
+        packages: "read",
+      });
+    },
+  );
 
-  it("only shadscan-report, ci-gate-comment and affected-database have job-level permissions", () => {
+  it("only shadscan-report, ci-gate-comment, affected-database and affected-cms have job-level permissions", () => {
     const withPermissions = allJobs()
       .filter(([, job]) => job.permissions !== undefined)
       .map(([id]) => id)
       .sort();
 
     expect(withPermissions).toEqual([
+      "affected-cms",
       "affected-database",
       H.JOB_ID,
       "shadscan-report",
@@ -475,6 +481,7 @@ describe("#2221 criterion 13: shared workflow-yaml pins are not loosened", () =>
       steps: {
         "name:Validate correctness checks and requested compilation": [
           "CI_BUILD_REQUESTED",
+          "CI_CMS_REQUESTED",
           "CI_DATABASE_REQUESTED",
           "CI_RESULTS",
           "CI_TESTS_DEFERRED",

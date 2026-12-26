@@ -376,7 +376,12 @@ describe("AL-2671 N4 2c (ruling D3), amended by N5 part 2: asking to change a lo
     }
 
     signedInPerson = null;
-    expect((await change()).status).toBe(401);
+    const response = await change();
+    expect(response.status).toBe(401);
+    await expect(response.json()).resolves.toHaveProperty(
+      "error",
+      "Sign in again, then change your sign-in email.",
+    );
     expect(h.check).not.toHaveBeenCalled();
     expect(requests.scheduled()).toEqual([]);
   });
@@ -546,7 +551,12 @@ describe("AL-2671 N4 2c (ruling D3), amended by N5 part 2: asking to change a lo
   });
 
   it("issues two links of one request on Core's host for the login's surface and mails each from the organization's sender: one to the current address, one to the new", async () => {
-    expect((await change()).status).toBe(200);
+    const response = await change();
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toHaveProperty(
+      "message",
+      "Request received. Check both inboxes and confirm both links to change your sign-in email.",
+    );
     await runAfter();
     expect(h.take).toHaveBeenCalledWith(CURRENT, "198.51.100.23");
     expect(h.issue).toHaveBeenCalledOnce();

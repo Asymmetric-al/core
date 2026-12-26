@@ -97,13 +97,9 @@ export type CrmRelationshipReport = {
   duplicatePersonCandidates: number;
 };
 
-/**
- * Active pledges only. Money is a monthly equivalent per currency so weekly,
- * quarterly and yearly pledges add up honestly and currencies never mix.
- */
 export type CrmRelationshipActiveCommitments = {
-  /** Active pledges, including any with an unknown frequency. */
   pledgeCount: number;
+  monthlyGiftCount?: number;
   monthlyByCurrency: {
     /** ISO 4217 code, upper case. */
     currency: string;

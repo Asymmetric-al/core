@@ -24,7 +24,6 @@ function snapshot(overrides: SnapshotOverrides = {}): PortalSnapshot {
       raisedCents: 200_000,
       recurringMonthlyCents: 150_000,
       percentFunded: 30,
-      activeDonorCount: 3,
       giftCount: 7,
       lastGiftAt: null,
     },
@@ -62,7 +61,6 @@ describe("buildMissionaryDashboardView", () => {
       remainingCents: 350_000,
       percentFunded: 30,
       giftCount: 7,
-      activeDonorCount: 3,
       hasGoal: true,
     });
   });
@@ -75,7 +73,6 @@ describe("buildMissionaryDashboardView", () => {
           raisedCents: 1000,
           recurringMonthlyCents: 1000,
           percentFunded: 0,
-          activeDonorCount: 0,
           giftCount: 1,
           lastGiftAt: null,
         },
