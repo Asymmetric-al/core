@@ -187,6 +187,10 @@ BEGIN
     RAISE EXCEPTION 'tenant_guard: a person is created for a known person' USING ERRCODE = '42501';
   END IF;
 
+  IF p_source_surface = 'api' AND NOT (p_person ? 'typed_email') THEN
+    RETURN pg_catalog.jsonb_build_object('outcome', 'refused', 'code', 'value_not_accepted');
+  END IF;
+
   p_person := p_person - 'typed_email';
   v_written := p_person;
 
@@ -259,11 +263,12 @@ BEGIN
   -- Activity event (#617): the record_created row of crm_activity_events belongs here, in this
   -- transaction, once that table exists.
 
-  INSERT INTO public.crm_person_receipts (tenant_id, identity, values_digest, party_id)
+  INSERT INTO public.crm_person_receipts (tenant_id, identity, values_digest, separation_digest, party_id)
   VALUES (
     p_tenant_id,
     p_identity,
     pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to(p_person::text, 'UTF8')), 'hex'),
+    private.crm_separation_digest(p_separate_from),
     v_party);
 
   RETURN pg_catalog.jsonb_build_object(

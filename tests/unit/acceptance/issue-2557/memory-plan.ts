@@ -411,6 +411,7 @@ export function rowsOf(
         problems: staged.content.problems,
         reason_code: staged.reason_code,
         record_id: staged.record_id,
+        fitted_record_ids: staged.fitted_record_ids,
         matched_by: staged.matched_by,
         match_planned: staged.match_planned,
         changes: staged.changes,
@@ -454,9 +455,20 @@ export function recordsOf(reviewed: Reviewed, args: Arguments): Json {
       } = staged;
 
       const { address_from_service: address } = staged.content;
-      const key = JSON.stringify([id, reason, refusedChoice, address]);
+      const { fitted_record_ids: fitted, left_out_fields: leftOut } = staged;
+
+      const key = JSON.stringify([
+        id,
+        reason,
+        refusedChoice,
+        address,
+        fitted,
+        leftOut,
+      ]);
 
       records.set(key, {
+        fitted_record_ids: fitted,
+        left_out_fields: leftOut,
         record_id: id,
         reason_code: reason,
         refused_choice: refusedChoice,
@@ -505,6 +517,7 @@ function carriedChoice(
       earlier.reason_code === given.reason_code &&
       earlier.record_id === given.record_id &&
       earlier.record_revision === given.record_revision &&
+      isDeepStrictEqual(earlier.left_out_fields, given.left_out_fields) &&
       isDeepStrictEqual(earlier.fitted_record_ids, given.fitted_record_ids),
   );
 

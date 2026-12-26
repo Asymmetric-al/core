@@ -15,14 +15,20 @@ import type { Refused } from "./source-binding-ports";
 
 export type Sights = ReadonlyMap<string, RecordSight>;
 
+type Fitted = Pick<ReviewRow, "record_id"> &
+  Partial<Pick<ReviewRow, "fitted_record_ids">>;
+
+const candidates = ({ record_id: id, fitted_record_ids: fitted }: Fitted) => [
+  ...(id === null ? [] : [id]),
+  ...(fitted ?? []),
+];
+
 export async function readSights(
   owners: Pick<ImportOwners, "sightOf"> | undefined,
   viewer: AccessSubject,
-  rows: readonly Pick<ReviewRow, "record_id">[],
+  rows: readonly Fitted[],
 ): Promise<Sights> {
-  const ids = [
-    ...new Set(rows.flatMap(({ record_id: id }) => (id === null ? [] : [id]))),
-  ];
+  const ids = [...new Set(rows.flatMap(candidates))];
 
   if (ids.length === 0 || owners === undefined) {
     return new Map();
@@ -46,10 +52,8 @@ export async function readSights(
   return known;
 }
 
-export const seesMatch = (
-  { record_id: id }: Pick<ReviewRow, "record_id">,
-  sights: Sights,
-): boolean => id === null || sights.get(id)?.sight === "seen";
+export const seesMatch = (row: Fitted, sights: Sights): boolean =>
+  candidates(row).every((id) => sights.get(id)?.sight === "seen");
 
 const linksSchema = z.array(
   z.discriminatedUnion("sight", [

@@ -62,7 +62,7 @@ const personAnswer = z.discriminatedUnion("outcome", [
   z.object({
     outcome: z.literal("added"),
     personId: z.guid(),
-    leftOut: z.array(z.string()).nonempty().optional(),
+    leftOut: z.tuple([z.literal("email")]).optional(),
   }),
   z.object({
     outcome: z.literal("refused"),
@@ -314,7 +314,10 @@ export function createPeopleImportJob({
         sourceId: its.source_id ?? undefined,
         chosen: its.chosen,
         separateFrom,
-        people: row.planned === "new" ? separateFrom : [row.record_id],
+        people: [
+          ...(its.fitted_record_ids ?? []),
+          ...(row.planned === "new" ? separateFrom : [row.record_id]),
+        ],
       };
     });
 

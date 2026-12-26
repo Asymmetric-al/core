@@ -54,7 +54,7 @@ export const CRM_PEOPLE_FIELDS: readonly PeopleField[] = [
   field("address_country", "Country", "address", PART),
 ];
 
-export const CRM_PEOPLE_RULES = "crm-people-rules-3";
+export const CRM_PEOPLE_RULES = "crm-people-rules-4";
 
 const CATALOG = {
   catalogRevision: `crm-people-${createHash("sha256")
@@ -76,13 +76,16 @@ const index = z.int().nonnegative();
 
 const foundSchema = answeredSchema.extend({
   people: z.array(
-    z.object({
-      row_number: index,
-      id: z.guid(),
-      revision: z.string().min(1),
-      agrees: z.boolean(),
-      shares: z.literal(true).optional(),
-    }),
+    z.union([
+      z.object({
+        row_number: index,
+        id: z.guid(),
+        revision: z.string().min(1),
+        agrees: z.boolean(),
+        shares: z.literal(true).optional(),
+      }),
+      z.strictObject({ row_number: index, shares: z.literal(true) }),
+    ]),
   ),
 });
 
@@ -97,7 +100,7 @@ const checkedSchema = answeredSchema.extend({
       row_number: index,
       refused: z.array(z.string()),
       changes: z.array(changeSchema),
-      left_out: z.array(z.string()).nonempty().optional(),
+      left_out: z.tuple([z.literal("email")]).optional(),
     }),
   ),
 });
@@ -186,33 +189,20 @@ async function askFromFirst<Answer>(
 }
 
 interface AtAddress {
-  readonly record: FoundRecord;
-  readonly isSharer: boolean;
+  readonly record?: FoundRecord;
+  readonly marked: boolean;
 }
 
 function foundAt(people: readonly AtAddress[]): PersonFound {
-  const records = people.map(({ record }) => record);
+  const records = people.flatMap(({ record }) => record ?? []);
   const [first, ...others] = records;
+
+  if (people.some(({ marked }) => marked)) {
+    return { found: "shared_mailbox", records };
+  }
 
   if (first === undefined) {
     return { found: "nobody" };
-  }
-
-  const [holder, ...otherHolders] = people.flatMap(({ record, isSharer }) =>
-    isSharer ? [] : [record],
-  );
-
-  if (people.some(({ isSharer }) => isSharer)) {
-    const [agreeing, ...alsoAgreeing] = records.filter(
-      ({ firstName }) => firstName === "agrees",
-    );
-
-    return holder !== undefined &&
-      holder === agreeing &&
-      otherHolders.length === 0 &&
-      alsoAgreeing.length === 0
-      ? { found: "one_person", record: holder }
-      : { found: "shared_mailbox", records };
   }
 
   return others.length === 0
@@ -251,13 +241,21 @@ export function createCrmPeopleOwner(client: RpcClient): CrmPeopleOwner {
 
       const byRow = new Map<number, AtAddress[]>();
 
-      for (const { row_number: row, id, revision, agrees, shares } of found) {
+      for (const person of found) {
+        const row = person.row_number;
         const atAddress = byRow.get(row) ?? [];
 
-        atAddress.push({
-          record: { id, revision, firstName: agrees ? "agrees" : "differs" },
-          isSharer: shares === true,
-        });
+        if ("id" in person) {
+          const { id, revision, agrees } = person;
+
+          atAddress.push({
+            record: { id, revision, firstName: agrees ? "agrees" : "differs" },
+            marked: person.shares === true,
+          });
+        } else {
+          atAddress.push({ marked: true });
+        }
+
         byRow.set(row, atAddress);
       }
 
@@ -297,10 +295,15 @@ export function createCrmPeopleOwner(client: RpcClient): CrmPeopleOwner {
               p_expected_tenant_id: tenantId,
               p_import_id: importId,
               p_rows: people.map(
-                ({ values, record, separateFrom }, position) => ({
+                ({ values, record, separateFrom, emailMatch }, position) => ({
                   row_number: position,
                   record_id: record?.id ?? null,
                   separate_from: [...(separateFrom ?? [])],
+                  ...(emailMatch && {
+                    email_candidates: [...emailMatch.ids],
+                    marked: emailMatch.marked,
+                    record_revision: record?.revision ?? null,
+                  }),
                   given: values.map(({ field: key, value, country, date }) => ({
                     field: key,
                     value,

@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
 
-import type { Json } from "@asym/database/types";
+import type { Json, JsonObject } from "@asym/database/types";
 import * as pg from "pg";
 import {
   afterAll,
@@ -25,6 +26,7 @@ import {
   createAsStaff,
   createImported,
   DONORS,
+  grantImportsRun,
   RECEIPTS,
   refused,
   rowsPerTable,
@@ -74,6 +76,16 @@ const sharedOf = async (db: pg.Client, tenant: string) =>
     `select coalesce(jsonb_agg(jsonb_build_array(party_id, email_normalized, identity) order by party_id), '[]') as value
        from ${SHARED} where tenant_id = $1`,
     [tenant],
+  );
+
+const rollBackImport = (db: pg.Client) =>
+  db.query(
+    readFileSync(
+      "supabase/migrations/rollback_20270357408001_al620_shared_mailbox_import.sql",
+      "utf-8",
+    )
+      .replace(/^BEGIN;$/m, "")
+      .replace(/^COMMIT;$/m, ""),
   );
 
 describe.skipIf(!ADMIN_URL)("#620 a person who shares a mailbox", () => {
@@ -128,6 +140,32 @@ describe.skipIf(!ADMIN_URL)("#620 a person who shares a mailbox", () => {
     ).resolves.toEqual(refused(code));
     await expect(rowsNow()).resolves.toEqual(before);
   };
+
+  it("refuses the older import entry until both migrations are restored", async () => {
+    await rollBackImport(db);
+    await expect(createImported(db, running)).resolves.toEqual(
+      refused("value_not_accepted"),
+    );
+    const noEmail = valuesOf({ first_name: "Ana1" });
+    await changeStored(
+      db,
+      `update ${STAGED} set content = jsonb_set(content,'{effects}',$2) where import_id = $1 and row_number = $3`,
+      [running.id, JSON.stringify(noEmail), running.rows[0]?.row],
+    );
+    await expect(
+      createImported(db, running, { values: noEmail }),
+    ).resolves.toEqual(refused("value_not_accepted"));
+  });
+
+  it("blocks the first rollback when a marker already exists without an outcome", async () => {
+    const mary = await known("Mary");
+    const john = await known("John", null);
+    await db.query(
+      `insert into ${SHARED} (tenant_id,party_id,email_normalized,identity) values ($1,$2,$3,$4)`,
+      [world.A, john, MAIL, mary],
+    );
+    await expect(rollBackImport(db)).rejects.toMatchObject({ code: "55000" });
+  });
 
   it("is added without the address that somebody in the decision holds", async () => {
     const mary = await known("Mary");
@@ -266,6 +304,27 @@ describe.skipIf(!ADMIN_URL)("#620 a person who shares a mailbox", () => {
     await expect(sharedOf(db, world.A)).resolves.toEqual([]);
   });
 
+  it.each(["agrees", "is restricted"])(
+    "does not exempt an unseen survivor who %s",
+    async (why) => {
+      expect.hasAssertions();
+
+      const mary = await known("Mary");
+      await decide(db, running, [mary]);
+      const last = await known(why === "agrees" ? "Ana1 Reyes" : "Anna", null);
+
+      if (why === "is restricted") {
+        await db.query(
+          "update public.parties set security_level = 'restricted', public_alias = 'Alias' where id = $1",
+          [last],
+        );
+      }
+
+      await mergeInto(db, world.A, mary, last);
+      await addsNobody("changed_since_check", [mary]);
+    },
+  );
+
   it("is added beside the person who took over the record of the decision", async () => {
     const mary = await known("Mary");
     await decide(db, running, [mary]);
@@ -291,6 +350,20 @@ describe.skipIf(!ADMIN_URL)("#620 a person who shares a mailbox", () => {
       await addsNobody(code, [other]);
     },
   );
+
+  it("stops for an unreviewed sharer even when the name differs", async () => {
+    expect.hasAssertions();
+
+    const mary = await known("Mary");
+    await decide(db, running, [mary]);
+
+    const john = await known("John", null);
+    await db.query(
+      `insert into ${SHARED} (tenant_id,party_id,email_normalized,identity) values ($1,$2,$3,$4)`,
+      [world.A, john, MAIL, randomUUID()],
+    );
+    await addsNobody("changed_since_check", [mary]);
+  });
 
   it("knows a holder whose stored address has a hidden sign", async () => {
     const typed = "ana1\u200B@example.org";
@@ -400,9 +473,63 @@ describe.skipIf(!ADMIN_URL)("#620 a person who shares a mailbox", () => {
         await addsNobody("value_not_accepted", list);
       }
 
-      sharerIn(
+      const first = sharerIn(
         await createImported(db, running, { separateFrom: [karl, mary] }),
       );
+
+      await release(mary);
+
+      for (const list of [
+        [],
+        null,
+        [mary],
+        [mary, foreign],
+        [mary, karl, foreign],
+      ]) {
+        await addsNobody("value_not_accepted", list);
+      }
+
+      await expect(
+        createImported(db, running, { separateFrom: [mary, karl] }),
+      ).resolves.toEqual({ data: { ...first, repeated: true } });
+    });
+
+    it("keeps the original list proof when staging expires", async () => {
+      const mary = await known("Mary");
+      const anna = await known("Anna", null);
+      await decide(db, running, [mary, anna]);
+
+      const first = sharerIn(
+        await createImported(db, running, { separateFrom: [mary, anna] }),
+      );
+
+      await changeStored(
+        db,
+        `delete from ${STAGED} where import_id = $1 and row_number = $2`,
+        [running.id, running.rows[0]?.row],
+      );
+      await expect(
+        createImported(db, running, { separateFrom: [anna, mary] }),
+      ).resolves.toEqual({ data: { ...first, repeated: true } });
+      await addsNobody("value_not_accepted", [mary]);
+    });
+
+    it("clears the separate decision proof on erasure", async () => {
+      const mary = await known("Mary");
+      await decide(db, running, [mary]);
+
+      const { personId } = sharerIn(
+        await createImported(db, running, { separateFrom: [mary] }),
+      );
+
+      const result = await db.query(
+        `update ${RECEIPTS} set erased_at = now(), party_id = null, values_digest = null
+          where party_id = $1 and separation_digest is not null returning separation_digest`,
+        [personId],
+      );
+
+      expect(result.rows).toEqual([{ separation_digest: null }]);
+      await addsNobody("changed_since_check", [mary]);
     });
 
     it("has to be empty for a row that nobody decided", async () => {
@@ -561,10 +688,55 @@ describe.skipIf(!ADMIN_URL)("#620 what an import row was added without", () => {
     await db.end();
   });
 
-  it.each([
+  it("recovers a committed creation with its omission when a retry reports a refusal", async () => {
+    const running = await claimedImport(db, await realWorld(db), 1);
+    const { world, id, rows, request, token } = running;
+    const mary = await addPerson(db, world.A, { name: "Mary", email: MAIL });
+    await decide(db, running, [mary]);
+    await grantImportsRun(db);
+
+    const { personId } = sharerIn(
+      await createImported(db, running, { separateFrom: [mary] }),
+    );
+
+    await db.query(
+      "update public.parties set security_level = 'restricted', public_alias = 'Alias' where id = $1",
+      [mary],
+    );
+    await expect(
+      world.work.rpc("record_import_outcomes", {
+        p_dispatch_request_id: request,
+        p_fencing_token: token,
+        p_outcomes: [
+          {
+            row_number: rows[0]?.row ?? 0,
+            outcome: "not_added",
+            reason_code: "changed_since_check",
+            added_record_id: null,
+          },
+        ],
+      }),
+    ).resolves.toMatchObject({
+      data: { outcome: "recorded", written_count: 1, not_written_count: 0 },
+    });
+    await expect(world.outcomes(id)).resolves.toMatchObject([
+      {
+        outcome: "added",
+        added_record_id: personId,
+        left_out_fields: ["email"],
+        reason_code: "row_unfinished",
+      },
+    ]);
+  });
+
+  const recordedFields: readonly (readonly [JsonObject, string | null])[] = [
     [{ outcome: "added", left_out_fields: ["email"] }, null],
     [{ outcome: "added", left_out_fields: null }, null],
     [{ outcome: "added", left_out_fields: "email" }, "22023"],
+    ...[[], ["email", "email"], ["unknown"], [{}], ["email", "name"]].map(
+      (fields) =>
+        [{ outcome: "added", left_out_fields: fields }, "22023"] as const,
+    ),
     [
       {
         outcome: "not_added",
@@ -574,31 +746,36 @@ describe.skipIf(!ADMIN_URL)("#620 what an import row was added without", () => {
       },
       "22023",
     ],
-  ])("is stored for an added row only: %j", async (outcome, code) => {
-    const { world, id, rows, request, token } = await claimedImport(
-      db,
-      await realWorld(db),
-      1,
-    );
+  ];
 
-    const answer = await world.work.rpc("record_import_outcomes", {
-      p_dispatch_request_id: request,
-      p_fencing_token: token,
-      p_outcomes: [
-        {
-          row_number: rows[0]?.row ?? 0,
-          added_record_id: randomUUID(),
-          reason_code: null,
-          ...outcome,
-        },
-      ],
-    });
+  it.each(recordedFields)(
+    "is stored for an added row only: %j",
+    async (outcome, code) => {
+      const { world, id, rows, request, token } = await claimedImport(
+        db,
+        await realWorld(db),
+        1,
+      );
 
-    expect("code" in answer ? answer.code : null).toBe(code);
-    await expect(world.outcomes(id)).resolves.toMatchObject(
-      code === null ? [{ left_out_fields: outcome.left_out_fields }] : [],
-    );
-  });
+      const answer = await world.work.rpc("record_import_outcomes", {
+        p_dispatch_request_id: request,
+        p_fencing_token: token,
+        p_outcomes: [
+          {
+            row_number: rows[0]?.row ?? 0,
+            added_record_id: randomUUID(),
+            reason_code: null,
+            ...outcome,
+          },
+        ],
+      });
+
+      expect("code" in answer ? answer.code : null).toBe(code);
+      await expect(world.outcomes(id)).resolves.toMatchObject(
+        code === null ? [{ left_out_fields: outcome.left_out_fields }] : [],
+      );
+    },
+  );
 });
 
 describe.skipIf(!ADMIN_URL)("#620 a shared mailbox and two connections", () => {
@@ -674,7 +851,7 @@ describe.skipIf(!ADMIN_URL)("#620 a shared mailbox and two connections", () => {
 
     return await valueOf(
       client,
-      `select tenant_guard.create_person($1, $2, $3, 'api', jsonb_strip_nulls($4::jsonb), $5) as value`,
+      `select tenant_guard.create_person($1, $2, $3, 'api', jsonb_strip_nulls($4::jsonb) || jsonb_build_object('typed_email', $4::jsonb -> 'typed_email'), $5) as value`,
       [
         tenant,
         identity,
@@ -718,6 +895,31 @@ describe.skipIf(!ADMIN_URL)("#620 a shared mailbox and two connections", () => {
         .toBe(true);
     };
   };
+
+  it("waits for an uncommitted marker and refuses to roll it back", async () => {
+    const mary = await made("Mary", mail);
+    const waits = await waiting(other);
+    await db.query("begin");
+    await other.query("begin");
+
+    const john = idIn(await create(db, "John", mail, [mary]));
+
+    const commitWhileBlocked = async () => {
+      await waits();
+      await db.query("commit");
+    };
+
+    await Promise.all([
+      expect(rollBackImport(other)).rejects.toMatchObject({ code: "55000" }),
+      commitWhileBlocked(),
+    ]);
+
+    await expect(sharedOf(db, tenant)).resolves.toContainEqual([
+      john,
+      mail,
+      expect.any(String),
+    ]);
+  });
 
   it("adds one of two people with the same name and decision", async () => {
     const mary = await made("Mary", mail);
@@ -773,6 +975,12 @@ describe.skipIf(!ADMIN_URL)("#620 a shared mailbox and two connections", () => {
     await waits();
     await db.query("commit");
 
-    await expect(john).resolves.not.toHaveProperty("leftOut");
+    const answer = await john;
+    expect(answer).toMatchObject({ outcome: "added" });
+    expect(answer).not.toHaveProperty("leftOut");
+    await expect(peopleOf(other, tenant)).resolves.toContainEqual([
+      "John",
+      mail,
+    ]);
   });
 });

@@ -2226,6 +2226,7 @@ export type Database = {
           erased_at: string | null;
           identity: string;
           party_id: string | null;
+          separation_digest: string | null;
           tenant_id: string;
           values_digest: string | null;
         };
@@ -2235,6 +2236,7 @@ export type Database = {
           erased_at?: string | null;
           identity: string;
           party_id?: string | null;
+          separation_digest?: string | null;
           tenant_id: string;
           values_digest?: string | null;
         };
@@ -2243,6 +2245,7 @@ export type Database = {
           erased_at?: string | null;
           identity?: string;
           party_id?: string | null;
+          separation_digest?: string | null;
           tenant_id?: string;
           values_digest?: string | null;
         };

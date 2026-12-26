@@ -1375,6 +1375,33 @@ describe.skipIf(!ADMIN_URL)("#620 a late worker of an import", () => {
     await Promise.all([late.query("rollback"), recorder.query("rollback")]);
 
     for (const world of worlds.splice(0)) {
+      await db.query("begin");
+      await db.query("set local session_replication_role = replica");
+      await db.query(
+        `alter table ${AUDIT} disable trigger crm_audit_events_append_only`,
+      );
+      await db.query(
+        `alter table ${RECEIPTS} disable trigger crm_person_receipts_guard`,
+      );
+
+      for (const table of [
+        AUDIT,
+        RECEIPTS,
+        "private.donor_email_provenance",
+        "private.crm_donor_giving",
+        DONORS,
+        PARTIES,
+      ]) {
+        await db.query(`delete from ${table} where tenant_id = $1`, [world.A]);
+      }
+
+      await db.query(
+        `alter table ${AUDIT} enable always trigger crm_audit_events_append_only`,
+      );
+      await db.query(
+        `alter table ${RECEIPTS} enable always trigger crm_person_receipts_guard`,
+      );
+      await db.query("commit");
       await removeWorld(db, world);
     }
 
@@ -1438,6 +1465,29 @@ describe.skipIf(!ADMIN_URL)("#620 a late worker of an import", () => {
   };
 
   const ENDED = { outcome: "recorded", status: "needs_attention" };
+
+  it("counts the committed person when a late refusal waits for creation", async () => {
+    const running = await claimed();
+    const isWaiting = await waitsFor(recorder);
+    await late.query("begin");
+
+    const original = await valueOf(
+      late,
+      "select to_jsonb(pg_get_functiondef('authz.assignment_capabilities(uuid)'::regprocedure)) as value",
+    );
+
+    await grantImportsRun(late);
+    personOf(await createImported(late, running));
+    await late.query(z.string().parse(original));
+    const recording = recordNotAdded(running);
+    await isWaiting();
+    await late.query("commit");
+    await expect(recording).resolves.toMatchObject({
+      ...ENDED,
+      written_count: 1,
+      not_written_count: 0,
+    });
+  });
 
   it("holds the import, so the row gets its outcome after the person", async () => {
     const running = await claimed();

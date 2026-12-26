@@ -19,8 +19,8 @@
 -- 3. private.find_crm_people also names the people who share an address, marked "shares". For an
 --    address that nobody shares, the answer stays what it was.
 -- 4. private.check_crm_people gets the people that the search named (separate_from). An address whose
---    holder is one of them is left_out, not refused. It stops with CRM01 only for somebody who agrees
---    and whom the search did not name. A person who shares the address of a row has no change to it.
+--    holder is one of them is left_out, not refused. A change to an email search sends the planner back with CRM01.
+--    Exact source matches do not depend on that search. A person who shares the address of a row has no change to it.
 -- 5. private.crm_person_values is the one rule for the values of a person. It names the fields it
 --    refuses. The command and the check of an import both ask it.
 --
@@ -31,12 +31,13 @@
 --
 -- Locks of this file: the foreign keys of the new table take SHARE ROW EXCLUSIVE on public.tenants
 -- and public.parties until COMMIT. Each lock waits at most five seconds. The new table is empty, so no
--- row is scanned. The field policy insert takes ROW EXCLUSIVE.
+-- row is scanned. Adding a nullable digest without a default takes ACCESS EXCLUSIVE on the receipts
+-- without a rewrite. The field policy insert takes ROW EXCLUSIVE.
 --
 -- Recovery. A second run stops at CREATE TABLE (42P07) and changes nothing. This file has
 -- committed when this read-only check is true:
 --   SELECT to_regclass('public.crm_shared_mailboxes') IS NOT NULL;
--- Between this file and 20270357408001 the entry of an import has no command to call and fails.
+-- Between this file and 20270357408001 the core refuses the old import payload, including rows without email.
 -- Down: rollback_20270357408001_al620_shared_mailbox_import.sql first, then
 -- rollback_20270357408000_al620_shared_mailbox.sql, only while nobody shares an address. After the
 -- first one, repair forward.
@@ -93,6 +94,55 @@ SELECT 'crm_shared_mailboxes', field.field_key, surfaces.surface, false, false, 
   FROM unnest(ARRAY['tenant_id', 'party_id', 'email_normalized', 'identity', 'created_at']) AS field (field_key)
  CROSS JOIN unnest(ARRAY['mission_control', 'donor', 'missionary', 'public', 'export']) AS surfaces (surface)
 ON CONFLICT ON CONSTRAINT field_policies_lookup_key DO NOTHING;
+
+-- Keep the decision apart from the requested values. Staging expires before the receipt. No
+-- separation was possible on earlier imports, so an empty list needs no digest or backfill.
+ALTER TABLE public.crm_person_receipts ADD COLUMN separation_digest bytea;
+
+INSERT INTO public.field_policies
+  (record_type, field_key, surface, visible, editable, exportable, sensitivity_category)
+SELECT 'crm_person_receipts', 'separation_digest', surfaces.surface, false, false, false,
+       'internal'::public.field_sensitivity_category
+  FROM unnest(ARRAY['mission_control', 'donor', 'missionary', 'public', 'export']) AS surfaces (surface)
+ON CONFLICT ON CONSTRAINT field_policies_lookup_key DO NOTHING;
+
+CREATE FUNCTION private.crm_separation_digest(p_ids uuid[])
+RETURNS bytea
+LANGUAGE sql
+IMMUTABLE
+STRICT
+SECURITY INVOKER
+SET search_path = ''
+AS $$
+  SELECT pg_catalog.sha256(pg_catalog.convert_to(pg_catalog.array_agg(DISTINCT id ORDER BY id)::text, 'UTF8'))
+    FROM pg_catalog.unnest(p_ids) AS people (id);
+$$;
+
+ALTER FUNCTION private.crm_separation_digest(uuid[]) OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.crm_separation_digest(uuid[])
+  FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION private.crm_separation_digest(uuid[]) TO tenant_guard;
+
+CREATE OR REPLACE FUNCTION private.guard_crm_person_receipt()
+RETURNS trigger
+LANGUAGE plpgsql
+VOLATILE
+SECURITY INVOKER
+SET search_path = ''
+AS $$
+BEGIN
+  IF TG_OP = 'UPDATE'
+     AND OLD.erased_at IS NULL
+     AND NEW.erased_at IS NOT NULL
+     AND (NEW.tenant_id, NEW.identity, NEW.created_at)
+         IS NOT DISTINCT FROM (OLD.tenant_id, OLD.identity, OLD.created_at) THEN
+    NEW.separation_digest := NULL;
+    RETURN NEW;
+  END IF;
+
+  RAISE EXCEPTION 'crm_person_receipt_is_kept' USING ERRCODE = '23514';
+END;
+$$;
 
 -- {"person": the cleaned values, "refused": the fields that cannot be accepted}, or NULL when the
 -- list or one of its items has another form. An empty text is a value that was not given. An address is
@@ -268,44 +318,41 @@ VOLATILE
 SECURITY DEFINER
 SET search_path = ''
 AS $$
-DECLARE
-  v_people jsonb;
 BEGIN
   PERFORM private.require_entered_crm(p_tenant_id);
 
-  v_people := (
-    SELECT coalesce(pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
-             'row_number', asked.row_number,
-             'id', person.party_id,
-             'revision', private.crm_person_revision(person),
-             'agrees', private.crm_first_name_agrees(
-               person.type, private.crm_present_name(person), asked.first_name, asked.last_name))
-             ORDER BY asked.row_number, person.party_id), '[]'::jsonb)
-      FROM pg_catalog.jsonb_to_recordset(p_rows)
-             AS asked (row_number integer, email text, first_name text, last_name text)
-     CROSS JOIN LATERAL private.crm_people_by_email(p_tenant_id, asked.email) AS person);
-
-  -- The sharers of an address are looked up for the rows whose address somebody shares, and for no other.
-  RETURN v_people || (
-    SELECT coalesce(pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
-             'row_number', asked.row_number,
-             'id', person.party_id,
-             'revision', private.crm_person_revision(person),
-             'agrees', private.crm_first_name_agrees(
-               person.type, private.crm_present_name(person), asked.first_name, asked.last_name),
-             'shares', true)
-             ORDER BY asked.row_number, person.party_id), '[]'::jsonb)
-      FROM (SELECT given.row_number, given.email, given.first_name, given.last_name
-              FROM pg_catalog.jsonb_to_recordset(p_rows)
-                     AS given (row_number integer, email text, first_name text, last_name text)
-             WHERE EXISTS (
+  -- A marker survives a transfer or merge even when all its parties now resolve to one holder.
+  RETURN (
+    WITH asked AS MATERIALIZED (
+      SELECT g.*, EXISTS (
                SELECT FROM public.crm_shared_mailboxes AS m
                 WHERE m.tenant_id = p_tenant_id
-                  AND m.email_normalized = public.normalize_email(private.normalize_safety_text(given.email)))
-            OFFSET 0) AS asked
-     CROSS JOIN LATERAL private.crm_people_at_email(p_tenant_id, asked.email) AS known
-     CROSS JOIN LATERAL (SELECT (known.person).*) AS person
-     WHERE known.shares);
+                  AND m.email_normalized = private.crm_email_key(g.email)) AS marked
+        FROM pg_catalog.jsonb_to_recordset(p_rows)
+               AS g (row_number integer, email text, first_name text, last_name text)
+    ), candidates AS (
+      SELECT a.*, d AS person, false AS sharer
+        FROM asked AS a
+       CROSS JOIN LATERAL private.crm_people_by_email(p_tenant_id, a.email) AS d
+       WHERE NOT a.marked
+      UNION ALL
+      SELECT a.*, k.person, k.shares
+        FROM asked AS a
+        LEFT JOIN LATERAL private.crm_people_at_email(p_tenant_id, a.email) AS k ON true
+       WHERE a.marked
+    )
+    SELECT coalesce(pg_catalog.jsonb_agg(
+             CASE WHEN (c.person).party_id IS NULL
+               THEN pg_catalog.jsonb_build_object('row_number', c.row_number, 'shares', true)
+               ELSE pg_catalog.jsonb_build_object(
+             'row_number', c.row_number,
+             'id', (c.person).party_id,
+             'revision', private.crm_person_revision(c.person),
+             'agrees', private.crm_first_name_agrees(
+               (c.person).type, private.crm_present_name(c.person), c.first_name, c.last_name))
+             || CASE WHEN c.marked THEN '{"shares": true}'::jsonb ELSE '{}'::jsonb END END
+             ORDER BY c.row_number, c.sharer, (c.person).party_id), '[]'::jsonb)
+      FROM candidates AS c);
 END;
 $$;
 
@@ -342,9 +389,10 @@ BEGIN
   PERFORM private.require_entered_crm(p_tenant_id);
 
   FOR v_row IN
-    SELECT asked.row_number, asked.record_id, asked.given, asked.separate_from
+    SELECT asked.*
       FROM pg_catalog.jsonb_to_recordset(p_rows)
-             AS asked (row_number integer, record_id uuid, given jsonb, separate_from uuid[])
+             AS asked (row_number integer, record_id uuid, given jsonb, separate_from uuid[],
+                       email_candidates uuid[], marked boolean, record_revision text)
   LOOP
     v_values := private.crm_person_values(v_row.given);
 
@@ -371,12 +419,22 @@ BEGIN
       INTO v_holders, v_sharers, v_agreeing
       FROM private.crm_people_at_email(p_tenant_id, v_email) AS known;
 
+    IF v_row.email_candidates IS NOT NULL AND pg_catalog.cardinality(v_refused) = 0
+       AND (NOT (v_holders || v_sharers) <@ v_row.email_candidates
+            OR NOT v_row.email_candidates <@ (v_holders || v_sharers)
+            OR v_row.marked IS DISTINCT FROM EXISTS (
+              SELECT FROM public.crm_shared_mailboxes AS m
+               WHERE m.tenant_id = p_tenant_id
+                 AND m.email_normalized = private.crm_email_key(v_email))) THEN
+      RAISE EXCEPTION 'crm: the mailbox changed after the search' USING ERRCODE = 'CRM01';
+    END IF;
+
     IF v_row.record_id IS NULL THEN
       v_beside := private.crm_surviving_people(p_tenant_id, v_row.separate_from);
 
       -- The search names everybody at this address, so somebody who agrees and is not in its list came
       -- later. With another value to correct, a second search would change nothing for the row.
-      IF pg_catalog.cardinality(v_refused) = 0 AND NOT v_agreeing <@ v_beside THEN
+      IF pg_catalog.cardinality(v_refused) = 0 AND NOT v_agreeing <@ coalesce(v_row.separate_from, '{}') THEN
         RAISE EXCEPTION 'crm: a person moved after the search' USING ERRCODE = 'CRM01';
       END IF;
 
@@ -402,7 +460,8 @@ BEGIN
            SELECT FROM public.donor_merge_redirects AS m
             WHERE m.tenant_id = p_tenant_id AND m.merged_donor_id = d.id);
 
-      IF NOT FOUND THEN
+      IF NOT FOUND OR (v_row.record_revision IS NOT NULL
+                       AND private.crm_person_revision(v_person) <> v_row.record_revision) THEN
         RAISE EXCEPTION 'crm: a person moved after the search' USING ERRCODE = 'CRM01';
       END IF;
 
@@ -493,6 +552,121 @@ BEGIN
 END;
 $$;
 
+CREATE OR REPLACE FUNCTION private.file_crm_duplicate(
+  p_tenant_id uuid,
+  p_import_id uuid,
+  p_identity text,
+  p_added_party_id uuid,
+  p_matched_party_id uuid,
+  p_reason text
+)
+RETURNS jsonb
+LANGUAGE plpgsql
+VOLATILE
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_filing private.crm_duplicate_filings%ROWTYPE;
+  v_added uuid;
+  v_matched uuid;
+  v_status text;
+  v_shared boolean;
+BEGIN
+  PERFORM private.require_entered_crm(p_tenant_id);
+
+  PERFORM pg_catalog.pg_advisory_xact_lock(
+    pg_catalog.hashtext('crm_duplicate_filing'), pg_catalog.hashtext(p_tenant_id::text));
+
+  SELECT f.* INTO v_filing
+    FROM private.crm_duplicate_filings AS f
+   WHERE f.tenant_id = p_tenant_id
+     AND f.identity = p_identity;
+
+  IF NOT FOUND THEN
+    v_filing.tenant_id := p_tenant_id;
+    v_filing.identity := p_identity;
+    v_filing.import_id := p_import_id;
+    v_filing.filed_at := pg_catalog.clock_timestamp();
+
+    SELECT private.crm_surviving_donor(p_tenant_id, d.id) INTO v_added
+      FROM public.donors AS d
+     WHERE d.tenant_id = p_tenant_id
+       AND d.party_id = p_added_party_id;
+
+    SELECT private.crm_surviving_donor(p_tenant_id, d.id) INTO v_matched
+      FROM public.donors AS d
+     WHERE d.tenant_id = p_tenant_id
+       AND d.party_id = p_matched_party_id;
+
+    IF v_added <> v_matched THEN
+      PERFORM pg_catalog.pg_advisory_xact_lock(
+        pg_catalog.hashtext('donor_merge_candidate'),
+        pg_catalog.hashtext(
+          p_tenant_id::text || ':' || LEAST(v_added, v_matched)::text || ':' || GREATEST(v_added, v_matched)::text));
+
+      -- Follow both parties back to their predecessors. The label needs current evidence
+      -- for this pair, independently of the reason supplied by the import.
+      WITH RECURSIVE family (id, survivor) AS (
+        VALUES (v_added, v_added), (v_matched, v_matched)
+        UNION
+        SELECT r.merged_donor_id, f.survivor
+          FROM family AS f
+          JOIN public.donor_merge_redirects AS r
+            ON r.tenant_id = p_tenant_id AND r.surviving_donor_id = f.id
+      ), addresses AS (
+        SELECT f.survivor, private.crm_email_key(d.email_normalized) AS email, false AS marked
+          FROM family AS f
+          JOIN public.donors AS d ON d.tenant_id = p_tenant_id AND d.id = f.id
+        UNION ALL
+        SELECT f.survivor, m.email_normalized, true
+          FROM family AS f
+          JOIN public.donors AS d ON d.tenant_id = p_tenant_id AND d.id = f.id
+          JOIN public.crm_shared_mailboxes AS m ON m.tenant_id = p_tenant_id AND m.party_id = d.party_id
+      )
+      SELECT EXISTS (
+        SELECT FROM addresses AS a JOIN addresses AS b ON a.email = b.email
+         WHERE a.marked AND a.survivor <> b.survivor)
+        INTO v_shared;
+
+      SELECT c.id, c.status INTO v_filing.candidate_id, v_status
+        FROM public.donor_merge_candidates AS c
+       WHERE c.tenant_id = p_tenant_id
+         AND ((c.existing_donor_id = v_matched AND c.incoming_donor_id = v_added)
+           OR (c.existing_donor_id = v_added AND c.incoming_donor_id = v_matched))
+       ORDER BY c.status = 'open', c.created_at DESC, c.id
+       LIMIT 1;
+
+      IF NOT FOUND THEN
+        INSERT INTO public.donor_merge_candidates
+          (tenant_id, existing_donor_id, incoming_donor_id, confidence, signals)
+        VALUES (p_tenant_id, v_matched, v_added, 'possible',
+                pg_catalog.jsonb_build_array('people_import', p_reason)
+                || CASE WHEN v_shared THEN '["likely_spouses"]'::jsonb ELSE '[]'::jsonb END)
+        RETURNING id, status INTO v_filing.candidate_id, v_status;
+      END IF;
+
+      IF v_status = 'open' THEN
+        v_filing.duplicate_kind := CASE WHEN v_shared THEN 'likely_spouses' ELSE 'possible_duplicate' END;
+        SELECT d.party_id INTO v_filing.other_party_id
+          FROM public.donors AS d
+         WHERE d.tenant_id = p_tenant_id
+           AND d.id = v_matched;
+      ELSE
+        v_filing.candidate_id := NULL;
+      END IF;
+    END IF;
+
+    INSERT INTO private.crm_duplicate_filings SELECT v_filing.*;
+  END IF;
+
+  RETURN pg_catalog.jsonb_build_object(
+    'duplicate_id', v_filing.candidate_id,
+    'duplicate_kind', v_filing.duplicate_kind,
+    'other_record_id', v_filing.other_party_id);
+END;
+$$;
+
 -- For the command that adds a person, under the lock of the address: free, left_out,
 -- changed_since_check or email_taken. Without a list (staff) nobody is asked about the name.
 CREATE FUNCTION private.crm_address_now(
@@ -517,7 +691,15 @@ BEGIN
   IF p_separate_from IS NOT NULL THEN
     v_beside := private.crm_surviving_people(p_tenant_id, p_separate_from);
 
-    IF private.crm_somebody_agrees_now(p_tenant_id, p_email, p_first_name, p_last_name, v_beside) THEN
+    IF private.crm_somebody_agrees_now(p_tenant_id, p_email, p_first_name, p_last_name, p_separate_from)
+       OR EXISTS (
+         SELECT FROM public.donors AS d
+          WHERE d.tenant_id = p_tenant_id
+            AND d.party_id = ANY (v_beside || p_separate_from)
+            AND public.donor_is_restricted_party(d))
+       OR EXISTS (
+         SELECT FROM private.crm_people_at_email(p_tenant_id, p_email) AS candidate
+          WHERE candidate.shares AND (candidate.person).party_id <> ALL (v_beside)) THEN
       RETURN 'changed_since_check';
     END IF;
   END IF;
@@ -630,6 +812,10 @@ BEGIN
     RAISE EXCEPTION 'tenant_guard: a person is created for a known person' USING ERRCODE = '42501';
   END IF;
 
+  IF p_source_surface = 'api' AND NOT (p_person ? 'typed_email') THEN
+    RETURN pg_catalog.jsonb_build_object('outcome', 'refused', 'code', 'value_not_accepted');
+  END IF;
+
   p_person := p_person - 'typed_email';
   v_written := p_person;
 
@@ -692,11 +878,12 @@ BEGIN
   -- Activity event (#617): the record_created row of crm_activity_events belongs here, in this
   -- transaction, once that table exists.
 
-  INSERT INTO public.crm_person_receipts (tenant_id, identity, values_digest, party_id)
+  INSERT INTO public.crm_person_receipts (tenant_id, identity, values_digest, separation_digest, party_id)
   VALUES (
     p_tenant_id,
     p_identity,
     pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to(p_person::text, 'UTF8')), 'hex'),
+    private.crm_separation_digest(p_separate_from),
     v_party);
 
   RETURN pg_catalog.jsonb_build_object(

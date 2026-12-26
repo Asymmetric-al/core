@@ -81,7 +81,9 @@ already bound to another ID of the same system (`findBoundPeople`), the row need
 decision, because two IDs in one system speak for two people.
 
 For a row that needs a decision the check stores every record it fitted, as IDs. A
-decision is carried to a later check only while this list is the same.
+decision can carry to a later check only while this list, the target and its
+revision, the predicted omissions and the source system stay the same. Changing the
+source system clears the earlier review, even when the member first removes it.
 
 After Confirm, the import asks no owner for a match and binds nothing itself. It gives
 the owner of People each person together with the prepared binding of the row's source
@@ -97,9 +99,10 @@ The types are in `import-owners.ts`. `LIVE_IMPORT_OWNERS` is `undefined`.
 
 - **Find people** (`findPeople`, O47). The owner answers for the values of each
   row: nobody, one person, several people, or a Shared mailbox. An address leads to the
-  person who has it and to everybody who shares it. A person who only shares it is never
-  matched without a decision. It names every record
-  it found and says of each whether its first name agrees or differs. Core compares no
+  person who has it and to everybody who shares it. Any marker sends an email
+  match to review, even if only the holder agrees or a merge left a single person.
+  An exact source binding still takes precedence. The owner names every record it
+  found and says of each whether its first name agrees or differs. Core compares no
   names and splits none. For a Shared mailbox there may be no record. Core holds the
   row when one of them is staff, deceased or not visible to the acting person.
   Otherwise it shows a record whose first name agrees before one whose first name
@@ -108,8 +111,9 @@ The types are in `import-owners.ts`. `LIVE_IMPORT_OWNERS` is `undefined`.
   a record that no longer exists.
 - **File possible duplicates** (`fileDuplicates`, O95). It gets each person the
   import added after an uncertain match, with the import's ID. It answers with the
-  possible duplicate, with likely spouses when both share a household, or with
-  nothing to file. The same identity must give the same answer. It never merges.
+  possible duplicate, with likely spouses for a pair with shared mailbox or household
+  evidence, or with nothing to file. That label is a review suggestion. It creates
+  no relationship or merge. Replaying the filing returns the first answer.
 - **Duplicate links** (`duplicateLinks`). The page of a filed duplicate inside this
   app, or `hidden` for a person who may not see it.
 
@@ -132,7 +136,8 @@ of them fails, neither stays. Its other rules:
   or among several, nobody is added and the answer is `changed_since_check`. A person
   with another first name is no match. Two kinds of people don't count:
   - the people in `separateFrom`. A member decided to add the row beside exactly these.
-    Anybody else still counts.
+    A successor can count as the holder, but inherits no exemption from the name
+    check. An unseen agreeing or restricted successor stops the addition.
   - a person whom the same import (`origin.importId`) added from a row with another
     source ID. Real duplicates in one file come in as separate people. If one of the two
     rows has no source ID, the person counts.
@@ -217,9 +222,14 @@ the same file reads "Will be filled in" each time.
 
 **What `validate` answers for a new person.** Each new person comes with `separateFrom`: the
 records that the search named for the row, also before anybody decided. An email that one of
-them has is not refused. The answer is `accepted` with `leftOut: ["email"]`, and Review says
-so before Confirm. The email of anybody else is refused. Somebody who agrees by first name
-and is not in the list came after the search: the owner stops, and the job searches again.
+them has is not refused. The answer is `accepted` with `leftOut: ["email"]`. Review
+explains that consequence before a single or bulk decision. If a holder, sharer or
+marker changes the email search result before validation, the job searches again
+and repeats the protection checks. Review hides the reason and the decision when
+any fitted person is invisible. A writer checks the target and all fitted people
+for either choice. A committed creation receipt takes precedence over a later
+refusal when recording the first outcome. The result preserves the actual omission
+and marks unverified follow-up work as unfinished.
 
 A file without source IDs and without emails has nothing to match. Imported twice, it
 adds its people twice.

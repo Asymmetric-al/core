@@ -81,6 +81,7 @@ export const sourcesSchema = z
         row,
         source_id: z.string().min(1).nullable(),
         separate_from: z.array(z.guid()).nullable(),
+        fitted_record_ids: z.array(z.guid()).nullable(),
         chosen: z.boolean(),
       }),
     ),
