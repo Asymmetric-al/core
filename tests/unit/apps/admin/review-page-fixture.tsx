@@ -213,7 +213,10 @@ export function reviewServer() {
     );
 
     const body = z.string().safeParse(init?.body);
-    const step = url.pathname.split(ID).at(-1)?.slice(1) ?? "";
+
+    const step = url.pathname.includes("/upload/sign/")
+      ? "part"
+      : (url.pathname.split(ID).at(-1)?.slice(1) ?? "");
 
     const request: Asked = {
       address: `${init?.method ?? "GET"} ${step}`.trim(),

@@ -19,7 +19,9 @@ export type Routine = {
 
 const NAMED_ROW = new Map<string, string | null>(
   Object.entries({
+    after_agent_id: "authz.service_accounts",
     after_gift_id: "public.posted_gifts",
+    agent_id: "authz.service_accounts",
     approval_id: "public.eve_action_approvals",
     artifact_id: "public.eve_replay_artifacts",
     asset_id: "public.media_assets",
@@ -140,6 +142,7 @@ const NAMED_ROW = new Map<string, string | null>(
     "assignment_legal_entities.assignment_id": "caller membership",
     "close_monthly_follow_up.item": "monthly follow-up",
     "close_monthly_follow_up.last_seen_at": "monthly follow-up:last_seen_at",
+    "release_import_legal_hold.hold_id": "standing legal hold",
     "crm_donor_giving_keys.after_id": "public.donors",
     "crm_donors_by_giving.after_id": "public.donors",
     "missionary_own_pledge_rows.after_id": "first pledge",
@@ -152,7 +155,10 @@ const NAMED_ROW = new Map<string, string | null>(
       "private.field_support_assignments",
     "read_offered_resources.after_id": "public.workspace_resources",
     "read_workspace_resources.after_id": "public.workspace_resources",
+    "create_crm_person.operation_id": null,
     "record_data_import_file.file_id": null,
+    "read_data_imports.started_by":
+      "public.imports_migration_imports:created_by",
     "resume_recurring_gift.group": "paused gift",
     "sealed_care_case_log.before_id": "private.sealed_care_log",
     "set_assignment_legal_entity.membership_id": "colleague membership",
@@ -283,6 +289,7 @@ const NAMED_ROW = new Map<string, string | null>(
     "invite_worker.legal_entity_id": null,
     "invite_worker.party_id": "new worker",
     "save_ministry_update.expected_updated_at": "public.posts:updated_at",
+    "set_agent_rights.expected_updated_at": "authz.service_accounts:updated_at",
     "set_donor_avatar.asset_id": "donor photo",
     "submit_ministry_update.expected_updated_at": "public.posts:updated_at",
     "set_publication_policy.path": null,
@@ -346,6 +353,7 @@ const NEW_ROW_ID = new Map(
     "disable_workspace_guide.command_id":
       "public.workspace_guide_disables:command_id",
     "issue_import_upload.request_id": "private.import_batches:request_id",
+    "make_agent.agent_id": "authz.service_accounts",
     "missionary_task_command.command_id":
       "public.crm_command_logs:idempotency_key",
     "missionary_task_command.request_id": "public.crm_command_logs:request_id",
@@ -388,6 +396,10 @@ const NEW_ROW_ID = new Map(
       "public.imports_migration_import_steps:operation_id",
     "confirm_data_import.operation_id":
       "public.imports_migration_import_steps:operation_id",
+    "place_import_legal_hold.operation_id":
+      "public.imports_migration_legal_holds:id",
+    "release_import_legal_hold.operation_id":
+      "public.imports_migration_legal_hold_releases:operation_id",
   }),
 );
 
@@ -542,6 +554,12 @@ const VALUES = new Map<string, Json>(
     to_exclusive: "2100-01-01",
     "add_partner.frequency": "Monthly",
     "add_partner.type": "Individual",
+    "list_agents.after_is_active": true,
+    "list_agents.after_made_at": "2100-01-01",
+    "make_agent.capabilities": ["accounting.view"],
+    "make_agent.expires_at": "2100-01-01",
+    "set_agent_rights.capabilities": ["accounting.view"],
+    "set_agent_rights.expires_at": "2100-01-01",
     "apply_posted_gift_item.action": "fund_correction",
     "apply_posted_gift_item.revision": 0,
     "authorize_receipt_resend.kind": "provider_case",
@@ -648,6 +666,9 @@ const VALUES = new Map<string, Json>(
     "parked_provider_work.before": "2100-01-01",
     "pause_recurring_gift.resumes_on": null,
     "pause_recurring_gift.starts_on": TODAY,
+    "place_import_legal_hold.reason": "audit",
+    "place_import_legal_hold.review_on": "2100-01-01",
+    "place_import_legal_hold.scope": "import",
     "preview_posted_gift_split.action": "amount_correction",
     "preview_posted_gift_split.revision": 0,
     "preview_recurring_pause.action": "pause",
@@ -664,6 +685,11 @@ const VALUES = new Map<string, Json>(
     "record_board_designation.decided_by": "The board",
     "record_board_designation.decided_on": "2026-02-15",
     "record_board_designation.name": "Building reserve",
+    "read_data_imports.from": null,
+    "read_data_imports.kind": null,
+    "read_data_imports.needs_attention": false,
+    "read_data_imports.status": null,
+    "read_data_imports.to": null,
     "record_data_import_columns.separator": ",",
     "record_data_import_columns.text_encoding": "windows-1252",
     "record_data_import_file.file_type": "csv",
@@ -673,6 +699,7 @@ const VALUES = new Map<string, Json>(
     "register_imports_source_namespace.installation": "sweep",
     "register_imports_source_namespace.mode": "live",
     "register_imports_source_namespace.source_system": "sweep_system",
+    "release_import_legal_hold.reason": "matter_ended",
     "request_contribution_change.action": "fund_correction",
     "resolve_parked_provider_work.kind": "event_case",
     "resolve_parked_provider_work.action": "adopt",

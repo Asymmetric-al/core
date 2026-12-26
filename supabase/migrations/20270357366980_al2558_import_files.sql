@@ -59,7 +59,7 @@
 -- Recovery. A second run stops at CREATE TABLE (42P07) and changes nothing. This file has
 -- committed when this read-only check is true:
 --   SELECT to_regclass('public.imports_migration_uploads') IS NOT NULL;
--- Down: rollback_20270357364670_al2558_import_files.sql, only while no upload is recorded. After
+-- Down: rollback_20270357366980_al2558_import_files.sql, only while no upload is recorded. After
 -- the first one, repair forward.
 
 BEGIN;
@@ -622,7 +622,8 @@ BEGIN
   v_import := v_held.import;
   v_upload := v_held.upload;
 
-  IF v_upload.state = 'cancelled' THEN
+  IF v_upload.state = 'cancelled'
+     OR (v_upload.state = 'receiving' AND v_upload.import_revision IS DISTINCT FROM v_import.revision) THEN
     RETURN pg_catalog.jsonb_build_object('outcome', 'changed_elsewhere');
   END IF;
 

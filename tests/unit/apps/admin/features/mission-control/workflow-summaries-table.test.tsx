@@ -90,6 +90,114 @@ describe("workflow identifier labels", () => {
 
     expect(view.getByText("new/unknown.workflow")).toBeTruthy();
   });
+
+  it("writes the plain error reason in text type, and only the code as code", () => {
+    render(<WorkflowSummariesTable summaries={[summary()]} />);
+    const grid = screen.getByRole("table");
+    const reason = within(grid).getByText("Could not start the workflow");
+    expect(reason.closest(".font-mono")).toBeNull();
+    const code = within(grid).getByText("workflow_dispatch_failed");
+    expect(code.closest(".font-mono")).not.toBeNull();
+  });
+
+  it("says a retired request was skipped, without claiming another run did the work, and keeps the code", () => {
+    for (const code of [
+      "inbound_dispatch_superseded",
+      "inbound_resume_superseded",
+    ]) {
+      render(
+        <WorkflowSummariesTable
+          summaries={[
+            summary({
+              productArea: "email",
+              workflowName: "email/inbound-email.process.requested",
+              subjectType: "email_inbound_message",
+              state: "completed",
+              lastErrorCode: code,
+            }),
+          ]}
+        />,
+      );
+      const grid = screen.getByRole("table");
+      expect(
+        within(grid).getByText("Skipped: this request is no longer current"),
+      ).toBeTruthy();
+      expect(within(grid).queryByText(/newer run/i)).toBeNull();
+      expect(within(grid).getByText(code).closest(".font-mono")).not.toBeNull();
+      cleanup();
+    }
+  });
+
+  it("wraps a long error code at its underscores inside its column instead of overflowing it", () => {
+    const longCode =
+      "inbound_email_record_attachments_provider_error_with_detail";
+
+    for (const width of [1440, 390]) {
+      vi.stubGlobal("innerWidth", width);
+      render(
+        <WorkflowSummariesTable
+          summaries={[summary({ lastErrorCode: longCode })]}
+        />,
+      );
+      const code = screen.getByText(longCode);
+      expect(code.className).not.toContain("break-all");
+      expect(code.className).toContain("break-words");
+      expect(code.querySelectorAll("wbr")).toHaveLength(
+        longCode.split("_").length - 1,
+      );
+      expect(code.textContent).toBe(longCode);
+      expect(code.closest(".truncate")).toBeNull();
+      cleanup();
+    }
+  });
+
+  it("keeps a code it has no name for, as code", () => {
+    render(
+      <WorkflowSummariesTable
+        summaries={[summary({ lastErrorCode: "brand_new_code" })]}
+      />,
+    );
+    const grid = screen.getByRole("table");
+    expect(
+      within(grid).getByText("brand_new_code").closest(".font-mono"),
+    ).not.toBeNull();
+  });
+});
+
+describe("WorkflowSummariesTable record IDs on wide screens", () => {
+  it("shortens a long record ID instead of clipping it, and copies it in full", () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal("navigator", { clipboard: { writeText } });
+    const longId = "7c1e4a52-9b3d-4f0e-8a21-5d6c7b8e9f01";
+    render(
+      <WorkflowSummariesTable summaries={[summary({ subjectId: longId })]} />,
+    );
+    const grid = screen.getByRole("table");
+    expect(within(grid).getByText("7c1e4a52…9f01")).toBeTruthy();
+    expect(within(grid).queryByText(longId)).toBeNull();
+    fireEvent.click(
+      within(grid).getByRole("button", { name: `Copy record ID ${longId}` }),
+    );
+    expect(writeText).toHaveBeenCalledWith(longId);
+  });
+
+  it("still finds a run by its full record ID", () => {
+    const longId = "7c1e4a52-9b3d-4f0e-8a21-5d6c7b8e9f01";
+    render(
+      <WorkflowSummariesTable
+        summaries={[
+          summary({ subjectId: longId }),
+          summary({ dispatchRequestId: "req-2", subjectId: "outbox-2" }),
+        ]}
+      />,
+    );
+    fireEvent.change(screen.getByRole("searchbox"), {
+      target: { value: longId },
+    });
+    const grid = screen.getByRole("table");
+    expect(within(grid).getAllByRole("row")).toHaveLength(2);
+    expect(within(grid).getByText("7c1e4a52…9f01")).toBeTruthy();
+  });
 });
 
 describe("WorkflowSummariesTable (#298)", () => {

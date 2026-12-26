@@ -9,6 +9,7 @@ import {
 } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
+import TasksLoading from "../../../../../../apps/admin/app/(app)/tasks/loading";
 import { TasksPageContent } from "../../../../../../apps/admin/app/(app)/tasks/tasks-content";
 
 import { MISSION_CONTROL_NEEDS_ATTENTION_QUERY_KEY } from "@asym/database/hooks";
@@ -281,6 +282,19 @@ test("keeps loading distinct from an empty queue", () => {
     screen.getByRole("status", { name: "Loading follow-ups" }),
   ).toBeTruthy();
   expect(screen.queryByText("Nothing needs follow-up")).toBeNull();
+});
+
+test("keeps the same task guidance while the route and follow-ups load", () => {
+  const fallback = render(<TasksLoading />);
+  const notice = /Team to-dos are no longer available here/;
+  const description = fallback.getByText(notice).textContent;
+  expect(
+    fallback.getByRole("heading", { name: "Needs attention" }),
+  ).toBeTruthy();
+  fallback.unmount();
+
+  showFollowUps();
+  expect(screen.getByText(notice).textContent).toBe(description);
 });
 
 test("sends a payment account follow-up to payment settings and names what the empty list holds", () => {

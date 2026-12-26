@@ -5,6 +5,7 @@ import {
   createFakeSupabaseClient,
   postgrestRequestUrl,
 } from "../../../../../packages/api/tests/fixtures/fake-supabase-client";
+import { strictTableClient } from "../../../../../packages/api/tests/fixtures/strict-table-client";
 import { NO_MONTHLY_SUPPORT } from "../../../../../packages/api/tests/fixtures/monthly-support";
 import { getMissionaryPortalSnapshot } from "../../../../../packages/api/src/missionary-portal/service";
 import {
@@ -104,7 +105,7 @@ const ASSIGNMENT = {
   isTenantAdmin: false,
 } as const;
 
-type Answer = () => Response | Promise<Response>;
+type Answer = (searchParams: URLSearchParams) => Response | Promise<Response>;
 
 function homeWith(
   failures: ReadonlyMap<string, Answer>,
@@ -118,7 +119,7 @@ function homeWith(
     const answer =
       failures.get(`${read}${record}`) ?? failures.get(read) ?? READS.get(read);
 
-    return (await answer?.()) ?? Response.json([]);
+    return (await answer?.(searchParams)) ?? Response.json([]);
   });
 
   return getMissionaryPortalSnapshot({
@@ -147,12 +148,12 @@ const databaseError = (code: string, status: number, hint?: string) => () =>
 const timeout = databaseError("57014", 500);
 const refused = databaseError("42501", 403);
 
-const late = (answer: Answer) => async () => {
+const late = (answer: Answer) => async (searchParams: URLSearchParams) => {
   await new Promise((resolve) => {
     setTimeout(resolve, 20);
   });
 
-  return await answer();
+  return await answer(searchParams);
 };
 
 const PART_READS = [
@@ -394,4 +395,282 @@ describe("one failed read on Home", () => {
       await expect(home(read, timeout)).rejects.toMatchObject({ status: 500 });
     },
   );
+});
+
+type PostRow = {
+  id: string;
+  tenant_id: string;
+  ministry_assignment_id: string;
+  title: string;
+  content: string;
+  status: string;
+  review_state: string;
+  created_at: string;
+};
+
+function postId(sequence: number): string {
+  return `00000000-0000-4000-8000-${sequence.toString().padStart(12, "0")}`;
+}
+
+function strictPostsAnswer(all: readonly PostRow[]): Answer {
+  const strict = strictTableClient({ posts: all });
+
+  return async (searchParams) => {
+    const query = strict.from("posts");
+
+    for (const [column, filter] of searchParams) {
+      if (column === "select") {
+        query.select(filter);
+      } else if (column === "order") {
+        for (const clause of filter.split(",")) {
+          const [key, direction, nulls] = clause.split(".");
+
+          query.order(defined(key), {
+            ascending: direction !== "desc",
+            ...(nulls !== undefined && { nullsFirst: nulls === "nullsfirst" }),
+          });
+        }
+      } else if (column === "limit") {
+        query.limit(Number(filter));
+      } else if (filter.startsWith("eq.")) {
+        query.eq(column, filter.slice(3));
+      } else {
+        throw new Error(`Unexpected posts filter ${column}=${filter}`);
+      }
+    }
+
+    const { data, error } = await query;
+
+    if (error) {
+      return Response.json(error, { status: 400 });
+    }
+
+    return Response.json(data);
+  };
+}
+
+function homeWithPosts(all: readonly PostRow[]) {
+  return homeWith(new Map([["posts", strictPostsAnswer(all)]]));
+}
+
+describe("H 5: Home's latest updates are the approved, published ones for this worker", () => {
+  const BASE = {
+    tenant_id: "tenant",
+    ministry_assignment_id: "worker",
+    title: "Update",
+    content: "<p>Partners</p>",
+  } as const;
+
+  const OTHER_TENANT_POST: PostRow = {
+    ...BASE,
+    id: postId(901),
+    tenant_id: "other-tenant",
+    status: "published",
+    review_state: "approved",
+    created_at: "2026-12-01T09:00:00+00:00",
+  };
+
+  const OTHER_WORKER_POST: PostRow = {
+    ...BASE,
+    id: postId(902),
+    ministry_assignment_id: "other-worker",
+    status: "published",
+    review_state: "approved",
+    created_at: "2026-12-01T09:00:00+00:00",
+  };
+
+  it("lists only this worker's approved, published update when 10 newer drafts exist", async () => {
+    const drafts = Array.from({ length: 10 }, (_, index) => ({
+      ...BASE,
+      id: postId(index + 1),
+      status: "draft",
+      review_state: "submitted",
+      created_at: `2026-11-${(index + 10).toString().padStart(2, "0")}T09:00:00+00:00`,
+    }));
+
+    const approved = {
+      ...BASE,
+      id: postId(100),
+      status: "published",
+      review_state: "approved",
+      created_at: "2026-10-01T09:00:00+00:00",
+    };
+
+    const snapshot = await homeWithPosts([
+      ...drafts,
+      OTHER_TENANT_POST,
+      OTHER_WORKER_POST,
+      approved,
+    ]);
+
+    expect(snapshot.ministryUpdates?.map((update) => update.id)).toEqual([
+      approved.id,
+    ]);
+  });
+
+  it("drops a submitted, a rejected and a withdrawn update and other tenants or workers", async () => {
+    const approved = {
+      ...BASE,
+      id: postId(101),
+      status: "published",
+      review_state: "approved",
+      created_at: "2026-10-01T09:00:00+00:00",
+    };
+
+    const submitted = {
+      ...BASE,
+      id: postId(102),
+      status: "published",
+      review_state: "submitted",
+      created_at: "2026-11-05T09:00:00+00:00",
+    };
+
+    const rejected = {
+      ...BASE,
+      id: postId(103),
+      status: "published",
+      review_state: "rejected",
+      created_at: "2026-11-04T09:00:00+00:00",
+    };
+
+    const withdrawn = {
+      ...BASE,
+      id: postId(104),
+      status: "withdrawn",
+      review_state: "approved",
+      created_at: "2026-11-03T09:00:00+00:00",
+    };
+
+    const snapshot = await homeWithPosts([
+      submitted,
+      rejected,
+      withdrawn,
+      OTHER_TENANT_POST,
+      OTHER_WORKER_POST,
+      approved,
+    ]);
+
+    expect(snapshot.ministryUpdates?.map((update) => update.id)).toEqual([
+      approved.id,
+    ]);
+  });
+
+  it("orders equal created_at ties by descending id and limits to 10 rows", async () => {
+    const sharedCreatedAt = "2026-11-01T09:00:00+00:00";
+
+    const tiedPosts: PostRow[] = Array.from({ length: 11 }, (_, index) => ({
+      ...BASE,
+      id: postId(index + 1),
+      status: "published",
+      review_state: "approved",
+      created_at: sharedCreatedAt,
+    }));
+
+    const snapshot = await homeWithPosts([
+      ...tiedPosts,
+      { ...OTHER_TENANT_POST, created_at: sharedCreatedAt },
+      { ...OTHER_WORKER_POST, created_at: sharedCreatedAt },
+    ]);
+
+    expect(snapshot.ministryUpdates?.map((update) => update.id)).toEqual([
+      postId(11),
+      postId(10),
+      postId(9),
+      postId(8),
+      postId(7),
+      postId(6),
+      postId(5),
+      postId(4),
+      postId(3),
+      postId(2),
+    ]);
+  });
+});
+
+function legacyGift(day: number, overrides: Partial<typeof LEGACY_GIFT> = {}) {
+  return {
+    ...LEGACY_GIFT,
+    id: `legacy-${day.toString().padStart(3, "0")}`,
+    gift_date: new Date(Date.UTC(2025, 0, 1 + day)).toISOString().slice(0, 10),
+    ...overrides,
+  };
+}
+
+function postedGift(day: number) {
+  return {
+    posted_gift_id: `posted-${day.toString().padStart(3, "0")}`,
+    donor_id: null,
+    gift_date: new Date(Date.UTC(2025, 0, 1 + day)).toISOString().slice(0, 10),
+    currency: "usd",
+    amount_cents: 100,
+    is_recurring: false,
+  };
+}
+
+describe("J-11: giftHistoryComplete says whether the newest 250 hold every gift", () => {
+  it("is true when both gift reads answer short of 250 and together fit in 250", async () => {
+    const snapshot = await homeWith(
+      new Map([
+        ["missionary_own_legacy_gifts", () => Response.json([LEGACY_GIFT])],
+        ["missionary_recent_gifts", () => Response.json([])],
+      ]),
+    );
+
+    expect(snapshot.giftHistoryComplete).toBe(true);
+  });
+
+  it("is false when the legacy read hit its 250 cap, even if one of them failed", async () => {
+    const rows = Array.from({ length: 250 }, (_, index) =>
+      index === 0 ? legacyGift(index, { status: "failed" }) : legacyGift(index),
+    );
+
+    const snapshot = await homeWith(
+      new Map([
+        ["missionary_own_legacy_gifts", () => Response.json(rows)],
+        ["missionary_recent_gifts", () => Response.json([])],
+      ]),
+    );
+
+    expect(snapshot.giftHistoryComplete).toBe(false);
+    expect(snapshot.recentGifts?.length).toBe(249);
+  });
+
+  it("is false when the posted read hit its 250 cap", async () => {
+    const posted = Array.from({ length: 250 }, (_, index) => postedGift(index));
+
+    const snapshot = await homeWith(
+      new Map([
+        ["missionary_own_legacy_gifts", () => Response.json([])],
+        ["missionary_recent_gifts", () => Response.json(posted)],
+      ]),
+    );
+
+    expect(snapshot.giftHistoryComplete).toBe(false);
+    expect(snapshot.recentGifts?.length).toBe(250);
+  });
+
+  it("is false when the combined newest-250 drops older rows", async () => {
+    const legacy = Array.from({ length: 150 }, (_, index) => legacyGift(index));
+
+    const posted = Array.from({ length: 101 }, (_, index) =>
+      postedGift(200 + index),
+    );
+
+    const snapshot = await homeWith(
+      new Map([
+        ["missionary_own_legacy_gifts", () => Response.json(legacy)],
+        ["missionary_recent_gifts", () => Response.json(posted)],
+      ]),
+    );
+
+    expect(snapshot.giftHistoryComplete).toBe(false);
+    expect(snapshot.recentGifts?.length).toBe(250);
+  });
+
+  it("is false when gifts could not be read", async () => {
+    const snapshot = await home("missionary_own_legacy_gifts", timeout);
+
+    expect(snapshot.giftHistoryComplete).toBe(false);
+    expect(snapshot.recentGifts).toBeNull();
+  });
 });

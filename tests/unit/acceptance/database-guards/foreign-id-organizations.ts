@@ -339,6 +339,15 @@ const importStaging = (rows: Organization["rows"]) => ({
   retention_class: "run_staging",
 });
 
+const ministryHold = () => ({
+  ...runEvidence,
+  scope: "ministry",
+  import_id: null,
+  reason_code: "audit",
+  review_on: "2100-01-01",
+  placed_as: "member",
+});
+
 const sentFile = (
   { rows, staff: starter }: Organization,
   name: string,
@@ -364,7 +373,10 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
       scope: "all_legal_entities",
     }),
     "authz.service_account_capability_grants": () => ({
-      capability: "partners.add",
+      capability: "accounting.view",
+    }),
+    "authz.service_accounts": ({ staff: maker }) => ({
+      owner_membership_id: maker.assignment,
     }),
     "private.accounting_account_commands": ({ rows, marker }) => ({
       command_id: rows.get("private.accounting_accounts")?.account_id,
@@ -658,6 +670,19 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
       request_command_id: randomUUID(),
       status: "decision_pending",
     }),
+    "public.crm_audit_events": ({ rows, staff: actor }) => ({
+      actor_profile_id: actor.user,
+      actor_kind: "human",
+      operation: "person.create",
+      resource_type: "party",
+      resource_id: rows.get("public.parties")?.id,
+      source_surface: "crm_record",
+    }),
+    "public.crm_person_receipts": ({ rows }) => ({
+      identity: `crm/${randomUUID()}`,
+      values_digest: "a".repeat(64),
+      party_id: rows.get("public.parties")?.id,
+    }),
     "public.crm_command_logs": () => ({
       idempotency_key: randomUUID(),
       request_id: randomUUID(),
@@ -727,6 +752,13 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
       kind: "people_import",
       retention_class: "import_draft",
     }),
+    "public.imports_migration_legal_hold_releases": ({ rows }) => ({
+      ...runEvidence,
+      hold_id: rows.get("public.imports_migration_legal_holds")?.id,
+      reason_code: "matter_ended",
+      released_as: "member",
+    }),
+    "public.imports_migration_legal_holds": ministryHold,
     "public.imports_migration_mapping_versions": ({ rows }) => ({
       ...importStaging(rows),
       separator: ",",
@@ -768,6 +800,11 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
       plan_revision: 1,
       planned: "new",
       content: JSON.stringify({ ordinal: 1, disposition: "proposed" }),
+    }),
+    "public.imports_migration_storage_holds": ({ rows }) => ({
+      ...runEvidence,
+      step: "wanted",
+      import_id: rows.get("public.imports_migration_imports")?.id,
     }),
     "public.imports_migration_sweep_findings": ({ rows }) => ({
       ...runEvidence,
@@ -1272,6 +1309,7 @@ const NAMED_ROWS: [string, string, (organization: Organization) => Row][] = [
       operator_id: operator.user,
     }),
   ],
+  ["standing legal hold", "public.imports_migration_legal_holds", ministryHold],
   ["missionary photo", "public.media_assets", image],
   ["donor photo", "public.media_assets", image],
   ["approved photo", "public.media_assets", image],

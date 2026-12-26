@@ -837,6 +837,39 @@ describe.skipIf(!ADMIN_URL)("AL-2671 FR-73: an import explains itself", () => {
       );
     });
 
+    it("shows what the lines add up to with up to twelve digits, and never a longer number", async () => {
+      const { A } = await world();
+      const funds = [`core:${await addFund(A)}`, `core:${await addFund(A)}`];
+
+      const sums = [
+        { amounts: ["999999999998", "1"], total: "999999999999" },
+        { amounts: ["999999999999", "1"] },
+        { amounts: ["411111111111110", "1"] },
+      ];
+
+      const status = await check(A, [
+        person("d1"),
+        ...sums.map(({ amounts }, index) =>
+          gift(`g${index}`, "", {
+            lines: amounts.map((amount, line) => ({
+              kind: "fund",
+              target_ref: funds[line],
+              amount,
+            })),
+          }),
+        ),
+      ]);
+
+      expect(status.errors.map(({ detail }) => detail)).toEqual(
+        sums.map(({ total }) => ({
+          field: "amount",
+          reason: "lines_differ",
+          value: "1000",
+          ...(total && { total }),
+        })),
+      );
+    });
+
     it("keeps the field and the reason, never the text, of every other field of all four kinds of row", async () => {
       const { A } = await world();
       const core = `core:${await addFund(A)}`;

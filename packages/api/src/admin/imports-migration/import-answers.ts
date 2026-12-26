@@ -1,7 +1,9 @@
 import { DATE_FORMATS } from "@asym/lib/import/cells";
 import { z } from "zod";
 
-export const PART_BYTES = 1_000_000;
+export const PART_BYTES = 4_194_304;
+
+export const FILE_BUCKET = "staff-import-files";
 
 export const SEARCH_HEADER = "x-import-search";
 
@@ -49,6 +51,12 @@ export const uploadAnswer = savedAnswer.extend({
   uploadId: z.guid(),
   receivedBytes: count,
   finished: z.boolean(),
+  nextPart: z
+    .object({
+      address: z.url(),
+      byteLength: z.int().positive().max(PART_BYTES),
+    })
+    .nullable(),
 });
 
 export type UploadAnswer = z.output<typeof uploadAnswer>;

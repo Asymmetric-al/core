@@ -89,11 +89,6 @@ const wrongName = (fileName: Json | undefined) => {
     : "file_type_not_readable";
 };
 
-const partSchema = z.object({
-  uploadId: z.string(),
-  from: z.coerce.number().int().nonnegative(),
-});
-
 type Refusable =
   | CommandResult
   | DecidedResult
@@ -372,6 +367,7 @@ export function createImportHandlers({
       uploadId: upload.id,
       receivedBytes: upload.receivedBytes,
       finished: upload.finished,
+      nextPart: upload.nextPart ?? null,
     } satisfies UploadAnswer);
   };
 
@@ -441,25 +437,11 @@ export function createImportHandlers({
       );
     },
 
-    async sendPart(asked: ImportRequest): Promise<NextResponse> {
-      const { request } = asked;
-      const importId = foundImport(request);
+    async nextPart(asked: ImportRequest): Promise<NextResponse> {
+      const importId = foundImport(asked.request);
+      const given = await givenIn(asked.request);
 
-      const given = partSchema.safeParse(
-        Object.fromEntries(request.nextUrl.searchParams),
-      );
-
-      if (!given.success) {
-        throw refusal("request_refused");
-      }
-
-      return uploadedAs(
-        await commands.sendPart(
-          asked,
-          { ...given.data, importId },
-          request.body ?? new Blob().stream(),
-        ),
-      );
+      return uploadedAs(await commands.nextPart(asked, { ...given, importId }));
     },
 
     async cancelUpload(asked: ImportRequest): Promise<NextResponse> {

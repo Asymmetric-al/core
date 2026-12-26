@@ -581,7 +581,7 @@ describe.skipIf(!ADMIN_URL)("#2568 taking the change back", () => {
 
   const body = () => {
     const rollback = readFileSync(
-      "supabase/migrations/rollback_20270357364660_al2568_add_only.sql",
+      "supabase/migrations/rollback_20270357366960_al2568_add_only.sql",
       "utf-8",
     );
 

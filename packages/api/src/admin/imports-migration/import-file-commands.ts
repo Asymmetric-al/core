@@ -14,6 +14,7 @@ import { acceptFile, brokenRule } from "./import-files";
 import { withJob } from "./import-job-request";
 import type { JobResult, JobSubject } from "./import-job-request";
 import { SEPARATORS } from "./import-records";
+import type { Saved } from "./import-records";
 import type { OutcomeCode } from "./outcome-codes";
 import { refuse } from "./source-binding-ports";
 import type { Refused } from "./source-binding-ports";
@@ -27,11 +28,6 @@ const startSchema = z.strictObject({
   fileName: z.string().trim().min(1).max(1000),
   fileType: z.enum(["csv", "tsv", "txt", "xlsx"]),
   sizeBytes: z.int().nonnegative(),
-});
-
-const partSchema = z.strictObject({
-  ...uploadPlace,
-  from: z.int().nonnegative(),
 });
 
 const uploadSchema = z.strictObject(uploadPlace);
@@ -48,48 +44,47 @@ export type UploadResult =
   | (Exclude<JobResult, Refused> & {
       readonly upload: Pick<StoredFile, "id" | "receivedBytes"> & {
         readonly finished: boolean;
+        readonly nextPart?:
+          | { readonly address: string; readonly byteLength: number }
+          | undefined;
       };
     })
   | Refused;
 
 const ENDING: ReadonlySet<OutcomeCode> = new Set(ENDS_THE_UPLOAD);
 
-function upTo(body: AsyncIterable<Uint8Array>, mostBytes: number) {
-  let taken = 0;
-
-  return {
-    async *parts() {
-      for await (const part of body) {
-        taken += part.byteLength;
-
-        if (taken > mostBytes) {
-          return;
-        }
-
-        yield part;
-      }
-    },
-    isTooMuch: () => taken > mostBytes,
-  };
+interface Look {
+  readonly isSettled: boolean;
+  readonly answer: UploadResult;
 }
 
-async function keepOrLetGo<Kept>(
-  keep: () => Promise<Kept>,
-  letGo: () => Promise<void>,
-): Promise<Kept> {
-  try {
-    return await keep();
-  } catch (error) {
-    await Promise.allSettled([letGo()]);
+const settled = (answer: UploadResult): Look => ({ isSettled: true, answer });
 
-    throw error;
-  }
-}
+const LOST: Look = { isSettled: false, answer: refuse("file_incomplete") };
 
 const uploadOf = ({ id, receivedBytes, state }: StoredFile) => ({
   id,
   receivedBytes,
   finished: state !== "receiving",
+});
+
+const stale = ({
+  upload,
+  import: record,
+}: Saved & { readonly upload: StoredFile }) =>
+  upload.state === "receiving" && upload.importRevision !== record.revision;
+
+const progressOf = ({
+  outcome,
+  import: record,
+  upload,
+}: Saved & {
+  readonly upload: StoredFile;
+}) => ({
+  outcome,
+  import: record,
+  upload: uploadOf(upload),
+  job: undefined,
 });
 
 const readOf = ({
@@ -109,6 +104,7 @@ const readOf = ({
 export function createFileCommands(
   openImport: OpenImport,
   profiles: ImportProfiles,
+  checkPrepare: (caller: ImportCaller) => Promise<Refused | undefined>,
 ) {
   const filesOf = ({ client, subject }: ImportCaller) =>
     createFileRecords(client, subject.tenantId);
@@ -147,25 +143,16 @@ export function createFileCommands(
         return started;
       }
 
-      return started.upload.state === "cancelled"
+      return started.upload.state === "cancelled" || stale(started)
         ? refuse("changed_elsewhere")
-        : {
-            outcome: started.outcome,
-            import: started.import,
-            upload: uploadOf(started.upload),
-            job: undefined,
-          };
+        : progressOf(started);
     },
 
-    async sendPart(
-      caller: ImportCaller,
-      given: Json,
-      body: AsyncIterable<Uint8Array>,
-    ): Promise<UploadResult> {
+    async nextPart(caller: ImportCaller, given: Json): Promise<UploadResult> {
       const opened = await openImport(
         caller,
         "imports.prepare",
-        partSchema,
+        uploadSchema,
         given,
       );
 
@@ -173,12 +160,30 @@ export function createFileCommands(
         return opened;
       }
 
-      const { importId, uploadId, from } = opened.request;
+      const { importId, uploadId } = opened.request;
       const { custody } = opened.owners;
       const files = filesOf(caller);
       const held = { tenantId: caller.subject.tenantId, fileId: uploadId };
 
+      const count = async (from = 0, to = 0) => {
+        const result = await files.recordPart(importId, uploadId, from, to);
+
+        const denied = await checkPrepare(caller);
+
+        if (denied !== undefined || result.outcome === "refused") {
+          return denied ?? result;
+        }
+
+        return stale(result) ? refuse("changed_elsewhere") : result;
+      };
+
       const giveUp = async (refused: Refused): Promise<Refused> => {
+        const denied = await checkPrepare(caller);
+
+        if (denied !== undefined) {
+          return denied;
+        }
+
         const cancelled = await files.cancel(importId, uploadId);
 
         if (cancelled.outcome !== "refused") {
@@ -188,93 +193,136 @@ export function createFileCommands(
         return refused;
       };
 
-      let sent = await files.recordPart(importId, uploadId, from, from);
+      const stop = async (refused: Refused): Promise<Look> =>
+        settled(ENDING.has(refused.code) ? await giveUp(refused) : refused);
 
-      if (sent.outcome === "refused") {
-        return sent;
-      }
+      const seal = async (upload: StoredFile): Promise<UploadResult> => {
+        const sealed = await custody.finish(held);
+        const denied = await checkPrepare(caller);
 
-      const { sizeBytes, state } = sent.upload;
+        if (denied !== undefined) {
+          return denied;
+        }
 
-      const broken =
-        state === "receiving" ? brokenRule(sent.upload, profiles) : undefined;
-
-      if (broken !== undefined) {
-        return await giveUp(broken);
-      }
-
-      if (
-        state === "receiving" &&
-        from < sizeBytes &&
-        sent.upload.receivedBytes === from
-      ) {
-        const taken = upTo(body, Math.min(PART_BYTES, sizeBytes - from));
-
-        const { receivedBytes } = await keepOrLetGo(
-          async () =>
-            await custody.store({
-              ...held,
-              importId,
-              from,
-              body: taken.parts(),
-            }),
-          async () => {
-            const kept = await files.recordPart(importId, uploadId, from, from);
-
-            if (kept.outcome === "refused" && ENDING.has(kept.code)) {
-              await giveUp(kept);
-            }
-          },
+        const accepted = acceptFile(
+          upload.type,
+          sealed.sizeBytes,
+          [],
+          upload.profile,
+          profiles,
         );
 
-        if (taken.isTooMuch()) {
-          return refuse("file_incomplete");
+        const wrong =
+          sealed.sizeBytes === upload.sizeBytes
+            ? undefined
+            : refuse("file_incomplete");
+
+        const finished =
+          "outcome" in accepted
+            ? accepted
+            : (wrong ?? (await files.finish(importId, uploadId, sealed)));
+
+        if (finished.outcome !== "refused") {
+          return {
+            ...withJob(finished, readOf(finished.upload)),
+            upload: uploadOf(finished.upload),
+          };
         }
 
-        sent = await files.recordPart(importId, uploadId, from, receivedBytes);
+        return ENDING.has(finished.code) ? await giveUp(finished) : finished;
+      };
+
+      const look = async (): Promise<Look> => {
+        const known = await count();
+
+        if (known.outcome === "refused") {
+          return await stop(known);
+        }
+
+        const { receivedBytes: counted, sizeBytes, state } = known.upload;
+
+        if (state !== "receiving") {
+          return settled(progressOf(known));
+        }
+
+        const broken = brokenRule(known.upload, profiles);
+
+        if (broken !== undefined) {
+          return settled(await giveUp(broken));
+        }
+
+        const { receivedBytes } = await custody.take(held);
+        const denied = await checkPrepare(caller);
+
+        if (denied !== undefined) {
+          return settled(denied);
+        }
+
+        if (receivedBytes < counted || receivedBytes > sizeBytes) {
+          return LOST;
+        }
+
+        const sent = await count(counted, receivedBytes);
 
         if (sent.outcome === "refused") {
-          return ENDING.has(sent.code) ? await giveUp(sent) : sent;
+          return await stop(sent);
         }
-      }
 
-      const { upload } = sent;
+        const { upload } = sent;
 
-      if (upload.state !== "receiving" || upload.receivedBytes < sizeBytes) {
-        return {
-          outcome: sent.outcome,
-          import: sent.import,
-          upload: uploadOf(upload),
-          job: undefined,
-        };
-      }
+        if (upload.state !== "receiving") {
+          return settled(progressOf(sent));
+        }
 
-      const sealed = await custody.finish(held);
+        const from = upload.receivedBytes;
 
-      const accepted = acceptFile(
-        upload.type,
-        sealed.sizeBytes,
-        [],
-        upload.profile,
-        profiles,
-      );
+        if (from === sizeBytes) {
+          return settled(await seal(upload));
+        }
 
-      const wrong =
-        sealed.sizeBytes === sizeBytes ? undefined : refuse("file_incomplete");
+        const byteLength = Math.min(PART_BYTES, sizeBytes - from);
 
-      const finished =
-        "outcome" in accepted
-          ? accepted
-          : (wrong ?? (await files.finish(importId, uploadId, sealed)));
+        const place = await custody.place({
+          ...held,
+          importId,
+          from,
+          byteLength,
+        });
 
-      if (finished.outcome !== "refused") {
-        return {
-          ...withJob(finished, readOf(finished.upload)),
-          upload: uploadOf(finished.upload),
-        };
-      }
+        const current = await count();
 
-      return ENDING.has(finished.code) ? await giveUp(finished) : finished;
+        if (current.outcome === "refused") {
+          return await stop(current);
+        }
+
+        const answer = progressOf(current);
+
+        if (answer.upload.finished) {
+          return settled(answer);
+        }
+
+        if (place.state === "closed") {
+          return LOST;
+        }
+
+        return place.state === "arrived" ||
+          current.upload.receivedBytes !== from
+          ? { isSettled: false, answer }
+          : settled({
+              ...answer,
+              upload: {
+                ...answer.upload,
+                nextPart: { address: place.address, byteLength },
+              },
+            });
+      };
+
+      const first = await look();
+      const { isSettled, answer } = first.isSettled ? first : await look();
+
+      return !isSettled && answer.outcome === "refused"
+        ? await giveUp(answer)
+        : answer;
     },
 
     async cancelUpload(

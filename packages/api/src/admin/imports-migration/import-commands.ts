@@ -273,20 +273,31 @@ export function createImportCommands({
 }: ImportCommandPorts = {}) {
   const dataTools = createDataToolsAccess(access);
 
+  const checkAccess = async (
+    subject: AccessSubject,
+    key: DataToolsKey,
+  ): Promise<Refused | undefined> => {
+    const decision = await dataTools.use(subject, { key });
+
+    return decision.allowed
+      ? undefined
+      : refuse(
+          decision.reason === "not_held"
+            ? "access_refused"
+            : "temporarily_unavailable",
+        );
+  };
+
   const open = async <Request>(
     { subject, client }: ImportCaller,
     key: DataToolsKey,
     schema: z.ZodType<Request>,
     given: Json,
   ): Promise<Opened<Request> | Refused> => {
-    const decision = await dataTools.use(subject, { key });
+    const denied = await checkAccess(subject, key);
 
-    if (!decision.allowed) {
-      return refuse(
-        decision.reason === "not_held"
-          ? "access_refused"
-          : "temporarily_unavailable",
-      );
+    if (denied !== undefined) {
+      return denied;
     }
 
     const request = schema.safeParse(given);
@@ -405,7 +416,9 @@ export function createImportCommands({
       return await opened.records.start(operationId, kind);
     },
 
-    ...createFileCommands(openImport, profiles),
+    ...createFileCommands(openImport, profiles, ({ subject }) =>
+      checkAccess(subject, "imports.prepare"),
+    ),
 
     async confirmHeader(
       caller: ImportCaller,

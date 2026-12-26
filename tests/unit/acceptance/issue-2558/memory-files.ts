@@ -409,7 +409,10 @@ export function memoryFiles(
 
     switch (name) {
       case "record_data_import_upload_part": {
-        if (file.state === "cancelled") {
+        if (
+          file.state === "cancelled" ||
+          (file.state === "receiving" && file.import_revision !== row.revision)
+        ) {
           return CHANGED;
         }
 

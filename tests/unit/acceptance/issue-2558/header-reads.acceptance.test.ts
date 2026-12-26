@@ -8,7 +8,7 @@ import {
 import { CARD_NUMBERS } from "../issue-2559/values";
 import { readDirectly } from "./direct-columns";
 import { windows1252 } from "./files";
-import { memoryCustody, partsOf } from "./memory-custody";
+import { memoryCustody } from "./memory-custody";
 
 const [CARD = ""] = CARD_NUMBERS;
 const PART_BYTES = 65_536;
@@ -20,14 +20,8 @@ async function readInBackground(
   keep?: () => Promise<void>,
 ) {
   const bytes = Buffer.from(content);
-  const { custody } = memoryCustody();
-
-  await custody.store({
-    ...file,
-    importId: "import-1",
-    from: 0,
-    body: partsOf(bytes),
-  });
+  const { custody, files } = memoryCustody();
+  files.set(`${file.tenantId}/${file.fileId}`, { bytes });
 
   const sealed = await custody.finish(file);
 
@@ -41,6 +35,7 @@ async function readInBackground(
       receivedBytes: bytes.length,
       profile: { id: "staff-import", version: "2" },
       readRevision: 1,
+      importRevision: 1,
       readFor: "person-1",
       stopped: undefined,
       separator: ",",
