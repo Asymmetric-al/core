@@ -139,7 +139,31 @@ function shieldPage(): () => void {
     }
   });
 
+  const hidden = new Set<Element>();
+
+  function hideExposedContent() {
+    for (const child of document.body.children) {
+      if (
+        !child.matches(`${COVER}, [data-staff-session-status], [hidden]`) &&
+        getComputedStyle(child).display !== "none"
+      ) {
+        child.setAttribute("hidden", "");
+        hidden.add(child);
+      }
+    }
+  }
+
+  const portals = new MutationObserver(hideExposedContent);
+  portals.observe(document.body, { childList: true });
+  hideExposedContent();
+
   return () => {
+    portals.disconnect();
+
+    for (const child of hidden) {
+      child.removeAttribute("hidden");
+    }
+
     watch.abort();
     letTraversalsPass();
   };

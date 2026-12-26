@@ -10,6 +10,7 @@
 @plugin "@tailwindcss/typography";
 @import "tw-animate-css";
 @import "@react-email/editor/themes/default.css";
+@import "../components/staff-idle-limit.css";
 
 @custom-variant dark (&:is(.dark *));
 

@@ -168,37 +168,6 @@ function focusedElement(): HTMLElement | null {
   return active instanceof HTMLElement ? active : null;
 }
 
-const SESSION_STYLES = `
-body:has([data-staff-session-concealed])
-  > :not(.staff-session-status-portal, [data-staff-session-status]) {
-  display: none !important;
-  transition: none !important;
-}
-
-:root:has([data-staff-session-concealed])::view-transition {
-  display: none !important;
-}
-
-body:has([data-staff-session-concealed])
-  .staff-session-status-portal
-  [data-slot="alert-dialog-overlay"] {
-  background-color: var(--background);
-}
-
-body:has([data-staff-session-concealed])
-  .staff-session-status-portal
-  :is([data-slot="alert-dialog-overlay"], [data-slot="alert-dialog-content"]) {
-  animation: none;
-}
-
-@media print {
-  body:has([data-staff-session-ended])
-    > :not(.staff-session-status-portal, [data-staff-session-status]) {
-    display: none !important;
-  }
-}
-`;
-
 const CONCEALED = "data-staff-session-concealed";
 const ENDED = "data-staff-session-ended";
 
@@ -410,9 +379,15 @@ export function StaffIdleLimit({
     const target = returnFocus.current;
     returnFocus.current = null;
 
-    if (target?.isConnected) {
-      target.focus({ preventScroll: true });
-    }
+    queueMicrotask(() => {
+      if (
+        target?.isConnected &&
+        concealment.current &&
+        !concealment.current.hasAttribute(CONCEALED)
+      ) {
+        target.focus({ preventScroll: true });
+      }
+    });
   }, [shownAfterEnd]);
   const ended = status === "ended";
 
@@ -842,15 +817,12 @@ export function StaffIdleLimit({
   }, [signal, shown]);
 
   const marker = (
-    <>
-      <style>{SESSION_STYLES}</style>
-      <span
-        ref={concealment}
-        role="status"
-        aria-live="polite"
-        className="sr-only"
-      />
-    </>
+    <span
+      ref={concealment}
+      role="status"
+      aria-live="polite"
+      className="sr-only"
+    />
   );
 
   if (holding) {
