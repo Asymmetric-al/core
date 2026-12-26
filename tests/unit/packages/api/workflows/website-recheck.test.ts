@@ -1,6 +1,9 @@
 import { afterEach, expect, test, vi } from "vitest";
 import { recheckPage } from "../../../../../packages/api/src/workflows/functions/website-recheck";
-import { registrationExpiry } from "../../../../../packages/api/src/domains/registration-expiry";
+import {
+  createPageRegistrationExpiry,
+  registrationExpiry,
+} from "../../../../../packages/api/src/domains/registration-expiry";
 
 const bootstrapUrl = "https://data.iana.org/rdap/dns.json";
 const observedAt = "2026-01-01T00:00:00Z";
@@ -18,15 +21,19 @@ function directory() {
   });
 }
 
-function record(domain: string) {
+function record(domain: string, expiration = expiresAt) {
   return Response.json({
     objectClassName: "domain",
     ldhName: domain,
-    events: [{ eventAction: "expiration", eventDate: expiresAt }],
+    events: [{ eventAction: "expiration", eventDate: expiration }],
   });
 }
 
 async function readRdap(url: string, _init: RequestInit) {
+  if (new URL(url).port === "25") {
+    throw new TypeError("fetch failed");
+  }
+
   return url === bootstrapUrl
     ? directory()
     : record(new URL(url).pathname.split("/").at(-1) ?? "");
@@ -95,11 +102,11 @@ async function recheck(
 test.each([
   [0, 0],
   [1, 1],
-  [20, 1],
-  [200, 10],
+  [20, 4],
+  [200, 40],
 ])(
-  "reads the RDAP directory once per non-empty page for %i hosts",
-  async (count, pages) => {
+  "starts cold on every page and reuses proven services for %i hosts",
+  async (count, reads) => {
     const domains = Array.from({ length: count }, (_, index) =>
       index % 2 === 0 ? `ministry${index}.org` : `ministry${index}.co.uk`,
     );
@@ -113,7 +120,7 @@ test.each([
 
     const urls = read.mock.calls.map(([url]) => url);
 
-    expect(urls.filter((url) => url === bootstrapUrl)).toHaveLength(pages);
+    expect(urls.filter((url) => url === bootstrapUrl)).toHaveLength(reads);
     expect(urls.filter((url) => url !== bootstrapUrl).sort()).toEqual(
       domains
         .map((domain) =>
@@ -134,14 +141,39 @@ test.each([
   },
 );
 
-test("shares a directory with HTTP-only services without contacting them", async () => {
+test("does not reuse a directory entry for a different TLD", async () => {
+  const tlds =
+    "org com net info dev app biz xyz tv site club ca fr shop in tech pro agency church online".split(
+      " ",
+    );
+
+  const hosts = tlds.map((tld) => `site.${tld}`);
+  const services = tlds.map((tld) => [[tld], [`https://${tld}.fixture/`]]);
+
+  const read = vi.fn(async (url: string, init: RequestInit) =>
+    url === bootstrapUrl
+      ? Response.json({ services })
+      : await readRdap(url, init),
+  );
+
+  const saved = await recheck(hosts, read);
+  const urls = read.mock.calls.map(([url]) => url);
+
+  expect(urls.filter((url) => url === bootstrapUrl)).toHaveLength(20);
+  expect(urls.filter((url) => url !== bootstrapUrl).sort()).toEqual(
+    tlds.map((tld) => `https://${tld}.fixture/domain/site.${tld}`).sort(),
+  );
+  expect(saved.every((row) => row.p_registration === "ok")).toBe(true);
+});
+
+test("never contacts HTTP-only services or treats them as proven", async () => {
   const read = vi.fn(readRdap);
   const domains = Array.from({ length: 18 }, (_, i) => `site${i}.org`);
   const saved = await recheck(["one.kg", "two.mg", ...domains], read);
 
   expect(read.mock.calls.map(([url]) => url).sort()).toEqual(
     [
-      bootstrapUrl,
+      ...Array.from({ length: 4 }, () => bootstrapUrl),
       ...domains.map((domain) => `https://org.fixture/rdap/domain/${domain}`),
     ].sort(),
   );
@@ -232,10 +264,10 @@ test.each([
       "ok",
     ]);
     expect(saved[0]?.p_expires_at).toBeNull();
-    expect(read).toHaveBeenCalledTimes(6);
+    expect(read).toHaveBeenCalledTimes(8);
     expect(
       read.mock.calls.filter(([url]) => url === bootstrapUrl),
-    ).toHaveLength(2);
+    ).toHaveLength(4);
   },
 );
 
@@ -249,30 +281,116 @@ test("bounds directory attempts to one per host even during an outage", async ()
   expect(saved.every((row) => row.p_registration === "unknown")).toBe(true);
 });
 
-test("uses a valid service for its caller without sharing a damaged directory", async () => {
-  const read = vi.fn(readRdap).mockResolvedValueOnce(
-    Response.json({
-      services: [
-        [["org"], ["https://"]],
-        [["uk"], ["https://uk.fixture/"]],
-      ],
-    }),
-  );
+test.each([
+  ["trailing whitespace", "org ", "https://org.fixture/"],
+  ["blocked port", "org", "https://registry.fixture.invalid:25/"],
+  ["malformed endpoint", "org", "https://"],
+])(
+  "a valid .uk lookup cannot promote an unrelated .org service with %s",
+  async (_reason, name, endpoint) => {
+    const read = vi.fn(readRdap).mockResolvedValueOnce(
+      Response.json({
+        services: [
+          [[name], [endpoint]],
+          [["uk"], ["https://uk.fixture/"]],
+        ],
+      }),
+    );
 
-  const saved = await recheck(
-    ["one.co.uk", "two.org", "missing.invalid", "four.org"],
-    read,
-  );
+    const domains = Array.from({ length: 19 }, (_, i) => `ministry${i}.org`);
 
-  expect(saved.map((row) => row.p_registration)).toEqual([
-    "ok",
-    "ok",
-    "unknown",
-    "ok",
+    const saved = await recheck(["one.co.uk", ...domains], read);
+
+    expect(saved).toHaveLength(20);
+    expect(saved.every((row) => row.p_expires_at === expiresAt)).toBe(true);
+    expect(read.mock.calls.map(([url]) => url).sort()).toEqual(
+      [
+        ...Array.from({ length: 4 }, () => bootstrapUrl),
+        "https://uk.fixture/domain/one.co.uk",
+        ...domains.map((domain) => `https://org.fixture/rdap/domain/${domain}`),
+      ].sort(),
+    );
+  },
+);
+
+test.each([
+  ["HTTP failure", () => new Response(null, { status: 404 })],
+  ["name mismatch", () => record("other.org")],
+  ["unusable expiration", () => record("first.org", "not a date")],
+  [
+    "missing expiration",
+    () =>
+      Response.json({
+        objectClassName: "domain",
+        ldhName: "first.org",
+        events: [],
+      }),
+  ],
+] as const)(
+  "does not reuse an endpoint after a domain response with %s",
+  async (_reason, failure) => {
+    const read = vi
+      .fn(readRdap)
+      .mockResolvedValueOnce(
+        Response.json({ services: [[["org"], ["https://unproven.fixture/"]]] }),
+      )
+      .mockResolvedValueOnce(failure());
+
+    const lookup = createPageRegistrationExpiry(read);
+    const now = Date.parse(observedAt);
+
+    await expect(lookup("first.org", now)).resolves.toEqual({
+      status: "unknown",
+      expiresAt: null,
+    });
+    await expect(lookup("second.org", now)).resolves.toEqual({
+      status: "ok",
+      expiresAt,
+    });
+    await expect(lookup("third.org", now)).resolves.toEqual({
+      status: "ok",
+      expiresAt,
+    });
+
+    expect(read.mock.calls.map(([url]) => url)).toEqual([
+      bootstrapUrl,
+      "https://unproven.fixture/domain/first.org",
+      bootstrapUrl,
+      "https://org.fixture/rdap/domain/second.org",
+      "https://org.fixture/rdap/domain/third.org",
+    ]);
+  },
+);
+
+test("a pending domain record cannot seed another lookup", async () => {
+  vi.useFakeTimers();
+  const stalled = Promise.withResolvers<Response>();
+  const now = Date.parse(observedAt);
+
+  const read = vi
+    .fn(readRdap)
+    .mockResolvedValueOnce(
+      Response.json({ services: [[["org"], ["https://pending.fixture/"]]] }),
+    )
+    .mockReturnValueOnce(stalled.promise);
+
+  const lookup = createPageRegistrationExpiry(read);
+  const pending = lookup("first.org", now);
+  await vi.advanceTimersByTimeAsync(0);
+  const result = await lookup("second.org", now);
+  stalled.resolve(record("other.org"));
+
+  await expect(pending).resolves.toEqual({
+    status: "unknown",
+    expiresAt: null,
+  });
+  expect(result).toEqual({ status: "ok", expiresAt });
+  expect(read.mock.calls.map(([url]) => url)).toEqual([
+    bootstrapUrl,
+    "https://pending.fixture/domain/first.org",
+    bootstrapUrl,
+    "https://org.fixture/rdap/domain/second.org",
   ]);
-  expect(read.mock.calls.filter(([url]) => url === bootstrapUrl)).toHaveLength(
-    2,
-  );
 });
 
 function delay(ms: number) {
@@ -281,7 +399,7 @@ function delay(ms: number) {
   });
 }
 
-test("shares a delayed bootstrap and admits at most four hosts at a time", async () => {
+test("starts all four cold reads together and reuses a successful base in the next batch", async () => {
   vi.useFakeTimers();
 
   const read = vi.fn(async (url: string, init: RequestInit) => {
@@ -292,18 +410,21 @@ test("shares a delayed bootstrap and admits at most four hosts at a time", async
 
   const work = recheck(fiveHosts, read);
   await vi.advanceTimersByTimeAsync(59);
-  expect(read).toHaveBeenCalledOnce();
+  expect(read).toHaveBeenCalledTimes(4);
   await vi.advanceTimersByTimeAsync(1);
-  expect(read).toHaveBeenCalledTimes(5);
+  expect(read).toHaveBeenCalledTimes(8);
   await vi.advanceTimersByTimeAsync(5);
-  expect(read).toHaveBeenCalledTimes(6);
+  expect(read).toHaveBeenCalledTimes(9);
   await vi.advanceTimersByTimeAsync(5);
   await expect(work).resolves.toHaveLength(5);
 
   const signals = read.mock.calls.map(([, init]) => init.signal);
 
   expect(new Set(signals).size).toBe(5);
-  expect(signals[0]).toBe(signals[1]);
+
+  for (const [index, signal] of signals.slice(0, 4).entries()) {
+    expect(signals[index + 4]).toBe(signal);
+  }
 
   for (const [, init] of read.mock.calls) {
     expect(init.signal).toBeInstanceOf(AbortSignal);
@@ -325,52 +446,107 @@ function useDeadlineClock() {
   });
 }
 
-test("a stalled bootstrap cannot consume the other hosts' entire eight-second budgets", async () => {
+test.each([
+  [3000, 0, 5000],
+  [4450, 25, 4100],
+  [4450, 16_000, 4100],
+  [8100, 25, 4100],
+])(
+  "preserves each host's eight seconds when directory reads fail after %i ms and %i ms with %i ms records",
+  async (firstDelay, secondDelay, recordDelay) => {
+    useDeadlineClock();
+    const failures = [firstDelay, secondDelay];
+    const critical = "2026-01-05T00:00:00.000Z";
+    const warning = "2026-01-20T00:00:00.000Z";
+
+    const read = vi.fn(async (url: string) => {
+      if (url === bootstrapUrl) {
+        const failureDelay = failures.shift() ?? 0;
+
+        if (failureDelay > 0) {
+          await delay(failureDelay);
+          throw new Error("directory dropped");
+        }
+
+        await delay(250);
+
+        return directory();
+      }
+
+      await delay(recordDelay);
+      const domain = new URL(url).pathname.split("/").at(-1) ?? "";
+
+      if (domain === "two.org") {
+        return record(domain, critical);
+      }
+
+      return record(domain, domain === "three.org" ? warning : expiresAt);
+    });
+
+    const work = recheck(fiveHosts.slice(0, 4), read);
+    await vi.advanceTimersByTimeAsync(8000);
+    const saved = await work;
+
+    expect(saved.map((row) => [row.p_registration, row.p_expires_at])).toEqual([
+      ["unknown", null],
+      secondDelay ? ["unknown", null] : ["critical", critical],
+      ["warning", warning],
+      ["ok", expiresAt],
+    ]);
+    expect(saved.map((row) => row.p_generation)).toEqual(["1", "2", "3", "4"]);
+    expect(saved.every((row) => row.p_observed_at === observedAt)).toBe(true);
+    expect(
+      read.mock.calls.filter(([url]) => url === bootstrapUrl),
+    ).toHaveLength(4);
+  },
+);
+
+test("a slow directory and domain share one eight-second deadline per host", async () => {
   useDeadlineClock();
 
-  const read = vi.fn(readRdap).mockImplementationOnce(async () => {
-    await delay(8100);
+  const read = vi.fn(async (url: string, init: RequestInit) => {
+    if (url === bootstrapUrl) {
+      await delay(7000);
 
-    return directory();
+      return directory();
+    }
+
+    await delay(url.endsWith("/one.org") ? 1100 : 999);
+
+    return await readRdap(url, init);
   });
 
-  const finished = vi.fn();
+  const work = recheck(fiveHosts, read);
+  await vi.advanceTimersByTimeAsync(9000);
+  const saved = await work;
 
-  const work = recheck(["one.org", "two.org", "three.org"], read).then(
-    finished,
-  );
-
-  await vi.advanceTimersByTimeAsync(7999);
-  expect(finished).not.toHaveBeenCalled();
-  await vi.advanceTimersByTimeAsync(1);
-  expect(finished).toHaveBeenCalledWith([
-    expect.objectContaining({ p_registration: "unknown", p_expires_at: null }),
-    expect.objectContaining({ p_registration: "ok" }),
-    expect.objectContaining({ p_registration: "ok" }),
+  expect(saved.map((row) => row.p_registration)).toEqual([
+    "unknown",
+    "ok",
+    "ok",
+    "ok",
+    "ok",
   ]);
-  await vi.advanceTimersByTimeAsync(100);
-  await work;
-  expect(read.mock.calls.filter(([url]) => url === bootstrapUrl)).toHaveLength(
-    2,
-  );
+  expect(saved[0]?.p_expires_at).toBeNull();
+  expect(read).toHaveBeenCalledTimes(9);
 });
 
-test("starts fresh after both bootstrap requests in a batch stall", async () => {
+test("does not reuse an in-flight service or a timed-out response", async () => {
   useDeadlineClock();
-
   const stalled = Promise.withResolvers<Response>();
 
   const read = vi
     .fn(readRdap)
     .mockReturnValueOnce(stalled.promise)
+    .mockReturnValueOnce(stalled.promise)
+    .mockReturnValueOnce(stalled.promise)
     .mockReturnValueOnce(stalled.promise);
 
   const work = recheck(fiveHosts, read);
   await vi.advanceTimersByTimeAsync(8000);
-  expect(read).toHaveBeenCalledTimes(4);
-
   const saved = await work;
 
+  expect(read).toHaveBeenCalledTimes(6);
   expect(saved.map((row) => row.p_registration)).toEqual([
     "unknown",
     "unknown",
@@ -378,126 +554,42 @@ test("starts fresh after both bootstrap requests in a batch stall", async () => 
     "unknown",
     "ok",
   ]);
-  expect(saved[4]?.p_generation).toBe("5");
 });
 
-test.each([
-  [3900, 16_000],
-  [4450, 25],
-  [8100, 25],
-  [4450, 16_000],
-])(
-  "releases waiters when either directory attempt fails (original %i ms, fallback %i ms)",
-  async (firstDelay, secondDelay) => {
-    useDeadlineClock();
+test("looks up a shared domain separately for each generation and skips unsupported hosts", async () => {
+  let sharedReads = 0;
 
-    const read = vi
-      .fn(readRdap)
-      .mockImplementationOnce(async () => {
-        await delay(firstDelay);
-        throw new Error("original dropped");
-      })
-      .mockImplementationOnce(async () => {
-        await delay(secondDelay);
-        throw new Error("fallback dropped");
-      })
-      .mockImplementationOnce(async () => {
-        await delay(200);
+  const read = vi.fn(async (url: string, init: RequestInit) => {
+    if (url.endsWith("/same.org")) {
+      sharedReads += 1;
 
-        return directory();
-      });
+      if (sharedReads === 1) {
+        return new Response(null, { status: 404 });
+      }
+    }
 
-    const work = recheck(fiveHosts.slice(0, 4), read);
-    await vi.advanceTimersByTimeAsync(8000);
-
-    const saved = await work;
-
-    expect(saved.map((row) => row.p_registration)).toEqual([
-      "unknown",
-      "unknown",
-      "ok",
-      "ok",
-    ]);
-    expect(read.mock.calls.map(([url]) => url)).toEqual([
-      bootstrapUrl,
-      bootstrapUrl,
-      bootstrapUrl,
-      "https://org.fixture/rdap/domain/three.org",
-      "https://org.fixture/rdap/domain/four.org",
-    ]);
-  },
-);
-
-test("keeps a slow valid bootstrap and cancels the unused fallback", async () => {
-  useDeadlineClock();
-
-  const read = vi
-    .fn(readRdap)
-    .mockImplementationOnce(async () => {
-      await delay(5000);
-
-      return directory();
-    })
-    .mockReturnValueOnce(Promise.withResolvers<Response>().promise);
-
-  const work = recheck(fiveHosts, read);
-  await vi.advanceTimersByTimeAsync(5000);
-
-  const saved = await work;
-
-  expect(saved.map((row) => row.p_registration)).toEqual([
-    "ok",
-    "ok",
-    "ok",
-    "ok",
-    "ok",
-  ]);
-  expect(read.mock.calls[1]?.[1].signal?.aborted).toBe(true);
-  expect(read).toHaveBeenCalledTimes(7);
-});
-
-test("skips unusable hosts and looks up a shared registrable domain separately for each generation", async () => {
-  const read = vi
-    .fn(readRdap)
-    .mockResolvedValueOnce(directory())
-    .mockResolvedValueOnce(new Response(null, { status: 404 }))
-    .mockResolvedValueOnce(record("same.org"))
-    .mockResolvedValueOnce(record("wrong.org"))
-    .mockResolvedValueOnce(
-      Response.json({
-        objectClassName: "domain",
-        ldhName: "missing.org",
-        events: [],
-      }),
-    );
+    return await readRdap(url, init);
+  });
 
   const saved = await recheck(
     [
       "localhost",
       "example.invalid",
+      "warm.org",
       "www.same.org",
       "give.same.org",
-      "mismatch.org",
-      "missing.org",
-      "last.org",
     ],
     read,
   );
 
-  expect(read.mock.calls.map(([url]) => url)).toEqual([
-    bootstrapUrl,
-    "https://org.fixture/rdap/domain/same.org",
-    "https://org.fixture/rdap/domain/same.org",
-    "https://org.fixture/rdap/domain/mismatch.org",
-    "https://org.fixture/rdap/domain/missing.org",
-    "https://org.fixture/rdap/domain/last.org",
-  ]);
+  expect(sharedReads).toBe(2);
+  expect(read.mock.calls.filter(([url]) => url === bootstrapUrl)).toHaveLength(
+    3,
+  );
   expect(saved.map((row) => row.p_registration)).toEqual([
     "unknown",
     "unknown",
-    "unknown",
     "ok",
-    "unknown",
     "unknown",
     "ok",
   ]);

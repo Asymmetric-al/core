@@ -5,7 +5,7 @@ function isServiceUrl(url: string) {
   const parsed = URL.parse(url);
 
   return (
-    (url.startsWith("http://") || url.startsWith("https://")) &&
+    url.startsWith("https://") &&
     parsed?.username === "" &&
     parsed.password === ""
   );
@@ -22,8 +22,6 @@ const domainRecord = z.object({
 });
 
 type Reader = (url: string, options: RequestInit) => Promise<Response>;
-
-type Registry = z.infer<typeof registry>;
 
 const lookupTimeoutMs = 8000;
 const unknownExpiry = { status: "unknown", expiresAt: null } as const;
@@ -118,32 +116,39 @@ function expiryStatus(days: number): "critical" | "warning" | "ok" {
   return "ok";
 }
 
+async function findService(tld: string, read: Reader, signal: AbortSignal) {
+  const response = readJson(
+    "https://data.iana.org/rdap/dns.json",
+    read,
+    signal,
+    registry,
+  );
+
+  const bootstrap = await beforeAbort(response, signal);
+
+  return bootstrap.services
+    .find(([names]) => names.includes(tld))?.[1]
+    .find(isServiceUrl);
+}
+
 async function lookupExpiry(
   host: string,
   now: number,
   read: Reader,
-  loadRegistry: (signal: AbortSignal) => Promise<Registry>,
+  provenServices?: Map<string, string>,
 ) {
   const domain = getDomain(host);
+  const tld = domain?.split(".").at(-1);
 
-  if (!domain) {
+  if (!domain || !tld) {
     return unknownExpiry;
   }
 
   const signal = AbortSignal.timeout(lookupTimeoutMs);
 
   try {
-    const bootstrap = await loadRegistry(signal);
-
-    const tld = domain.split(".").at(-1);
-
-    if (!tld) {
-      return unknownExpiry;
-    }
-
-    const base = bootstrap.services
-      .find(([names]) => names.includes(tld))?.[1]
-      .find((url) => url.startsWith("https://") && isServiceUrl(url));
+    const base =
+      provenServices?.get(tld) ?? (await findService(tld, read, signal));
 
     if (!base) {
       return unknownExpiry;
@@ -174,6 +179,7 @@ async function lookupExpiry(
     const expiry = Math.min(...dates);
     const days = (expiry - now) / 86_400_000;
     const status = expiryStatus(days);
+    provenServices?.set(tld, base);
 
     return { status, expiresAt: new Date(expiry).toISOString() };
   } catch {
@@ -182,92 +188,10 @@ async function lookupExpiry(
 }
 
 export function createPageRegistrationExpiry(read: Reader = fetch) {
-  const pending = new Set<Promise<Registry>>();
-  let validated: Registry | undefined;
-  const cancelRetries = new AbortController();
-
-  const request = async (signal: AbortSignal) => {
-    const deadline =
-      pending.size > 0
-        ? AbortSignal.any([signal, cancelRetries.signal])
-        : signal;
-
-    const response = readJson(
-      "https://data.iana.org/rdap/dns.json",
-      read,
-      deadline,
-      registry,
-    );
-
-    const attempt = beforeAbort(response, deadline);
-    pending.add(attempt);
-
-    try {
-      const result = await attempt;
-
-      if (
-        result.services.every(
-          ([names, urls]) =>
-            names.some(Boolean) && urls.length > 0 && urls.every(isServiceUrl),
-        )
-      ) {
-        validated ??= result;
-
-        const [oldest] = pending;
-
-        if (oldest === attempt) {
-          cancelRetries.abort();
-        }
-      }
-
-      return validated ?? result;
-    } catch (error) {
-      if (validated && deadline.aborted && !signal.aborted) {
-        return validated;
-      }
-
-      throw error;
-    } finally {
-      pending.delete(attempt);
-    }
-  };
-
-  const loadRegistry = async (signal: AbortSignal) => {
-    const expires = performance.now() + lookupTimeoutMs;
-    let halfway: AbortSignal | undefined;
-
-    for (;;) {
-      if (validated) {
-        return validated;
-      }
-
-      if (
-        pending.size === 0 ||
-        (pending.size === 1 && halfway?.aborted === true)
-      ) {
-        return await request(signal);
-      }
-
-      halfway ??= AbortSignal.any([
-        signal,
-        AbortSignal.timeout(lookupTimeoutMs / 2),
-      ]);
-
-      try {
-        await beforeAbort(
-          Promise.race(pending),
-          halfway.aborted ? signal : halfway,
-        );
-      } catch (error) {
-        if (signal.aborted || performance.now() >= expires) {
-          throw error;
-        }
-      }
-    }
-  };
+  const provenServices = new Map<string, string>();
 
   return (host: string, now = Date.now()) =>
-    lookupExpiry(host, now, read, loadRegistry);
+    lookupExpiry(host, now, read, provenServices);
 }
 
 export function registrationExpiry(
@@ -275,5 +199,5 @@ export function registrationExpiry(
   now = Date.now(),
   read: Reader = fetch,
 ) {
-  return createPageRegistrationExpiry(read)(host, now);
+  return lookupExpiry(host, now, read);
 }
