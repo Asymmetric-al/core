@@ -10,13 +10,7 @@ const LOCK_ID = 26_830_003;
 const count = z.coerce.number().int().nonnegative();
 const time = z.date().transform((value) => value.toISOString());
 
-const answers = [
-  "held",
-  "applied",
-  "missing",
-  "waiting",
-  "left_out",
-] as const;
+const answers = ["held", "applied", "missing", "waiting", "left_out"] as const;
 
 export type Answer = (typeof answers)[number];
 
