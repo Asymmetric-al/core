@@ -210,12 +210,44 @@ function bindingName(node: ts.Node): string {
     : "";
 }
 
+function isVitestMock(type: ts.Type) {
+  return (
+    type.aliasSymbol?.name === "Mock" &&
+    type.aliasSymbol.declarations?.some((declaration) =>
+      /\/node_modules\/(?:vitest|@vitest\/spy)\//.test(
+        declaration.getSourceFile().fileName,
+      ),
+    )
+  );
+}
+
+function creationName(declaration: ts.Node) {
+  const name = bindingName(declaration);
+
+  if (sdk(declaration)) {
+    return [
+      "createClient",
+      "createBrowserClient",
+      "createServerClient",
+      "SupabaseClient",
+    ].includes(name)
+      ? name
+      : null;
+  }
+
+  return declaration.getSourceFile().isDeclarationFile ? null : name;
+}
+
 function analyze(program: ts.Program, root: string) {
   const checker = program.getTypeChecker();
 
   function origin(type: ts.Type, key: string, invoked = false) {
     const field = type.getProperty(key);
     const method = field && checker.getTypeOfSymbol(field).getNonNullableType();
+
+    if (method && isVitestMock(method)) {
+      return null;
+    }
 
     const signature = method?.getCallSignatures()[0];
 
@@ -320,48 +352,103 @@ function analyze(program: ts.Program, root: string) {
     return undefined;
   }
 
+  function isVitestAssertion(node: ts.Expression) {
+    if (!ts.isPropertyAccessExpression(node)) {
+      return false;
+    }
+
+    let receiver = node.expression;
+
+    while (
+      ts.isPropertyAccessExpression(receiver) &&
+      ["not", "resolves", "rejects"].includes(receiver.name.text)
+    ) {
+      receiver = receiver.expression;
+    }
+
+    if (
+      !ts.isCallExpression(receiver) ||
+      !ts.isIdentifier(receiver.expression)
+    ) {
+      return false;
+    }
+
+    const [binding] =
+      checker.getSymbolAtLocation(receiver.expression)?.declarations ?? [];
+
+    return (
+      binding &&
+      ts.isImportSpecifier(binding) &&
+      (binding.propertyName ?? binding.name).text === "expect" &&
+      ts.isStringLiteral(binding.parent.parent.parent.moduleSpecifier) &&
+      binding.parent.parent.parent.moduleSpecifier.text === "vitest"
+    );
+  }
+
   function creation(node: ts.CallExpression | ts.NewExpression) {
-    const declaration = checker.getResolvedSignature(node)?.declaration;
+    if (isVitestAssertion(node.expression)) {
+      return null;
+    }
+
+    const callee = checker
+      .getTypeAtLocation(node.expression)
+      .getNonNullableType();
+
+    if (isVitestMock(callee)) {
+      return null;
+    }
+
+    const candidates = ts.isNewExpression(node)
+      ? callee.getConstructSignatures()
+      : callee.getCallSignatures();
+
+    if (
+      candidates.length &&
+      candidates.every(
+        ({ declaration }) => declaration && !creationName(declaration),
+      )
+    ) {
+      return null;
+    }
+
+    const [first] = candidates;
+
+    const direct =
+      ts.isCallExpression(node) &&
+      !callee.isUnion() &&
+      candidates.length === 1 &&
+      !first?.typeParameters
+        ? first
+        : undefined;
+
+    const declaration = (direct ?? checker.getResolvedSignature(node))
+      ?.declaration;
 
     if (!declaration) {
       return null;
     }
 
-    const name = bindingName(declaration);
+    const name = creationName(declaration);
 
-    if (
-      !name ||
-      (declaration.getSourceFile().isDeclarationFile && !sdk(declaration))
-    ) {
+    if (!name) {
       return null;
     }
 
-    const database = returned(checker.getTypeAtLocation(node));
+    const database = returned(
+      direct ? direct.getReturnType() : checker.getTypeAtLocation(node),
+    );
 
     if (!database) {
       return null;
     }
 
     if (sdk(declaration)) {
-      if (
-        [
-          "createClient",
-          "createBrowserClient",
-          "createServerClient",
-          "SupabaseClient",
-        ].includes(name)
-      ) {
-        const generic = node.typeArguments?.[0]?.getText();
-
-        return {
-          kind: "factory",
-          name,
-          database,
-          generic: generic ?? null,
-        } as const;
-      }
-
-      return null;
+      return {
+        kind: "factory",
+        name,
+        database,
+        generic: node.typeArguments?.[0]?.getText() ?? null,
+      } as const;
     }
 
     return { kind: "call", name, database } as const;
@@ -709,7 +796,7 @@ function analyze(program: ts.Program, root: string) {
   return { creation, wrapper, assertion };
 }
 
-export function inventory(root: string, files: string[]): Site[] {
+export function scanInventory(root: string, files: string[]) {
   const { program, selected } = programFor(
     root,
     files.map((file) => path.resolve(root, file).replaceAll("\\", "/")),
@@ -767,7 +854,11 @@ export function inventory(root: string, files: string[]): Site[] {
     inspect(source);
   }
 
-  return sites;
+  return { sites, instantiations: program.getInstantiationCount() };
+}
+
+export function inventory(root: string, files: string[]): Site[] {
+  return scanInventory(root, files).sites;
 }
 
 export function checkInventory(sites: Site[], recorded: string) {

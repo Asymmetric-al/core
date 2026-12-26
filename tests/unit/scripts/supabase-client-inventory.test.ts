@@ -7,6 +7,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import {
   checkInventory,
   inventory,
+  scanInventory,
 } from "../../../scripts/verify/supabase-client-inventory.mts";
 
 const sources = {
@@ -124,7 +125,10 @@ const sources = {
   `,
 };
 
-function scan(files: Record<string, string> = sources) {
+function inFixture<T>(
+  files: Record<string, string>,
+  inspect: (root: string, files: string[]) => T,
+) {
   const root = mkdtempSync(path.join(tmpdir(), "supabase-inventory-"));
 
   try {
@@ -135,10 +139,14 @@ function scan(files: Record<string, string> = sources) {
       writeFileSync(target, source);
     }
 
-    return inventory(root, Object.keys(files));
+    return inspect(root, Object.keys(files));
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
+}
+
+function scan(files: Record<string, string> = sources) {
+  return inFixture(files, inventory);
 }
 
 describe("Supabase source inventory", () => {
@@ -215,6 +223,99 @@ describe("Supabase source inventory", () => {
     expect(
       sites.filter((site) => site.file === "scripts/read.mjs"),
     ).toMatchObject([{ kind: "factory", name: "SupabaseClient" }]);
+  });
+
+  it("preserves optional factories, wrapper calls, unions and generic results", () => {
+    const file = "packages/db/optional.ts";
+    const schema = "packages/database/types/supabase.generated.ts";
+
+    const observed = scan({
+      [schema]: sources[schema],
+      [file]: `
+        import { createClient } from "@supabase/supabase-js";
+        import type { Database } from "../database/types/supabase.generated";
+        const open = () => createClient("", "");
+        const typed = () => createClient<Database>("", "");
+        declare const deps: {
+          createClient?: typeof createClient;
+          factory?: { make: typeof createClient };
+          open?: typeof open | null;
+          typed?: typeof typed;
+        };
+        deps.createClient?.<Database>("", "");
+        deps.factory?.make("", "");
+        deps.open?.();
+        deps.typed?.();
+        declare const pick: typeof open | typeof typed;
+        pick();
+        function identity<T>(value: T): T { return value; }
+        const client = identity(open());
+        const result = (await client.rpc("list")).data as string[];
+        function expect(value: unknown) { return { make: open }; }
+        expect(true).make();
+      `,
+    });
+
+    expect(observed).toMatchObject([
+      { kind: "wrapper", name: "open", database: "untyped" },
+      { kind: "factory", name: "createClient", database: "untyped" },
+      { kind: "wrapper", name: "typed", database: "generated" },
+      { kind: "factory", name: "createClient", database: "generated" },
+      {
+        kind: "factory",
+        name: "createClient",
+        generic: "Database",
+        database: "generated",
+      },
+      { kind: "factory", name: "createClient", database: "untyped" },
+      { kind: "call", name: "open", database: "untyped" },
+      { kind: "call", name: "typed", database: "generated" },
+      { kind: "call", name: "open", database: "untyped" },
+      { kind: "call", name: "identity", database: "untyped" },
+      { kind: "call", name: "open", database: "untyped" },
+      { kind: "assertion", name: "as string[]", database: "untyped" },
+      { kind: "call", name: "open", database: "untyped" },
+    ]);
+  });
+
+  it("avoids expanding every RPC signature for spies and unrelated calls", () => {
+    const functions = Array.from(
+      { length: 200 },
+      (_, index) => `rpc_${index}: { Args: { key: string }, Returns: number }`,
+    ).join(";");
+
+    const { sites: observed, instantiations } = inFixture(
+      {
+        "packages/database/types/supabase.generated.ts": `
+          export type Database = { public: {
+            Tables: {}, Views: {}, Functions: { ${functions} }
+          }};
+        `,
+        "tests/read.test.ts": `
+          import { createClient } from "@supabase/supabase-js";
+          import { vi, expect } from "vitest";
+          import type { Database } from "../packages/database/types/supabase.generated";
+          function observe() {
+            const client = createClient<Database>("", "");
+            return { client, rpc: vi.spyOn(client, "rpc") };
+          }
+          const { client, rpc } = observe();
+          const { error } = await client.rpc("unknown");
+          expect(error).not.toBeNull();
+          expect(rpc).toHaveBeenCalled();
+          expect(createClient("", "")).toBeTruthy();
+        `,
+      },
+      scanInventory,
+    );
+
+    expect(observed).toMatchObject([
+      { kind: "wrapper", name: "observe", database: "generated" },
+      { kind: "factory", name: "createClient", database: "generated" },
+      { kind: "call", name: "observe", database: "generated" },
+      { kind: "factory", name: "createClient", database: "untyped" },
+    ]);
+    expect(instantiations).toBeLessThan(100_000);
   });
 
   it("tracks client wrappers, including object returns and renamed calls", () => {
