@@ -1151,6 +1151,30 @@ describe.skipIf(!ADMIN_URL)("#620 one command creates a person", () => {
       ]);
     });
 
+    it("helps only inside the organization that was entered", async () => {
+      const { world, staff } = await staffWorld();
+      const { personId } = personOf(await createAsStaff(db, staff, ANA));
+
+      const results = async (entered: string) => {
+        await db.query("select set_config('app.current_tenant_id', $1, true)", [
+          entered,
+        ]);
+
+        return [
+          await refusalOfSql(
+            `select private.insert_crm_donor('${world.A}', '${personId}', 'Ana', null, null, null)`,
+          ),
+          await refusalOfSql(
+            `select private.crm_person_state('${world.A}', '${personId}')`,
+          ),
+        ];
+      };
+
+      await expect(results("")).resolves.toEqual(["42501", "42501"]);
+      await expect(results(world.B)).resolves.toEqual(["42501", "42501"]);
+      await expect(results(world.A)).resolves.toEqual(["23505", ""]);
+    });
+
     it("answers authority_lost while no assignment holds imports.run", async () => {
       const running = await runningImport(db, 1);
       await takeImportsRun(db);
