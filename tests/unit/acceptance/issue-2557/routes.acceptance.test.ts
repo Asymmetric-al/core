@@ -535,7 +535,18 @@ describe("#2557 import routes", () => {
 
   it.each([
     ["too large", { size: 3_000_000_000 }, 413, "file_too_large"],
-    ["a workbook", { name: "people.xlsx" }, 415, "file_type_not_readable"],
+    [
+      "a workbook over its limit",
+      { name: "people.xlsx", size: 50_000_001 },
+      413,
+      "excel_file_too_large",
+    ],
+    [
+      "an older workbook",
+      { name: "people.xls" },
+      415,
+      "excel_format_not_readable",
+    ],
     ["another type", { name: "people.pdf" }, 415, "file_type_not_readable"],
     ["without its size", { size: Number.NaN }, 400, "request_refused"],
     ["changed meanwhile", { revision: 7 }, 409, "changed_elsewhere"],

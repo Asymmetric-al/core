@@ -14,6 +14,10 @@ import type { Arguments } from "../issue-2552/harness";
 const text = z.string();
 const whole = z.number().int();
 
+const sheetsSchema = z.array(
+  z.object({ ordinal: whole, name: text, hidden: z.boolean() }),
+);
+
 const headersSchema = z.array(z.record(z.string(), z.json()));
 
 const placeSchema = z.object({
@@ -52,6 +56,9 @@ interface FileRow {
   column_ends: Json;
   samples: Json;
   header_reads: Json;
+  sheets: Json;
+  sheet: number | null;
+  formula_cells: number | null;
   retention_class: string;
 }
 
@@ -78,6 +85,7 @@ const UPLOAD_COMMANDS = new Set([
   "cancel_data_import_upload",
   "read_data_import_file",
   "read_data_import_header",
+  "read_data_import_first_rows",
   "request_data_import_file_read",
   "confirm_data_import_file_encoding",
 ]);
@@ -181,6 +189,9 @@ export function memoryFiles(
       column_ends: null,
       samples: null,
       header_reads: null,
+      sheets: null,
+      sheet: null,
+      formula_cells: null,
       retention_class: "unfinished_upload",
     };
 
@@ -216,6 +227,7 @@ export function memoryFiles(
         Object.assign(other, {
           samples: null,
           header_reads: null,
+          sheets: null,
           ...(other !== file &&
             other.state === "receiving" && {
               state: "cancelled",
@@ -268,7 +280,23 @@ export function memoryFiles(
       return CHANGED;
     }
 
-    if (args.p_separator !== null && args.p_separator !== file.separator) {
+    const separator = text.nullable().parse(args.p_separator);
+    const sheet = whole.nullable().parse(args.p_sheet ?? null);
+
+    if (
+      (separator !== null && file.file_type === "xlsx") ||
+      (sheet !== null &&
+        !sheetsSchema
+          .parse(file.sheets ?? [])
+          .some(({ ordinal }) => ordinal === sheet))
+    ) {
+      return CHANGED;
+    }
+
+    if (
+      (separator !== null && separator !== file.separator) ||
+      (sheet !== null && sheet !== file.sheet)
+    ) {
       call.recordFile({
         p_operation_id: operation,
         p_file_id: file.id,
@@ -284,7 +312,9 @@ export function memoryFiles(
       read_for: call.person,
       read_actor_id: call.member.user,
       read_assignment_id: call.member.assignment,
-      separator: args.p_separator ?? file.separator,
+      separator: separator ?? file.separator,
+      sheet: sheet ?? file.sheet,
+      formula_cells: null,
       read_stopped: null,
       text_encoding: file.encoding_confirmed ? file.text_encoding : null,
       row_count: null,
@@ -323,7 +353,10 @@ export function memoryFiles(
       };
     }
 
-    if (name === "read_data_import_header") {
+    if (
+      name === "read_data_import_header" ||
+      name === "read_data_import_first_rows"
+    ) {
       const file = files.find(
         ({ id, read_revision: revision, row_count: count }) =>
           id === args.p_upload_id &&
@@ -331,6 +364,19 @@ export function memoryFiles(
           revision === args.p_read_revision &&
           count !== null,
       );
+
+      if (file !== undefined && name === "read_data_import_first_rows") {
+        return {
+          outcome: "found",
+          tenant_id: row.tenant_id,
+          rows: headersSchema
+            .parse(file.header_reads ?? [])
+            .map(({ row: number, cells }) => ({
+              row: number ?? null,
+              cells: cells ?? [],
+            })),
+        };
+      }
 
       return file === undefined
         ? CHANGED
@@ -504,7 +550,7 @@ export function memoryFiles(
       }
 
       case "finish_import_file_read": {
-        const encoding = text.parse(args.p_text_encoding);
+        const encoding = text.nullable().parse(args.p_text_encoding);
 
         const isSure =
           file.encoding_confirmed ||
@@ -512,7 +558,10 @@ export function memoryFiles(
           args.p_samples === null;
 
         Object.assign(file, {
-          separator: text.parse(args.p_separator),
+          separator: text.nullable().parse(args.p_separator),
+          sheet: whole.nullable().parse(args.p_sheet ?? null),
+          sheets: args.p_sheets ?? null,
+          formula_cells: whole.nullable().parse(args.p_formula_cells ?? null),
           text_encoding: encoding,
           encoding_confirmed: isSure,
           row_count: whole.parse(args.p_row_count),
@@ -526,15 +575,40 @@ export function memoryFiles(
 
       default: {
         stopReading(text.parse(args.p_code));
+        file.sheets = args.p_sheets ?? file.sheets;
 
         return { data: { outcome: "stopped", tenant_id: tenant } };
       }
     }
   };
 
+  const forget = (importId: string) => {
+    for (const file of files) {
+      if (file.import_id === importId) {
+        Object.assign(file, {
+          samples: null,
+          header_reads: null,
+          sheets: null,
+        });
+      }
+    }
+  };
+
+  const sheetOf = (fileId: string | null) => {
+    const file = files.find(({ id }) => id === fileId);
+
+    return (
+      sheetsSchema
+        .parse(file?.sheets ?? [])
+        .find(({ ordinal }) => ordinal === file?.sheet) ?? null
+    );
+  };
+
   return {
     human,
     worker,
+    forget,
+    sheetOf,
     recorded: () => files.map((file) => ({ ...file })),
   };
 }

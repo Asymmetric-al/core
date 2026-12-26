@@ -469,5 +469,15 @@ export function completeRow(
     marks.push(...shownMarks(cell, value));
   }
 
-  return { ordinal, cells, malformedColumns: [], marks };
+  const partialDates = marks.flatMap((mark) =>
+    mark.kind === "date" && mark.read && mark.partial ? [mark.column] : [],
+  );
+
+  return {
+    ordinal,
+    cells,
+    malformedColumns: [],
+    ...(partialDates.length > 0 && { partialDates }),
+    marks,
+  };
 }

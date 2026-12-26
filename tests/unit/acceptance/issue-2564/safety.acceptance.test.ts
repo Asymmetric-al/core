@@ -1,0 +1,348 @@
+import { createHash } from "node:crypto";
+
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import type { StoredFile } from "../../../../packages/api/src/admin/imports-migration/import-file-records";
+import { createImportFileJob } from "../../../../packages/api/src/admin/imports-migration/import-file-job";
+import {
+  openCleanFile,
+  readFacts,
+} from "../../../../packages/api/src/admin/imports-migration/import-files";
+import type { CustodyVerdict } from "../../../../packages/api/src/admin/imports-migration/import-owners";
+import { importProfiles } from "../../../../packages/lib/import/profiles";
+import type * as Reader from "../../../../packages/lib/import/xlsx";
+import { recordedTelemetry } from "../issue-2545/harness";
+import { workbook } from "../issue-2087/harness";
+import {
+  readSentFile,
+  sendFile,
+  stage,
+  start,
+  target,
+  turnOn,
+} from "../issue-2557/harness";
+import { memoryWorld } from "../issue-2557/memory-world";
+import { partsOf } from "../issue-2558/memory-custody";
+import { REGISTRY } from "../issue-2552/harness";
+import { NAMES, ONE_SHEET, people, rowsOf } from "./harness";
+
+const opened = vi.hoisted(() => ({
+  calls: [] as { name: string; target: unknown }[],
+  wait: 0,
+  isGivingRows: false,
+}));
+
+// oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2564: the only seam is one dynamic import, so the test wraps the real reader to see when it is opened and with which limits. The reader still does the work.
+vi.mock("@asym/lib/import/xlsx", async (importOriginal) => {
+  const reader = await importOriginal<typeof Reader>();
+
+  return {
+    ...reader,
+    readWorkbookSheets: async (
+      ...given: Parameters<typeof reader.readWorkbookSheets>
+    ) => {
+      opened.calls.push({ name: "sheets", target: given[1] });
+
+      if (opened.wait > 0) {
+        await new Promise((resolve) => {
+          setTimeout(resolve, opened.wait);
+        });
+      }
+
+      return await reader.readWorkbookSheets(...given);
+    },
+    readWorkbookInParts: async function* readWorkbookInParts(
+      ...given: Parameters<typeof reader.readWorkbookInParts>
+    ) {
+      opened.calls.push({ name: "rows", target: given[2] });
+
+      for await (const group of reader.readWorkbookInParts(...given)) {
+        opened.isGivingRows = group.ok && group.value.kind === "rows";
+        yield group;
+      }
+    },
+  };
+});
+
+const BYTES = workbook(ONE_SHEET);
+
+const sealed = {
+  sizeBytes: BYTES.length,
+  digest: createHash("sha256").update(BYTES).digest("hex"),
+  generation: "1",
+};
+
+const STORED: StoredFile = {
+  tenantId: "tenant-1",
+  id: "file-1",
+  state: "clean",
+  type: "xlsx",
+  receivedBytes: BYTES.length,
+  profile: { id: "staff-import", version: "3" },
+  readRevision: 1,
+  readFor: "person-1",
+  stopped: undefined,
+  separator: undefined,
+  encoding: undefined,
+  encodingConfirmed: false,
+  rowCount: undefined,
+  columnEnds: undefined,
+  samples: undefined,
+  sheets: undefined,
+  sheet: undefined,
+  formulaCells: undefined,
+  ...sealed,
+};
+
+const reads = vi.fn<(bytes: number) => void>();
+
+const readStored = async ({
+  bytes = BYTES,
+  state = "clean",
+  stored = STORED,
+  file: whole = sealed,
+  keep,
+}: {
+  bytes?: Uint8Array;
+  state?: CustodyVerdict["state"];
+  stored?: StoredFile;
+  file?: typeof sealed;
+  keep?: () => Promise<void>;
+} = {}) => {
+  const file = await openCleanFile(
+    {
+      custody: {
+        store: async () => await Promise.resolve({ receivedBytes: 0 }),
+        finish: async () => await Promise.resolve(sealed),
+        discard: async () => {
+          await Promise.resolve();
+        },
+        verdict: async () =>
+          await Promise.resolve(
+            state === "clean" ? { state, ...whole } : { state },
+          ),
+        read: async function* read() {
+          for await (const part of partsOf(bytes)) {
+            reads(part.length);
+            yield part;
+          }
+        },
+      },
+    },
+    stored,
+    [],
+    keep,
+  );
+
+  return "outcome" in file ? file : await readFacts(file);
+};
+
+beforeEach(() => {
+  opened.calls = [];
+  opened.wait = 0;
+  opened.isGivingRows = false;
+  reads.mockReset();
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+describe("#2564 before an Excel file is opened", () => {
+  it.each([
+    ["is being checked", "checking", "waiting", "file_being_checked"],
+    ["was refused", "refused", "refused", "file_not_safe"],
+    ["is infected", "infected", "infected", "file_infected"],
+  ] as const)("opens no file that %s", async (_, verdict, state, code) => {
+    await expect(readStored({ state: verdict })).resolves.toEqual({
+      outcome: "refused",
+      code,
+    });
+    await expect(readStored({ stored: { ...STORED, state } })).resolves.toEqual(
+      {
+        outcome: "refused",
+        code,
+      },
+    );
+    expect(reads).not.toHaveBeenCalled();
+    expect(opened.calls).toEqual([]);
+  });
+
+  const changed = Uint8Array.from(BYTES);
+  changed[BYTES.length - 1] = 1;
+
+  it.each([
+    ["another byte", changed],
+    ["a byte more", Uint8Array.from([...BYTES, 0])],
+    ["a byte less", BYTES.slice(0, -1)],
+    ["no byte", new Uint8Array()],
+  ])("gives the reader nothing of a file with %s", async (_, bytes) => {
+    await expect(readStored({ bytes })).resolves.toEqual({
+      outcome: "refused",
+      code: "file_not_safe",
+    });
+    expect(opened.calls).toEqual([]);
+  });
+
+  it("stops at the recorded size, however much custody would give", async () => {
+    await readStored({
+      bytes: Buffer.concat([BYTES, new Uint8Array(1_000_000)]),
+    });
+
+    expect(reads.mock.calls.length).toBeLessThanOrEqual(
+      Math.ceil(BYTES.length / 65_536) + 1,
+    );
+    expect(opened.calls).toEqual([]);
+  });
+
+  it("opens the file with every limit of the profile it was accepted under", async () => {
+    await expect(readStored()).resolves.toMatchObject({
+      rowCount: 251,
+      sheet: 1,
+    });
+
+    const { workbook: limits, bounds } = importProfiles.exact(
+      "staff-import",
+      "3",
+    );
+
+    expect(opened.calls.map(({ name }) => name)).toEqual(["sheets", "rows"]);
+
+    for (const { target: given } of opened.calls) {
+      expect(given).toMatchObject({
+        version: "3",
+        bounds,
+        workbook: { ...limits, maxFileBytes: 50_000_000 },
+      });
+    }
+
+    expect(limits).toMatchObject({
+      maxExpandedBytes: 1_000_000_000,
+      maxExpansionRatio: 100,
+      maxMembers: 4096,
+    });
+  });
+});
+
+describe("#2564 the lease of a long read", () => {
+  it("is renewed while the reader works, not only between two rows", async () => {
+    opened.wait = 3500;
+    let kept = 0;
+    let keptWhileListed = 0;
+
+    await expect(
+      readStored({
+        keep: async () => {
+          await Promise.resolve();
+          kept += 1;
+          keptWhileListed += opened.calls.length === 1 ? 1 : 0;
+        },
+      }),
+    ).resolves.toMatchObject({ rowCount: 251 });
+
+    expect(keptWhileListed).toBeGreaterThanOrEqual(2);
+    expect(kept).toBeGreaterThan(keptWhileListed);
+  });
+
+  it("is renewed with every group of rows, however quick each one is", async () => {
+    let keptWhileRowsCame = 0;
+
+    const bytes = workbook({
+      sheets: [{ rows: rowsOf([NAMES, ...people(24_000)]) }],
+    });
+
+    const file = {
+      sizeBytes: bytes.length,
+      digest: createHash("sha256").update(bytes).digest("hex"),
+      generation: "1",
+    };
+
+    await readStored({
+      bytes,
+      file,
+      stored: { ...STORED, ...file },
+      keep: async () => {
+        await Promise.resolve();
+        keptWhileRowsCame += opened.isGivingRows ? 1 : 0;
+      },
+    });
+
+    expect(keptWhileRowsCame).toBeGreaterThanOrEqual(3);
+  });
+
+  it("ends the read when it is lost", async () => {
+    opened.wait = 2500;
+
+    await expect(
+      readStored({
+        keep: async () => {
+          await Promise.resolve();
+
+          if (opened.calls.length > 0) {
+            throw new Error("The lease is lost");
+          }
+        },
+      }),
+    ).rejects.toThrow("The lease is lost");
+    expect(opened.calls.map(({ name }) => name)).toEqual(["sheets"]);
+  });
+});
+
+const SHEET = "Marker-Sheet Müller";
+const CELL = "Marker-Cell 😀";
+
+describe("#2564 the words of an Excel file", () => {
+  it.each([
+    ["one sheet", {}, 1],
+    ["several sheets", {}, 2],
+    ["a limit it is over", { after: " ".repeat(500_000) }, 1],
+    ["damaged XML", { after: `<${CELL}>` }, 1],
+  ])(
+    "are in no payload, log, trace or error, with %s",
+    async (_, more, count) => {
+      const telemetry = recordedTelemetry();
+      const world = memoryWorld();
+      await turnOn(world);
+      const plain = stage(world);
+
+      const s = {
+        ...plain,
+        fileJob: createImportFileJob({
+          owners: plain.owners,
+          access: plain.ports.access,
+          registry: REGISTRY,
+          telemetry: telemetry.ports,
+        }),
+      };
+
+      const sent = await sendFile(
+        s,
+        {
+          ...target(await start(s)),
+          fileName: "Marker-File.xlsx",
+          fileType: "xlsx",
+        },
+        workbook({
+          sheets: Array.from({ length: count }, (_value, index) => ({
+            name: `${SHEET} ${index}`,
+            rows: rowsOf([[...NAMES, CELL], ...people(2)]),
+            ...more,
+          })),
+        }),
+      );
+
+      const requests = await world.work.requests();
+      await readSentFile(s, sent);
+
+      const said = [
+        telemetry.written(),
+        JSON.stringify(requests),
+        JSON.stringify(await world.work.requests()),
+      ].join("\n");
+
+      expect(requests).not.toEqual([]);
+      expect(telemetry.written()).toMatch(/\S/u);
+      expect(said).not.toContain("Marker");
+    },
+  );
+});

@@ -580,7 +580,10 @@ export const start = async ({ commands, caller }: Stage) =>
 
 export const sendFile = async (
   { commands, caller }: Pick<Stage, "commands" | "caller">,
-  request: ReturnType<typeof target> & { readonly fileName?: string },
+  request: ReturnType<typeof target> & {
+    readonly fileName?: string;
+    readonly fileType?: string;
+  },
   content: string | Uint8Array,
 ): Promise<UploadResult> => {
   const bytes =

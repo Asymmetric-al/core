@@ -1,0 +1,248 @@
+import { randomUUID } from "node:crypto";
+
+import { NextRequest } from "next/server";
+import { beforeEach, describe, expect, it } from "vitest";
+
+import {
+  fileStartAnswer,
+  importAnswer,
+  savedAnswer,
+  uploadAnswer,
+} from "../../../../packages/api/src/admin/imports-migration/import-answers";
+import { runWithImportPorts } from "../../../../packages/api/src/admin/imports-migration/import-bindings";
+import {
+  assignmentId,
+  callerHeaders,
+  offlineCaller,
+  tenantId,
+  userId,
+} from "../../../../packages/api/tests/unit/offline-supabase";
+import {
+  GET as readStart,
+  POST as startUpload,
+  PUT as sendPart,
+} from "../../../../apps/admin/app/api/admin/data-tools/imports/[importId]/file/route";
+import { POST as readAgain } from "../../../../apps/admin/app/api/admin/data-tools/imports/[importId]/file/read/route";
+import { POST as confirmHeader } from "../../../../apps/admin/app/api/admin/data-tools/imports/[importId]/header-row/route";
+import { GET as readImport } from "../../../../apps/admin/app/api/admin/data-tools/imports/[importId]/route";
+import { POST as startImport } from "../../../../apps/admin/app/api/admin/data-tools/imports/route";
+import { refusalBody } from "../issue-2545/harness";
+import { drain } from "../issue-2547/harness";
+import { answerRpc } from "../issue-2552/harness";
+import { workbook } from "../issue-2087/harness";
+import { stage, turnOn } from "../issue-2557/harness";
+import type { Stage } from "../issue-2557/harness";
+import { memoryWorld } from "../issue-2557/memory-world";
+import { LISTED, NAMES, THREE_SHEETS } from "./harness";
+
+const PROFILE = "00000000-0000-4000-8000-000000000011";
+const BYTES = Uint8Array.from(workbook(THREE_SHEETS));
+
+type Route = (request: NextRequest) => Promise<Response>;
+
+const address = (path: string) =>
+  `http://localhost/api/admin/data-tools/imports${path}`;
+
+const get = (path: string) =>
+  new NextRequest(address(path), { headers: callerHeaders() });
+
+const post = (path: string, body: unknown) =>
+  new NextRequest(address(path), {
+    method: "POST",
+    headers: { ...callerHeaders(), "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
+
+describe("#2564 the routes of an Excel file", () => {
+  let s: Stage;
+  let hidden: boolean;
+  let later: (() => Promise<boolean>)[];
+
+  beforeEach(async () => {
+    s = stage(memoryWorld(tenantId, PROFILE, { assignmentId, userId }));
+    hidden = false;
+    later = [];
+    await turnOn(s.world);
+    offlineCaller(
+      async (_url, request) =>
+        await answerRpc(s.world.backend, { staffOf: tenantId }, request),
+    );
+  });
+
+  const ask = async (route: Route, request: NextRequest) =>
+    await runWithImportPorts(
+      {
+        ...s.ports,
+        hidesValues: async () => await Promise.resolve(hidden),
+        later: (task) => {
+          later.push(task);
+        },
+        dispatch: async (sent) => await s.planBox.dispatcher(sent),
+      },
+      async () => await route(request),
+    );
+
+  const bodyOf = async (route: Route, request: NextRequest) => {
+    const response = await ask(route, request);
+    const body: unknown = await response.json();
+    expect(body).not.toHaveProperty("error");
+
+    return body;
+  };
+
+  const worked = async () => {
+    await Promise.all(later.splice(0).map(async (task) => await task()));
+    await drain(s.world.work, s.fileJob, s.planBox);
+  };
+
+  const sent = async () => {
+    const { importId } = savedAnswer.parse(
+      await bodyOf(
+        startImport,
+        post("", { operationId: randomUUID(), kind: "people_import" }),
+      ),
+    );
+
+    const { uploadId } = uploadAnswer.parse(
+      await bodyOf(
+        startUpload,
+        post(`/${importId}/file`, {
+          operationId: randomUUID(),
+          expectedRevision: 1,
+          fileName: "People.XLSX",
+          sizeBytes: BYTES.length,
+        }),
+      ),
+    );
+
+    await bodyOf(
+      sendPart,
+      new NextRequest(
+        address(`/${importId}/file?uploadId=${uploadId}&from=0`),
+        {
+          method: "PUT",
+          headers: {
+            ...callerHeaders(),
+            "content-type": "application/octet-stream",
+          },
+          body: BYTES,
+        },
+      ),
+    );
+    await worked();
+
+    return { importId, uploadId };
+  };
+
+  const view = async (importId: string) =>
+    importAnswer.parse(await bodyOf(readImport, get(`/${importId}`)));
+
+  it("asks for the sheet, reads it, and gives its first rows without opening the file", async () => {
+    const { importId, uploadId } = await sent();
+    const asks = await view(importId);
+
+    expect(asks.prepared?.file).toMatchObject({
+      state: "sheet_needed",
+      sheets: LISTED,
+      sheet: null,
+      summary: null,
+    });
+
+    await bodyOf(
+      readAgain,
+      post(`/${importId}/file/read`, {
+        operationId: randomUUID(),
+        expectedRevision: asks.revision,
+        uploadId,
+        sheet: 3,
+      }),
+    );
+    await worked();
+
+    const read = await view(importId);
+    const calls = [...s.calls];
+
+    expect(
+      fileStartAnswer.parse(await bodyOf(readStart, get(`/${importId}/file`))),
+    ).toMatchObject({
+      separator: null,
+      rows: expect.arrayContaining([
+        { row: 1, cells: ["Members of the mission"], count: 1 },
+        { row: 3, cells: NAMES, count: 3 },
+      ]),
+    });
+    expect(s.calls.slice(calls.length)).not.toContain("read");
+
+    await bodyOf(
+      confirmHeader,
+      post(`/${importId}/header-row`, {
+        operationId: randomUUID(),
+        expectedRevision: read.revision,
+        headerRow: 3,
+        sheet: 3,
+      }),
+    );
+    expect(s.calls.slice(calls.length)).not.toContain("read");
+    await expect(view(importId)).resolves.toMatchObject({
+      prepared: { mapping: { headerRow: 3, separator: null, sheet: 3 } },
+    });
+  });
+
+  it("hides the names of the sheets and the cells while values are hidden", async () => {
+    const { importId, uploadId } = await sent();
+    const { revision } = await view(importId);
+    hidden = true;
+
+    await expect(view(importId)).resolves.toMatchObject({
+      prepared: {
+        file: { sheets: LISTED.map((sheet) => ({ ...sheet, name: null })) },
+      },
+    });
+
+    await bodyOf(
+      readAgain,
+      post(`/${importId}/file/read`, {
+        operationId: randomUUID(),
+        expectedRevision: revision,
+        uploadId,
+        sheet: 3,
+      }),
+    );
+    await worked();
+
+    const shown = JSON.stringify([
+      await view(importId),
+      await bodyOf(readStart, get(`/${importId}/file`)),
+    ]);
+
+    expect(shown).not.toContain("Members");
+    expect(shown).not.toContain("Read me");
+    expect(shown).not.toContain("First name");
+  });
+
+  it.each([
+    ["an old Excel file", "People.xls", 415, "excel_format_not_readable"],
+    ["a file with macros", "people.xlsm", 415, "excel_format_not_readable"],
+    ["another type", "people.pdf", 415, "file_type_not_readable"],
+  ])("refuses %s by its name", async (_, fileName, status, code) => {
+    const { importId } = savedAnswer.parse(
+      await bodyOf(
+        startImport,
+        post("", { operationId: randomUUID(), kind: "people_import" }),
+      ),
+    );
+
+    const response = await ask(
+      startUpload,
+      post(`/${importId}/file`, {
+        operationId: randomUUID(),
+        expectedRevision: 1,
+        fileName,
+        sizeBytes: 10,
+      }),
+    );
+
+    expect(response.status).toBe(status);
+    expect(refusalBody.parse(await response.json())).toMatchObject({ code });
+  });
+});

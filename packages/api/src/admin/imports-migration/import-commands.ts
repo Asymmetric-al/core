@@ -4,6 +4,7 @@ import type { Json, RpcClient } from "@asym/database/types";
 import { importProfiles } from "@asym/lib/import/profiles";
 import type { ImportProfiles } from "@asym/lib/import/profiles";
 import { assertPlanCurrent } from "@asym/lib/import/text";
+import type { ImportStagedPlan } from "@asym/lib/import/text";
 import { z } from "zod";
 
 import { openImportReview } from "../../identity/tenant-guard";
@@ -108,11 +109,20 @@ const startSchema = z.strictObject({
   kind: z.enum(IMPORT_KINDS),
 });
 
-const headerSchema = z.strictObject({
-  ...edit,
-  headerRow: z.int().positive(),
-  separator: z.enum(SEPARATORS),
-});
+const headerSchema = z.union([
+  z.strictObject({
+    ...edit,
+    headerRow: z.int().positive(),
+    separator: z.enum(SEPARATORS),
+    sheet: z.undefined().optional(),
+  }),
+  z.strictObject({
+    ...edit,
+    headerRow: z.int().positive(),
+    separator: z.undefined().optional(),
+    sheet: z.int().positive(),
+  }),
+]);
 
 const columnsSchema = z.strictObject({
   ...edit,
@@ -240,6 +250,25 @@ export type OpenImport = <Request extends { readonly importId: string }>(
   given: Json,
 ) => Promise<(Opened<Request> & { readonly found: Found }) | Refused>;
 
+function planNow(
+  plan: ImportStagedPlan,
+  { sheet, separator }: ImportMapping,
+  now: Pick<
+    ImportStagedPlan,
+    "mapping" | "requiredFields" | "revisions" | "sourceDigest" | "target"
+  >,
+): ImportStagedPlan | undefined {
+  const { encoding, separator: _, sheet: __, ...shared } = plan;
+
+  if (sheet !== undefined) {
+    return { ...shared, ...now, sheet };
+  }
+
+  return encoding === undefined
+    ? undefined
+    : { ...shared, ...now, encoding, separator };
+}
+
 export function createImportCommands({
   owners = LIVE_IMPORT_OWNERS,
   access,
@@ -357,14 +386,15 @@ export function createImportCommands({
       return "check_out_of_date";
     }
 
-    const { ok } = assertPlanCurrent(plan, {
-      ...plan,
+    const now = planNow(plan, mapping, {
       sourceDigest: file.digest,
       target: file.accepted.target,
       ...reviewOf(mapping, catalog),
     });
 
-    return ok ? undefined : "check_out_of_date";
+    return now !== undefined && assertPlanCurrent(plan, now).ok
+      ? undefined
+      : "check_out_of_date";
   };
 
   return {
@@ -397,7 +427,7 @@ export function createImportCommands({
         return opened;
       }
 
-      const { headerRow, separator, ...target } = opened.request;
+      const { headerRow, separator, sheet, ...target } = opened.request;
 
       if (opened.found.import.confirmed) {
         return await opened.records.recordColumns(target, {
@@ -423,15 +453,11 @@ export function createImportCommands({
         return unread;
       }
 
-      if (file.stored.separator !== separator) {
+      if (file.stored.separator !== separator || file.stored.sheet !== sheet) {
         return refuse("changed_elsewhere");
       }
 
-      const options = {
-        headerRow,
-        separator,
-        encoding: chosenEncoding(file.stored),
-      };
+      const encoding = chosenEncoding(file.stored);
 
       const read = await createFileRecords(
         caller.client,
@@ -456,18 +482,27 @@ export function createImportCommands({
         return refuse("nothing_to_add");
       }
 
-      const names = below.columns.some(
+      const isNameless = below.columns.some(
         ({ column, header }) => header === columnName(column),
-      )
-        ? await readHeadings(file, options, below.columns.length)
-        : below.columns.map(({ header }) => header);
+      );
+
+      const names =
+        isNameless && separator !== undefined
+          ? await readHeadings(
+              file,
+              { headerRow, separator, encoding },
+              below.columns.length,
+            )
+          : below.columns.map(({ header }) => header);
 
       if ("outcome" in names) {
         return names;
       }
 
       return await opened.records.recordColumns(target, {
-        ...options,
+        headerRow,
+        separator,
+        encoding,
         columns: below.columns.map((column, index) => ({
           ...column,
           proposed:

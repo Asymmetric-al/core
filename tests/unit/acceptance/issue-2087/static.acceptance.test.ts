@@ -118,7 +118,7 @@ describe("#2087 S1 the module", () => {
     }
   });
 
-  it("has no caller in the product yet", () => {
+  it("has one caller in the product, which reads a People import", () => {
     const callers = [...sources].filter(
       ([file, text]) =>
         !file.startsWith(READER) &&
@@ -127,10 +127,14 @@ describe("#2087 S1 the module", () => {
         ),
     );
 
-    expect(callers).toEqual([]);
+    expect(callers.map(([file]) => file).toSorted()).toEqual([
+      "packages/api/src/admin/imports-migration/import-workbook.ts",
+    ]);
     expect(
-      importProfiles.versions.filter((profile) => "workbook" in profile),
-    ).toEqual([]);
+      importProfiles.versions.flatMap((profile) =>
+        "workbook" in profile ? [`${profile.id} ${profile.version}`] : [],
+      ),
+    ).toEqual(["staff-import 3"]);
   });
 
   it("gives three functions and nothing else", () => {

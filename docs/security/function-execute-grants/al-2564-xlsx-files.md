@@ -1,0 +1,27 @@
+## AL-2564 Excel files (XLSX)
+
+| Function                                                                                                                      | Security | EXECUTE grantees (exact)                |
+| ----------------------------------------------------------------------------------------------------------------------------- | -------- | --------------------------------------- |
+| `tenant_guard.request_data_import_file_read(uuid, uuid, uuid, integer, uuid, text)`                                           | DEFINER  | none (dropped)                          |
+| `tenant_guard.finish_import_file_read(uuid, uuid, bigint, text, text, integer, jsonb, jsonb, jsonb)`                          | DEFINER  | none (dropped)                          |
+| `tenant_guard.stop_import_file_read(uuid, uuid, text)`                                                                        | DEFINER  | none (dropped)                          |
+| `public.request_data_import_file_read(uuid, uuid, uuid, integer, uuid, text)`                                                 | INVOKER  | none (dropped)                          |
+| `public.finish_import_file_read(uuid, bigint, text, text, integer, jsonb, jsonb, jsonb)`                                      | INVOKER  | none (dropped)                          |
+| `public.stop_import_file_read(uuid, text)`                                                                                    | INVOKER  | none (dropped)                          |
+| `tenant_guard.request_data_import_file_read(uuid, uuid, uuid, integer, uuid, text, integer)`                                  | DEFINER  | `tenant_guard` (owner), `authenticated` |
+| `tenant_guard.read_data_import_first_rows(uuid, uuid, uuid, integer)`                                                         | DEFINER  | `tenant_guard` (owner), `authenticated` |
+| `tenant_guard.finish_import_file_read(uuid, uuid, bigint, text, text, integer, jsonb, jsonb, jsonb, integer, jsonb, integer)` | DEFINER  | `tenant_guard` (owner), `service_role`  |
+| `tenant_guard.stop_import_file_read(uuid, uuid, text, jsonb)`                                                                 | DEFINER  | `tenant_guard` (owner), `service_role`  |
+| `tenant_guard.record_data_import_columns(uuid, uuid, uuid, integer, integer, text, text, jsonb, boolean, uuid)`               | DEFINER  | `tenant_guard` (owner), `authenticated` |
+| `tenant_guard.read_data_import(uuid, uuid)`                                                                                   | DEFINER  | `tenant_guard` (owner), `authenticated` |
+| `tenant_guard.open_import_plan(uuid, uuid, bigint, text)`                                                                     | DEFINER  | `tenant_guard` (owner), `service_role`  |
+| `tenant_guard.read_import_plan_chunk(uuid, uuid, bigint)`                                                                     | DEFINER  | `tenant_guard` (owner), `service_role`  |
+| `tenant_guard.describe_import_upload(uuid, uuid)`                                                                             | INVOKER  | `postgres` (owner), `tenant_guard`      |
+| `private.guard_imports_migration_upload()`                                                                                    | INVOKER  | `postgres` (owner)                      |
+| `private.forget_imports_migration_file_content()`                                                                             | INVOKER  | `postgres` (owner)                      |
+| `public.request_data_import_file_read(uuid, uuid, uuid, integer, uuid, text, integer)`                                        | INVOKER  | `postgres` (owner), `authenticated`     |
+| `public.read_data_import_first_rows(uuid, uuid, uuid, integer)`                                                               | INVOKER  | `postgres` (owner), `authenticated`     |
+| `public.finish_import_file_read(uuid, bigint, text, text, integer, jsonb, jsonb, jsonb, integer, jsonb, integer)`             | INVOKER  | `postgres` (owner), `service_role`      |
+| `public.stop_import_file_read(uuid, text, jsonb)`                                                                             | INVOKER  | `postgres` (owner), `service_role`      |
+
+Migration `20270357413000_al2564_xlsx_files.sql` lets an import take an Excel file and a person choose its sheet. Three commands are dropped and created again with arguments that have a default, on both schemas: `request_data_import_file_read` also takes the place of a sheet, `finish_import_file_read` also takes the sheets, the sheet that was read and how many of its cells hold a formula, and `stop_import_file_read` also takes the sheets, for a read that stops because a person must choose. Their grants are those of the functions they replace. `public.finish_import_file_read` keeps `SET statement_timeout TO '60s'`. `read_data_import_first_rows` is new and under `imports.commit`. It gives the first ten rows of the sheet as the read stored them, for the file, the import and the read the caller names, so that a request never opens an Excel file. The other functions are replaced with their signatures, marks, owners and grants unchanged. `record_data_import_columns` takes the sheet from the upload under the lock of the import; no argument names one. `open_import_plan` accepts only a plan that was made from the same sheet. `describe_import_upload` also gives the sheets and still leaves out `header_reads`. The two trigger functions also empty `sheets`.

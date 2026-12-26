@@ -19,7 +19,7 @@ import {
 } from "./import-files";
 import { LIVE_IMPORT_OWNERS } from "./import-owners";
 import type { CustodyVerdict, ImportOwners } from "./import-owners";
-import { keptAlive, leaseKeeper, usable } from "./import-plan-job";
+import { leaseKeeper, usable } from "./import-plan-job";
 import { runImportsStep } from "./job-step";
 import type { OutcomeCode } from "./outcome-codes";
 import { checkTarget, jobSwitchReader } from "./switch-state";
@@ -78,7 +78,7 @@ export function createImportFileJob({
 
   const stopWith = async (ref: Ref, client: Client, reason: OutcomeCode) => {
     if (reason !== carrier.mismatchReason) {
-      await stopFileRead(client, ref, reason);
+      await stopFileRead(client, ref, { code: reason });
     }
 
     return stopped(reason);
@@ -217,31 +217,23 @@ export function createImportFileJob({
               throw new Error("people_import_not_ready");
             }
 
-            const { custody } = owners;
             const stored = await usable(work, await records.readFile());
 
             if (stored === undefined) {
               return { result: { rows: 0 }, hasNext: false };
             }
 
-            const keep = leaseKeeper(work);
-
             const file = await openCleanFile(
-              {
-                custody: {
-                  ...custody,
-                  read: (held) => keptAlive(custody.read(held), keep),
-                },
-              },
+              owners,
               stored,
               [],
+              leaseKeeper(work),
             );
 
-            const facts =
-              "outcome" in file ? file : await readFacts(file, keep);
+            const facts = "outcome" in file ? file : await readFacts(file);
 
             if ("outcome" in facts) {
-              await usable(work, await records.stop(facts.code));
+              await usable(work, await records.stop(facts));
 
               return { result: { rows: 0 }, hasNext: false };
             }

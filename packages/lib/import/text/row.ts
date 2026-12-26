@@ -28,6 +28,23 @@ export interface StagedColumns {
 
 const DIGIT_KINDS = new Set(["phone", "postal_code"]);
 
+export function toWidth(row: ImportTextRow, width: number): ImportTextRow {
+  const { cells } = row;
+
+  if (cells.length === width) {
+    return row;
+  }
+
+  const added = Array.from<string>({ length: width - cells.length });
+  let { length } = cells;
+
+  while (length > width && isBlank(cells[length - 1] ?? "")) {
+    length -= 1;
+  }
+
+  return { ...row, cells: [...cells.slice(0, length), ...added.fill("")] };
+}
+
 const NUMBER_KINDS = new Set([...DIGIT_KINDS, "source_id"]);
 
 const WORD_KINDS = new Set(["email", "text", "yes_no"]);
@@ -211,6 +228,7 @@ export function planRow(
   required: readonly string[] = [],
 ): ImportPlanRow {
   const malformed = new Set(row.malformedColumns);
+  const partialDates = new Set(row.partialDates);
   const problems: ImportPlanProblem[] = [];
   const warnings: ImportPlanWarning[] = [];
   const effects: ImportPlanEffect[] = [];
@@ -238,7 +256,12 @@ export function planRow(
 
     const { key, cardinality, kind } = target.field;
     const named = { field: key, column, value };
-    const { problem, ...reading } = target.readCell?.(value) ?? {};
+
+    const { problem, ...reading } =
+      kind === "date" && partialDates.has(column)
+        ? { problem: "partial_date" as const }
+        : (target.readCell?.(value) ?? {});
+
     const effect = { ...named, ...reading };
     const warning = warningCode(value, target);
 

@@ -45,6 +45,7 @@ const ADMIN_URL = process.env.TENANT_GUARD_IT_ADMIN_DATABASE_URL ?? "";
 const UPLOADS = "public.imports_migration_uploads";
 const ROLLBACK = "rollback_20270357364670_al2558_import_files.sql";
 const FORWARD = "20270357364670_al2558_import_files.sql";
+const LATER = "20270357413000_al2564_xlsx_files.sql";
 
 const DIGEST = "a".repeat(64);
 const OTHER_DIGEST = "b".repeat(64);
@@ -1463,6 +1464,7 @@ describe.skipIf(!ADMIN_URL)(
 
       const before = await names();
       expect(before.length).toBeGreaterThan(100);
+      await db.query(withoutTransaction(inMigration(`rollback_${LATER}`)));
       await db.query(rollback);
 
       const kept = await names();
@@ -1476,6 +1478,7 @@ describe.skipIf(!ADMIN_URL)(
         "tenant_guard.record_data_import_file(uuid,uuid,uuid,integer,uuid,text,text,bigint)",
       ]);
       await db.query(withoutTransaction(inMigration(FORWARD)));
+      await db.query(withoutTransaction(inMigration(LATER)));
       await expect(names()).resolves.toHaveLength(before.length);
     });
   },

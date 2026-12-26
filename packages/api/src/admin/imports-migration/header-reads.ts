@@ -5,6 +5,7 @@ import {
   DATE_FORMATS,
   filledCells,
   HEADER_ROWS_OFFERED,
+  hideLongNumbers,
   holdsIdentifier,
   keptHeadings,
   withoutExamples,
@@ -29,7 +30,10 @@ export interface ReadColumn {
   readonly found: ColumnFindings;
 }
 
-export type HeaderRead = { readonly row: number } & (
+export type HeaderRead = {
+  readonly row: number;
+  readonly cells?: readonly string[] | undefined;
+} & (
   | { readonly code: OutcomeCode }
   | { readonly rowCount: number; readonly columns: readonly ReadColumn[] }
 );
@@ -58,10 +62,10 @@ function withFirstRows(
   const readId = createCellReading("source_id", {}, whole);
   const lostZeros: number[] = [];
 
-  for (const { ordinal, cells } of rows) {
+  for (const { ordinal, cells, partialDates } of rows) {
     const cell = cells[column - 1] ?? "";
 
-    reader.add(cell, ordinal);
+    reader.add(cell, ordinal, partialDates?.includes(column));
 
     if (
       readId(cell).problem === "lost_zeros" &&
@@ -106,7 +110,55 @@ function withFirstRows(
   };
 }
 
-export function createHeaderReads() {
+const LONGEST_SHOWN = 200;
+
+const shortened = (cell: string) =>
+  cell.length > LONGEST_SHOWN ? `${cell.slice(0, LONGEST_SHOWN)}…` : cell;
+
+function filledWidth(cells: readonly string[]): number {
+  let width = 0;
+
+  for (const [index, cell] of cells.entries()) {
+    if (cell.trim() !== "") {
+      width = index + 1;
+    }
+  }
+
+  return width;
+}
+
+const isProtectedColumn = ({ refused, found }: ReadColumn) =>
+  refused !== undefined || found.doubt !== null;
+
+function withShownCells(
+  reads: readonly HeaderRead[],
+  offered: Rows,
+): readonly HeaderRead[] {
+  const hidden = new Set<number>();
+  const shown = hideLongNumbers(offered.map(({ cells }) => cells));
+
+  return reads.map((read, place) => {
+    const cells = (shown[place] ?? []).map((cell, index) =>
+      shortened(
+        hidden.has(index + 1) && /\d/u.test(cell)
+          ? cell.replaceAll(/[\p{L}\d]/gu, "•")
+          : cell,
+      ),
+    );
+
+    if ("columns" in read) {
+      for (const column of read.columns) {
+        if (isProtectedColumn(column)) {
+          hidden.add(column.column);
+        }
+      }
+    }
+
+    return { ...read, cells };
+  });
+}
+
+export function createHeaderReads({ isSheet }: { readonly isSheet: boolean }) {
   const offered: ImportTextRow[] = [];
   const findings = createColumnsReader(() => ({}));
   const widths = new Set<number>();
@@ -116,7 +168,7 @@ export function createHeaderReads() {
     findings.add(rows);
 
     for (const { cells, malformedColumns } of rows) {
-      widths.add(cells.length);
+      widths.add(isSheet ? filledWidth(cells) : cells.length);
       isMalformed ||= malformedColumns.length > 0;
     }
   };
@@ -144,7 +196,10 @@ export function createHeaderReads() {
     });
 
     const isShifted =
-      (isMalformed || [...widths].some((width) => width !== names.length)) &&
+      (isMalformed ||
+        [...widths].some((width) =>
+          isSheet ? width > names.length : width !== names.length,
+        )) &&
       columns.some(({ isProtected }) => isProtected);
 
     return columns.map(
@@ -215,7 +270,7 @@ export function createHeaderReads() {
         await keep?.();
       }
 
-      return reads;
+      return isSheet ? withShownCells(reads, offered) : reads;
     },
   };
 }

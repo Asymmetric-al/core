@@ -1,0 +1,556 @@
+import { randomUUID } from "node:crypto";
+
+import { beforeEach, describe, expect, it } from "vitest";
+import { z } from "zod";
+
+import { createFileRecords } from "../../../../packages/api/src/admin/imports-migration/import-file-records";
+import { createImportRecords } from "../../../../packages/api/src/admin/imports-migration/import-records";
+
+import { row, text, workbook } from "../issue-2087/harness";
+import type { Fixture } from "../issue-2087/harness";
+import {
+  checkRows,
+  readImport,
+  saved,
+  stage,
+  target,
+  toReview,
+  turnOn,
+} from "../issue-2557/harness";
+import type { Stage, World } from "../issue-2557/harness";
+import {
+  fileOf,
+  LISTED,
+  NAMES,
+  nameSheetRow,
+  ONE_SHEET,
+  people,
+  readSheet,
+  rowsOf,
+  THREE_COLUMNS,
+  THREE_SHEETS,
+  uploadWorkbook,
+} from "./harness";
+
+const refused = (code: string) => ({ outcome: "refused", code });
+
+const planSchema = z.looseObject({
+  sheet: z.unknown().optional(),
+  separator: z.unknown().optional(),
+  mapping: z.looseObject({ columns: z.array(z.unknown()) }),
+});
+
+const twoSheets = (first: string, second: string): Fixture => ({
+  sheets: [
+    { name: "May", rows: first },
+    { name: "June", rows: second },
+  ],
+});
+
+export function describeSheets(
+  title: string,
+  makeWorld: () => Promise<World> | World,
+) {
+  describe(title, () => {
+    let world: World;
+    let s: Stage;
+
+    beforeEach(async () => {
+      world = await makeWorld();
+      await turnOn(world);
+      await turnOn(world, world.B);
+      s = stage(world);
+    });
+
+    const matched = async (record: ReturnType<typeof saved>) =>
+      saved(
+        await s.commands.confirmColumns(s.caller(), {
+          ...target(record),
+          columns: THREE_COLUMNS,
+        }),
+      );
+
+    const checked = async (
+      record: ReturnType<typeof saved>,
+      sheet: number,
+      headerRow: number,
+    ) =>
+      await checkRows(
+        s,
+        target(
+          await matched(saved(await nameSheetRow(s, record, sheet, headerRow))),
+        ),
+      );
+
+    const storedFile = async (importId: string) => {
+      const { client, subject } = s.caller();
+
+      const found = await createFileRecords(client, subject.tenantId).read(
+        importId,
+      );
+
+      if (found.outcome === "refused" || found.file === undefined) {
+        throw new Error("The import has no file");
+      }
+
+      return found.file;
+    };
+
+    const planOf = async (importId: string, revision: number) => {
+      const { client, subject } = s.caller();
+
+      const plan = await createImportRecords(client, subject.tenantId).readPlan(
+        importId,
+        revision,
+      );
+
+      if (plan.outcome === "refused") {
+        throw new Error(plan.code);
+      }
+
+      return planSchema.parse(JSON.parse(plan.content));
+    };
+
+    it("goes on by itself with a workbook of one sheet", async () => {
+      const { id } = await uploadWorkbook(s, ONE_SHEET);
+
+      await expect(fileOf(s, id)).resolves.toMatchObject({
+        state: "read",
+        sheets: [{ ordinal: 1, name: "People", hidden: false }],
+        sheet: 1,
+        separator: undefined,
+        otherSeparator: false,
+        summary: {
+          rows: 251,
+          columns: 3,
+          sheet: "People",
+          text: undefined,
+          formulas: 0,
+        },
+        letters: undefined,
+      });
+
+      const record = await checked(await readImport(s, id), 1, 1);
+
+      expect(record.plan).toMatchObject({ rows: 250, new: 250 });
+    });
+
+    it("asks for the sheet before it reads a column, a heading or an example", async () => {
+      const { id } = await uploadWorkbook(s, THREE_SHEETS);
+
+      await expect(fileOf(s, id)).resolves.toMatchObject({
+        state: "sheet_needed",
+        sheets: LISTED,
+        sheet: undefined,
+        readAgain: false,
+        otherSeparator: false,
+        summary: undefined,
+        advice: {
+          happened: "This file has more than one sheet.",
+          nextStep: "Choose the sheet to import.",
+        },
+      });
+      await expect(storedFile(id)).resolves.toMatchObject({
+        rowCount: undefined,
+        columnEnds: undefined,
+        samples: undefined,
+        formulaCells: undefined,
+      });
+      await expect(
+        s.queries.readFileStart(s.caller(), { importId: id }),
+      ).resolves.toMatchObject({ rows: [] });
+      await expect(
+        nameSheetRow(s, await readImport(s, id), 3, 3),
+      ).resolves.toMatchObject(refused("sheet_needed"));
+    });
+
+    it("counts the rows of the chosen sheet below its header row, with the numbers of Excel", async () => {
+      const { id } = await uploadWorkbook(s, THREE_SHEETS);
+
+      saved(await readSheet(s, await readImport(s, id), 3));
+
+      const start = await s.queries.readFileStart(s.caller(), { importId: id });
+
+      expect(start).toMatchObject({
+        separator: null,
+        rows: [
+          { row: 1, cells: ["Members of the mission"] },
+          { row: 3, cells: NAMES },
+          { row: 4, cells: ["Ana1", "Reyes 😀", "ana1@example.org"] },
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+        ],
+      });
+
+      const record = await checked(await readImport(s, id), 3, 3);
+
+      expect(record.plan).toMatchObject({ rows: 98, new: 98 });
+      await expect(
+        planOf(id, record.plan?.revision ?? 0),
+      ).resolves.toMatchObject({
+        sheet: { ordinal: 3, name: "Members 😀 2027" },
+        headerRow: 3,
+      });
+
+      const rows = await s.queries.readRows(
+        s.caller(),
+        {
+          importId: id,
+          planRevision: record.plan?.revision ?? 0,
+          group: "new",
+        },
+        { hidden: false },
+      );
+
+      expect(rows).toMatchObject({
+        rows: expect.arrayContaining([
+          expect.objectContaining({
+            row: 4,
+            cells: expect.arrayContaining([
+              expect.objectContaining({ value: "Reyes 😀" }),
+            ]),
+          }),
+        ]),
+      });
+      expect(rows).toHaveProperty("rows.0.row", 4);
+    });
+
+    it("reads another sheet as another reading, and forgets the columns and the check", async () => {
+      const { id } = await uploadWorkbook(
+        s,
+        twoSheets(rowsOf([NAMES, ...people(3)]), rowsOf([NAMES, ...people(5)])),
+      );
+
+      saved(await readSheet(s, await readImport(s, id), 1));
+
+      const first = await checked(await readImport(s, id), 1, 1);
+      const { readRevision } = await storedFile(id);
+
+      expect(first.plan).toMatchObject({ rows: 3 });
+      saved(await readSheet(s, first, 2));
+
+      const second = await readImport(s, id);
+
+      expect(second).toMatchObject({
+        plan: undefined,
+        mappingVersion: undefined,
+      });
+      expect(second.revision).toBeGreaterThan(first.revision);
+      await expect(storedFile(id)).resolves.toMatchObject({
+        sheet: 2,
+        readRevision: (readRevision ?? 0) + 1,
+      });
+      await expect(nameSheetRow(s, second, 1, 1)).resolves.toMatchObject(
+        refused("changed_elsewhere"),
+      );
+
+      const again = await checked(second, 2, 1);
+
+      expect(again.plan).toMatchObject({ rows: 5 });
+    });
+
+    it("keeps the columns when the same sheet is read again", async () => {
+      const { id } = await uploadWorkbook(s, ONE_SHEET);
+
+      const named = saved(await nameSheetRow(s, await readImport(s, id), 1, 1));
+
+      saved(await readSheet(s, named, 1));
+      await expect(readImport(s, id)).resolves.toMatchObject({
+        mappingVersion: named.mappingVersion,
+      });
+    });
+
+    it("takes no answer for a sheet from a page that is out of date, and none for a sheet the file doesn't have", async () => {
+      const { id } = await uploadWorkbook(s, THREE_SHEETS);
+      const seen = await readImport(s, id);
+
+      await expect(readSheet(s, seen, 4)).resolves.toMatchObject(
+        refused("changed_elsewhere"),
+      );
+      saved(await readSheet(s, seen, 2));
+      await expect(readSheet(s, seen, 3)).resolves.toMatchObject(
+        refused("changed_elsewhere"),
+      );
+      await expect(storedFile(id)).resolves.toMatchObject({ sheet: 2 });
+    });
+
+    it("knows no file of another ministry", async () => {
+      const { id, revision } = await uploadWorkbook(s, THREE_SHEETS);
+      const { id: uploadId } = await storedFile(id);
+
+      const asked = {
+        operationId: randomUUID(),
+        importId: id,
+        expectedRevision: revision,
+        uploadId,
+        sheet: 3,
+      };
+
+      await expect(
+        s.commands.readAgain(s.caller(world.B), asked),
+      ).resolves.toMatchObject(refused("import_not_found"));
+    });
+
+    it("takes a sheet or a separator, never both, and each only for its own type of file", async () => {
+      const { id } = await uploadWorkbook(s, THREE_SHEETS);
+      const record = await readImport(s, id);
+
+      const ask = async (given: { sheet?: number; separator?: string }) =>
+        await s.commands.readAgain(s.caller(), {
+          ...target(record),
+          uploadId: record.file?.id ?? "",
+          ...given,
+        });
+
+      await expect(ask({ sheet: 1, separator: "," })).resolves.toMatchObject(
+        refused("request_refused"),
+      );
+      await expect(ask({ separator: "," })).resolves.toMatchObject(
+        refused("changed_elsewhere"),
+      );
+
+      const csv = await uploadWorkbook(
+        s,
+        new TextEncoder().encode("First name,Last name,Email\nAna,Reyes,"),
+        { fileName: "people.csv", fileType: "csv" },
+      );
+
+      await expect(readSheet(s, csv, 1)).resolves.toMatchObject(
+        refused("changed_elsewhere"),
+      );
+    });
+
+    it("gives the same plan for the same people as CSV and as an Excel file", async () => {
+      const lines = [NAMES, ...people(12), ["Bo", "Okoro"], ["Cy"]];
+
+      const text1 = await toReview(
+        s,
+        lines.map((line) => line.join(",")).join("\n"),
+        1,
+        THREE_COLUMNS,
+      );
+
+      const { id } = await uploadWorkbook(s, {
+        sheets: [{ name: "People", rows: rowsOf(lines) }],
+      });
+
+      const excel = await checked(await readImport(s, id), 1, 1);
+
+      expect(excel.plan).toEqual(text1.plan);
+
+      const [fromText, fromExcel] = await Promise.all([
+        planOf(text1.id, text1.plan?.revision ?? 0),
+        planOf(excel.id, excel.plan?.revision ?? 0),
+      ]);
+
+      expect(fromExcel.mapping).toEqual(fromText.mapping);
+      expect(fromText).toMatchObject({ separator: ",", encoding: "utf-8" });
+      expect(fromText).not.toHaveProperty("sheet");
+      expect(fromExcel).toMatchObject({
+        sheet: { ordinal: 1, name: "People" },
+      });
+      expect(fromExcel).not.toHaveProperty("separator");
+      expect(fromExcel).not.toHaveProperty("encoding");
+
+      const rowsIn = async (record: ReturnType<typeof saved>) => {
+        const pages = await Promise.all(
+          (["new", "needs_fixing"] as const).map(
+            async (group) =>
+              await s.queries.readRows(
+                s.caller(),
+                {
+                  importId: record.id,
+                  planRevision: record.plan?.revision ?? 0,
+                  group,
+                },
+                { hidden: false },
+              ),
+          ),
+        );
+
+        return pages;
+      };
+
+      await expect(rowsIn(excel)).resolves.toEqual(await rowsIn(text1));
+    });
+
+    it("counts the cells with a formula, and imports their text and never a result", async () => {
+      const { id } = await uploadWorkbook(s, {
+        sheets: [
+          {
+            name: "People",
+            rows:
+              rowsOf([NAMES]) +
+              row(
+                2,
+                '<c r="A2" t="str"><f>D2&amp;"!"</f><v>COMPUTED</v></c>',
+                text("B2", "Reyes"),
+              ),
+          },
+        ],
+      });
+
+      await expect(fileOf(s, id)).resolves.toMatchObject({
+        state: "read",
+        summary: { formulas: 1 },
+      });
+
+      const record = await checked(await readImport(s, id), 1, 1);
+
+      const rows = await s.queries.readRows(
+        s.caller(),
+        {
+          importId: id,
+          planRevision: record.plan?.revision ?? 0,
+          group: "new",
+        },
+        { hidden: false },
+      );
+
+      expect(JSON.stringify(rows)).toContain(String.raw`=D2&\"!\"`);
+      expect(JSON.stringify(rows)).not.toContain("COMPUTED");
+    });
+
+    it("doesn't take a short row beside a protected column for a shifted one", async () => {
+      const { id } = await uploadWorkbook(s, {
+        sheets: [
+          {
+            name: "People",
+            rows:
+              rowsOf([
+                ["First name", "Last name", "Email", "SSN"],
+                ["Ana", "Reyes", "ana@example.org"],
+                ["Bo", "Okoro", null, "900-00-0000"],
+              ]) +
+              row(4, text("A4", "Cy"), text("B4", "Lind"), text("E4", "more")),
+          },
+        ],
+      });
+
+      const named = saved(await nameSheetRow(s, await readImport(s, id), 1, 1));
+
+      const confirmed = saved(
+        await s.commands.confirmColumns(s.caller(), {
+          ...target(named),
+          columns: [...THREE_COLUMNS, { column: 4, field: null }],
+        }),
+      );
+
+      const record = await checkRows(s, target(confirmed));
+
+      expect(record.plan).toMatchObject({ rows: 3, new: 2, needsFixing: 1 });
+      await expect(
+        s.queries.readProblems(s.caller(), { importId: id }),
+      ).resolves.toMatchObject({ rows: [{ row: 4 }] });
+    });
+
+    it("lets a person choose another sheet when the chosen one has no rows", async () => {
+      const { id } = await uploadWorkbook(
+        s,
+        twoSheets("", rowsOf([NAMES, ...people(2)])),
+      );
+
+      saved(await readSheet(s, await readImport(s, id), 1));
+      await expect(fileOf(s, id)).resolves.toMatchObject({
+        state: "stopped",
+        sheet: 1,
+        sheets: [{ name: "May" }, { name: "June" }],
+        readAgain: false,
+        advice: {
+          happened: "This sheet has no rows to add.",
+          nextStep: "Choose another sheet.",
+        },
+      });
+      saved(await readSheet(s, await readImport(s, id), 2));
+      await expect(fileOf(s, id)).resolves.toMatchObject({ state: "read" });
+    });
+
+    it("keeps the names of the sheets only as long as the file is prepared", async () => {
+      const { id } = await uploadWorkbook(s, THREE_SHEETS);
+
+      saved(await readSheet(s, await readImport(s, id), 3));
+
+      const record = await checked(await readImport(s, id), 3, 3);
+
+      saved(
+        await s.commands.confirm(s.caller(), {
+          operationId: randomUUID(),
+          importId: id,
+          planRevision: record.plan?.revision ?? 0,
+        }),
+      );
+      await expect(storedFile(id)).resolves.toMatchObject({
+        sheets: undefined,
+        sheet: 3,
+      });
+      await expect(fileOf(s, id)).resolves.toMatchObject({
+        summary: { sheet: "Members 😀 2027" },
+      });
+    });
+
+    it.each([
+      [
+        "a CSV file that is named .xlsx",
+        "First name,Last name\nAna,Reyes",
+        "xlsx",
+        "This file's name ends in .xlsx, but it isn't an Excel file.",
+      ],
+      [
+        "an Excel file that is named .csv",
+        workbook(ONE_SHEET),
+        "csv",
+        "This is an Excel file, but its name says that it's a text file.",
+      ],
+      [
+        "an older Excel file, or one with a password",
+        new Uint8Array([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1, 1, 2]),
+        "xlsx",
+        "We can't read this kind of spreadsheet file, such as an older Excel file or one with a password.",
+      ],
+    ])(
+      "refuses %s with its own sentence",
+      async (_, content, type, happened) => {
+        const { id } = await uploadWorkbook(
+          s,
+          content instanceof Uint8Array
+            ? content
+            : new TextEncoder().encode(content),
+          { fileName: `people.${type}`, fileType: type },
+        );
+
+        await expect(fileOf(s, id)).resolves.toMatchObject({
+          state: "stopped",
+          advice: { happened },
+          readAgain: false,
+          otherSeparator: false,
+          summary: undefined,
+        });
+      },
+    );
+
+    it("refuses a workbook that unpacks to more than 100 times its size, and stores nothing of it", async () => {
+      const { id } = await uploadWorkbook(s, {
+        sheets: [
+          { name: "Secret", rows: rowsOf([NAMES]), after: " ".repeat(500_000) },
+        ],
+      });
+
+      await expect(fileOf(s, id)).resolves.toMatchObject({
+        state: "stopped",
+        advice: {
+          happened: "This Excel file unpacks to more than 100 times its size.",
+        },
+        sheets: [],
+      });
+      await expect(storedFile(id)).resolves.toMatchObject({
+        rowCount: undefined,
+        sheets: undefined,
+      });
+    });
+  });
+}

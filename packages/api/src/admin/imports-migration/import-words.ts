@@ -290,7 +290,7 @@ export const STEP_WORDS = {
 export const FILE_WORDS = {
   choose: "Choose your file",
   drop: "Drop your file here",
-  accepted: "CSV, TSV or text files",
+  accepted: "CSV, TSV, text or Excel (.xlsx) files",
   chooseFile: "Choose a file",
   replace: "Choose another file",
   remove: "Remove",
@@ -312,10 +312,19 @@ export const FILE_WORDS = {
     "We lost the connection for too long. Continue when you're online again.",
   sendAgain: "Send it again from the start",
   notReadAnyMore: "We can't read this file any more. Choose it again.",
-  oneFile: "We take one CSV, TSV or text file at a time.",
+  oneFile: "We take one file at a time.",
   notReadable:
-    "We can't read this type of file. Choose a CSV, TSV or text file.",
+    "We can't read this type of file. Choose a CSV, TSV, text or Excel (.xlsx) file.",
+  otherSpreadsheet:
+    "We can't read this kind of spreadsheet file. Save it as .xlsx.",
   yourFile: "Your file",
+  whichSheet: "Which sheet holds the rows to import?",
+  sheetNote: "Another sheet means you confirm your columns again.",
+  hiddenInFile: "Hidden in the file",
+  chooseSheet: "Choose a sheet.",
+  readSheet: "Read this sheet",
+  formulasNextStep:
+    "To import the results, copy the column in Excel and paste it as values.",
   hiddenName: "File name hidden",
   checking: "We're checking your file. This page will show it soon.",
   nameRow: "Which row names your columns?",
@@ -386,6 +395,14 @@ export const FILE_STATE_WORDS = {
     happened: "We stopped before the File safety check was finished.",
     nextStep: "Read the file again.",
   },
+  hiddenSheet: {
+    happened: "The only sheet in this file with rows is hidden.",
+    nextStep: "Choose the sheet to import.",
+  },
+  emptySheet: {
+    happened: "This sheet has no rows to add.",
+    nextStep: "Choose another sheet.",
+  },
   tooMuch: {
     happened:
       "This file has too many rows or columns, or one value or row is too long.",
@@ -424,6 +441,8 @@ export const ENCODING_WORDS = {
   "utf-16be": "Unicode (UTF-16)",
   "windows-1252": "Western European (Windows-1252)",
 } as const;
+
+export const sheetNumber = (ordinal: number) => `Sheet ${ordinal}`;
 
 export const ONE_SHEET = "This type of file has one sheet.";
 
@@ -775,6 +794,12 @@ const fileSize = (bytes: number): string => {
 };
 
 export const sizeLimit = (bytes: number): string => `Up to ${fileSize(bytes)}`;
+
+export const sizeLimits = (bytes: number, excelBytes: number): string =>
+  `${sizeLimit(bytes)}. Excel files up to ${fileSize(excelBytes)}.`;
+
+export const formulasFound = (count: number): string =>
+  `${count === 1 ? "1 cell holds" : `${whole(count)} cells hold`} a formula. We import the formula, not its result.`;
 
 export const sentOf = (received: number, total: number): string =>
   `${fileSize(received)} of ${fileSize(total)} sent.`;

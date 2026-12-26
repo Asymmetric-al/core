@@ -314,7 +314,11 @@ export function describeFileStep(
 
       it.each([
         ["over the limit", { sizeBytes: 3_000_000_000 }, "file_too_large"],
-        ["of another type", { fileType: "xlsx" }, "file_type_not_readable"],
+        [
+          "of Excel over its own limit",
+          { fileType: "xlsx", sizeBytes: 50_000_001 },
+          "excel_file_too_large",
+        ],
       ])("begins no upload for a file %s", async (_, changes, code) => {
         const s = stage(world);
         const draft = await start(s);
@@ -325,7 +329,6 @@ export function describeFileStep(
             ...target(draft),
             fileName: "people.csv",
             fileType: "csv",
-            sizeBytes: 1,
             ...changes,
           }),
         ).resolves.toEqual(refused(code));
@@ -419,7 +422,7 @@ export function describeFileStep(
               sizeBytes: given.sizeBytes ?? FILE.length,
               profile: {
                 id: given.id ?? "staff-import",
-                version: given.version ?? "2",
+                version: given.version ?? "3",
               },
             },
           );
@@ -602,8 +605,12 @@ export function describeFileStep(
           requests.filter(({ subject_type: type }) => type === "import_file"),
         ).toHaveLength(1);
         await expect(
-          s.commands.startUpload(s.caller(), { ...request, fileType: "xlsx" }),
-        ).resolves.toEqual(refused("file_type_not_readable"));
+          s.commands.startUpload(s.caller(), {
+            ...request,
+            fileType: "xlsx",
+            sizeBytes: 50_000_001,
+          }),
+        ).resolves.toEqual(refused("excel_file_too_large"));
         await expect(viewOf(s, draft.id)).resolves.toMatchObject({
           revision: first.import.revision,
         });
@@ -1019,11 +1026,14 @@ export function describeFileStep(
           otherSeparator: false,
           readAgain: false,
           separator: ",",
+          sheets: [],
+          sheet: undefined,
           summary: {
             rows: 5,
             columns: 4,
             sheet: "This type of file has one sheet.",
             text,
+            formulas: undefined,
           },
           letters: undefined,
         });

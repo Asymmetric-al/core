@@ -34,6 +34,9 @@ const storedUnder = (id: string, version: string): StoredFile => ({
   rowCount: undefined,
   columnEnds: undefined,
   samples: undefined,
+  sheets: undefined,
+  sheet: undefined,
+  formulaCells: undefined,
   ...sealed,
 });
 

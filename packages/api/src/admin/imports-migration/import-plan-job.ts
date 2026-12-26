@@ -15,7 +15,6 @@ import type { AccessPorts, AccessSubject } from "./data-tools-access";
 import { holdRows } from "./hold-rule";
 import {
   openCleanFile,
-  optionsOf,
   planFile,
   PROFILE,
   readerRefusal,
@@ -160,21 +159,10 @@ export function leaseKeeper({ leaseSeconds, renew }: ActingWork) {
 
   return async () => {
     if (Date.now() - renewedAt >= renewAfter) {
-      await renew();
       renewedAt = Date.now();
+      await renew();
     }
   };
-}
-
-export async function* keptAlive(
-  parts: AsyncIterable<Uint8Array>,
-  keep: () => Promise<void>,
-) {
-  for await (const part of parts) {
-    await keep();
-
-    yield part;
-  }
 }
 
 const digestOf = (text: string) =>
@@ -392,16 +380,7 @@ async function stageFile(
     return { stopped: "address_source_needed" };
   }
 
-  const file = await openCleanFile(
-    {
-      custody: {
-        ...owners.custody,
-        read: (wanted) => keptAlive(owners.custody.read(wanted), keep),
-      },
-    },
-    held,
-    catalog.fields,
-  );
+  const file = await openCleanFile(owners, held, catalog.fields, keep);
 
   if ("outcome" in file) {
     return { stopped: file.code };
@@ -409,7 +388,7 @@ async function stageFile(
 
   const planned = await planFile(
     file,
-    optionsOf(source.mapping),
+    source.mapping,
     reviewOf(source.mapping, catalog),
   );
 

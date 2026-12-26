@@ -4,6 +4,7 @@ import type { NextRequest } from "next/server";
 import { z } from "zod";
 
 import { ensureJsonBody } from "../../shared/http-errors";
+import { isText } from "../../shared/json-coerce";
 import type { ColumnView } from "./column-views";
 import type { AccessSubject } from "./data-tools-access";
 import { SEARCH_HEADER, separatorSchema } from "./import-answers";
@@ -75,6 +76,18 @@ const fileTypeSchema = z
   .string()
   .transform((name) => name.split(".").at(-1)?.toLowerCase())
   .pipe(z.enum(["csv", "tsv", "txt", "xlsx"]));
+
+const OTHER_SPREADSHEETS = /\.(?:ods|xls|xlsb|xlsm|xltm|xltx)$/i;
+
+const wrongName = (fileName: Json | undefined) => {
+  if (!isText(fileName)) {
+    return "request_refused";
+  }
+
+  return OTHER_SPREADSHEETS.test(fileName.trim())
+    ? "excel_format_not_readable"
+    : "file_type_not_readable";
+};
 
 const partSchema = z.object({
   uploadId: z.string(),
@@ -194,6 +207,8 @@ const shownMapping = (
     ? null
     : {
         ...mapping,
+        separator: mapping.separator ?? null,
+        sheet: mapping.sheet?.ordinal ?? null,
         columns: mapping.columns.map((column) => shownColumn(column, hidden)),
       };
 
@@ -208,7 +223,23 @@ function shownFile(
         name: hidden ? null : (fileName ?? null),
         advice: file.advice ?? null,
         separator: file.separator ?? null,
-        summary: file.summary ?? null,
+        sheets: file.sheets.map((sheet) => ({
+          ...sheet,
+          name: hidden ? null : sheet.name,
+        })),
+        sheet: file.sheet ?? null,
+        summary:
+          file.summary === undefined
+            ? null
+            : {
+                ...file.summary,
+                sheet:
+                  hidden && file.sheet !== undefined
+                    ? null
+                    : file.summary.sheet,
+                text: file.summary.text ?? null,
+                formulas: file.summary.formulas ?? null,
+              },
         letters:
           file.letters === undefined
             ? null
@@ -398,11 +429,7 @@ export function createImportHandlers({
       const type = fileTypeSchema.safeParse(given.fileName);
 
       if (!type.success) {
-        throw refusal(
-          given.fileName === undefined
-            ? "request_refused"
-            : "file_type_not_readable",
-        );
+        throw refusal(wrongName(given.fileName));
       }
 
       return uploadedAs(

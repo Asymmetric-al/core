@@ -17,6 +17,7 @@ import {
 import type { EditTarget } from "./import-records";
 import { outcomeCode } from "./outcome-codes";
 import type { OutcomeCode } from "./outcome-codes";
+import type { RowFacts } from "./row-facts";
 import { refuse } from "./source-binding-ports";
 import type { Refused } from "./source-binding-ports";
 import { identifier } from "./telemetry";
@@ -39,6 +40,14 @@ const TEXT_ENCODINGS = [
 
 const count = z.int().nonnegative();
 
+const sheetSchema = z.object({
+  ordinal: z.int().positive(),
+  name: z.string(),
+  hidden: z.boolean(),
+});
+
+export type FileSheet = Readonly<z.output<typeof sheetSchema>>;
+
 const fileSchema = z
   .object({
     tenant_id: z.guid(),
@@ -60,6 +69,9 @@ const fileSchema = z
     row_count: count.nullable(),
     column_ends: z.array(count).nullable(),
     samples: z.array(z.string()).nullable(),
+    sheets: z.array(sheetSchema).nullable(),
+    sheet: z.int().positive().nullable(),
+    formula_cells: count.nullable(),
   })
   .transform((row) => ({
     tenantId: row.tenant_id,
@@ -80,6 +92,9 @@ const fileSchema = z
     rowCount: row.row_count ?? undefined,
     columnEnds: row.column_ends ?? undefined,
     samples: row.samples ?? undefined,
+    sheets: row.sheets ?? undefined,
+    sheet: row.sheet ?? undefined,
+    formulaCells: row.formula_cells ?? undefined,
   }));
 
 export type StoredFile = Readonly<z.output<typeof fileSchema>>;
@@ -104,6 +119,22 @@ const headerSchema = z.object({
   tenant_id: z.guid(),
   judged: z.literal(true),
   header: headerReadSchema.nullable(),
+});
+
+const firstRowSchema = z.object({
+  row: z.int().positive(),
+  cells: z.array(z.string()),
+});
+
+export interface FirstRow {
+  readonly row: number;
+  readonly cells: readonly string[];
+}
+
+const firstRowsSchema = z.object({
+  outcome: z.literal("found"),
+  tenant_id: z.guid(),
+  rows: z.array(firstRowSchema),
 });
 
 export interface NewFile {
@@ -270,10 +301,41 @@ export function createFileRecords(client: RpcClient, tenantId: string) {
         : refuse("unexpected_failure");
     },
 
+    firstRows: async (
+      importId: string,
+      { id, readRevision, rowCount }: StoredFile,
+    ): Promise<
+      | { readonly outcome: "found"; readonly rows: readonly FirstRow[] }
+      | Refused
+    > => {
+      if (rowCount === undefined) {
+        return { outcome: "found", rows: [] };
+      }
+
+      const found = answered(
+        firstRowsSchema,
+        await client.rpc(
+          "read_data_import_first_rows",
+          rpcArgs("read_data_import_first_rows", {
+            ...place(importId, id),
+            p_read_revision: readRevision ?? 0,
+          }),
+        ),
+      );
+
+      if (found.outcome === "refused") {
+        return found;
+      }
+
+      return found.tenant_id === tenantId
+        ? { outcome: "found", rows: found.rows }
+        : refuse("unexpected_failure");
+    },
+
     requestRead: async (
       { operationId, importId, expectedRevision }: EditTarget,
       uploadId: string,
-      separator: StoredFile["separator"],
+      { separator, sheet }: Partial<Pick<StoredFile, "separator" | "sheet">>,
     ) =>
       own(
         answered(
@@ -285,6 +347,7 @@ export function createFileRecords(client: RpcClient, tenantId: string) {
               p_operation_id: operationId,
               p_expected_revision: expectedRevision,
               p_separator: separator ?? null,
+              p_sheet: sheet ?? null,
             }),
           ),
         ),
@@ -335,13 +398,40 @@ const fileAnswer = <Answer extends { readonly tenant_id: string }>(
     ? "replaced"
     : answeredToJob(schema, reply, tenantId);
 
-export interface FileFacts {
-  readonly separator: NonNullable<StoredFile["separator"]>;
-  readonly encoding: ReadEncoding;
-  readonly rowCount: number;
-  readonly columnEnds: readonly number[];
-  readonly headerReads: readonly HeaderRead[];
-  readonly samples: readonly string[];
+export type FileFacts = RowFacts &
+  (
+    | {
+        readonly separator: NonNullable<StoredFile["separator"]>;
+        readonly encoding: ReadEncoding;
+        readonly samples: readonly string[];
+        readonly sheet?: undefined;
+      }
+    | {
+        readonly sheet: number;
+        readonly sheets: readonly FileSheet[];
+        readonly formulaCells: number;
+      }
+  );
+
+const readAs = (facts: FileFacts) =>
+  facts.sheet === undefined
+    ? {
+        p_separator: facts.separator,
+        p_text_encoding: facts.encoding,
+        p_samples: facts.samples.length === 0 ? null : [...facts.samples],
+      }
+    : {
+        p_separator: null,
+        p_text_encoding: null,
+        p_samples: null,
+        p_sheet: facts.sheet,
+        p_sheets: z.json().parse(facts.sheets),
+        p_formula_cells: facts.formulaCells,
+      };
+
+interface Unread {
+  readonly code: OutcomeCode;
+  readonly sheets?: readonly FileSheet[] | undefined;
 }
 
 const readJob = async (
@@ -417,7 +507,7 @@ export const recordVerdict = async (
 export const stopFileRead = async (
   client: RpcClient,
   { tenantId, dispatchRequestId }: Anchor,
-  code: OutcomeCode,
+  { code, sheets }: Unread,
 ) =>
   fileAnswer(
     doneSchema,
@@ -426,6 +516,7 @@ export const stopFileRead = async (
       rpcArgs("stop_import_file_read", {
         p_dispatch_request_id: dispatchRequestId,
         p_code: code,
+        p_sheets: sheets === undefined ? null : z.json().parse(sheets),
       }),
     ),
     tenantId,
@@ -445,16 +536,14 @@ export const openFileChunk = (
         rpcArgs("finish_import_file_read", {
           p_dispatch_request_id: anchor.dispatchRequestId,
           p_fencing_token: anchor.fencingToken,
-          p_separator: facts.separator,
-          p_text_encoding: facts.encoding,
+          ...readAs(facts),
           p_row_count: facts.rowCount,
           p_column_ends: [...facts.columnEnds],
-          p_samples: facts.samples.length === 0 ? null : [...facts.samples],
           p_header_reads: z.json().parse(facts.headerReads),
         }),
       ),
       anchor.tenantId,
     ),
 
-  stop: async (code: OutcomeCode) => await stopFileRead(client, anchor, code),
+  stop: async (unread: Unread) => await stopFileRead(client, anchor, unread),
 });

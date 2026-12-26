@@ -55,7 +55,7 @@ export interface CellReading {
 
 export type ColumnWait = "country" | "date_format" | "doubtful" | "refused";
 
-export const CELL_RULES_VERSION = "3";
+export const CELL_RULES_VERSION = "4";
 
 const LONGEST_TOKEN = 100;
 
@@ -102,7 +102,7 @@ export function createColumnReader({
   const kinds = new Set<IdentifierValue>();
 
   return {
-    add(cell: string, row: number): void {
+    add(cell: string, row: number, isPartialDate = false): void {
       if (isBlank(cell)) {
         return;
       }
@@ -116,7 +116,7 @@ export function createColumnReader({
         return;
       }
 
-      if (readsDates) {
+      if (readsDates && !isPartialDate) {
         dates.add(cell);
       }
 
@@ -157,11 +157,16 @@ export function createColumnsReader(
       rows: readonly {
         readonly ordinal: number;
         readonly cells: readonly string[];
+        readonly partialDates?: readonly number[] | undefined;
       }[],
     ): void {
-      for (const { ordinal, cells } of rows) {
+      for (const { ordinal, cells, partialDates } of rows) {
         for (const [index, cell] of cells.entries()) {
-          readerOf(index + 1).add(cell, ordinal);
+          readerOf(index + 1).add(
+            cell,
+            ordinal,
+            partialDates?.includes(index + 1),
+          );
         }
       }
     },

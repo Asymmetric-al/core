@@ -1,9 +1,9 @@
 import type {
+  ImportSheetSummary,
   ImportTextErrorCode,
   ImportTextPartsSource,
   ImportTextRow,
   ImportTextSource,
-  ImportTextSummary,
 } from "../text";
 
 export type ImportWorkbookErrorCode =
@@ -99,14 +99,7 @@ export interface ImportWorkbookOptions extends ImportWorkbookSelection {
   readonly headerRow: number;
 }
 
-export interface ImportWorkbookSummary extends Omit<
-  ImportTextSummary,
-  "encoding" | "separator"
-> {
-  readonly format: "xlsx";
-  readonly sheet: Pick<ImportWorkbookSheet, "ordinal" | "name">;
-  readonly formulaCells: number;
-}
+export type ImportWorkbookSummary = ImportSheetSummary;
 
 export type ImportWorkbookGroup =
   | { readonly kind: "rows"; readonly rows: readonly ImportWorkbookRow[] }

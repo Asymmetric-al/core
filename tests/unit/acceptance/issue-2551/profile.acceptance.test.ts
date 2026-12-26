@@ -77,6 +77,7 @@ describe("#2551 staff-import version 1", () => {
     expect(importProfiles.versions.map(({ id }) => id)).toEqual([
       "staff-import",
       "staff-import",
+      "staff-import",
       "bank-statement",
     ]);
     expect(staff).not.toHaveProperty("fields");
@@ -299,7 +300,7 @@ describe("#2551 asking for a profile", () => {
     expect(() => importProfiles.exact(id, "1")).toThrow(TypeError);
   });
 
-  it.each(["", "0", "3", "latest"])("has no version %j", (version) => {
+  it.each(["", "0", "4", "latest"])("has no version %j", (version) => {
     expect(() => importProfiles.exact("staff-import", version)).toThrow(
       new TypeError("This import profile version is not registered"),
     );

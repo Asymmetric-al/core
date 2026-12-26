@@ -19,8 +19,7 @@ import type {
   ImportTextSource,
   ImportTextSummary,
 } from "./types";
-
-export const IMPORT_TEXT_PARSER_VERSION = "1";
+import { IMPORT_TEXT_PARSER_VERSION } from "./versions";
 
 const FIRST_ROWS = 10;
 

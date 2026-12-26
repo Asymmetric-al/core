@@ -9,39 +9,48 @@ import {
 } from "../cells";
 import type { ColumnFindings, ColumnWait, IdentifierHeader } from "../cells";
 import { resolveProfile } from "./profile";
-import { IMPORT_TEXT_PARSER_VERSION } from "./reader";
-import { planRow, planStagedRow } from "./row";
+import { planRow, planStagedRow, toWidth } from "./row";
 import type { MappedColumn, StagedColumns } from "./row";
 import type {
   ImportColumnDecision,
   ImportPlan,
+  ImportPlanFormat,
   ImportPlanInParts,
   ImportPlanInputs,
   ImportPlanMapping,
   ImportPlanReview,
-  ImportPlanRow,
   ImportProtectedColumns,
+  ImportRowGroup,
+  ImportSheetSummary,
   ImportStagedPlan,
   ImportStagedPlanReview,
   ImportText,
-  ImportTextGroup,
+  ImportTextErrorCode,
   ImportTextResult,
   ImportTextRow,
   ImportTextSummary,
 } from "./types";
+import {
+  IMPORT_TEXT_PARSER_VERSION,
+  IMPORT_WORKBOOK_PARSER_VERSION,
+} from "./versions";
 
-type ReadGroups = () => AsyncIterable<ImportTextResult<ImportTextGroup>>;
+type ReadGroups<Code extends string> = () => AsyncIterable<
+  | { readonly ok: true; readonly value: ImportRowGroup }
+  | { readonly ok: false; readonly code: Code }
+>;
 
-function planInputs({
-  sourceDigest,
-  encoding,
-  separator,
-  headerRow,
-  target,
-  mapping,
-  excludedRows,
-  revisions,
-}: ImportPlanInputs): ImportPlanInputs {
+const formatOf = (
+  read: ImportPlanInputs | ImportTextSummary | ImportSheetSummary,
+): ImportPlanFormat =>
+  "sheet" in read && read.sheet !== undefined
+    ? { sheet: { ordinal: read.sheet.ordinal, name: read.sheet.name } }
+    : { encoding: read.encoding, separator: read.separator };
+
+function planInputs(inputs: ImportPlanInputs): ImportPlanInputs {
+  const { sourceDigest, headerRow, target, mapping, excludedRows, revisions } =
+    inputs;
+
   const kinds = new Map(target.fields.map(({ key, kind }) => [key, kind]));
 
   const decided = ({
@@ -61,8 +70,7 @@ function planInputs({
 
   return {
     sourceDigest,
-    encoding,
-    separator,
+    ...formatOf(inputs),
     headerRow,
     target: resolveProfile(target),
     mapping: {
@@ -228,11 +236,13 @@ export function buildPlan(
   };
 }
 
-async function* stagedRows(
-  read: ReadGroups,
-  first: ImportTextSummary,
+async function* stagedRows<Code extends string>(
+  read: ReadGroups<Code>,
+  first: ImportTextSummary | ImportSheetSummary,
   columns: StagedColumns,
-): AsyncGenerator<ImportTextResult<readonly ImportPlanRow[]>, void> {
+): ReturnType<ImportPlanInParts<Code>["rows"]> {
+  const isWorkbook = "sheet" in first;
+
   for await (const group of read()) {
     if (!group.ok) {
       yield group;
@@ -243,7 +253,12 @@ async function* stagedRows(
     if (group.value.kind === "rows") {
       yield {
         ok: true,
-        value: group.value.rows.map((row) => planStagedRow(row, columns)),
+        value: group.value.rows.map((row) =>
+          planStagedRow(
+            isWorkbook ? toWidth(row, columns.width) : row,
+            columns,
+          ),
+        ),
       };
     } else if (JSON.stringify(group.value.text) !== JSON.stringify(first)) {
       yield { ok: false, code: "review_stale" };
@@ -251,13 +266,17 @@ async function* stagedRows(
   }
 }
 
-export async function planInParts(
-  read: ReadGroups,
+export async function planInParts<Code extends string>(
+  read: ReadGroups<Code>,
   { mapping, requiredFields, revisions }: ImportStagedPlanReview,
-): Promise<ImportTextResult<ImportPlanInParts> | ImportProtectedColumns> {
+): Promise<
+  | { readonly ok: true; readonly value: ImportPlanInParts<Code> }
+  | { readonly ok: false; readonly code: Code | ImportTextErrorCode }
+  | ImportProtectedColumns
+> {
   const longest = new Map<number, number>();
   const findings = columnFindings(mapping);
-  let text: ImportTextSummary | undefined;
+  let text: ImportTextSummary | ImportSheetSummary | undefined;
 
   for await (const group of read()) {
     if (!group.ok) {
@@ -351,7 +370,10 @@ export function assertPlanCurrent<Plan extends ImportPlan | ImportStagedPlan>(
 
   const same =
     plan.schemaVersion === known &&
-    plan.parserVersion === IMPORT_TEXT_PARSER_VERSION &&
+    plan.parserVersion ===
+      (plan.sheet === undefined
+        ? IMPORT_TEXT_PARSER_VERSION
+        : IMPORT_WORKBOOK_PARSER_VERSION) &&
     currentInputs(plan) === currentInputs(current);
 
   return same ? { ok: true, value: plan } : { ok: false, code: "review_stale" };

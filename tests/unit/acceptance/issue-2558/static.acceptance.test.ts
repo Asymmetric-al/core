@@ -40,11 +40,7 @@ describe("#2558 the bytes of a file", () => {
     expect(custodyUsers("store")).toEqual(files);
     expect(custodyUsers("finish")).toEqual(files);
     expect(custodyUsers("discard")).toEqual(files);
-    expect(custodyUsers("read").toSorted()).toEqual([
-      `${DOMAIN}import-file-job.ts`,
-      `${DOMAIN}import-files.ts`,
-      `${DOMAIN}import-plan-job.ts`,
-    ]);
+    expect(custodyUsers("read")).toEqual([`${DOMAIN}import-files.ts`]);
   });
 
   it("go to no other host and to no AI service", () => {

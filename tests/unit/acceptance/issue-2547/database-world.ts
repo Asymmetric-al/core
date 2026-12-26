@@ -22,6 +22,7 @@ const JSON_ARGUMENTS = new Set([
   "p_column_ends",
   "p_samples",
   "p_header_reads",
+  "p_sheets",
 ]);
 
 export const call = async (
