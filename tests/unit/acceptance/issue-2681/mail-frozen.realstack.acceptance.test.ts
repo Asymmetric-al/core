@@ -741,13 +741,15 @@ describe.skipIf(!ADMIN_URL)(
       it("leaves the message to a worker that can send it", async () => {
         const id = await opened(a);
 
-        for (const [change, code] of [
+        const cases: [Record<string, Json>, string][] = [
           [{ p_environment: "production" }, "other_environment"],
           [{ p_environment: null }, "other_environment"],
           [{ p_key_ids: ["another"] }, "key_not_held"],
           [{ p_key_ids: null }, "key_not_held"],
           [{ p_credential_sha256: null }, "key_not_held"],
-        ] as const) {
+        ];
+
+        for (const [change, code] of cases) {
           await expect(claim(a, id, change)).resolves.toMatchObject({
             claimed: false,
             status: "pending",
