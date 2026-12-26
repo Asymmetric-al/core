@@ -725,6 +725,7 @@ export function describeHeldRows(
         expect(cleared).toMatchObject({ plan: { groups: { held: 3 } } });
         expect(uncleared).toEqual(cleared);
 
+        people.show("Filled8x");
         await runImport(s, id);
 
         const [clearedAfter, unclearedAfter] = await forBoth();

@@ -79,4 +79,5 @@ export const RATIFIED_COPY = {
   ],
   "decision 18: Practice copy": ["one 14-day extension"],
   "decision 39: Phase 15's batches": ["Gift batch"],
+  "decision 10: the end of a running import": ["Stop after this batch"],
 } as const;

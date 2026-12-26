@@ -56,6 +56,22 @@ function usedValues(
 const firstOf = (used: Used, kind: PeopleFieldKind) =>
   used.find(({ field }) => field.kind === kind)?.value.value.trim();
 
+export const partIdentity = {
+  restriction: (identity: string, restriction: string) =>
+    `${identity}/restriction/${restriction}`,
+  optIn: (identity: string, index: number) => `${identity}/opt-in/${index + 1}`,
+  household: (identity: string) => `${identity}/household`,
+} as const;
+
+export const personIdentity = (importId: string, row: number) =>
+  `import/${importId}/row/${row}`;
+
+export const planIdentity = (
+  importId: string,
+  planRevision: number,
+  row: number,
+) => `import/${importId}/plan/${planRevision}/row/${row}`;
+
 export function householdOf(
   use: ColumnUse,
   { effects, householdRows }: RowToWrite,

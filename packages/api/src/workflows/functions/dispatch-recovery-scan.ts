@@ -16,6 +16,10 @@ import {
   requestWaitingImports,
 } from "../waiting-imports";
 
+const recoverChunkJobs = async (
+  deps: Parameters<typeof recoverStaleChunks>[0],
+) => await recoverStaleChunks(deps, { jobs: CHUNK_JOBS });
+
 function workflowClient(errorPrefix: string) {
   return requireWorkflowAdminClient(errorPrefix);
 }
@@ -54,7 +58,7 @@ export function createDispatchRecoveryScan({
   requireClient = workflowClient,
   scan = runDispatchRecoveryScan,
   sweep = sweepAgedPendingContributionRefunds,
-  recoverChunks = recoverStaleChunks,
+  recoverChunks = recoverChunkJobs,
   requestSweeps = requestImportSweeps,
   reportSweepFailure = reportSweepRequestFailure,
   requestWaiting = requestWaitingImports,

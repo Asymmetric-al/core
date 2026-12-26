@@ -8359,6 +8359,7 @@ export type Database = {
           fill_in_count: number | null;
           filled_in_count: number;
           finished_at: string | null;
+          handed_out_to: number;
           held_count: number | null;
           id: string;
           importing_stopped: string | null;
@@ -8422,6 +8423,7 @@ export type Database = {
           fill_in_count?: number | null;
           filled_in_count?: number;
           finished_at?: string | null;
+          handed_out_to?: number;
           held_count?: number | null;
           id: string;
           importing_stopped?: string | null;
@@ -8484,6 +8486,7 @@ export type Database = {
           fill_in_count?: number | null;
           filled_in_count?: number;
           finished_at?: string | null;
+          handed_out_to?: number;
           held_count?: number | null;
           id?: string;
           importing_stopped?: string | null;
@@ -21094,6 +21097,15 @@ export type Database = {
         };
         Returns: Json;
       };
+      end_data_import: {
+        Args: {
+          p_import_id: string | null;
+          p_operation_id: string | null;
+          p_tenant_id: string;
+          p_wish: string | null;
+        };
+        Returns: Json;
+      };
       end_sealed_care_emergency: {
         Args: { p_emergency_id: string | null };
         Returns: Json;
@@ -21430,6 +21442,10 @@ export type Database = {
       };
       gift_receipt_file_hold: {
         Args: Record<PropertyKey, never>;
+        Returns: Json;
+      };
+      give_up_import: {
+        Args: { p_dispatch_request_id: string | null };
         Returns: Json;
       };
       grant_eve_launch_permission: {
@@ -25205,6 +25221,15 @@ export type Database = {
           p_reason: string | null;
           p_security_level: string | null;
           p_tenant_id: string;
+        };
+        Returns: Json;
+      };
+      settle_import_stop: {
+        Args: {
+          p_dispatch_request_id: string | null;
+          p_fencing_token: number | null;
+          p_is_sure: boolean | null;
+          p_wrote_part: boolean | null;
         };
         Returns: Json;
       };

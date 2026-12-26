@@ -167,6 +167,15 @@ export const confirm = withImportsOperation(
     }),
 );
 
+export const end = withImportsOperation(
+  async ({ auth, request, sessionClient }) =>
+    await handlers().end({
+      subject: accessSubject(auth),
+      request,
+      client: sessionClient,
+    }),
+);
+
 export const outcomes = withImportsOperation(
   async ({ auth, request, sessionClient }) =>
     await handlers().outcomes({

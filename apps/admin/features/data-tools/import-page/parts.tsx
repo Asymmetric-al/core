@@ -6,7 +6,7 @@ import { RadioGroupItem } from "@asym/ui/components/shadcn/radio-group";
 import { cn } from "@asym/ui/lib/utils";
 import type { ReactNode } from "react";
 
-import { refusalOf } from "./import-api";
+import { isOutOfDate, refusalOf } from "./import-api";
 
 import { runDetached } from "@/lib/detached";
 
@@ -63,9 +63,7 @@ export const latestShown = (
   error: Error | null,
   isRefreshed: boolean,
 ): string | undefined =>
-  isRefreshed && refusalOf(error)?.code === "changed_elsewhere"
-    ? PAGE_WORDS.showsLatest
-    : undefined;
+  isRefreshed && isOutOfDate(error) ? PAGE_WORDS.showsLatest : undefined;
 
 export function TryAgain({
   query,

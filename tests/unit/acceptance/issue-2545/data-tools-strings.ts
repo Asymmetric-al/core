@@ -28,6 +28,9 @@ import {
   doubtfulColumn,
   DUPLICATE_WORDS,
   fieldUse,
+  END_WORDS,
+  ENDED_WORDS,
+  permissionLost,
   ENCODING_WORDS,
   FILE_STATE_WORDS,
   FILE_STOPPED_WORDS,
@@ -202,6 +205,8 @@ export const DATA_TOOLS_STRINGS: readonly DataToolsString[] = [
     rowsFinished(100, 1200),
     KEPT_WORDS,
     FILING_WORDS,
+    ...Object.values(ENDED_WORDS),
+    ...Object.values(END_WORDS).flatMap(({ label, note }) => [label, note]),
     CORRECT_FOR_CHOICE,
     choiceNotPossible([]),
     choiceNotPossible(["Email"]),
@@ -230,6 +235,9 @@ export const DATA_TOOLS_STRINGS: readonly DataToolsString[] = [
   { text: groupChanged("New", 1980, 1975) },
   ...["America/New_York", "Asia/Bangkok", "UTC"].map((zone) => ({
     text: accessEnds(new Date("2026-12-03T22:00:00.000Z"), zone),
+  })),
+  ...["Grace Field", null].map((person) => ({
+    text: permissionLost(person, new Date("2026-12-03T22:00:00.000Z"), "UTC"),
   })),
   { text: addPeople(1) },
   { text: addPeople(1200) },

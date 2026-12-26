@@ -806,7 +806,9 @@ const NOT_CALLED = {
   "tenant_guard.running_heavy_job(uuid)":
     "needs a running import; names the person who started it, or nobody when that person is restricted or high risk; issue-2571/one-heavy-job.realstack covers both",
   "tenant_guard.read_data_import(uuid,uuid)":
-    "needs an import that waits for a running one; names a person only through tenant_guard.running_heavy_job, covered in the same suite",
+    "needs an import that waits for a running one, or one that stopped because a right is gone; names a person only through tenant_guard.running_heavy_job and tenant_guard.import_person_name, covered in issue-2571/one-heavy-job.realstack and issue-2576/every-end.realstack",
+  "tenant_guard.import_person_name(uuid,uuid)":
+    "names the person for whom an import ran, or nobody when that person is restricted or high risk; issue-2576/every-end.realstack covers both",
   "authz.post_comment_author_names(uuid)":
     "reached through post_comments_for_reader, swept here",
 } satisfies Record<string, string>;

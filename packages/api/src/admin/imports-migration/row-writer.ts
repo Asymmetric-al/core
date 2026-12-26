@@ -16,7 +16,7 @@ import type {
   PersonRefusal,
   RowReason,
 } from "./import-owners";
-import { ownPortWrites, personAdditions } from "./row-writes";
+import { ownPortWrites, partIdentity, personAdditions } from "./row-writes";
 import type { RowWrites } from "./row-writes";
 
 type AdditionOwners = Pick<
@@ -84,7 +84,7 @@ const KEPT: ReadonlySet<AdditionResult> = new Set([
 const isResult = (did: AdditionResult | PersonRefusal): did is AdditionResult =>
   ADDITION_RESULTS.some((result) => result === did);
 
-function createProgress() {
+export function createProgress() {
   let wrote = false;
   let kept = false;
   let isLost = false;
@@ -107,7 +107,7 @@ function createProgress() {
   };
 }
 
-type Progress = ReturnType<typeof createProgress>;
+export type Progress = ReturnType<typeof createProgress>;
 
 async function addEach(
   progress: Progress,
@@ -154,7 +154,7 @@ const restricting = (
       additionAnswer.parse(
         await owners.restrictPerson({
           ...write,
-          identity: `${write.identity}/restriction/${restriction}`,
+          identity: partIdentity.restriction(write.identity, restriction),
           personId,
           restriction,
         }),
@@ -172,7 +172,7 @@ const evidenceAndHousehold = (
       additionAnswer.parse(
         await owners.keepOptInEvidence({
           ...write,
-          identity: `${write.identity}/opt-in/${index + 1}`,
+          identity: partIdentity.optIn(write.identity, index),
           personId,
           given,
         }),
@@ -185,7 +185,7 @@ const evidenceAndHousehold = (
           householdAnswer.parse(
             await owners.addToHousehold({
               ...write,
-              identity: `${write.identity}/household`,
+              identity: partIdentity.household(write.identity),
               personId,
               revision,
               household,
@@ -241,7 +241,7 @@ export async function finishAddedRow(
   };
 }
 
-function matchedOutcome(
+export function matchedOutcome(
   progress: Progress,
   planned: MatchedRow["planned"],
 ): MatchedOutcome {

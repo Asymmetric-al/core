@@ -8,6 +8,7 @@ import type { JobAuthority } from "./acting-person";
 import { DUPLICATE_KINDS, MATCH_REASONS } from "./import-owners";
 import type { DuplicateAnswer, RowReason } from "./import-owners";
 import { namespaceOf, namespaceSchema } from "./source-namespaces";
+import { outcomeCode } from "./outcome-codes";
 import type { OutcomeCode } from "./outcome-codes";
 import { fileSchema } from "./stored-file";
 import type { StoredFile } from "./stored-file";
@@ -28,13 +29,19 @@ export const valueSchema = z.object({
   country: z.string().optional(),
 });
 
+const profileSchema = z.object({
+  outcome: z.enum(["found", "authority_lost", "ended"]),
+  tenant_id: z.guid(),
+  profile_id: z.string(),
+  profile_version: z.string(),
+});
+
 const jobSchema = z.object({
   outcome: z.literal("found"),
+  is_stopping: z.boolean(),
   tenant_id: z.guid(),
   acting_profile_id: z.guid(),
   acting_needs: z.tuple([needSchema], needSchema),
-  profile_id: z.string(),
-  profile_version: z.string(),
   waiting: z
     .object({
       upload: fileSchema.nullable(),
@@ -49,6 +56,8 @@ const waitingSchema = z.object({
   outcome: z.literal("found"),
   tenant_id: z.guid(),
   is_waiting: z.boolean(),
+  is_stopping: z.boolean(),
+  has_ended: z.boolean(),
 });
 
 const startSchema = z.object({
@@ -62,7 +71,18 @@ const startSchema = z.object({
 });
 
 const stoppedSchema = z.object({
-  outcome: z.enum(["stopped", "unchanged"]),
+  outcome: z.enum(["stopped", "stopping", "unchanged"]),
+  tenant_id: z.guid(),
+});
+
+const settledSchema = z.object({
+  outcome: z.literal("settled"),
+  tenant_id: z.guid(),
+  reason: outcomeCode.nullable(),
+});
+
+const givenUpSchema = z.object({
+  outcome: z.enum(["given_up", "unchanged"]),
   tenant_id: z.guid(),
 });
 
@@ -87,6 +107,7 @@ const rowsSchema = z.object({
   outcome: z.literal("found"),
   tenant_id: z.guid(),
   row_count: count,
+  is_stopping: z.boolean(),
   plan_revision: row,
   confirmed_on: z.iso.date(),
   use: columnUseSchema,
@@ -164,7 +185,7 @@ export const duplicateAnswers = z.array(
 const recordedSchema = z.object({
   outcome: z.literal("recorded"),
   tenant_id: z.guid(),
-  status: z.enum(["importing", "done", "needs_attention"]),
+  status: z.enum(["importing", "stopping", "done", "needs_attention"]),
   written_count: count,
   not_written_count: count,
 });
@@ -174,6 +195,8 @@ const refusedSchema = z.object({
 });
 
 const lostSchema = z.object({ outcome: z.literal("authority_lost") });
+
+const endedSchema = z.object({ outcome: z.literal("ended") });
 
 export type MatchedOutcome = "filled_in" | "kept" | "not_filled_in";
 
@@ -250,10 +273,20 @@ export function answered<Answer extends { readonly tenant_id: string }>(
   return answer;
 }
 
+const answeredOrEnded = <Answer extends { readonly tenant_id: string }>(
+  schema: z.ZodType<Answer>,
+  reply: Reply,
+  tenantId: string,
+): Answer | Unavailable | "ended" =>
+  reply.error === null && endedSchema.safeParse(reply.data).success
+    ? "ended"
+    : answered(schema, reply, tenantId);
+
 const isUnavailable = (
-  answer: { readonly tenant_id: string } | Unavailable,
-): answer is Unavailable =>
+  answer: { readonly tenant_id: string } | Unavailable | "ended",
+): answer is Unavailable | "ended" =>
   answer === "authority_lost" ||
+  answer === "ended" ||
   answer === "lease_lost" ||
   answer === "refused";
 
@@ -269,27 +302,55 @@ export interface WaitingImport {
   readonly isOutOfDate: boolean;
 }
 
-export async function readImportJob(
+const askJob = async (
   client: RpcClient,
-  { tenantId, dispatchRequestId }: Anchor,
-): Promise<
-  | (JobAuthority & {
-      readonly profile: { readonly id: string; readonly version: string };
-      readonly waiting: WaitingImport | undefined;
-    })
-  | "authority_lost"
-  | undefined
-> {
-  const answer = answered(
-    jobSchema,
-    await client.rpc(
-      "read_import_job",
-      rpcArgs("read_import_job", { p_dispatch_request_id: dispatchRequestId }),
-    ),
-    tenantId,
+  { dispatchRequestId }: Pick<Anchor, "dispatchRequestId">,
+) =>
+  await client.rpc(
+    "read_import_job",
+    rpcArgs("read_import_job", { p_dispatch_request_id: dispatchRequestId }),
   );
 
-  if (answer === "authority_lost") {
+export async function readImportProfile(
+  client: RpcClient,
+  anchor: Anchor,
+): Promise<{ readonly id: string; readonly version: string } | undefined> {
+  const { data, error } = await askJob(client, anchor);
+  const profile = profileSchema.safeParse(data).data;
+
+  if (profile === undefined || error !== null) {
+    const answer = answeredOrEnded(jobSchema, { data, error }, anchor.tenantId);
+
+    if (isUnavailable(answer)) {
+      return undefined;
+    }
+
+    throw new Error("unexpected_failure");
+  }
+
+  if (profile.tenant_id !== anchor.tenantId.toLowerCase()) {
+    throw new Error("unexpected_failure");
+  }
+
+  return { id: profile.profile_id, version: profile.profile_version };
+}
+
+export async function readImportJob(
+  client: RpcClient,
+  anchor: Anchor,
+): Promise<
+  | (JobAuthority & { readonly waiting: WaitingImport | undefined })
+  | "authority_lost"
+  | "ended"
+  | undefined
+> {
+  const answer = answeredOrEnded(
+    jobSchema,
+    await askJob(client, anchor),
+    anchor.tenantId,
+  );
+
+  if (answer === "authority_lost" || answer === "ended") {
     return answer;
   }
 
@@ -303,7 +364,7 @@ export async function readImportJob(
       personId: identifier(answer.acting_profile_id),
     },
     needs: answer.acting_needs,
-    profile: { id: answer.profile_id, version: answer.profile_version },
+    isStopping: answer.is_stopping,
     waiting: answer.waiting
       ? {
           upload: answer.waiting.upload ?? undefined,
@@ -315,11 +376,11 @@ export async function readImportJob(
   };
 }
 
-export async function isWaitingImport(
+export async function readImportState(
   client: RpcClient,
   { tenantId, dispatchRequestId }: Anchor,
-): Promise<boolean> {
-  const answer = answered(
+): Promise<"ended" | "other" | "stopping" | "waiting"> {
+  const answer = answeredOrEnded(
     waitingSchema,
     await client.rpc(
       "read_waiting_import",
@@ -330,14 +391,26 @@ export async function isWaitingImport(
     tenantId,
   );
 
-  return !isUnavailable(answer) && answer.is_waiting;
+  if (isUnavailable(answer)) {
+    return "other";
+  }
+
+  if (answer.has_ended) {
+    return "ended";
+  }
+
+  if (answer.is_stopping) {
+    return "stopping";
+  }
+
+  return answer.is_waiting ? "waiting" : "other";
 }
 
 export async function startWaitingImport(
   client: RpcClient,
   { tenantId, dispatchRequestId }: Anchor,
-): Promise<z.output<typeof startSchema>["outcome"] | Unavailable> {
-  const answer = answered(
+): Promise<z.output<typeof startSchema>["outcome"] | Unavailable | "ended"> {
+  const answer = answeredOrEnded(
     startSchema,
     await client.rpc(
       "start_waiting_import",
@@ -356,8 +429,8 @@ export async function stopImport(
   { tenantId, dispatchRequestId }: Anchor,
   code: OutcomeCode,
   isStartCheck = false,
-): Promise<boolean> {
-  const answer = answered(
+): Promise<z.output<typeof stoppedSchema>["outcome"]> {
+  const answer = answeredOrEnded(
     stoppedSchema,
     await client.rpc(
       "stop_import_job",
@@ -370,7 +443,21 @@ export async function stopImport(
     tenantId,
   );
 
-  return isUnavailable(answer) || answer.outcome === "stopped";
+  return isUnavailable(answer) ? "stopped" : answer.outcome;
+}
+
+export async function giveUpImport(
+  client: RpcClient,
+  { tenantId, dispatchRequestId }: Anchor,
+): Promise<void> {
+  answeredOrEnded(
+    givenUpSchema,
+    await client.rpc(
+      "give_up_import",
+      rpcArgs("give_up_import", { p_dispatch_request_id: dispatchRequestId }),
+    ),
+    tenantId,
+  );
 }
 
 type HeldAnchor = Anchor & { readonly fencingToken: number };
@@ -396,12 +483,25 @@ export function openImportChunk(client: RpcClient, anchor: HeldAnchor) {
   };
 
   return {
-    stop: async (code: OutcomeCode) => {
-      await stopImport(client, { tenantId, dispatchRequestId }, code);
-    },
+    stop: async (code: OutcomeCode) =>
+      await stopImport(client, { tenantId, dispatchRequestId }, code),
+
+    settle: async (isSure: boolean, wrotePart: boolean) =>
+      answeredOrEnded(
+        settledSchema,
+        await client.rpc(
+          "settle_import_stop",
+          rpcArgs("settle_import_stop", {
+            ...held,
+            p_is_sure: isSure,
+            p_wrote_part: wrotePart,
+          }),
+        ),
+        tenantId,
+      ),
 
     readRows: async () =>
-      answered(
+      answeredOrEnded(
         rowsSchema,
         await client.rpc(
           "read_import_chunk",
@@ -411,10 +511,14 @@ export function openImportChunk(client: RpcClient, anchor: HeldAnchor) {
       ),
 
     readSources: async () =>
-      answered(sourcesSchema, await readChunkSources(client, anchor), tenantId),
+      answeredOrEnded(
+        sourcesSchema,
+        await readChunkSources(client, anchor),
+        tenantId,
+      ),
 
     readUnfiled: async () =>
-      answered(
+      answeredOrEnded(
         unfiledSchema,
         await client.rpc(
           "read_import_unfiled_duplicates",
@@ -429,7 +533,7 @@ export function openImportChunk(client: RpcClient, anchor: HeldAnchor) {
         readonly answer: DuplicateAnswer;
       }[],
     ) =>
-      answered(
+      answeredOrEnded(
         filedSchema,
         await client.rpc(
           "record_import_duplicates",
@@ -449,7 +553,7 @@ export function openImportChunk(client: RpcClient, anchor: HeldAnchor) {
       ),
 
     recordOutcomes: async (outcomes: readonly RowOutcome[]) =>
-      answered(
+      answeredOrEnded(
         recordedSchema,
         await client.rpc(
           "record_import_outcomes",

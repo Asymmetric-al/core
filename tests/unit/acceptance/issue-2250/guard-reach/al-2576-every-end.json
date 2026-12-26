@@ -1,0 +1,17 @@
+{
+  "reasons": [
+    "AL-2576: every People import comes to an end. Eight postgres-owned helpers run with the guard's own rights inside the entered organization, so its policies still hold. import_chunk_size, import_is_being_written, import_has_open_request and import_has_unknown_rows read what a worker may still be writing, request_import_look_up stores the request for a look-up at the owner, and ask_import_to_stop, end_import and give_up_running_import store why and how an import ends. No other role may execute them.",
+    "AL-2576: the page says for whom an import ran when that person's right is gone. import_person_name gives the name of one person of the entered organization, or nothing when that person is restricted or high risk or has no name. No other role may execute it."
+  ],
+  "entries": [
+    "tenant_guard.ask_import_to_stop(public.imports_migration_imports,text) EXECUTE",
+    "tenant_guard.end_import(public.imports_migration_imports,text,integer,boolean) EXECUTE",
+    "tenant_guard.give_up_running_import(public.imports_migration_imports) EXECUTE",
+    "tenant_guard.import_chunk_size(public.imports_migration_imports) EXECUTE",
+    "tenant_guard.import_has_open_request(public.imports_migration_imports) EXECUTE",
+    "tenant_guard.import_has_unknown_rows(public.imports_migration_imports) EXECUTE",
+    "tenant_guard.import_is_being_written(public.imports_migration_imports) EXECUTE",
+    "tenant_guard.import_person_name(uuid,uuid) EXECUTE",
+    "tenant_guard.request_import_look_up(public.imports_migration_imports) EXECUTE"
+  ]
+}

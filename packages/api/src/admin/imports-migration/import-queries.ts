@@ -56,6 +56,8 @@ import {
   columnName,
   CORRECT_FOR_CHOICE,
   ENCODING_WORDS,
+  END_WORDS,
+  ENDED_WORDS,
   FILE_STATE_WORDS,
   FILE_STOPPED_WORDS,
   DUPLICATE_WORDS,
@@ -73,6 +75,7 @@ import {
   notOpenRows,
   ONE_SHEET,
   peopleFit,
+  permissionLost,
   problemWords,
   REASON_WORDS,
   REFUSAL_WORDS,
@@ -203,31 +206,157 @@ function nextStepOf(
   return hasOwnWords ? NOT_STARTED_WORDS.nextStep : OUTCOMES[code].nextStep;
 }
 
-function noticeOf(
-  { status, stopped }: ImportRecord,
-  mayPrepare: boolean,
-  rowsAreDeleted: boolean,
-): string | undefined {
-  if (stopped !== undefined) {
-    const { reason, nextStep } = OUTCOMES[stopped];
+const isEveryRowDecided = ({
+  plan,
+  written,
+  notWritten,
+  filledIn,
+  notFilledIn,
+  keptOutcomes,
+}: ImportRecord): boolean =>
+  plan !== undefined &&
+  written + notWritten + filledIn + notFilledIn + keptOutcomes >=
+    plan.new + plan.updates;
 
-    if (status === "stopped") {
+const ENDED_BEFORE_SAVING: ReadonlySet<ImportRecord["status"]> = new Set([
+  "stopped",
+  "failed",
+]);
+
+function whyEnded(
+  { status, endedAt }: ImportRecord,
+  stopped: OutcomeCode,
+  person: string | null,
+  timeZone: string,
+): string {
+  switch (stopped) {
+    case "cancelled_by_person": {
+      return ENDED_WORDS.cancelled;
+    }
+
+    case "stopped_by_person": {
+      return ENDED_WORDS.byPerson;
+    }
+
+    case "not_switched_on": {
+      return ENDED_WORDS.kindOff;
+    }
+
+    case "repeated_failure": {
+      return ENDED_WORDS.failure;
+    }
+
+    case "write_not_confirmed": {
+      return ENDED_WORDS.notConfirmed;
+    }
+
+    case "authority_lost": {
+      return status === "stopped"
+        ? NOT_STARTED_WORDS.happened.authority_lost
+        : permissionLost(
+            person,
+            endedAt === undefined ? undefined : new Date(endedAt),
+            timeZone,
+          );
+    }
+
+    default: {
       const words: Partial<Record<OutcomeCode, string>> =
         NOT_STARTED_WORDS.happened;
 
-      const own = words[stopped];
-
-      return `${own ?? reason} ${NOT_STARTED_WORDS.nothingAdded} ${nextStepOf(stopped, own !== undefined, mayPrepare)}`;
+      return words[stopped] ?? OUTCOMES[stopped].reason;
     }
-
-    return `${reason} ${nextStep}`;
   }
+}
+
+const HAS_OWN_NEXT_STEP: ReadonlySet<OutcomeCode> = new Set([
+  "authority_lost",
+  "cancelled_by_person",
+  "changed_elsewhere",
+  "check_out_of_date",
+  "repeated_failure",
+  "stopped_by_person",
+]);
+
+function endedNotice(
+  record: ImportRecord,
+  stopped: OutcomeCode,
+  mayPrepare: boolean,
+  person: string | null,
+  timeZone: string,
+): string {
+  const { status, written, filledIn } = record;
+  const why = whyEnded(record, stopped, person, timeZone);
+
+  if (ENDED_BEFORE_SAVING.has(status)) {
+    const nothing =
+      stopped === "cancelled_by_person"
+        ? []
+        : [
+            status === "failed"
+              ? ENDED_WORDS.nothingSaved
+              : NOT_STARTED_WORDS.nothingAdded,
+          ];
+
+    return [
+      why,
+      ...nothing,
+      nextStepOf(stopped, HAS_OWN_NEXT_STEP.has(stopped), mayPrepare),
+    ].join(" ");
+  }
+
+  return written + filledIn > 0 ? `${why} ${ENDED_WORDS.savedStay}` : why;
+}
+
+function noticeOf(
+  record: ImportRecord,
+  mayPrepare: boolean,
+  rowsAreDeleted: boolean,
+  person: string | null,
+  timeZone: string,
+): string | undefined {
+  const { status, stopped } = record;
 
   if (status === "importing") {
     return IMPORT_WORDS.canLeave;
   }
 
-  return rowsAreDeleted ? IMPORT_WORDS.rowsDeleted : undefined;
+  if (status === "stopping") {
+    return ENDED_WORDS.stopping;
+  }
+
+  const said = [
+    stopped === undefined || isEveryRowDecided(record)
+      ? undefined
+      : endedNotice(record, stopped, mayPrepare, person, timeZone),
+    rowsAreDeleted ? IMPORT_WORDS.rowsDeleted : undefined,
+  ].filter((sentence) => sentence !== undefined);
+
+  return said.length === 0 ? undefined : said.join(" ");
+}
+
+export interface OfferedEnd {
+  readonly wish: "cancel" | "stop";
+  readonly label: string;
+  readonly note: string;
+}
+
+const RUNNING: ReadonlySet<ImportRecord["status"]> = new Set([
+  "waiting_to_start",
+  "importing",
+]);
+
+function endFor({
+  status,
+  hasStartedSaving,
+}: ImportRecord): OfferedEnd | undefined {
+  if (!RUNNING.has(status)) {
+    return undefined;
+  }
+
+  const wish = hasStartedSaving ? "stop" : "cancel";
+
+  return { wish, ...END_WORDS[wish] };
 }
 
 interface SourcesView {
@@ -273,6 +402,7 @@ export interface ImportView {
   readonly confirm: string | undefined;
   readonly accessEnds: string | undefined;
   readonly confirmUnchecked: boolean;
+  readonly end: OfferedEnd | undefined;
   readonly notice: string | undefined;
   readonly filing: boolean;
   readonly overrides: readonly OverrideView[];
@@ -1039,6 +1169,7 @@ export function createImportQueries({
       import: record,
       mapping,
       waits_for: waitsFor,
+      stopped_for: person,
       time_zone: zone,
     }: FoundImport,
     asked: { readonly isFiling: boolean; readonly mayPrepare: boolean },
@@ -1053,6 +1184,8 @@ export function createImportQueries({
           record,
           asked.mayPrepare,
           record.confirmed && mapping === null,
+          person,
+          zone,
         );
   };
 
@@ -1090,9 +1223,14 @@ export function createImportQueries({
 
   const isFiling = async (
     { subject, assignment }: ReviewCaller,
-    { id, status }: ImportRecord,
+    record: ImportRecord,
   ): Promise<boolean | Refused> => {
-    if (status !== "done" && status !== "needs_attention") {
+    const { id, status } = record;
+
+    if (
+      (status !== "done" && status !== "needs_attention") ||
+      !isEveryRowDecided(record)
+    ) {
       return false;
     }
 
@@ -1391,6 +1529,7 @@ export function createImportQueries({
       }
 
       const filing = await isFiling(caller, record);
+      const possibleEnd = endFor(record);
 
       if (filing !== true && filing !== false) {
         return filing;
@@ -1438,6 +1577,11 @@ export function createImportQueries({
           mayPrepare: prepares,
         }),
         filing,
+        end:
+          possibleEnd !== undefined &&
+          (await decide(subject, { key: "imports.run" })).allowed
+            ? possibleEnd
+            : undefined,
         overrides:
           mapping === null
             ? []

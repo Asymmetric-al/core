@@ -13595,6 +13595,16 @@
         "missionary": "---",
         "public": "---",
         "export": "---"
+      },
+      "handed_out_to": {
+        "type": "integer",
+        "nullable": false,
+        "category": "internal",
+        "mission_control": "---",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
       }
     },
     "imports_migration_mapping_versions": {

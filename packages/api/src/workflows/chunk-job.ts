@@ -75,6 +75,7 @@ export interface ChunkJob<Reason extends string = string> {
     client: ChunkJobClient,
   ) => Promise<ChunkBoundary<Reason>>;
   processChunk: (work: ChunkWork) => Promise<ChunkPart<Reason>>;
+  onGivenUp?: (ref: ChunkRequestRef, client: ChunkJobClient) => Promise<void>;
 }
 
 export interface ChunkJobDeps<Reason extends string = string> {
@@ -192,8 +193,8 @@ async function dispatchNext<Reason extends string>(
 }
 
 async function sendWaiting<Reason extends string>(
-  { client, dispatcher }: ChunkJobDeps<Reason>,
-  { tenantId, subject }: ChunkRef,
+  { client, dispatcher }: Omit<ChunkJobDeps<Reason>, "jobs">,
+  { tenantId, subject }: Pick<ChunkRef, "subject" | "tenantId">,
 ): Promise<void> {
   try {
     const { data, error } = await client
@@ -224,6 +225,35 @@ async function sendWaiting<Reason extends string>(
   }
 }
 
+interface HeldChunk {
+  token: number | undefined;
+}
+
+export async function giveUpChunk<Reason extends string>(
+  deps: Omit<ChunkJobDeps<Reason>, "jobs">,
+  job: Pick<ChunkJob<Reason>, "onGivenUp" | "sendsWaiting"> | undefined,
+  ref: ChunkRequestRef & Pick<ChunkRef, "subject">,
+  held?: HeldChunk,
+): Promise<void> {
+  if (job?.onGivenUp === undefined) {
+    return;
+  }
+
+  try {
+    if (held !== undefined) {
+      await stopChunk(deps.client, ref, held.token);
+    }
+
+    await job.onGivenUp(ref, deps.client);
+  } catch {
+    console.error("[workflows] chunk_give_up_failed");
+  }
+
+  if (job.sendsWaiting === true) {
+    await sendWaiting(deps, ref);
+  }
+}
+
 const hasEnded = <Reason extends string>(
   outcome: ChunkOutcome<Reason>,
 ): boolean =>
@@ -248,10 +278,11 @@ async function runChunk<Reason extends string>(
   deps: ChunkJobDeps<Reason>,
   job: ChunkJob<Reason>,
   ref: ChunkRef & ChunkRequestRef,
-  heldToken: number | undefined,
+  held: HeldChunk,
   attempt: number,
 ): Promise<ChunkOutcome<Reason>> {
   const { client } = deps;
+  const { token: heldToken } = held;
   const boundary = await job.boundaryCheck(ref, client);
 
   if ("paused" in boundary) {
@@ -303,6 +334,7 @@ async function runChunk<Reason extends string>(
   }
 
   const { fencingToken } = claim;
+  held.token = fencingToken;
   const chunkSize = claim.chunkSize ?? limits.chunkSize;
 
   try {
@@ -378,7 +410,28 @@ export async function runChunkEvent<Reason extends string>(
       );
     }
 
-    const outcome = await runChunk(deps, job, stored, context.fence, attempt);
+    const held: HeldChunk = { token: context.fence };
+
+    let outcome: ChunkOutcome<Reason>;
+
+    try {
+      outcome = await runChunk(deps, job, stored, held, attempt);
+    } catch (error) {
+      if (
+        !(error instanceof RetryAfterError) &&
+        (attempt >= CHUNK_RETRIES ||
+          error instanceof NonRetriableError ||
+          error instanceof ChunkLeaseError)
+      ) {
+        await giveUpChunk(deps, job, stored, held);
+      }
+
+      throw error;
+    }
+
+    if (outcome.outcome === "abandoned") {
+      await giveUpChunk(deps, job, stored);
+    }
 
     if (job.sendsWaiting === true && hasEnded(outcome)) {
       await sendWaiting(deps, stored);

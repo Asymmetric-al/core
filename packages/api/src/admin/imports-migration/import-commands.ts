@@ -24,7 +24,7 @@ import {
   requiredKeys,
 } from "./import-files";
 import type { CleanFile } from "./import-files";
-import { withJob } from "./import-job-request";
+import { withJob, withNextJob } from "./import-job-request";
 import type { JobResult, JobSubject } from "./import-job-request";
 import { LIVE_IMPORT_OWNERS, MATCH_REASONS } from "./import-owners";
 import type { ImportOwners, PeopleField } from "./import-owners";
@@ -243,6 +243,12 @@ export interface Found {
   readonly import: ImportRecord;
   readonly mapping: ImportMapping | null;
 }
+
+const endSchema = z.object({
+  operationId: z.guid(),
+  importId: z.guid(),
+  wish: z.enum(["cancel", "stop"]),
+});
 
 const checkOf = ({ id, check }: ImportRecord): JobSubject | undefined =>
   check && {
@@ -909,6 +915,19 @@ export function createImportCommands({
       return now.outcome === "found" && now.import.confirmed
         ? await recordConfirm(admitted)
         : answer;
+    },
+
+    async end(caller: ImportCaller, given: Json): Promise<JobResult> {
+      const admitted = await admit(caller, "imports.run", endSchema, given);
+
+      if (admitted.outcome === "refused") {
+        return admitted;
+      }
+
+      const { operationId, importId, wish } = admitted.request;
+      const ended = await admitted.records.end(operationId, importId, wish);
+
+      return ended.outcome === "refused" ? ended : withNextJob(ended);
     },
   };
 }

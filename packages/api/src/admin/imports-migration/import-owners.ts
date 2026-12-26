@@ -340,6 +340,21 @@ export type DuplicateLink =
   | { readonly sight: "seen"; readonly path: string }
   | { readonly sight: "hidden" };
 
+export interface WriteQuestion {
+  readonly actingPerson: AccessSubject;
+  readonly importId: string;
+  readonly identities: readonly string[];
+}
+
+export type FoundWrite =
+  | {
+      readonly outcome: "written";
+      readonly personId: string;
+      readonly did: readonly AdditionResult[];
+    }
+  | { readonly outcome: "not_written" }
+  | { readonly outcome: "unknown" };
+
 export interface ImportOwners {
   readonly custody: {
     readonly store: (part: FilePart) => Promise<{
@@ -389,6 +404,9 @@ export interface ImportOwners {
   readonly keepOptInEvidence: (
     evidence: OptInEvidence,
   ) => Promise<AdditionAnswer>;
+  readonly writesOf: (
+    question: WriteQuestion,
+  ) => Promise<readonly FoundWrite[]>;
   readonly fileDuplicates: (
     question: DuplicateQuestion,
   ) => Promise<readonly DuplicateAnswer[]>;

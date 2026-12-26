@@ -25,9 +25,12 @@ export const STATUS_WORDS: Readonly<Record<ImportStatus, string>> = {
   ready_to_review: "Ready to review",
   waiting_to_start: "Waiting to start",
   importing: "Importing",
+  stopping: "Stopping",
   done: "Done",
   needs_attention: "Needs attention",
   stopped: "Stopped",
+  failed: "Failed",
+  discarded: "Discarded",
 };
 
 export const SIGNED_OUT = {
@@ -238,6 +241,31 @@ export const NOT_STARTED_WORDS = {
   nextStep: "Start a new import with your file.",
   otherFile: "Start a new import with another file.",
   askForNew: "Ask a person who prepares imports to start a new one.",
+} as const;
+
+export const END_WORDS = {
+  cancel: {
+    label: "Cancel import",
+    note: "Nothing has been saved yet, and nothing will be.",
+  },
+  stop: {
+    label: "Stop after this batch",
+    note: "Rows that are already saved stay. Prepare reversal is the way to take them back.",
+  },
+} as const;
+
+export const ENDED_WORDS = {
+  stopping:
+    "This import is stopping. We finish the rows that had started, and start no others. This can take up to half an hour.",
+  cancelled: "This import was canceled before it saved anything.",
+  byPerson: "A person stopped this import.",
+  kindOff:
+    "This import stopped, because this kind of import was switched off for your ministry.",
+  failure: "This import stopped because of a problem on our side.",
+  notConfirmed:
+    "We couldn't confirm whether some rows were saved. If this import goes on, no row is added twice.",
+  savedStay: "Rows that are already saved stay.",
+  nothingSaved: "Nothing was saved.",
 } as const;
 
 export const REFUSAL_WORDS: Readonly<
@@ -562,6 +590,7 @@ export const RESULT_WORDS = {
   filledIn: "Filled in",
   notFilledIn: "Not filled in",
   waiting: "Still to do",
+  notReached: "Not reached",
   others: "Rows this import didn't add",
   showEach: "Show each row",
   hideEach: "Hide the rows",
@@ -964,6 +993,18 @@ export const waitingAfter = (
   timeZone: string,
 ): string =>
   `Waiting to start, after ${person ?? "another person"}'s ${KIND_WORDS[kind]} (started ${momentIn(startedAt, zoneNamed(timeZone))}).`;
+
+export const permissionLost = (
+  person: string | null,
+  endedAt: Date | undefined,
+  timeZone: string,
+): string => {
+  const said = `Stopped: ${person ?? "the person who started it"} no longer has permission`;
+
+  return endedAt === undefined
+    ? `${said}.`
+    : `${said} (${momentIn(endedAt, zoneNamed(timeZone))}).`;
+};
 
 export const updatePeople = (count: number): string =>
   count === 1 ? "Update 1 person" : `Update ${whole(count)} people`;

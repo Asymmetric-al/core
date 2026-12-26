@@ -569,7 +569,9 @@ export function describeBound(
     });
 
     describe("a person who became protected since the check", () => {
-      const cases = guards.flatMap(([who, protect]) =>
+      const refusing = guards.filter(([who]) => who !== HIDDEN);
+
+      const cases = refusing.flatMap(([who, protect]) =>
         (["Fill", "Part", "Use"] as const).map(
           (name) => [name, who, protect] as const,
         ),
@@ -577,7 +579,7 @@ export function describeBound(
 
       it.each(cases)(
         "gets nothing and no binding: %s, who is %s",
-        async (name, who, protect) => {
+        async (name, _who, protect) => {
           const id = await mixed();
           const row = { Fill: 3, Part: 4, Use: 5 }[name];
           const before = structuredClone(s.crm.personOf(idOf(name)));
@@ -595,16 +597,12 @@ export function describeBound(
           ]);
 
           const [shown] = await outcomesOf(id, "not_filled_in");
-          expect(shown).toEqual(
-            who === HIDDEN
-              ? undefined
-              : {
-                  row,
-                  happened: "We couldn't write everything in this row.",
-                  nextStep: "Check this person in the People list.",
-                  notes: [],
-                },
-          );
+          expect(shown).toEqual({
+            row,
+            happened: "We couldn't write everything in this row.",
+            nextStep: "Check this person in the People list.",
+            notes: [],
+          });
         },
       );
 
@@ -615,7 +613,25 @@ export function describeBound(
         },
       ] as const;
 
-      it.each([...guards, merged])(
+      it.each(["Fill", "Part", "Use"] as const)(
+        "ends the whole import before anything is written when the person who started it may not see: %s",
+        async (name) => {
+          const id = await mixed();
+          s.answers.sight = (recordId) =>
+            recordId === idOf(name)
+              ? { sight: "hidden" }
+              : { sight: "seen", label: "Somebody" };
+
+          await expect(run(id)).resolves.toMatchObject([
+            { outcome: "stopped", reason: "authority_lost" },
+          ]);
+          expect(s.crm.asked).toEqual([]);
+          expect(boundIds()).not.toContain(idOf(name));
+          await expect(stored(id)).resolves.toEqual([]);
+        },
+      );
+
+      it.each([...refusing, merged])(
         "gets nothing when it happened while the import waited to start: %s",
         async (_, protect) => {
           const first = await plan([{ first_name: "Other", donor: "D-9" }]);

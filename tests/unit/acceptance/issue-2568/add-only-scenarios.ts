@@ -2042,7 +2042,7 @@ export function describeAddOnly(
           expect(detailsOf("Ana")).toEqual([]);
           await expect(stored(id)).resolves.toEqual([]);
           await expect(view(id)).resolves.toMatchObject({
-            status: { code: "importing" },
+            status: { code: "needs_attention" },
             outcomes: { filledIn: 0, notFilledIn: 0, kept: 0 },
           });
         },

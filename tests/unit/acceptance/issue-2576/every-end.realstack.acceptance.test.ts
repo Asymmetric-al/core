@@ -1,0 +1,625 @@
+import { randomUUID } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
+
+import type { JsonObject } from "@asym/database/types";
+import * as pg from "pg";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  test,
+} from "vitest";
+import { z } from "zod";
+
+import { IN_MIGRATE_JOB } from "../../helpers/migrate-jobs";
+import {
+  asService,
+  asServiceWithin,
+  LEDGER,
+} from "../issue-2547/database-world";
+import { claimArgs } from "../issue-2547/harness";
+import { stage, toReview, turnOn } from "../issue-2557/harness";
+import { recordArgs } from "../issue-2557/job-scenarios";
+import {
+  callAs,
+  codeOf,
+  committedRows,
+  inOrder,
+  realWorld,
+  removeWorld,
+} from "../issue-2557/real-world";
+import type { Member, RealWorld, Step } from "../issue-2557/real-world";
+import { describeEveryEnd } from "./every-end-scenarios";
+
+const ADMIN_URL = process.env.TENANT_GUARD_IT_ADMIN_DATABASE_URL ?? "";
+const IMPORTS = "public.imports_migration_imports";
+const FILE_ROWS = [3, 4, 6];
+
+const answered = (outcome: string) => ({ data: { outcome } });
+
+const recorded = (status: string) => ({
+  data: { outcome: "recorded", import: { status } },
+});
+
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+  "#2576: the migrate job supplies the admin database URL for the ends of an import",
+  () => {
+    expect(ADMIN_URL).not.toBe("");
+  },
+);
+
+describe.skipIf(!ADMIN_URL)("#2576 every end on a real database", () => {
+  const db = new pg.Client({ connectionString: ADMIN_URL });
+  const first = new pg.Client({ connectionString: ADMIN_URL });
+  const second = new pg.Client({ connectionString: ADMIN_URL });
+  const worlds: RealWorld[] = [];
+  const counted: Record<string, number>[] = [];
+
+  const makeWorld = async () => {
+    const world = await realWorld(db, { commits: true });
+    worlds.push(world);
+
+    return world;
+  };
+
+  beforeAll(async () => {
+    await Promise.all([db.connect(), first.connect(), second.connect()]);
+  });
+
+  beforeEach(async () => {
+    counted.push(await committedRows(db));
+  });
+
+  afterEach(async () => {
+    await Promise.all(
+      [db, first, second].map(async (client) => await client.query("rollback")),
+    );
+
+    for (const world of worlds.splice(0)) {
+      await removeWorld(db, world);
+    }
+
+    const left = await committedRows(db);
+
+    if (!isDeepStrictEqual(left, counted.at(-1))) {
+      throw new Error(`Rows were left behind: ${JSON.stringify(left)}`);
+    }
+  });
+
+  afterAll(async () => {
+    await Promise.all([db.end(), first.end(), second.end()]);
+  });
+
+  describeEveryEnd("the shared scenarios", makeWorld);
+
+  const committed = async (step: Step) => {
+    await db.query("begin");
+    const answer = await step(db);
+    await db.query("commit");
+
+    return answer;
+  };
+
+  const inTurn = async (isFirst: boolean, one: Step, other: Step) => {
+    const clients = { first, second, watcher: db };
+
+    if (isFirst) {
+      return await inOrder(clients, one, other);
+    }
+
+    const [late, early] = await inOrder(clients, other, one);
+
+    return [early, late] as const;
+  };
+
+  const press =
+    (member: Member, id: string, wish: string): Step =>
+    async (client) =>
+      await callAs(client, member, "end_data_import", {
+        p_tenant_id: member.tenant,
+        p_operation_id: randomUUID(),
+        p_import_id: id,
+        p_wish: wish,
+      });
+
+  const service =
+    (name: string, args: JsonObject): Step =>
+    async (client) =>
+      await asServiceWithin(client, name, args);
+
+  const storedImport = async (id: string) => {
+    const { rows } = await db.query(
+      `select status, importing_stopped as reason, handed_out_to, finished_at is not null as finished from ${IMPORTS} where id = $1`,
+      [id],
+    );
+
+    return z.record(z.string(), z.json()).parse(rows[0]);
+  };
+
+  const requestsOf = async (id: string) => {
+    const { rows } = await db.query(
+      `select id from ${LEDGER} where subject_id = $1 and subject_type = 'import' order by created_at`,
+      [id],
+    );
+
+    return z.array(z.object({ id: z.string() })).parse(rows);
+  };
+
+  const requestOf = async (id: string) => {
+    const [request] = await requestsOf(id);
+
+    if (request === undefined) {
+      throw new Error("The import has no request");
+    }
+
+    return request.id;
+  };
+
+  const running = async (count = 1) => {
+    const world = await makeWorld();
+    await turnOn(world);
+    const s = stage(world);
+    const member = world.staffOf(world.A);
+    const ids: string[] = [];
+
+    for (let index = 0; index < count; index += 1) {
+      const { id, revision } = await toReview(s);
+      await committed(
+        async (client) =>
+          await callAs(client, member, "confirm_data_import", {
+            p_tenant_id: member.tenant,
+            p_operation_id: randomUUID(),
+            p_import_id: id,
+            p_plan_revision: 1,
+            p_expected_revision: revision,
+            p_may_wait: true,
+          }),
+      );
+      ids.push(id);
+    }
+
+    const [one = "", two = ""] = ids;
+
+    return { world, member, one, two };
+  };
+
+  const claimed = async (world: RealWorld, id: string) => {
+    const request = await requestOf(id);
+
+    const { data } = z
+      .object({ data: z.object({ fencing_token: z.number() }) })
+      .parse(
+        await world.work.rpc("claim_workflow_chunk", {
+          ...claimArgs(world.A, request),
+          p_chunk_size: 100,
+        }),
+      );
+
+    const held = {
+      p_dispatch_request_id: request,
+      p_fencing_token: data.fencing_token,
+    };
+
+    return {
+      held,
+      read: service("read_import_chunk", held),
+      save: service(
+        "record_import_outcomes",
+        recordArgs(
+          request,
+          data.fencing_token,
+          FILE_ROWS.map((row) => ({
+            row_number: row,
+            outcome: "added",
+            reason_code: null,
+            added_record_id: randomUUID(),
+          })),
+        ),
+      ),
+    };
+  };
+
+  describe("two at the same moment", () => {
+    it.each([true, false])(
+      "Cancel and the first rows for a worker: either nothing was handed out, or it isn't canceled (Cancel first: %s)",
+      async (cancelFirst) => {
+        const { world, member, one } = await running();
+        const { read } = await claimed(world, one);
+        const cancel = press(member, one, "cancel");
+
+        await expect(inTurn(cancelFirst, cancel, read)).resolves.toMatchObject(
+          cancelFirst
+            ? [recorded("stopped"), answered("ended")]
+            : [answered("has_started_saving"), answered("found")],
+        );
+        await expect(storedImport(one)).resolves.toMatchObject(
+          cancelFirst
+            ? { status: "stopped", handed_out_to: 0, finished: true }
+            : { status: "importing", handed_out_to: 100, finished: false },
+        );
+      },
+    );
+
+    it.each([true, false])(
+      "Stop and the end of the last batch (Stop first: %s)",
+      async (stopFirst) => {
+        const { world, member, one } = await running();
+        const { read, save } = await claimed(world, one);
+        await committed(read);
+
+        await expect(
+          inTurn(stopFirst, press(member, one, "stop"), save),
+        ).resolves.toMatchObject([
+          stopFirst ? recorded("stopping") : answered("already_ended"),
+          { data: { outcome: "recorded", status: "done" } },
+        ]);
+        await expect(storedImport(one)).resolves.toMatchObject({
+          status: "done",
+          reason: null,
+          finished: true,
+        });
+      },
+    );
+
+    it("two people stop one import: one wish, one step", async () => {
+      const { world, member, one } = await running();
+      const { read } = await claimed(world, one);
+      await committed(read);
+      const stop = press(member, one, "stop");
+
+      await expect(inTurn(true, stop, stop)).resolves.toMatchObject([
+        recorded("stopping"),
+        { data: { outcome: "existing", import: { status: "stopping" } } },
+      ]);
+
+      const { rows } = await db.query(
+        "select step from public.imports_migration_import_steps where import_id = $1 and step like 'import_%' order by revision",
+        [one],
+      );
+
+      expect(rows).toEqual([
+        { step: "import_confirmed" },
+        { step: "import_stop_asked" },
+      ]);
+    });
+
+    it.each([true, false])(
+      "Cancel and the start of an import that waited (Cancel first: %s)",
+      async (cancelFirst) => {
+        const { member, one, two } = await running(2);
+        await committed(press(member, one, "cancel"));
+
+        const start = service("start_waiting_import", {
+          p_dispatch_request_id: await requestOf(two),
+        });
+
+        await expect(
+          inTurn(cancelFirst, press(member, two, "cancel"), start),
+        ).resolves.toMatchObject([
+          recorded("stopped"),
+          answered(cancelFirst ? "ended" : "started"),
+        ]);
+        await expect(storedImport(two)).resolves.toMatchObject({
+          status: "stopped",
+          reason: "cancelled_by_person",
+          handed_out_to: 0,
+        });
+      },
+    );
+
+    it("two scans give an import up once", async () => {
+      const { world, one } = await running();
+      const { read, held } = await claimed(world, one);
+      await committed(read);
+      await world.work.setRequest(held.p_dispatch_request_id, {
+        status: "dead_letter",
+        lease_expires_at: null,
+      });
+      await world.work.expireLeases();
+
+      const ask = service("request_waiting_import", {
+        p_dispatch_request_id: held.p_dispatch_request_id,
+      });
+
+      await expect(inTurn(true, ask, ask)).resolves.toMatchObject([
+        { data: { outcome: "requested", request: { subject_id: one } } },
+        answered("nothing_to_request"),
+      ]);
+      await expect(storedImport(one)).resolves.toMatchObject({
+        status: "stopping",
+        reason: "repeated_failure",
+      });
+      await expect(requestsOf(one)).resolves.toHaveLength(2);
+    });
+  });
+
+  describe("what the database itself holds", () => {
+    const refusedCode = async (id: string, change: string) => {
+      await db.query("begin");
+
+      try {
+        await db.query(`update ${IMPORTS} set ${change} where id = $1`, [id]);
+
+        return "";
+      } catch (error) {
+        return codeOf(error);
+      } finally {
+        await db.query("rollback");
+      }
+    };
+
+    const EARLY = "finished_at = now(), importing_stopped = 'repeated_failure'";
+
+    it("lets a running import move only by a declared way", async () => {
+      const { one } = await running();
+
+      for (const change of [
+        "status = 'done', finished_at = now()",
+        "status = 'waiting_to_start', started_at = null",
+        "status = 'stopping'",
+        "status = 'failed', finished_at = now()",
+        "status = 'needs_attention', finished_at = now()",
+        `status = 'failed', written_count = 1, ${EARLY}`,
+        `status = 'needs_attention', written_count = 1, ${EARLY}`,
+        "importing_stopped = 'authority_lost'",
+        "handed_out_to = -1",
+      ]) {
+        await expect(refusedCode(one, change), change).resolves.toBe("23514");
+      }
+
+      for (const change of [
+        "status = 'stopping', importing_stopped = 'authority_lost'",
+        `status = 'failed', ${EARLY}`,
+        `status = 'needs_attention', ${EARLY}`,
+        "handed_out_to = 100",
+      ]) {
+        await expect(refusedCode(one, change), change).resolves.toBe("");
+      }
+    });
+
+    it("lets a stopping import only end, and keeps an end", async () => {
+      const { one } = await running();
+
+      await db.query(
+        `update ${IMPORTS} set handed_out_to = 100 where id = $1`,
+        [one],
+      );
+      await db.query(
+        `update ${IMPORTS} set status = 'stopping', importing_stopped = 'stopped_by_person' where id = $1`,
+        [one],
+      );
+
+      for (const change of [
+        "status = 'importing', importing_stopped = null",
+        "handed_out_to = 200",
+        "handed_out_to = 0",
+        "importing_stopped = null",
+      ]) {
+        await expect(refusedCode(one, change), change).resolves.toBe("23514");
+      }
+
+      for (const status of ["stopped", "failed", "needs_attention"]) {
+        await db.query("begin");
+        await db.query(
+          `update ${IMPORTS} set status = $2, finished_at = now(), handed_out_to = 0 where id = $1`,
+          [one, status],
+        );
+
+        for (const change of [
+          "status = 'importing', importing_stopped = null, finished_at = null",
+          "status = 'stopping', finished_at = null",
+          "status = 'done', importing_stopped = null",
+        ]) {
+          await db.query("savepoint moved");
+          await expect(
+            db.query(`update ${IMPORTS} set ${change} where id = $1`, [one]),
+            `${status}: ${change}`,
+          ).rejects.toMatchObject({ code: "23514" });
+          await db.query("rollback to savepoint moved");
+        }
+
+        await db.query("rollback");
+      }
+    });
+
+    it("keeps the ministry's one place while an import is stopping", async () => {
+      const { one, two } = await running(2);
+
+      await db.query(
+        `update ${IMPORTS} set status = 'stopping', importing_stopped = 'stopped_by_person' where id = $1`,
+        [one],
+      );
+      await expect(
+        db.query(
+          `update ${IMPORTS} set status = 'importing', started_at = now() where id = $1`,
+          [two],
+        ),
+      ).rejects.toMatchObject({
+        code: "23505",
+        constraint: "imports_migration_imports_one_running",
+      });
+    });
+
+    it("hands out no more rows once an import is stopping, and stores the hand-out with the rows", async () => {
+      const { world, member, one } = await running();
+      const { read, held } = await claimed(world, one);
+
+      await db.query("begin");
+      await expect(read(db)).resolves.toMatchObject({
+        data: { rows: [{}, {}, {}], is_stopping: false },
+      });
+      await expect(storedImport(one)).resolves.toMatchObject({
+        handed_out_to: 100,
+      });
+      await db.query("rollback");
+      await expect(storedImport(one)).resolves.toMatchObject({
+        handed_out_to: 0,
+      });
+
+      await committed(read);
+      await committed(press(member, one, "stop"));
+      await expect(committed(read)).resolves.toMatchObject({
+        data: { rows: [{}, {}, {}], is_stopping: true },
+      });
+      await expect(
+        asService(db, "settle_import_stop", {
+          ...held,
+          p_is_sure: true,
+          p_wrote_part: false,
+        }),
+      ).resolves.toMatchObject({
+        data: { outcome: "settled", reason: "stopped_by_person" },
+      });
+      await expect(storedImport(one)).resolves.toMatchObject({
+        status: "stopped",
+        handed_out_to: 0,
+      });
+      await expect(asService(db, "read_import_chunk", held)).resolves.toEqual(
+        answered("ended"),
+      );
+    });
+  });
+
+  it("says for whom an import ran, and holds the name of a restricted person back", async () => {
+    const { world, member, one } = await running();
+    const colleague = await world.addColleague(world.A);
+    await db.query(
+      `update ${IMPORTS} set status = 'needs_attention', finished_at = now(), importing_stopped = 'authority_lost' where id = $1`,
+      [one],
+    );
+
+    const stoppedFor = async () => {
+      const { data } = z
+        .object({ data: z.object({ stopped_for: z.string().nullable() }) })
+        .parse(
+          await callAs(
+            db,
+            {
+              ...member,
+              user: colleague.userId,
+              assignment: colleague.assignmentId,
+            },
+            "read_data_import",
+            { p_tenant_id: member.tenant, p_import_id: one },
+          ),
+        );
+
+      return data.stopped_for;
+    };
+
+    await db.query("begin");
+    await expect(stoppedFor()).resolves.toBeNull();
+    await db.query(
+      "update public.profiles set display_name = 'Grace Field' where user_id = $1",
+      [member.user],
+    );
+    await expect(stoppedFor()).resolves.toBe("Grace Field");
+
+    const party = randomUUID();
+
+    await db.query(
+      "insert into public.parties (id, tenant_id, display_name, public_alias) values ($1, $2, 'Grace Field', 'Gee')",
+      [party, member.tenant],
+    );
+    await db.query(
+      "insert into public.account_links (tenant_id, user_id, party_id, linked_via) values ($1, $2, $3, 'invitation')",
+      [member.tenant, member.user, party],
+    );
+
+    for (const [level, name] of [
+      ["standard", "Grace Field"],
+      ["sensitive", "Grace Field"],
+      ["restricted", null],
+      ["high_risk", null],
+    ]) {
+      await db.query(
+        "update public.parties set security_level = $2, security_level_source = 'manual' where id = $1",
+        [party, level],
+      );
+      await expect(stoppedFor(), String(level)).resolves.toBe(name);
+    }
+  });
+
+  describe("who may call what", () => {
+    const NOBODY = { anon: false, authenticated: false, service_role: false };
+    const SERVER = { ...NOBODY, service_role: true };
+    const PERSON = { ...NOBODY, authenticated: true };
+
+    it("opens the end to signed-in people, the look-up to the server's own work, and the helpers to nobody", async () => {
+      const { rows } = await db.query(
+        `select n.nspname || '.' || p.proname as name,
+                has_function_privilege('anon', p.oid, 'execute') as anon,
+                has_function_privilege('authenticated', p.oid, 'execute') as authenticated,
+                has_function_privilege('service_role', p.oid, 'execute') as service_role
+           from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+          where p.proname = any ($1) order by n.nspname, p.proname`,
+        [
+          [
+            "ask_import_to_stop",
+            "end_data_import",
+            "end_import",
+            "give_up_import",
+            "give_up_running_import",
+            "import_person_name",
+            "paused_import_still_writes",
+            "request_import_look_up",
+            "settle_import_stop",
+            "stop_import",
+          ],
+        ],
+      );
+
+      expect(rows).toEqual([
+        { name: "public.end_data_import", ...PERSON },
+        { name: "public.give_up_import", ...SERVER },
+        { name: "public.settle_import_stop", ...SERVER },
+        { name: "tenant_guard.ask_import_to_stop", ...NOBODY },
+        { name: "tenant_guard.end_data_import", ...PERSON },
+        { name: "tenant_guard.end_import", ...NOBODY },
+        { name: "tenant_guard.give_up_import", ...SERVER },
+        { name: "tenant_guard.give_up_running_import", ...NOBODY },
+        { name: "tenant_guard.import_person_name", ...NOBODY },
+        { name: "tenant_guard.request_import_look_up", ...NOBODY },
+        { name: "tenant_guard.settle_import_stop", ...SERVER },
+      ]);
+    });
+
+    it("gives the scan identifiers only, and knows no request that doesn't exist", async () => {
+      const { one } = await running();
+      const request = await requestOf(one);
+
+      await db.query(
+        `update ${LEDGER} set status = 'dead_letter', dead_letter_at = now(), lease_expires_at = null where id = $1`,
+        [request],
+      );
+
+      const listed = await asService(db, "list_given_up_import_starts", {
+        p_limit: 100,
+      });
+
+      const { data } = z.object({ data: z.array(z.guid()) }).parse(listed);
+
+      expect(data).toContain(request);
+
+      for (const [name, more] of [
+        ["give_up_import", {}],
+        [
+          "settle_import_stop",
+          { p_fencing_token: 1, p_is_sure: true, p_wrote_part: false },
+        ],
+      ] as const) {
+        await expect(
+          asService(db, name, {
+            p_dispatch_request_id: randomUUID(),
+            ...more,
+          }),
+          name,
+        ).resolves.toEqual(answered("unknown_anchor"));
+      }
+    });
+  });
+});

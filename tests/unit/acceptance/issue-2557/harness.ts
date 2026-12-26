@@ -15,6 +15,7 @@ import type {
   DuplicateAnswer,
   DuplicateLink,
   DuplicateQuestion,
+  FoundWrite,
   ImportedPerson,
   ImportOwners,
   MatchAnswer,
@@ -166,6 +167,7 @@ interface OwnerAnswers {
   staff?: ((recordId: string) => boolean) | undefined;
   deceased?: ((recordId: string) => boolean) | undefined;
   audit?: ((matches: readonly RestrictedMatch[]) => void) | undefined;
+  wrote?: ((identity: string) => FoundWrite | undefined) | undefined;
 }
 
 const CHANGED = {
@@ -389,6 +391,20 @@ export function ownerDoubles(bound?: OwnerPorts) {
       );
     },
     ...crm.ports,
+    writesOf: async ({ actingPerson: { tenantId }, identities }) => {
+      await Promise.resolve();
+
+      return identities.map((identity): FoundWrite => {
+        const added = people.get(`${tenantId}/${identity}`);
+
+        return (
+          answers.wrote?.(identity) ??
+          (added === undefined
+            ? crm.wrote(`${tenantId}/${identity}`)
+            : { outcome: "written", personId: added, did: ["added"] })
+        );
+      });
+    },
   };
 
   return {
