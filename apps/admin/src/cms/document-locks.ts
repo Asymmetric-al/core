@@ -4,11 +4,12 @@ import {
   EDITOR_LEFT_HEADER,
   readEditorCall,
 } from "./editor-calls";
+import { hasEditorLeftSince, lockEditorDeparture } from "./ports/service-port";
 import { idOf } from "./tenancy/reference-id";
 
 import { isJsonBodyRecord, isNumber, isString } from "../../lib/value-guards";
 import type { JsonBodyValue } from "../../lib/value-guards";
-import type { EditorCall } from "./editor-calls";
+import type { EditedDocument } from "./ports/service-port";
 import type {
   Access,
   Collection,
@@ -224,19 +225,6 @@ export const lockAccessInOrganization: Access = async ({ req }) => {
     : { id: { exists: false } };
 };
 
-type EditedDocument = { readonly collection: string; readonly id: Id };
-
-const LEFT_EDITOR = "left-editor:";
-const LEFT_EDITOR_KEPT_MS = 15 * 60_000;
-
-function leftEditorKey(
-  user: NonNullable<PayloadRequest["user"]>,
-  { collection, id }: EditedDocument,
-  { page }: EditorCall,
-): string {
-  return `${LEFT_EDITOR}${[user.id, collection, id, page].join(":")}`;
-}
-
 function releasedDocument(where: Where | undefined): EditedDocument | null {
   const asked = (path: string): JsonBodyValue => {
     const condition: unknown = where?.[path];
@@ -274,39 +262,17 @@ export const noteLeftEditor: CollectionBeforeOperationHook = async (hook) => {
   }
 
   const left = readEditorCall(req.headers, EDITOR_LEFT_HEADER);
-
   const call = left ?? readEditorCall(req.headers, EDITOR_CALL_HEADER);
 
   if (!call) {
     return;
   }
 
-  const key = leftEditorKey(req.user, document, call);
-
-  if (left) {
-    const now = Date.now();
-    await req.payload.db.pool.query(
-      `DELETE FROM cms.payload_kv
-        WHERE key LIKE $1 AND data->'at' < to_jsonb($2::bigint)`,
-      [`${LEFT_EDITOR}%`, now - LEFT_EDITOR_KEPT_MS],
-    );
-    await req.payload.kv.set(key, { at: now, order: left.order });
-  }
-
-  const lockedDeparture: unknown = await req.payload.db.updateOne({
-    collection: "payload-kv",
-    req,
-    where: { key: { equals: key } },
-    data: { key },
-    options: { atomic: true },
-  });
-
-  const note = isJsonBodyRecord(lockedDeparture) ? lockedDeparture.data : null;
+  const departure = await lockEditorDeparture(req, document, call, !!left);
 
   if (
-    !isJsonBodyRecord(note) ||
-    !isNumber(note.order) ||
-    (left ? note.order !== left.order : note.order <= call.order)
+    departure === null ||
+    (left ? departure !== left.order : departure <= call.order)
   ) {
     args.where = { id: { exists: false } };
   }
@@ -318,25 +284,7 @@ async function hasLeftSince(
 ): Promise<boolean> {
   const call = readEditorCall(req.headers, EDITOR_CALL_HEADER);
 
-  if (!call || !req.user) {
-    return false;
-  }
-
-  const key = leftEditorKey(req.user, document, call);
-  const note = await req.payload.kv.get(key);
-
-  if (!isJsonBodyRecord(note) || !isNumber(note.order)) {
-    return false;
-  }
-
-  if (note.order < call.order) {
-    await req.payload.db.deleteMany({
-      collection: "payload-kv",
-      where: { key: { equals: key }, "data.order": { equals: note.order } },
-    });
-  }
-
-  return note.order > call.order;
+  return call ? await hasEditorLeftSince(req, document, call) : false;
 }
 
 async function releaseOwnLock(

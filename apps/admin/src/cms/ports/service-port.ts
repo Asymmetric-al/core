@@ -4,6 +4,7 @@ import { z } from "zod";
 import {
   isBoolean,
   isCallable,
+  isJsonBodyRecord,
   isNumber,
   isObjectValue,
   isString,
@@ -18,6 +19,7 @@ import {
 } from "./payload-doc-schema";
 
 import type { JsonBodyObject } from "../../../lib/value-guards";
+import type { EditorCall } from "../editor-calls";
 import type { SitePageSubject } from "../publish-serializer";
 import type { SaveCheckedCollection } from "../stale-document";
 import type { PayloadDocument } from "./payload-doc-schema";
@@ -155,6 +157,83 @@ async function findOne(
   const [first] = docs;
 
   return first ? payloadDocumentSchema.parse(first) : null;
+}
+
+export type EditedDocument = {
+  readonly collection: string;
+  readonly id: number | string;
+};
+
+const LEFT_EDITOR = "left-editor:";
+const LEFT_EDITOR_KEPT_MS = 15 * 60_000;
+
+function leftEditorKey(
+  user: NonNullable<PayloadRequest["user"]>,
+  { collection, id }: EditedDocument,
+  { page }: EditorCall,
+): string {
+  return `${LEFT_EDITOR}${[user.id, collection, id, page].join(":")}`;
+}
+
+export async function lockEditorDeparture(
+  req: PayloadRequest,
+  document: EditedDocument,
+  call: EditorCall,
+  leaving: boolean,
+): Promise<number | null> {
+  if (!req.user) {
+    return null;
+  }
+
+  const key = leftEditorKey(req.user, document, call);
+
+  if (leaving) {
+    const now = Date.now();
+    await req.payload.db.pool.query(
+      `DELETE FROM cms.payload_kv
+        WHERE key LIKE $1 AND data->'at' < to_jsonb($2::bigint)`,
+      [`${LEFT_EDITOR}%`, now - LEFT_EDITOR_KEPT_MS],
+    );
+    await req.payload.kv.set(key, { at: now, order: call.order });
+  }
+
+  const lockedDeparture: unknown = await req.payload.db.updateOne({
+    collection: "payload-kv",
+    req,
+    where: { key: { equals: key } },
+    data: { key },
+    options: { atomic: true },
+  });
+
+  const note = isJsonBodyRecord(lockedDeparture) ? lockedDeparture.data : null;
+
+  return isJsonBodyRecord(note) && isNumber(note.order) ? note.order : null;
+}
+
+export async function hasEditorLeftSince(
+  req: PayloadRequest,
+  document: EditedDocument,
+  call: EditorCall,
+): Promise<boolean> {
+  if (!req.user) {
+    return false;
+  }
+
+  const key = leftEditorKey(req.user, document, call);
+  const note = await req.payload.kv.get(key);
+
+  if (!isJsonBodyRecord(note) || !isNumber(note.order)) {
+    return false;
+  }
+
+  if (note.order < call.order) {
+    await req.payload.db.deleteMany({
+      collection: "payload-kv",
+      where: { key: { equals: key }, "data.order": { equals: note.order } },
+    });
+  }
+
+  return note.order > call.order;
 }
 
 export async function ensurePrincipalLink(
