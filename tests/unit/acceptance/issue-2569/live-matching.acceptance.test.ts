@@ -105,7 +105,7 @@ describe("#2569 the live matching owner", () => {
     expect(rules).not.toContain(undefined);
     expect({
       [CRM_PEOPLE_RULES]: digestOf(rules.join("\n")),
-    }).toEqual({ "crm-people-rules-4": "84ad9611422b8a04" });
+    }).toEqual({ "crm-people-rules-4": "2a8cfeccb2170f8a" });
   });
 
   it("takes no answer of another organization, and none it does not know", async () => {

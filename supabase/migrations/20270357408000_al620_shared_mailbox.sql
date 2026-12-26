@@ -327,7 +327,7 @@ BEGIN
       SELECT g.*, (
                SELECT true FROM public.crm_shared_mailboxes AS m
                 WHERE m.tenant_id = p_tenant_id
-                  AND m.email_normalized = private.crm_email_key(g.email)
+                  AND m.email_normalized = public.normalize_email(private.normalize_safety_text(g.email))
                 LIMIT 1) IS TRUE AS marked
         FROM pg_catalog.jsonb_to_recordset(p_rows)
                AS g (row_number integer, email text, first_name text, last_name text)
