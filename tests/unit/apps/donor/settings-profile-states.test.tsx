@@ -621,3 +621,35 @@ test("keeps focus in the tab when the settings recover on their own while Try ag
   expect(textbox("First name")).toBeTruthy();
   expect(document.activeElement).toBe(profilePanel());
 });
+
+test("keeps the profile form on screen (no Try again) when a background 500 refresh fails over cached settings", () => {
+  fixture.cached = true;
+  fixture.error = Object.assign(new Error("Server error"), { status: 500 });
+  renderPage();
+
+  expect(textbox("First name")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: /Try again/ })).toBeNull();
+});
+
+test("keeps the profile form on screen when a background 401 shows the sign-in-ended message", () => {
+  fixture.cached = true;
+  fixture.error = Object.assign(new Error("Unauthorized"), { status: 401 });
+  renderPage();
+
+  expect(textbox("First name")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: /Try again/ })).toBeNull();
+  expect(screen.getByText(/Your sign-in has ended/)).toBeTruthy();
+});
+
+test("clears the editable form on a 403 refusal over cached settings and marks the profile unavailable", () => {
+  fixture.cached = true;
+  fixture.error = Object.assign(new Error("Forbidden"), { status: 403 });
+  renderPage();
+
+  expect(screen.queryByRole("textbox", { name: "First name" })).toBeNull();
+  expect(
+    within(profilePanel()).getByText(
+      "Your profile is unavailable in this account.",
+    ),
+  ).toBeTruthy();
+});

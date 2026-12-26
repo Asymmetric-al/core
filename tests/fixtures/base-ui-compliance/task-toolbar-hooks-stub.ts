@@ -155,6 +155,7 @@ function useFixtureSource() {
     changing: false,
     loading: current.loading,
     error: null,
+    refreshError: null,
     notSetUp: false,
     unavailable: false,
     sessionPending: false,

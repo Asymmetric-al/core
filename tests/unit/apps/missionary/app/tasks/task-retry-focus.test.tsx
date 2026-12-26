@@ -137,3 +137,43 @@ test("announces again when the tasks fail with the same message", async () => {
   expect(alert).not.toBe(firstAlert);
   expect(alert.textContent).toContain("Fixture load failure");
 });
+
+test("keeps the loaded tasks on a transient 500 refresh and shows the retained notice with a working Retry", async () => {
+  let viewCalls = 0;
+
+  const answers: TaskAnswer[] = [
+    taskList([task]),
+    failure("Server error"),
+    taskList([task]),
+  ];
+
+  serveTasks(() => {
+    const answer = answers[viewCalls] ?? taskList([task]);
+    viewCalls += 1;
+
+    return answer;
+  });
+
+  const { getQueryClient } = await import("@asym/database/providers");
+
+  await renderLoaded(<TasksPage />);
+  await screen.findByText("Call partner");
+
+  await act(async () => {
+    await getQueryClient().refetchQueries({
+      queryKey: ["missionary", "tasks"],
+    });
+  });
+
+  await waitFor(() =>
+    expect(
+      screen.getByText(
+        "These are your last loaded tasks. They may be out of date.",
+      ),
+    ).toBeTruthy(),
+  );
+
+  expect(screen.getByText("Call partner")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+  expect(screen.getByRole("button", { name: "Retry" })).toBeTruthy();
+});

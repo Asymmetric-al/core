@@ -321,3 +321,80 @@ test("keeps focus on Try again while a refetch of loaded comments retries, then 
     screen.getByRole("heading", { name: "Comments" }),
   );
 });
+
+test("keeps the loaded comments and shows the retained notice when a background refresh hits a transient network error", async () => {
+  const { attempts, listComments } = deferredComments();
+
+  renderComments({ listComments, addComment: vi.fn(), setReaction: vi.fn() });
+  await waitFor(() => expect(attempts).toHaveLength(1));
+  const firstAttempt = attempts[0];
+  assert.isDefined(firstAttempt);
+  await act(async () => firstAttempt.resolve([comment]));
+  await screen.findByText("Praying for you");
+
+  const client = clients[0];
+  assert.isDefined(client);
+  const refetch = client.refetchQueries();
+  await waitFor(() => expect(attempts).toHaveLength(2));
+  const secondAttempt = attempts[1];
+  assert.isDefined(secondAttempt);
+  await act(async () => secondAttempt.reject(new TypeError("Network down")));
+  await refetch;
+
+  const notice = await screen.findByText(
+    "These are the last loaded comments. They may be out of date.",
+  );
+
+  expect(notice.closest('[role="status"]')).not.toBeNull();
+  expect(screen.getByText("Praying for you")).not.toBeNull();
+  expect(screen.queryByText(/Couldn't load comments/)).toBeNull();
+
+  const retry = screen.getByRole("button", { name: "Retry" });
+  fireEvent.click(retry);
+  await waitFor(() => expect(attempts).toHaveLength(3));
+  const thirdAttempt = attempts[2];
+  assert.isDefined(thirdAttempt);
+  await act(async () =>
+    thirdAttempt.resolve([
+      { ...comment, id: "comment-2", content: "Fresh reply" },
+    ]),
+  );
+  await screen.findByText("Fresh reply");
+  expect(
+    screen.queryByText(
+      "These are the last loaded comments. They may be out of date.",
+    ),
+  ).toBeNull();
+});
+
+test("clears the loaded comments and shows the full error view when a background refresh is refused", async () => {
+  const { attempts, listComments } = deferredComments();
+
+  renderComments({ listComments, addComment: vi.fn(), setReaction: vi.fn() });
+  await waitFor(() => expect(attempts).toHaveLength(1));
+  const firstAttempt = attempts[0];
+  assert.isDefined(firstAttempt);
+  await act(async () => firstAttempt.resolve([comment]));
+  await screen.findByText("Praying for you");
+
+  const client = clients[0];
+  assert.isDefined(client);
+  const refetch = client.refetchQueries();
+  await waitFor(() => expect(attempts).toHaveLength(2));
+  const secondAttempt = attempts[1];
+  assert.isDefined(secondAttempt);
+  const refused = Object.assign(new Error("Forbidden"), { status: 403 });
+  await act(async () => secondAttempt.reject(refused));
+  await refetch;
+
+  expect((await screen.findByRole("alert")).textContent).toContain(
+    "Couldn't load comments",
+  );
+  expect(screen.queryByText("Praying for you")).toBeNull();
+  expect(
+    screen.queryByText(
+      "These are the last loaded comments. They may be out of date.",
+    ),
+  ).toBeNull();
+  expect(screen.getByRole("button", { name: "Try again" })).not.toBeNull();
+});

@@ -463,7 +463,9 @@ export default function DonorPledgesPage() {
             size="sm"
             disabled={snapshot.isFetching}
             focusableWhenDisabled
-            onClick={giftsRetry.retry}
+            onClick={() => {
+              void snapshot.refetch();
+            }}
           >
             Retry
           </Button>

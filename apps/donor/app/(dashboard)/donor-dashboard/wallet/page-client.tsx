@@ -411,7 +411,9 @@ export default function WalletPage() {
             size="sm"
             disabled={wallet.isFetching}
             focusableWhenDisabled
-            onClick={walletRetry.retry}
+            onClick={() => {
+              void wallet.refetch();
+            }}
           >
             Retry
           </Button>

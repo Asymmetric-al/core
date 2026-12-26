@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
-import { cleanup, renderHook, waitFor } from "@testing-library/react";
+import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { QueryProvider } from "@asym/database/providers";
+import { getQueryClient, QueryProvider } from "@asym/database/providers";
 import { useTasks } from "@asym/lib/hooks/use-tasks";
-import { serveTaskApi } from "./task-api-server";
+import { makeTask, serveTaskApi } from "./task-api-server";
 
 afterEach(() => {
   cleanup();
@@ -39,5 +39,51 @@ describe("task fetch result lifecycle", () => {
     await waitFor(() => expect(result.current.error).not.toBeNull());
     expect(result.current.loading).toBe(false);
     expect(result.current.error).toBe("No task access");
+  });
+
+  it("keeps the loaded tasks on a transient 500 refresh and exposes refreshError instead of blocking error", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const task = makeTask({ id: "t1", title: "Call Dawn" });
+    const server = serveTaskApi([task]);
+
+    const { result } = renderHook(() => useTasks(), { wrapper: QueryProvider });
+    await waitFor(() => expect(result.current.tasks).toHaveLength(1));
+    expect(result.current.error).toBeNull();
+
+    server.read = () =>
+      Response.json({ error: "Server error" }, { status: 500 });
+
+    await act(async () => {
+      await getQueryClient().refetchQueries({
+        queryKey: ["missionary", "tasks"],
+      });
+    });
+
+    await waitFor(() =>
+      expect(result.current.refreshError ?? null).not.toBeNull(),
+    );
+    expect(result.current.error).toBeNull();
+    expect(result.current.tasks).toHaveLength(1);
+  });
+
+  it("clears the tasks and surfaces error on a 403 refusal", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const task = makeTask({ id: "t1", title: "Call Dawn" });
+    const server = serveTaskApi([task]);
+
+    const { result } = renderHook(() => useTasks(), { wrapper: QueryProvider });
+    await waitFor(() => expect(result.current.tasks).toHaveLength(1));
+
+    server.read = () =>
+      Response.json({ error: "No task access" }, { status: 403 });
+
+    await act(async () => {
+      await getQueryClient().refetchQueries({
+        queryKey: ["missionary", "tasks"],
+      });
+    });
+
+    await waitFor(() => expect(result.current.error).not.toBeNull());
+    expect(result.current.refreshError ?? null).toBeNull();
   });
 });

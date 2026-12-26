@@ -13,9 +13,9 @@
     "evidence": "Documentation evidence and source probes, kept as recorded.",
     "vendored": "Unpacked third-party distributions."
   },
-  "trackedFiles": 6978,
+  "trackedFiles": 7094,
   "counts": {
-    "compiled": 6904,
+    "compiled": 7020,
     "compiled-elsewhere": 0,
     "negative-fixture": 4,
     "evidence": 2,
@@ -27,16 +27,16 @@
       "config": "apps/admin/tsconfig.json",
       "role": "typecheck",
       "gate": "bun run typecheck (apps/admin)",
-      "trackedMembers": 2359,
-      "importedOnly": 1171,
+      "trackedMembers": 2380,
+      "importedOnly": 1176,
       "reason": "Workspace program."
     },
     {
       "config": "apps/donor/tsconfig.json",
       "role": "typecheck",
       "gate": "bun run typecheck (apps/donor)",
-      "trackedMembers": 798,
-      "importedOnly": 639,
+      "trackedMembers": 805,
+      "importedOnly": 642,
       "reason": "Workspace program."
     },
     {
@@ -44,14 +44,14 @@
       "role": "typecheck",
       "gate": "bun run typecheck (apps/missionary)",
       "trackedMembers": 815,
-      "importedOnly": 658,
+      "importedOnly": 659,
       "reason": "Workspace program."
     },
     {
       "config": "packages/api/tsconfig.json",
       "role": "typecheck",
       "gate": "bun run typecheck (packages/api)",
-      "trackedMembers": 1051,
+      "trackedMembers": 1060,
       "importedOnly": 161,
       "reason": "Workspace program."
     },
@@ -59,7 +59,7 @@
       "config": "packages/auth/tsconfig.json",
       "role": "typecheck",
       "gate": "bun run typecheck (packages/auth)",
-      "trackedMembers": 125,
+      "trackedMembers": 124,
       "importedOnly": 45,
       "reason": "Workspace program."
     },
@@ -75,7 +75,7 @@
       "config": "packages/database/tsconfig.json",
       "role": "typecheck",
       "gate": "bun run typecheck (packages/database)",
-      "trackedMembers": 103,
+      "trackedMembers": 104,
       "importedOnly": 7,
       "reason": "Workspace program."
     },
@@ -99,24 +99,24 @@
       "config": "packages/eve-runtime/tsconfig.json",
       "role": "typecheck",
       "gate": "bun run typecheck (packages/eve-runtime)",
-      "trackedMembers": 314,
-      "importedOnly": 168,
+      "trackedMembers": 316,
+      "importedOnly": 170,
       "reason": "Workspace program."
     },
     {
       "config": "packages/lib/tsconfig.json",
       "role": "typecheck",
       "gate": "bun run typecheck (packages/lib)",
-      "trackedMembers": 200,
-      "importedOnly": 126,
+      "trackedMembers": 218,
+      "importedOnly": 129,
       "reason": "Workspace program."
     },
     {
       "config": "packages/missionary/tsconfig.json",
       "role": "typecheck",
       "gate": "bun run typecheck (packages/missionary)",
-      "trackedMembers": 249,
-      "importedOnly": 203,
+      "trackedMembers": 243,
+      "importedOnly": 204,
       "reason": "Workspace program."
     },
     {
@@ -139,7 +139,7 @@
       "config": "scripts/tsconfig.json",
       "role": "typecheck",
       "gate": "bun run typecheck (typecheck:programs)",
-      "trackedMembers": 79,
+      "trackedMembers": 88,
       "importedOnly": 44,
       "reason": "Root configuration, scripts or tooling program (L9)."
     },
@@ -155,24 +155,24 @@
       "config": "tests/fixtures/base-ui-compliance/tsconfig.json",
       "role": "typecheck",
       "gate": "bun run typecheck (typecheck:programs)",
-      "trackedMembers": 798,
-      "importedOnly": 730,
+      "trackedMembers": 805,
+      "importedOnly": 736,
       "reason": "Base UI browser fixture program (R3 C2): compiled here so a gate runs it, and again before its Playwright run (bun run test:e2e:base-ui)."
     },
     {
       "config": "tests/unit/acceptance/issue-2364/tsconfig.json",
       "role": "typecheck",
       "gate": "bun run typecheck (typecheck:programs)",
-      "trackedMembers": 77,
-      "importedOnly": 74,
+      "trackedMembers": 127,
+      "importedOnly": 124,
       "reason": "Donor acceptance tests outside the Donor partition: Donor's options and @/ (E40)."
     },
     {
       "config": "tests/unit/packages/api/projection/tsconfig.json",
       "role": "typecheck",
       "gate": "bun run typecheck (typecheck:programs)",
-      "trackedMembers": 74,
-      "importedOnly": 65,
+      "trackedMembers": 78,
+      "importedOnly": 69,
       "reason": "Projection tests compile against the API package aliases."
     },
     {
@@ -187,88 +187,88 @@
       "config": "tests/unit/apps/admin/tsconfig.json",
       "role": "typecheck",
       "gate": "bun run typecheck (typecheck:programs)",
-      "trackedMembers": 2233,
-      "importedOnly": 1753,
+      "trackedMembers": 2278,
+      "importedOnly": 1784,
       "reason": "Admin tests: Admin's options, @/ and @payload-config (E40, E45)."
     },
     {
       "config": "tests/unit/apps/donor/tsconfig.json",
       "role": "typecheck",
       "gate": "bun run typecheck (typecheck:programs)",
-      "trackedMembers": 760,
-      "importedOnly": 679,
+      "trackedMembers": 766,
+      "importedOnly": 683,
       "reason": "Donor tests: Donor's options and @/ (E40)."
     },
     {
       "config": "tests/unit/apps/missionary/tsconfig.json",
       "role": "typecheck",
       "gate": "bun run typecheck (typecheck:programs)",
-      "trackedMembers": 675,
-      "importedOnly": 566,
+      "trackedMembers": 707,
+      "importedOnly": 594,
       "reason": "Missionary tests: Missionary's options and @/ (E40)."
     },
     {
       "config": "tests/unit/packages/ui/tsconfig.json",
       "role": "typecheck",
       "gate": "bun run typecheck (typecheck:programs)",
-      "trackedMembers": 744,
-      "importedOnly": 531,
+      "trackedMembers": 748,
+      "importedOnly": 534,
       "reason": "Shared UI tests: the UI package's options and @/ (E40)."
     },
     {
       "config": "tests/unit/cms/tsconfig.json",
       "role": "typecheck",
       "gate": "bun run typecheck (typecheck:programs)",
-      "trackedMembers": 642,
-      "importedOnly": 569,
+      "trackedMembers": 656,
+      "importedOnly": 581,
       "reason": "CMS tests use the Payload config and the Admin and Donor aliases they exercise."
     },
     {
       "config": "tests/tsconfig.browser.json",
       "role": "typecheck",
       "gate": "bun run typecheck (typecheck:programs)",
-      "trackedMembers": 810,
-      "importedOnly": 629,
+      "trackedMembers": 860,
+      "importedOnly": 679,
       "reason": "Playwright fixtures and browser tests use their own page globals."
     },
     {
       "config": "tests/tsconfig.node.json",
       "role": "typecheck",
       "gate": "bun run typecheck (typecheck:programs)",
-      "trackedMembers": 1248,
-      "importedOnly": 533,
+      "trackedMembers": 1294,
+      "importedOnly": 558,
       "reason": "Script, workflow, and documentation tests run in Node without Next's process environment declarations."
     },
     {
       "config": "tests/tsconfig.application.json",
       "role": "typecheck",
       "gate": "bun run typecheck (typecheck:programs)",
-      "trackedMembers": 3576,
-      "importedOnly": 1865,
+      "trackedMembers": 3626,
+      "importedOnly": 1889,
       "reason": "Product tests use Next's environment and application aliases."
     },
     {
       "config": "tests/fixtures/capability-registry/tsconfig.json",
       "role": "negative-fixture",
       "gate": "tests/unit/auth/capabilities/fixtures.test.ts",
-      "trackedMembers": 52,
-      "importedOnly": 48,
+      "trackedMembers": 56,
+      "importedOnly": 52,
       "reason": "Intentional compile failures; the test asserts the exact native diagnostics."
     },
     {
       "config": "docs/qa/admin-workspaces-hillclimb/fixtures/tsconfig.json",
       "role": "evidence",
       "gate": "none",
-      "trackedMembers": 176,
-      "importedOnly": 173,
+      "trackedMembers": 180,
+      "importedOnly": 177,
       "reason": "Review evidence fixtures under docs/; no gate compiles them."
     },
     {
       "config": "tests/tsconfig.json",
       "role": "lint-context",
       "gate": "typed lint",
-      "trackedMembers": 4543,
-      "importedOnly": 1936,
+      "trackedMembers": 4638,
+      "importedOnly": 1984,
       "reason": "Common strict editor and typed lint context for central tests. Node, browser and product test programs compile the active suites."
     }
   ],
@@ -359,21 +359,21 @@
     },
     {
       "path": "apps/admin/**",
-      "files": 1188,
+      "files": 1204,
       "class": "compiled",
       "roots": "apps/admin/tsconfig.json",
       "kind": ""
     },
     {
       "path": "apps/donor/**",
-      "files": 159,
+      "files": 163,
       "class": "compiled",
       "roots": "apps/donor/tsconfig.json",
       "kind": ""
     },
     {
       "path": "apps/missionary/**",
-      "files": 157,
+      "files": 156,
       "class": "compiled",
       "roots": "apps/missionary/tsconfig.json",
       "kind": ""
@@ -418,7 +418,7 @@
     },
     {
       "path": "packages/api/**",
-      "files": 890,
+      "files": 899,
       "class": "compiled",
       "roots": "packages/api/tsconfig.json",
       "kind": ""
@@ -432,7 +432,7 @@
     },
     {
       "path": "packages/auth/**",
-      "files": 80,
+      "files": 79,
       "class": "compiled",
       "roots": "packages/auth/tsconfig.json",
       "kind": ""
@@ -453,7 +453,7 @@
     },
     {
       "path": "packages/database/**",
-      "files": 96,
+      "files": 97,
       "class": "compiled",
       "roots": "packages/database/tsconfig.json",
       "kind": ""
@@ -481,14 +481,14 @@
     },
     {
       "path": "packages/lib/**",
-      "files": 74,
+      "files": 89,
       "class": "compiled",
       "roots": "packages/lib/tsconfig.json",
       "kind": ""
     },
     {
       "path": "packages/missionary/**",
-      "files": 46,
+      "files": 39,
       "class": "compiled",
       "roots": "packages/missionary/tsconfig.json",
       "kind": ""
@@ -502,14 +502,14 @@
     },
     {
       "path": "scripts/**",
-      "files": 35,
+      "files": 44,
       "class": "compiled",
       "roots": "scripts/tsconfig.json",
       "kind": ""
     },
     {
       "path": "tests/**",
-      "files": 1709,
+      "files": 1735,
       "class": "compiled",
       "roots": "tests/tsconfig.application.json, tests/tsconfig.json",
       "kind": ""
@@ -530,7 +530,7 @@
     },
     {
       "path": "tests/fixtures/base-ui-compliance/**",
-      "files": 68,
+      "files": 69,
       "class": "compiled",
       "roots": "tests/fixtures/base-ui-compliance/tsconfig.json",
       "kind": ""
@@ -948,6 +948,13 @@
       "kind": ""
     },
     {
+      "path": "tests/unit/acceptance/issue-2087/**",
+      "files": 16,
+      "class": "compiled",
+      "roots": "tests/tsconfig.json, tests/tsconfig.node.json",
+      "kind": ""
+    },
+    {
       "path": "tests/unit/acceptance/issue-2153/**",
       "files": 4,
       "class": "compiled",
@@ -1187,7 +1194,7 @@
     },
     {
       "path": "tests/unit/acceptance/issue-2674/**",
-      "files": 16,
+      "files": 17,
       "class": "compiled",
       "roots": "tests/tsconfig.json, tests/tsconfig.node.json",
       "kind": ""
@@ -1215,7 +1222,7 @@
     },
     {
       "path": "tests/unit/acceptance/shared/**",
-      "files": 12,
+      "files": 13,
       "class": "compiled",
       "roots": "tests/tsconfig.json, tests/tsconfig.node.json",
       "kind": ""
@@ -1236,28 +1243,28 @@
     },
     {
       "path": "tests/unit/apps/admin/**",
-      "files": 480,
+      "files": 494,
       "class": "compiled",
       "roots": "tests/unit/apps/admin/tsconfig.json",
       "kind": ""
     },
     {
       "path": "tests/unit/apps/donor/**",
-      "files": 81,
+      "files": 83,
       "class": "compiled",
       "roots": "tests/unit/apps/donor/tsconfig.json",
       "kind": ""
     },
     {
       "path": "tests/unit/apps/missionary/**",
-      "files": 109,
+      "files": 113,
       "class": "compiled",
       "roots": "tests/unit/apps/missionary/tsconfig.json",
       "kind": ""
     },
     {
       "path": "tests/unit/cms/**",
-      "files": 73,
+      "files": 75,
       "class": "compiled",
       "roots": "tests/unit/cms/tsconfig.json",
       "kind": ""
@@ -1292,7 +1299,7 @@
     },
     {
       "path": "tests/unit/helpers/**",
-      "files": 23,
+      "files": 25,
       "class": "compiled",
       "roots": "tests/tsconfig.json, tests/tsconfig.node.json",
       "kind": ""
@@ -1313,7 +1320,7 @@
     },
     {
       "path": "tests/unit/missionary-dashboard/**",
-      "files": 7,
+      "files": 6,
       "class": "compiled",
       "roots": "tests/tsconfig.json, tests/tsconfig.node.json",
       "kind": ""
@@ -1334,7 +1341,7 @@
     },
     {
       "path": "tests/unit/packages/ui/**",
-      "files": 213,
+      "files": 214,
       "class": "compiled",
       "roots": "tests/unit/packages/ui/tsconfig.json",
       "kind": ""
@@ -1348,7 +1355,7 @@
     },
     {
       "path": "tests/unit/scripts/**",
-      "files": 296,
+      "files": 298,
       "class": "compiled",
       "roots": "tests/tsconfig.json, tests/tsconfig.node.json",
       "kind": ""

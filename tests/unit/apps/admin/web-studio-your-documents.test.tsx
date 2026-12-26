@@ -685,6 +685,56 @@ test("shows an inline error with Retry when the lists cannot load", async () => 
   );
 });
 
+test("keeps the loaded documents and shows a retained notice on a network TypeError during refresh", async () => {
+  fixture.serverFunction.mockImplementationOnce(async () => ({
+    items: PINNED,
+    page: 1,
+    totalDocs: PINNED.length,
+  }));
+  fixture.serverFunction.mockImplementation(async () => {
+    throw new Error("Fetch failed", { cause: new TypeError("Network down") });
+  });
+
+  const fetchMock = vi.fn(async () =>
+    Response.json({
+      value: {
+        items: [
+          { id: 7, collectionSlug: "pages" },
+          { id: 3, collectionSlug: "navigation" },
+        ],
+      },
+    }),
+  );
+
+  stubPins(fetchMock, true);
+
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+
+  renderDocuments(
+    <QueryClientProvider client={client}>
+      <YourDocuments />
+    </QueryClientProvider>,
+  );
+
+  await screen.findByRole("list", { name: "Pinned documents" });
+
+  await act(async () => {
+    await client.refetchQueries({
+      queryKey: ["web-studio", "dashboard-documents"],
+    });
+  });
+
+  const notice = await screen.findByText(
+    "These are your last loaded documents. They may be out of date.",
+  );
+
+  expect(notice.closest("[role=status]")).not.toBeNull();
+  expect(screen.getByRole("list", { name: "Pinned documents" })).toBeTruthy();
+  expect(screen.queryByText("Couldn't load documents")).toBeNull();
+});
+
 async function pressRetryAfterFailedLoad() {
   setup({ failLoad: true });
   const alert = await screen.findByRole("alert");

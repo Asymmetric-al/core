@@ -67,6 +67,12 @@ type LoadFailurePair = {
   retained: Error | null;
 };
 
+const RETAINED_REFERENCE_NOTE = {
+  missionary:
+    "Couldn't refresh the missionary directory. The choices shown may be out of date.",
+  project: "Couldn't refresh funds. The choices shown may be out of date.",
+} as const;
+
 function referencePickerNote({
   family,
   missionariesFailure,
@@ -78,20 +84,18 @@ function referencePickerNote({
 }): React.ReactNode {
   const failure = family === "missionary" ? missionariesFailure : fundsFailure;
 
-  const blocked =
-    failure.blocking?.message ??
-    (family === "missionary"
-      ? "The missionary directory didn't load. Try again."
-      : "Funds didn't load. Try again.");
-
   if (failure.blocking) {
-    return <StudioFlowFieldNote tone="error">{blocked}</StudioFlowFieldNote>;
-  }
-
-  if (failure.retained) {
     return (
       <StudioFlowFieldNote tone="error">
-        {`${failure.retained.message} These may be out of date.`}
+        {failure.blocking.message}
+      </StudioFlowFieldNote>
+    );
+  }
+
+  if (failure.retained && family !== "standard") {
+    return (
+      <StudioFlowFieldNote tone="error">
+        {RETAINED_REFERENCE_NOTE[family]}
       </StudioFlowFieldNote>
     );
   }
@@ -138,17 +142,18 @@ function StandardPageFromTemplateViewContent() {
   const family = template?.family ?? "standard";
 
   const sites = useStudioSites();
-  const [onlySite] = sites.data ?? [];
-
-  const defaultSiteId = sites.data?.length === 1 && onlySite ? onlySite.id : "";
-
-  const siteId = chosenSite || defaultSiteId;
 
   const sitesFailure = readLoadFailure(sites.error, {
     hasRows: sites.data !== undefined,
   });
 
   const sitesData = sitesFailure.blocking ? undefined : sites.data;
+  const [onlySite] = sitesData ?? [];
+
+  const defaultSiteId = sitesData?.length === 1 && onlySite ? onlySite.id : "";
+
+  const siteId = chosenSite || defaultSiteId;
+
   const noSite = sitesData !== undefined && sitesData.length === 0;
 
   const missionaries = useQuery({
@@ -328,7 +333,7 @@ function StandardPageFromTemplateViewContent() {
   } else if (sitesFailure.retained) {
     siteFieldNote = (
       <StudioFlowFieldNote tone="error">
-        {`${sitesFailure.retained.message} These may be out of date.`}
+        Couldn&apos;t refresh Sites. The choices shown may be out of date.
       </StudioFlowFieldNote>
     );
   } else if (noSite) {

@@ -486,4 +486,103 @@ describe("New page from a starter (D-18: WP6 part 2b replaces the page-templates
     expect(document.querySelector("[data-chosen-template]")).toBeNull();
     client.clear();
   });
+
+  it("keeps the loaded Sites field usable on a transient 500 refresh with an honest retained notice", async () => {
+    const twoSites = [
+      { id: SITE, label: "Site 1" },
+      { id: "second", label: "Site 2" },
+    ];
+
+    let sitesCallCount = 0;
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) => {
+        if (url === "/api/cms/web-studio/sites") {
+          sitesCallCount += 1;
+
+          return sitesCallCount === 1
+            ? Response.json({ sites: twoSites })
+            : Response.json({ error: "Server error" }, { status: 500 });
+        }
+
+        return Response.json({});
+      }),
+    );
+
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+
+    render(
+      <QueryClientProvider client={client}>
+        <AppRouterContext value={router}>
+          <PathnameContext value="/web-studio/pages/new-from-template">
+            <SearchParamsContext value={new URLSearchParams("")}>
+              <StandardPageFromTemplateView />
+            </SearchParamsContext>
+          </PathnameContext>
+        </AppRouterContext>
+      </QueryClientProvider>,
+    );
+
+    await screen.findByRole("combobox", { name: "Site" });
+
+    await act(async () => {
+      await client.refetchQueries({ queryKey: ["web-studio", "sites"] });
+    });
+
+    await waitFor(() =>
+      expect(
+        screen.getByText(
+          "Couldn't refresh Sites. The choices shown may be out of date.",
+        ),
+      ).toBeTruthy(),
+    );
+    expect(screen.queryByText("Sites didn't load. Try again.")).toBeNull();
+    expect(
+      screen.getByRole("combobox", { name: "Site" }).hasAttribute("disabled"),
+    ).toBe(false);
+    client.clear();
+  });
+
+  it("keeps the loaded missionary picker usable on a transient 500 refresh with an honest retained notice", async () => {
+    fixture.search = "template=missionary-giving";
+
+    const { client } = renderFlow(() =>
+      Response.json({
+        missionaries: [{ id: "m1", profile: { full_name: "Avery" } }],
+      }),
+    );
+
+    const combo = await screen.findByRole("combobox", { name: "Missionary" });
+    await waitFor(() => expect(combo.hasAttribute("disabled")).toBe(false));
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) => {
+        if (url.startsWith("/api/admin/missionaries")) {
+          return Response.json({ error: "Server error" }, { status: 500 });
+        }
+
+        return Response.json({ sites: [{ id: SITE, label: "Site 1" }] });
+      }),
+    );
+
+    await act(async () => {
+      await client.refetchQueries({
+        queryKey: ["web-studio", "admin-missionaries"],
+      });
+    });
+
+    await waitFor(() =>
+      expect(
+        screen.getByText(
+          "Couldn't refresh the missionary directory. The choices shown may be out of date.",
+        ),
+      ).toBeTruthy(),
+    );
+    expect(combo.hasAttribute("disabled")).toBe(false);
+    client.clear();
+  });
 });

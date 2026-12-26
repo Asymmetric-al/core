@@ -266,6 +266,56 @@ test("leaves focus alone when the gifts recover on their own after a retry that 
   expect(heading().hasAttribute("tabindex")).toBe(false);
 });
 
+test("keeps the loaded gifts and shows a retained notice on a transient 500 refresh failure", () => {
+  state.data = loaded;
+  state.error = Object.assign(new Error("Server error"), { status: 500 });
+  renderPage();
+
+  expect(heading()).toBeTruthy();
+  expect(screen.queryByRole("button", { name: /Try again/ })).toBeNull();
+
+  const notice = screen.getByText(
+    "These are your last loaded gifts. They may be out of date.",
+  );
+
+  expect(notice.closest("[role=status]")).not.toBeNull();
+  expect(screen.getByRole("button", { name: "Retry" })).toBeTruthy();
+});
+
+test("the retained Retry button triggers a refetch and clears the notice on success", async () => {
+  const pending = deferred<Response>();
+  state.refetch.mockReturnValue(pending.promise);
+  state.data = loaded;
+  state.error = Object.assign(new Error("Server error"), { status: 500 });
+  const view = renderPage();
+
+  const retainedRetry = screen.getByRole("button", { name: "Retry" });
+  fireEvent.click(retainedRetry);
+  expect(state.refetch).toHaveBeenCalledOnce();
+
+  state.error = null;
+  await act(async () => pending.resolve(Response.json({ portal: loaded })));
+  view.rerender(page());
+  expect(
+    screen.queryByText(
+      "These are your last loaded gifts. They may be out of date.",
+    ),
+  ).toBeNull();
+});
+
+test("clears the gifts and shows the Try again view on a 403 refusal", () => {
+  state.data = loaded;
+  state.error = Object.assign(new Error("Refused"), { status: 403 });
+  renderPage();
+
+  expect(
+    screen.queryByText(
+      "These are your last loaded gifts. They may be out of date.",
+    ),
+  ).toBeNull();
+  expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
+});
+
 test("moves focus to the heading when the gifts recover on their own while Try again has focus", async () => {
   const pending = deferred<Response>();
   state.refetch.mockReturnValue(pending.promise);
