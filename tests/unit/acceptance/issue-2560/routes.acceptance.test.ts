@@ -22,7 +22,13 @@ import { answerRpc } from "../issue-2552/harness";
 import { readImport as storedImport } from "../issue-2557/harness";
 import type { Stage } from "../issue-2557/harness";
 import { memoryWorld } from "../issue-2557/memory-world";
-import { columnsStage, LEAVE_OUT, named, OTHER_COLUMNS } from "./harness";
+import {
+  columnsStage,
+  LEAVE_OUT,
+  named,
+  OTHER_COLUMNS,
+  PERSON,
+} from "./harness";
 
 const PROFILE = "00000000-0000-4000-8000-000000000011";
 
@@ -114,6 +120,88 @@ describe("#2560 the routes", () => {
     expect(text).not.toMatch(/score|confidence|similarity|percent/iu);
   });
 
+  it.each(["no_mail", "flag_55219"])(
+    "protect the exact restriction %s even when the field is withheld",
+    async (key) => {
+      s.offer(
+        PERSON.map((field) =>
+          field.kind === "restriction" ? { ...field, key } : field,
+        ),
+      );
+      s.answers.mayEdit = (field) => field !== key;
+      imported = await named(
+        s,
+        `first_name,last_name,${key},Notes\nAna,Reyes,03/04/2019,Choir`,
+      );
+      const { columns, text } = await shown();
+
+      expect(columns[2]).toMatchObject({
+        restriction: null,
+        proposed: null,
+        field: null,
+        examples: [],
+      });
+      expect(text).not.toContain(key);
+      expect(text).not.toMatch(/No mail|03\/04\/2019/iu);
+
+      const response = await send([
+        ...OTHER_COLUMNS.slice(0, 2),
+        { column: 3, field: null, reason: "cannot_edit" },
+        { column: 4, ...LEAVE_OUT },
+      ]);
+
+      expect(response.status).toBe(409);
+      expect(refusedNames.parse(await response.json())).toMatchObject({
+        code: "restriction_required",
+        present: { columns: [3] },
+      });
+      expect((await shown()).revision).toBe(imported.revision);
+    },
+  );
+
+  it.each([true, false])(
+    "keep a withheld destination private on a stale pick (required %s)",
+    async (required) => {
+      s.offer(
+        PERSON.map((field) =>
+          field.kind === "restriction" ? { ...field, required } : field,
+        ),
+      );
+      imported = await named(s, "first_name,last_name,Notes\nAna,Reyes,Choir");
+      s.answers.mayEdit = (field) => field !== "no_mail";
+      const { text, columns } = await shown();
+
+      expect(columns[2]?.restriction).toBeUndefined();
+
+      const response = await send([
+        ...OTHER_COLUMNS.slice(0, 2),
+        { column: 3, field: "no_mail", chosen: true },
+      ]);
+
+      expect(response.status).toBe(409);
+      expect(text).not.toMatch(/No mail|no_mail/iu);
+      await expect(response.text()).resolves.not.toMatch(/No mail|no_mail/iu);
+    },
+  );
+
+  it("withdraw a stale suggestion without locking the source column", async () => {
+    imported = await named(s, "first_name,last_name,No mails\nAna,Reyes,yes");
+    expect((await shown()).columns[2]?.proposed).toBe("no_mail");
+    s.answers.mayEdit = (field) => field !== "no_mail";
+    const { text, columns } = await shown();
+
+    expect(text).not.toContain("no_mail");
+    expect(columns[2]?.proposed).toBeNull();
+    expect(columns[2]?.restriction).toBeUndefined();
+
+    const response = await send([
+      ...OTHER_COLUMNS.slice(0, 2),
+      { column: 3, ...LEAVE_OUT },
+    ]);
+
+    expect(response.status).toBe(200);
+  });
+
   it("send no example, and no heading that isn't a field's own name, while values are hidden", async () => {
     hidden = true;
     const { columns, text } = await shown();
@@ -132,6 +220,38 @@ describe("#2560 the routes", () => {
     for (const word of [...HEADINGS, ...CELLS]) {
       expect(text).not.toContain(word);
     }
+  });
+
+  it("hide a confirmed restriction if the edit right ends and reject a stale replacement", async () => {
+    imported = await named(
+      s,
+      "first_name,last_name,Preference\nAna,Reyes,Private",
+    );
+    const names = OTHER_COLUMNS.slice(0, 2);
+
+    const accepted = await send([
+      ...names,
+      { column: 3, field: "no_mail", chosen: true },
+    ]);
+
+    expect(accepted.status).toBe(200);
+    imported = await storedImport(s, imported.id);
+    s.answers.mayEdit = (field) => field !== "no_mail";
+    const { columns, text } = await shown();
+
+    expect(columns[2]).toMatchObject({
+      restriction: null,
+      field: null,
+      examples: [],
+    });
+    expect(text).not.toMatch(/Preference|Private|no_mail|No mail/iu);
+    const response = await send([...names, { column: 3, field: "email" }]);
+
+    expect(response.status).toBe(409);
+    await expect(response.text()).resolves.not.toMatch(
+      /Preference|Private|no_mail|No mail/iu,
+    );
+    expect((await shown()).revision).toBe(imported.revision);
   });
 
   it("name the columns by number and the fields by name in a refusal, never a heading", async () => {

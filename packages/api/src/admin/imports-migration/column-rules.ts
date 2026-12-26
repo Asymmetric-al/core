@@ -9,9 +9,10 @@ import type { ColumnWait } from "@asym/lib/import/cells";
 
 import type { LeftOutReason } from "./column-labels";
 import type { GivenRules, SentRules } from "./column-schemas";
-import { readAs } from "./column-use";
+import { readAs, restrictionFor, restrictionKeys } from "./column-use";
 import type { PeopleField } from "./import-owners";
 import type { GivenColumn, ImportColumn } from "./import-records";
+import { lockedColumnLabel } from "./import-words";
 import type { OutcomeCode } from "./outcome-codes";
 
 const NOTHING_FOUND = createColumnReader().found();
@@ -151,7 +152,12 @@ function whyNotUsable(
   fields: readonly PeopleField[],
   editable: ReadonlySet<string>,
 ): ColumnsRefused | undefined {
-  const labels = new Map(fields.map(({ key, label }) => [key, label]));
+  const labels = new Map(
+    fields.map((field) => [
+      field.key,
+      editable.has(field.key) ? field.label : lockedColumnLabel(field),
+    ]),
+  );
 
   const undecided = columns.filter((column) =>
     isUndecided(column, given.get(column.column)),
@@ -235,6 +241,26 @@ export function decidedColumns(
     return { code: "reason_not_usable" };
   }
 
+  const restrictions = restrictionKeys(fields);
+
+  const changed = columns.flatMap((column) => {
+    const key = restrictionFor(column, restrictions);
+
+    return key !== undefined &&
+      (!restrictions.has(key) ||
+        given.get(column.column)?.field !== key ||
+        !editable.has(key))
+      ? [column.column]
+      : [];
+  });
+
+  if (changed.length > 0) {
+    return {
+      code: "restriction_required",
+      present: { columns: changed },
+    };
+  }
+
   const refused = whyNotUsable(columns, given, fields, editable);
 
   if (refused !== undefined) {
@@ -259,7 +285,11 @@ export function decidedColumns(
       return { code: next };
     }
 
-    decided.push(next);
+    decided.push(
+      next.field !== null && restrictions.has(next.field)
+        ? { ...next, restrictionField: next.field }
+        : next,
+    );
   }
 
   return { columns: decided };

@@ -38,13 +38,24 @@ export const nameOf = ({ header, column }: MappedColumn): string =>
   header.trim() || columnName(column);
 
 const isOutdated = (
-  { proposed }: MappedColumn,
+  { proposed, restriction }: MappedColumn,
   decision: Decision | undefined,
   fields: readonly OfferedField[],
-): boolean =>
-  decision?.way === "proposed" &&
-  decision.field !== proposed &&
-  fields.some(({ key }) => key === decision.field);
+): boolean => {
+  if (restriction !== undefined) {
+    return (
+      restriction === null ||
+      decision?.way === "leave" ||
+      decision?.field !== restriction
+    );
+  }
+
+  return (
+    decision?.way === "proposed" &&
+    decision.field !== proposed &&
+    fields.some(({ key }) => key === decision.field)
+  );
+};
 
 function labelOf(
   { proposedAs }: MappedColumn,
@@ -66,7 +77,11 @@ export function decideColumn(
 ): DecidedColumn {
   const kept = decisions.get(column.column);
   const decision = isOutdated(column, kept, fields) ? undefined : kept;
-  const proposed = fields.find(({ key }) => key === column.proposed);
+
+  const target =
+    column.restriction === undefined ? column.proposed : column.restriction;
+
+  const proposed = fields.find(({ key }) => key === target);
 
   const key =
     decision === undefined || decision.way === "leave" ? null : decision.field;
@@ -102,8 +117,11 @@ export function decideColumn(
 
 const isLeftOut = ({ decision }: DecidedColumn) => decision?.way === "leave";
 
-export const isUndecided = (decided: DecidedColumn): boolean =>
+const isUndecided = (decided: DecidedColumn): boolean =>
   decided.field === undefined && !isLeftOut(decided);
+
+export const canLeaveOut = (decided: DecidedColumn): boolean =>
+  decided.column.restriction === undefined && isUndecided(decided);
 
 const lacksReason = ({ decision }: DecidedColumn) =>
   decision?.way === "leave" && decision.reason === null;
@@ -145,13 +163,22 @@ export function openPoints(
   { fields, lockedFields }: Prepared,
   asks: { readonly address: boolean; readonly source: boolean },
 ): readonly OpenPoint[] {
-  const undecided = decided.filter(isUndecided);
+  const undecided = decided.filter(canLeaveOut);
+
+  const restrictions = decided.filter(
+    (each) => each.column.restriction !== undefined && isUndecided(each),
+  );
 
   const missing = fields.flatMap(({ key, label, required }) =>
     required && !decided.some(({ field }) => field?.key === key) ? [label] : [],
   );
 
   return [
+    ...restrictions.map(({ column, name, proposed }): OpenPoint => ({
+      about: proposed === undefined ? "file" : "field",
+      columns: [column.column],
+      words: `${proposed === undefined ? COLUMN_WORDS.restrictionLocked : COLUMN_WORDS.confirmRestriction} ${name}.`,
+    })),
     ...pointFor(
       "field",
       undecided.filter(({ proposed }) => proposed !== undefined),

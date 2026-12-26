@@ -73,6 +73,34 @@ export type ColumnUse = Readonly<z.output<typeof columnUseSchema>>;
 
 export type UsedField = Pick<PeopleField, "key" | "kind" | "partOf">;
 
+export const restrictionKeys = (fields: readonly UsedField[]) =>
+  new Set(
+    fields.flatMap(({ key, kind }) => (kind === "restriction" ? [key] : [])),
+  );
+
+export function restrictionFor(
+  column: ImportColumn,
+  keys: ReadonlySet<string>,
+): string | undefined {
+  if (column.empty) {
+    return undefined;
+  }
+
+  if (column.restrictionField !== undefined) {
+    return column.restrictionField;
+  }
+
+  const key = column.header.trim();
+
+  if (keys.has(key)) {
+    return key;
+  }
+
+  return column.field !== null && keys.has(column.field)
+    ? column.field
+    : undefined;
+}
+
 export const detailOf = ({ key, kind, partOf }: UsedField): string =>
   partOf ?? (isAddressKind(kind) ? DEFAULT_ADDRESS : key);
 

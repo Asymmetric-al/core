@@ -16,6 +16,7 @@ const SHOWS_OLD: ReadonlySet<string | undefined> = new Set([
   "field_not_editable",
   "nothing_editable",
   "required_field_not_editable",
+  "restriction_required",
 ]);
 
 export interface ImportChange<Answer extends SavedAnswer = SavedAnswer> {

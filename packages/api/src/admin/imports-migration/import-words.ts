@@ -7,7 +7,12 @@ import type {
 } from "@asym/lib/import/cells";
 
 import type { ColumnLabel, LeftOutReason } from "./column-labels";
-import type { DuplicateKind, MatchReason, RowReason } from "./import-owners";
+import type {
+  DuplicateKind,
+  MatchReason,
+  PeopleField,
+  RowReason,
+} from "./import-owners";
 import type {
   ImportKind,
   ImportStatus,
@@ -481,7 +486,10 @@ export const ONE_SHEET = "This type of file has one sheet.";
 export const COLUMN_WORDS = {
   confirm: "Confirm your columns",
   confirmNote:
-    "Say for each column which field in Asym it belongs to, or leave it out.",
+    "Confirm each match. You can leave out columns where you see that choice.",
+  confirmRestriction: "Confirm the restriction for",
+  restrictionLocked: "Ask someone who can edit restrictions to confirm",
+  keepRestriction: "A restriction must stay with its own field.",
   leaveOut: "Leave out",
   leftOut: "Left out",
   required: "Your file needs a column for each of these:",
@@ -968,6 +976,12 @@ export const usedTwice = (columns: readonly string[], field: string): string =>
 
 export const noColumnFor = (fields: readonly string[]): string =>
   `No column is used for ${inWords.format(fields)}.`;
+
+export const lockedColumnLabel = ({
+  kind,
+  label,
+}: Pick<PeopleField, "kind" | "label">): string =>
+  kind === "restriction" ? "a restriction" : label;
 
 export const lockedRequired = (fields: readonly string[]): string =>
   `You can't edit ${inWords.format(fields)}. Every person in the file needs it, so ask somebody who can edit it.`;

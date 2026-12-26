@@ -8,7 +8,13 @@ import { z } from "zod";
 import { createActingPersonCarrier } from "./acting-person";
 import type { ActingWork, ImportJob, JobAuthority } from "./acting-person";
 import type { ActivationRegistry } from "./activation-registry";
-import { columnUseOf, hasAddress, unclearFlags } from "./column-use";
+import {
+  columnUseOf,
+  hasAddress,
+  restrictionFor,
+  restrictionKeys,
+  unclearFlags,
+} from "./column-use";
 import type { ColumnUse } from "./column-use";
 import { contentKey } from "./content-key";
 import type { AccessPorts, AccessSubject } from "./data-tools-access";
@@ -400,6 +406,16 @@ async function stageFile(
   }
 
   const catalog = await owners.peopleFields(actingPerson);
+  const restrictions = restrictionKeys(catalog.fields);
+
+  for (const column of source.mapping.columns) {
+    const key = restrictionFor(column, restrictions);
+
+    if (key !== undefined && (column.field !== key || !restrictions.has(key))) {
+      return { stopped: "restriction_required" };
+    }
+  }
+
   const use = columnUseOf(source.mapping.columns, catalog.fields);
 
   if (use === undefined) {

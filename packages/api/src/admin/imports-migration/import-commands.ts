@@ -7,7 +7,7 @@ import { z } from "zod";
 
 import { openImportReview } from "../../identity/tenant-guard";
 import type { ReviewPerson } from "../../identity/tenant-guard";
-import { addressColumns } from "./column-use";
+import { addressColumns, restrictionFor, restrictionKeys } from "./column-use";
 import { LEFT_OUT_REASONS } from "./column-labels";
 import { matchHeaders } from "./column-matcher";
 import { decidedColumns } from "./column-rules";
@@ -44,7 +44,7 @@ import type {
   Saved,
 } from "./import-records";
 import type { OutcomeCode } from "./outcome-codes";
-import { CHOICE_WORDS, columnName } from "./import-words";
+import { CHOICE_WORDS, columnName, lockedColumnLabel } from "./import-words";
 import { ROW_CHOICES } from "./plan-groups";
 import type { RowChoice } from "./plan-groups";
 import { readSights, reviewPages, seesMatch } from "./record-sight";
@@ -663,6 +663,16 @@ export function createImportCommands({
         fields.map(({ key }) => key),
       );
 
+      const restrictions = restrictionKeys(fields);
+      const previous = opened.found.mapping;
+
+      const prior =
+        previous?.headerRow === headerRow &&
+        previous.separator === separator &&
+        previous.encoding === options.encoding
+          ? previous.columns
+          : [];
+
       const matches = matchHeaders(
         below.columns.map(({ empty, refused }, index) =>
           empty || refused !== undefined ? "" : (names[index] ?? ""),
@@ -676,17 +686,32 @@ export function createImportCommands({
         ...options,
         columns: below.columns.map((column, index) => {
           const match = matches[index];
+          const earlier = prior[index];
+          const header = names[index]?.trim();
+
+          const carried =
+            earlier?.column === column.column &&
+            earlier.header === column.header
+              ? restrictionFor(earlier, restrictions)
+              : undefined;
+
+          const restrictionField =
+            carried ??
+            (!column.empty && header !== undefined && restrictions.has(header)
+              ? header
+              : undefined);
 
           const isHidden = column.header === columnName(column.column);
 
+          const stored = {
+            ...column,
+            field: null,
+            ...(restrictionField !== undefined && { restrictionField }),
+          };
+
           return match === undefined || (isHidden && match.as !== "same_name")
-            ? { ...column, proposed: null, field: null }
-            : {
-                ...column,
-                proposed: match.field,
-                proposedAs: match.as,
-                field: null,
-              };
+            ? { ...stored, proposed: null }
+            : { ...stored, proposed: match.field, proposedAs: match.as };
         }),
         confirmed: false,
       });
@@ -728,9 +753,10 @@ export function createImportCommands({
         catalog.fields.map(({ key }) => key),
       );
 
-      const locked = labelsAmong(
-        catalog.fields,
-        ({ key, required }) => required && !editable.has(key),
+      const locked = catalog.fields.flatMap((field) =>
+        field.required && !editable.has(field.key)
+          ? [lockedColumnLabel(field)]
+          : [],
       );
 
       if (locked.length > 0) {

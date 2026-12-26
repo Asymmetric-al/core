@@ -120,16 +120,26 @@ function FieldChoice({
 }) {
   const isLostProposal = lostField && decision?.way === "proposed";
   const isDoubted = column.doubt !== undefined;
+  const fixed = column.restriction !== undefined;
+
+  if (fixed && proposed === undefined) {
+    return <p className="text-sm">{COLUMN_WORDS.keepRestriction}</p>;
+  }
+
+  const selected = fixed && decision !== undefined ? PROPOSED : decision?.way;
 
   return (
     <RadioGroup
       aria-labelledby={id}
       aria-describedby={describedBy}
       aria-invalid={missing ? true : undefined}
-      value={isLostProposal ? PICKED : (decision?.way ?? null)}
+      value={isLostProposal ? PICKED : (selected ?? null)}
       onValueChange={(value: string) => {
         if (value === PROPOSED && proposed !== undefined) {
-          onDecide({ way: "proposed", field: proposed.key });
+          onDecide({
+            way: column.proposed === proposed.key ? "proposed" : "field",
+            field: proposed.key,
+          });
         } else if (value === PICKED) {
           onDecide({ way: "field", field: null });
         } else {
@@ -146,16 +156,18 @@ function FieldChoice({
           {isDoubted ? RULE_WORDS.somethingElse : fieldUse(proposed.label)}
         </Choice>
       )}
-      {canPick ? (
+      {canPick && !fixed ? (
         <Choice id={`${id}-pick`} value={PICKED}>
           {proposed === undefined
             ? COLUMN_WORDS.chooseField
             : COLUMN_WORDS.chooseAnother}
         </Choice>
       ) : null}
-      <Choice id={`${id}-leave`} value={LEFT_OUT}>
-        {COLUMN_WORDS.leaveOut}
-      </Choice>
+      {fixed ? null : (
+        <Choice id={`${id}-leave`} value={LEFT_OUT}>
+          {COLUMN_WORDS.leaveOut}
+        </Choice>
+      )}
     </RadioGroup>
   );
 }
@@ -247,7 +259,8 @@ export function ColumnCard({
         missing={missing}
         onDecide={onDecide}
       />
-      {decision?.way === "field" || lostField ? (
+      {column.restriction === undefined &&
+      (decision?.way === "field" || lostField) ? (
         <PickField
           id={`${id}-field`}
           field={field}

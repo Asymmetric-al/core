@@ -89,6 +89,7 @@ const mappingSchema = z.object({
       empty: z.boolean(),
       proposed: z.string().nullable(),
       proposedAs: z.enum(PROPOSED_AS).optional(),
+      restriction: z.string().nullable().optional(),
       examples: z.array(z.string()),
       field: z.string().nullable(),
       chosen: z.boolean().optional(),

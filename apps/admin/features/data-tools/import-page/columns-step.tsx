@@ -15,9 +15,9 @@ import { flushSync } from "react-dom";
 
 import { ColumnCard } from "./column-card";
 import {
+  canLeaveOut,
   choiceFor,
   decideColumn,
-  isUndecided,
   nameOf,
   openPoints,
 } from "./column-decisions";
@@ -217,7 +217,7 @@ export function ColumnsStep({
       : [decideColumn(each, draft, prepared)],
   );
 
-  const undecided = decided.filter(isUndecided);
+  const undecided = decided.filter(canLeaveOut);
   const required = prepared.fields.filter((field) => field.required);
   const asksAddress = decided.some(({ field }) => field?.address === true);
 

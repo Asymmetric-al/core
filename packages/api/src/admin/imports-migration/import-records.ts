@@ -155,6 +155,7 @@ const columnSchema = z.object({
   refused: refusedColumnSchema.optional(),
   proposed: z.string().nullable(),
   proposedAs: z.enum(PROPOSED_AS).optional(),
+  restrictionField: z.string().optional(),
   examples: z.array(z.string()).readonly().optional(),
   field: z.string().nullable(),
   chosen: z.boolean().optional(),

@@ -195,6 +195,11 @@ export const OUTCOMES = {
     reason: "Some columns aren't confirmed yet.",
     nextStep: "Confirm each column in the Columns step.",
   },
+  restriction_required: {
+    status: 409,
+    reason: "A restriction must stay with its own field.",
+    nextStep: "Ask someone who can edit that field to confirm it in Columns.",
+  },
   address_source_needed: {
     status: 409,
     reason: "Do these addresses come from a change-of-address service?",

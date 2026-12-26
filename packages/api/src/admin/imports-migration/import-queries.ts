@@ -74,6 +74,7 @@ import {
   isMovedRow,
   KEPT_WORDS,
   KIND_WORDS,
+  lockedColumnLabel,
   MATCHED_BY_WORDS,
   NOT_RESTRICTED_WORDS,
   NOT_STARTED_WORDS,
@@ -1379,7 +1380,7 @@ export function createImportQueries({
       mapping:
         mapping === null
           ? undefined
-          : mappingView(mapping, file?.id, fields, subject.personId),
+          : mappingView(mapping, file?.id, fields, subject.personId, locked),
       fields: fields.flatMap((field) =>
         locked.includes(field)
           ? []
@@ -1394,8 +1395,8 @@ export function createImportQueries({
               },
             ],
       ),
-      lockedFields: locked.flatMap(({ label, required }) =>
-        required ? [label] : [],
+      lockedFields: locked.flatMap((field) =>
+        field.required ? [lockedColumnLabel(field)] : [],
       ),
       idReport: isOpen ? idReport(mapping, fields) : [],
       country:

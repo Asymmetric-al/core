@@ -501,6 +501,130 @@ describe("#2560 going on from the Columns step", () => {
   });
 });
 
+describe("#2560 keeping restrictions in Columns", () => {
+  const fields = [...FIELDS, field("no_mail", "No mail", "yes_no")];
+
+  const restriction = column(6, "no_mail", {
+    proposed: "no_mail",
+    proposedAs: "same_name",
+    restriction: "no_mail",
+  });
+
+  it("only offers confirmation, even with several columns to leave out", async () => {
+    await open(importWith({ fields }, [...COLUMNS, restriction]));
+    await press("Leave out several columns");
+
+    const bulk = screen.getByRole("group", {
+      name: "Leave out several columns",
+    });
+
+    expect(within(bulk).getByRole("checkbox", { name: "Notes" })).toBeDefined();
+    expect(
+      within(bulk).queryByRole("checkbox", { name: "no_mail" }),
+    ).toBeNull();
+    const choices = within(card("no_mail"));
+
+    expect(choices.getAllByRole("radio")).toHaveLength(1);
+    expect(
+      choices
+        .getByRole("radio", { name: "Use as No mail" })
+        .getAttribute("aria-checked"),
+    ).toBe("false");
+    await decideAll();
+    expect(toDo()).toContain("Confirm the restriction");
+    expect(toDo()).not.toContain("leave out");
+    fireEvent.click(nextButton());
+    await pass();
+    expect(sent).toEqual([]);
+    expect(card("no_mail").contains(document.activeElement)).toBe(true);
+
+    await choose("no_mail", "Use as No mail");
+    fireEvent.click(nextButton());
+    await pass();
+    expect(sent[0]?.columns.at(-1)).toMatchObject({
+      column: 6,
+      field: "no_mail",
+    });
+  });
+
+  it("asks for help without offering a withheld restriction individually or in bulk", async () => {
+    await open(
+      importWith({}, [...COLUMNS, column(6, "", { restriction: null })]),
+    );
+    await press("Leave out several columns");
+    expect(screen.queryByRole("checkbox", { name: "Column 6" })).toBeNull();
+    expect(within(card("Column 6")).queryByRole("radio")).toBeNull();
+    await decideAll();
+    expect(toDo()).toContain("Ask someone who can edit");
+    fireEvent.click(nextButton());
+    await pass();
+    expect(sent).toEqual([]);
+    expect(document.activeElement).toBe(
+      screen.getByRole("region", { name: "Before you can go on" }),
+    );
+  });
+
+  it("keeps a previously chosen field without a picker", async () => {
+    await open(
+      importWith(
+        { fields: fields.slice(-1) },
+        [
+          column(1, "Preference", {
+            restriction: "no_mail",
+            field: "no_mail",
+            chosen: true,
+          }),
+        ],
+        {},
+        true,
+      ),
+    );
+    const choices = within(card("Preference"));
+
+    expect(labelsIn("Preference")).toEqual(["Chosen by you"]);
+    expect(choices.queryByRole("combobox")).toBeNull();
+    expect(
+      choices
+        .getByRole("radio", { name: "Use as No mail" })
+        .getAttribute("aria-checked"),
+    ).toBe("true");
+    fireEvent.click(nextButton());
+    await pass();
+    expect(sent[0]?.columns).toEqual([
+      { column: 1, field: "no_mail", chosen: true, rules: {} },
+    ]);
+  });
+
+  it("drops a stale exclusion when a colleague confirmed a restriction", async () => {
+    await open(importWith({ fields }));
+    await decideAll();
+    view = importWith(
+      { fields },
+      COLUMNS.map((each) =>
+        each.column === 4
+          ? { ...each, restriction: "no_mail", field: "no_mail", chosen: true }
+          : each,
+      ),
+      { revision: 4 },
+      true,
+    );
+    refusal = { code: "restriction_required", present: { columns: [4] } };
+    fireEvent.click(nextButton());
+    await pass(100);
+
+    expect(
+      within(card("Notes")).queryByRole("radio", { name: "Leave out" }),
+    ).toBeNull();
+    expect(toDo()).toContain("Confirm the restriction");
+    fireEvent.click(nextButton());
+    await pass();
+    expect(sent).toHaveLength(1);
+    await choose("Notes", "Use as No mail");
+    expect(labelsIn("Notes")).toEqual(["Chosen by you"]);
+    expect(toDo()).toBe("");
+  });
+});
+
 describe("#2560 leaving out several columns at once", () => {
   const several = () =>
     screen.getByRole("group", { name: "Leave out several columns" });

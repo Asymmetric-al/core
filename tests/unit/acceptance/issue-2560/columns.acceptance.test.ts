@@ -2,7 +2,7 @@ import type { JsonObject } from "@asym/database/types";
 import { describe, expect, it } from "vitest";
 
 import type { PeopleField } from "../../../../packages/api/src/admin/imports-migration/import-owners";
-import { saved, target } from "../issue-2557/harness";
+import { checkRows, confirmHeader, saved, target } from "../issue-2557/harness";
 import {
   columnsStage,
   DATE_FILE,
@@ -61,6 +61,136 @@ describe("the proposals", () => {
     const { columns } = await preparedOf(world, id);
 
     expect(columns[2]).toMatchObject({ header: "Column 3", proposed: null });
+  });
+});
+
+describe("an identified restriction column", () => {
+  const names = OTHER_COLUMNS.slice(0, 2);
+
+  const content = (header: string, cell = "yes") =>
+    `first_name,last_name,${header}\nAna,Reyes,${cell}`;
+
+  const keep = [...names, { column: 3, field: "no_mail" }];
+  const omitted = [...names, { column: 3, ...LEAVE_OUT }];
+
+  const refused = {
+    outcome: "refused",
+    code: "restriction_required",
+    present: { columns: [3] },
+  };
+
+  it.each([
+    ["leave out", LEAVE_OUT],
+    ["choose an ordinary field", { field: "cf_blood_type", chosen: true }],
+    ["choose a different restriction", { field: "no_contact" }],
+  ] as const)("refuses to %s for an exact template key", async (_, choice) => {
+    const world = await columnsStage();
+    world.offer([
+      ...PERSON,
+      {
+        key: "no_contact",
+        label: "No contact",
+        kind: "restriction",
+        required: false,
+        cardinality: "single",
+      },
+    ]);
+    const record = await named(world, content("no_mail"));
+
+    await expect(
+      confirmWith(world, record, [...names, { column: 3, ...choice }]),
+    ).resolves.toEqual(refused);
+    expect((await preparedOf(world, record.id)).view.revision).toBe(
+      record.revision,
+    );
+  });
+
+  it("requires confirmation, then lets the existing check decide an unknown value", async () => {
+    const world = await columnsStage();
+    const record = await named(world, content("no_mail", "XQ"));
+    const { columns } = await preparedOf(world, record.id);
+
+    expect(columns[2]).toMatchObject({
+      restriction: "no_mail",
+      proposed: "no_mail",
+      field: null,
+    });
+    await expect(confirmWith(world, record, names)).resolves.toEqual(refused);
+    const confirmed = saved(await confirmWith(world, record, keep));
+    const result = await checkRows(world, target(confirmed));
+
+    expect(result.plan?.needsFixing).toBe(1);
+  });
+
+  it.each([
+    ["an unrelated heading", "Shoes", null],
+    ["a similar heading", "No mails", "suggested"],
+    ["a display name", "No mail", "same_name"],
+  ] as const)(
+    "does not infer a restriction from %s or its value",
+    async (_, header, as) => {
+      const world = await columnsStage();
+      const record = await named(world, content(header));
+      const { columns } = await preparedOf(world, record.id);
+
+      expect(columns[2]?.proposedAs ?? null).toBe(as);
+      expect(columns[2]?.proposed).toBe(as === null ? null : "no_mail");
+      expect(columns[2]?.restriction).toBeUndefined();
+      await expect(confirmWith(world, record, omitted)).resolves.toMatchObject({
+        outcome: "recorded",
+      });
+    },
+  );
+
+  it("leaves an empty template column alone", async () => {
+    const world = await columnsStage();
+    const record = await named(world, content("no_mail", ""));
+
+    await expect(confirmWith(world, record, names)).resolves.toMatchObject({
+      outcome: "recorded",
+    });
+  });
+
+  it("keeps a chosen restriction even when the same header is read again", async () => {
+    const world = await columnsStage();
+    const record = await named(world, content("Email"));
+    const confirmed = saved(await confirmWith(world, record, keep));
+
+    await expect(confirmWith(world, confirmed, omitted)).resolves.toEqual(
+      refused,
+    );
+    await expect(
+      confirmWith(world, confirmed, [...names, { column: 3, field: "email" }]),
+    ).resolves.toEqual(refused);
+    const reread = saved(await confirmHeader(world, confirmed, 1));
+
+    expect((await preparedOf(world, record.id)).columns[2]).toMatchObject({
+      field: null,
+      proposed: null,
+      restriction: "no_mail",
+    });
+    await expect(confirmWith(world, reread, omitted)).resolves.toEqual(refused);
+    await expect(confirmWith(world, reread, keep)).resolves.toMatchObject({
+      outcome: "recorded",
+    });
+  });
+
+  it("does not turn a saved restriction into ordinary text when the catalog changes", async () => {
+    const world = await columnsStage();
+    const record = await named(world, content("Preference"));
+    const confirmed = saved(await confirmWith(world, record, keep));
+    world.offer(
+      PERSON.map((field) =>
+        field.key === "no_mail" ? { ...field, kind: "text" } : field,
+      ),
+    );
+    world.changeCatalog();
+
+    await expect(confirmWith(world, confirmed, keep)).resolves.toEqual(refused);
+    const result = await checkRows(world, target(confirmed));
+
+    expect(result.check?.stopped).toBe("restriction_required");
+    expect(result.plan).toBeUndefined();
   });
 });
 

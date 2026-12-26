@@ -12,7 +12,7 @@ import type {
 } from "@asym/lib/import/cells";
 
 import { findingsOf } from "./column-rules";
-import { readAs } from "./column-use";
+import { readAs, restrictionFor, restrictionKeys } from "./column-use";
 import type { PeopleField } from "./import-owners";
 import type { ImportColumn, ImportMapping } from "./import-records";
 import {
@@ -61,8 +61,9 @@ export interface RulesView {
 
 export interface ColumnView extends Omit<
   ImportColumn,
-  "found" | "refused" | "rules"
+  "found" | "refused" | "rules" | "restrictionField"
 > {
+  readonly restriction?: string | null | undefined;
   readonly refused?: Advice | undefined;
   readonly doubt?: Advice | undefined;
   readonly dates?: DatesView | undefined;
@@ -188,29 +189,63 @@ export function mappingView(
   fileId: string | undefined,
   fields: readonly Pick<PeopleField, "key" | "kind">[],
   viewer: string,
+  locked: readonly Pick<PeopleField, "key">[],
 ): MappingView {
   const kinds = new Map(fields.map(({ key, kind }) => [key, readAs(kind)]));
+  const restrictions = restrictionKeys(fields);
+  const unavailable = new Set(locked.map(({ key }) => key));
 
   return {
     ...mapping,
     fileId,
     columns: columns.map((stored) => {
-      const { found: _, rules: __, refused, ...column } = stored;
+      const restriction = restrictionFor(stored, restrictions);
+
+      if (
+        restriction !== undefined &&
+        (!restrictions.has(restriction) || unavailable.has(restriction))
+      ) {
+        return {
+          column: stored.column,
+          header: columnName(stored.column),
+          empty: false,
+          restriction: null,
+          proposed: null,
+          field: null,
+          examples: [],
+        };
+      }
+
+      const {
+        found: _,
+        rules: __,
+        restrictionField: ___,
+        refused,
+        ...column
+      } = stored;
+
       const found = findingsOf(stored);
 
       const doubt =
         refused === undefined ? (found.doubt ?? undefined) : undefined;
 
-      const matched = column.field ?? column.proposed;
+      const proposed =
+        column.proposed !== null &&
+        !unavailable.has(column.proposed) &&
+        (restriction === undefined || restriction === column.proposed)
+          ? column.proposed
+          : null;
+
+      const matched = column.field ?? proposed;
       const isDate = matched !== null && kinds.get(matched) === "date";
       const dates = datesView(found);
 
       return {
         ...column,
+        restriction,
+        proposed,
         proposedAs:
-          column.proposed === null
-            ? undefined
-            : (column.proposedAs ?? "same_name"),
+          proposed === null ? undefined : (column.proposedAs ?? "same_name"),
         refused: refused && refusedColumn(refused),
         doubt: doubt && doubtfulColumn(doubt),
         dates: isDate || dates.readable > 0 ? dates : undefined,
