@@ -1,10 +1,6 @@
 import { loadSupportTicketList } from "@asym/api/admin/support/loaders";
 import { TenantLink as Link } from "@asym/auth/tenant-navigation";
 import { supportHubReadModel } from "@asym/database/collections/support-workspace";
-import {
-  MetricCard,
-  MetricGrid,
-} from "@asym/ui/components/primitives/metric-card";
 import { PageShell } from "@asym/ui/components/primitives/page-shell";
 import {
   Alert,
@@ -63,9 +59,9 @@ function SupportTicketFilterForm({
     <form
       role="search"
       aria-label="Filter tickets"
-      className="grid grid-cols-1 items-start gap-3 rounded-3xl border border-border bg-card p-4 sm:grid-cols-2 lg:grid-cols-[minmax(0,1fr)_180px_180px_auto]"
+      className="grid grid-cols-2 items-start gap-3 lg:grid-cols-[minmax(0,1fr)_180px_180px_auto]"
     >
-      <div className="space-y-2">
+      <div className="col-span-2 sm:col-span-1">
         <Label className="sr-only" htmlFor="support-ticket-search">
           Search tickets
         </Label>
@@ -77,7 +73,7 @@ function SupportTicketFilterForm({
           type="search"
         />
       </div>
-      <div className="min-w-0">
+      <div className="col-span-2 min-w-0 sm:col-span-1">
         <Select
           items={[
             { value: "", label: "All tracks" },
@@ -173,23 +169,17 @@ export default async function SupportTicketsPage({
           title={SUPPORT_TICKETS_PAGE_META.title}
           description={SUPPORT_TICKETS_PAGE_META.description}
           density={SUPPORT_TICKETS_PAGE_META.density}
+          actions={
+            <ButtonLink
+              variant="outline"
+              render={
+                <Link href={supportHubRoutes.tickets}>Reset filters</Link>
+              }
+            />
+          }
         >
-          <div className="space-y-6">
+          <div className="space-y-4">
             <SupportSubNav section="tickets" />
-            <div className="flex flex-wrap gap-2">
-              <ButtonLink
-                variant="outline"
-                render={
-                  <Link href={supportHubRoutes.home}>Back to Support Hub</Link>
-                }
-              />
-              <ButtonLink
-                variant="outline"
-                render={
-                  <Link href={supportHubRoutes.tickets}>Reset filters</Link>
-                }
-              />
-            </div>
             <SupportTicketFilterForm
               params={params}
               queues={supportHubReadModel.queues}
@@ -216,19 +206,11 @@ export default async function SupportTicketsPage({
         description={SUPPORT_TICKETS_PAGE_META.description}
         density={SUPPORT_TICKETS_PAGE_META.density}
       >
-        <div className="space-y-6">
+        <div className="space-y-4">
           <SupportSubNav section="tickets" />
           <SupportLoadErrorState
             title="Support tickets couldn’t be loaded"
             description="Support tickets are temporarily unavailable. Try again in a moment."
-            actions={
-              <ButtonLink
-                variant="outline"
-                render={
-                  <Link href={supportHubRoutes.home}>Back to Support Hub</Link>
-                }
-              />
-            }
           />
         </div>
       </PageShell>
@@ -247,39 +229,45 @@ export default async function SupportTicketsPage({
       title={SUPPORT_TICKETS_PAGE_META.title}
       description={SUPPORT_TICKETS_PAGE_META.description}
       density={SUPPORT_TICKETS_PAGE_META.density}
+      actions={
+        <ButtonLink
+          render={<Link href={supportHubRoutes.newTicket}>New ticket</Link>}
+        />
+      }
     >
-      <div className="space-y-6">
+      <div className="space-y-4">
         <SupportSubNav section="tickets" />
-        <p className="text-sm text-muted-foreground">
-          Tickets track requests and follow-ups. The Inbox holds email
-          conversations.
-        </p>
-        <div className="flex flex-wrap gap-2">
-          <ButtonLink
-            variant="outline"
-            render={
-              <Link href={supportHubRoutes.home}>Back to Support Hub</Link>
-            }
-          />
-          <ButtonLink
-            render={<Link href={supportHubRoutes.newTicket}>New ticket</Link>}
-          />
-        </div>
-
         <SupportTicketFilterForm params={params} queues={model.queues} />
 
-        <MetricGrid
-          label={filtered ? "Tickets matching filters" : "Tickets by track"}
+        <section
+          aria-label={
+            filtered ? "Tickets matching filters" : "Tickets by track"
+          }
         >
-          {queueSummaries.map((queue) => (
-            <MetricCard
-              key={queue.id}
-              label={queue.label}
-              value={queue.total}
-              detail={filtered ? "Matching filters" : queue.description}
-            />
-          ))}
-        </MetricGrid>
+          {filtered ? (
+            <p className="mb-2 text-sm text-muted-foreground">
+              Tickets matching filters
+            </p>
+          ) : null}
+          <dl className="grid gap-y-2 text-sm sm:grid-cols-3 sm:divide-x">
+            {queueSummaries.map((queue) => (
+              <div
+                key={queue.id}
+                className="grid grid-cols-1 content-start items-baseline gap-x-2 sm:px-4 sm:first:pl-0 sm:last:pr-0"
+              >
+                <dt className="font-medium">{queue.label}</dt>
+                <dd className="col-start-2 font-semibold tabular-nums">
+                  {queue.total}
+                </dd>
+                {filtered ? null : (
+                  <dd className="col-span-2 text-xs text-muted-foreground">
+                    {queue.description}
+                  </dd>
+                )}
+              </div>
+            ))}
+          </dl>
+        </section>
         <SupportTicketsTable
           tickets={tickets}
           queues={model.queues}

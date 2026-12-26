@@ -114,6 +114,10 @@ async function renderPartners(children: React.ReactNode) {
             return new Promise<Response>(() => {});
           }
 
+          if (/^\/api\/missionary\/donors\/[^/]+\/gifts$/u.test(path)) {
+            return Response.json({ gifts: [] });
+          }
+
           throw new Error(`Unexpected request ${init.method} ${path}`);
         })}
       >

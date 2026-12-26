@@ -4,7 +4,7 @@ import type { ImportPlanRow } from "@asym/lib/import/text";
 import { z } from "zod";
 
 import type { JobAuthority } from "./acting-person";
-import { answered } from "./import-job-records";
+import { answered, valueSchema } from "./import-job-records";
 import type { Anchor, Reply } from "./import-job-records";
 import { FILE_TYPES, mappingSchema } from "./import-records";
 import type { OutcomeCode } from "./outcome-codes";
@@ -13,8 +13,6 @@ import { identifier } from "./telemetry";
 
 const count = z.int().nonnegative();
 const row = z.int().positive();
-
-const valueSchema = z.object({ field: z.string(), value: z.string() });
 
 const replacedSchema = z.object({ outcome: z.literal("replaced") });
 

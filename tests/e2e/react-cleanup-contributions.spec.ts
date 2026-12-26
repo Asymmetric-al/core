@@ -550,6 +550,235 @@ test("posted approval shows the stored decision even when another approver won",
   ]);
 });
 
+test("a posted gift says what the donor received once, before and after an answer is saved", async ({
+  page,
+}) => {
+  let answered = false;
+
+  await page.route("**/*", async (route) => {
+    const { pathname } = new URL(route.request().url());
+
+    if (pathname === "/react-cleanup-fixture") {
+      await route.fulfill({
+        contentType: "text/html",
+        body: '<!doctype html><html lang="en"><title>Gift review</title><div id="root"></div></html>',
+      });
+
+      return;
+    }
+
+    if (pathname === "/api/admin/contribution-operations/posted-changes") {
+      await route.fulfill({
+        json: {
+          giftId: id,
+          currency: "usd",
+          imported: false,
+          funds: [],
+          canRequest: false,
+          canRefund: false,
+          requests: [],
+        },
+      });
+
+      return;
+    }
+
+    if (pathname === "/api/admin/contributions/deductibility") {
+      answered = true;
+      await route.fulfill({
+        json: { answer: { deductibility_policy: "non_deductible" } },
+      });
+
+      return;
+    }
+
+    if (pathname === `/api/admin/contributions/${id}/deductibility`) {
+      await route.fulfill({
+        json: {
+          receipt: null,
+          currency: "usd",
+          deductible_total: answered ? 0 : 11_400,
+          is_confirmed: answered,
+          lines: [
+            {
+              line_id: "10000000-0000-4000-8000-000000000001",
+              line_number: 1,
+              amount: 11_400,
+              is_fee_cover: false,
+              designation_name: "General Fund",
+              override: null,
+              facts: {
+                line_id: "10000000-0000-4000-8000-000000000001",
+                deductibility_policy: answered
+                  ? "non_deductible"
+                  : "fully_deductible",
+                deductible_amount: answered ? 0 : 11_400,
+                goods_services_fmv: null,
+                quid_pro_quo: null,
+                in_kind_description: null,
+                is_deductible: !answered,
+                source: answered ? "line" : "built_in",
+                is_confirmed: answered,
+              },
+            },
+          ],
+        },
+      });
+
+      return;
+    }
+
+    if (pathname.startsWith("/api/admin/contribution-operations/")) {
+      const detail = fullContributionDetail(id);
+
+      await route.fulfill({
+        json: {
+          requestId: "req-posted-detail",
+          contribution: {
+            ...detail,
+            amount: { ...detail.amount, taxDeductible: answered ? 0 : 11_400 },
+            revision: `2026-05-26T00:00:00.000Z#${answered ? 1 : 0}`,
+            isPostedLineBasedGift: true,
+            canReviewPostedChanges: true,
+            canSetDeductibility: true,
+          },
+        },
+      });
+
+      return;
+    }
+
+    await route.abort();
+  });
+  await page.goto("http://localhost:48329/react-cleanup-fixture");
+  await page.addStyleTag({ content: bundleState.css });
+  await page.addScriptTag({ content: bundleState.javascript });
+  await page.getByRole("button", { name: "Open Hub gift" }).click();
+
+  const received = page.getByRole("region", {
+    name: "What the donor received",
+  });
+
+  const unanswered = page.getByText("Nobody has said what the donor received.");
+
+  await expect(unanswered).toHaveCount(1);
+  await expect(received).toHaveCount(1);
+  await received.getByRole("button", { name: "Change: General Fund" }).click();
+
+  const dialog = page.getByRole("dialog").last();
+  await dialog.getByRole("radio", { name: /^Not deductible/ }).check();
+  await dialog.getByLabel(/^Reason/).fill("Event ticket");
+  await dialog.getByRole("button", { name: "Save" }).click();
+
+  await expect(page.getByText(/Deductible: \$0\.00/)).toHaveCount(1);
+  await expect(unanswered).toHaveCount(0);
+  await expect(received).toHaveCount(1);
+});
+
+for (const width of [320, 390]) {
+  test(`long giver and fund names stay inside the gift sheet at ${width}px`, async ({
+    page,
+  }) => {
+    const giver = "Konstantinopolitanische Gemeinschaft Oberammergau Partners";
+    const fund = "Wasserversorgungsinfrastruktur Mountain Villages Fund 2027";
+    const email = `${"giver.with.a.long.address".repeat(2)}@example.invalid`;
+
+    await page.setViewportSize({ width, height: 844 });
+    await page.route("**/*", async (route) => {
+      const { pathname } = new URL(route.request().url());
+
+      if (pathname === "/react-cleanup-fixture") {
+        await route.fulfill({
+          contentType: "text/html",
+          body: '<!doctype html><html lang="en"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Gift review</title><div id="root"></div></html>',
+        });
+
+        return;
+      }
+
+      if (pathname === "/api/admin/contribution-operations/posted-changes") {
+        await route.fulfill({
+          json: {
+            giftId: id,
+            currency: "usd",
+            imported: false,
+            funds: [{ id: "fund-1", name: fund }],
+            canRequest: true,
+            canRefund: false,
+            directActions: ["amount_correction"],
+            revision: 2,
+            lines: [],
+            requests: [],
+          },
+        });
+
+        return;
+      }
+
+      if (pathname.startsWith("/api/admin/contribution-operations/")) {
+        const detail = fullContributionDetail(id);
+
+        await route.fulfill({
+          json: {
+            requestId: "req-long-names",
+            contribution: {
+              ...detail,
+              shared: {
+                ...detail.shared,
+                donorName: giver,
+                designationSummary: {
+                  ...detail.shared.designationSummary,
+                  fundName: fund,
+                },
+              },
+              donor: detail.donor && { ...detail.donor, name: giver, email },
+              designations: {
+                ...detail.designations,
+                lines: detail.designations.lines.map((line) => ({
+                  ...line,
+                  fundName: fund,
+                })),
+              },
+              isPostedLineBasedGift: true,
+              canReviewPostedChanges: true,
+            },
+          },
+        });
+
+        return;
+      }
+
+      await route.abort();
+    });
+    await page.goto("http://localhost:48329/react-cleanup-fixture");
+    await page.addStyleTag({ content: bundleState.css });
+    await page.addScriptTag({ content: bundleState.javascript });
+    await page.getByRole("button", { name: "Open Hub gift" }).click();
+
+    const sheet = page.getByRole("dialog").first();
+    await expect(sheet.getByRole("heading", { name: giver })).toBeVisible();
+    await expect(
+      sheet.getByRole("region", { name: "Posted gift requests" }),
+    ).toBeVisible();
+
+    const hidden = await sheet
+      .locator('[data-slot="scroll-area-viewport"]')
+      .first()
+      .evaluate((viewport) => viewport.scrollWidth - viewport.clientWidth);
+
+    expect(hidden).toBeLessThanOrEqual(0);
+
+    for (const text of [giver, email, fund]) {
+      const shown = sheet.getByText(text, { exact: true }).first();
+
+      expect(
+        await shown.evaluate((node) => node.scrollWidth - node.clientWidth),
+        text,
+      ).toBeLessThanOrEqual(0);
+    }
+  });
+}
+
 test("applies the reviewed posted amount from the contribution detail", async ({
   page,
 }) => {

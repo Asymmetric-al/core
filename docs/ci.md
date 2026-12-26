@@ -12,10 +12,10 @@ on every push to `production`, and on the GitHub merge queue's
 `develop` runs only the second of them (see
 [After a commit lands](#after-a-commit-lands)):
 
-| Workflow          | File                                   | Branches                                                       | Jobs                                                                                                                                               | Target time                                          |
-| ----------------- | -------------------------------------- | -------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------- |
-| Fast checks       | `.github/workflows/ci.yml`             | all PR bases; pushes on `production`; `merge_group`            | `format`, `integrity`, `lint`, `typecheck`, `build`, `affected-tests`, `affected-database`, `test-unit` (3 shards), `acceptance-tests` → `ci-gate` | ~5 min on a pull request; ~13 min in the merge queue |
-| Integration + E2E | `.github/workflows/ci-integration.yml` | all PR bases; pushes on `develop`, `production`; `merge_group` | `migrate → smoke`; `test-e2e-smoke → test-e2e`; `instant-nav`; `tenant-address-production`                                                         | ~5–25 min                                            |
+| Workflow          | File                                   | Branches                                                       | Jobs                                                                                                                                                               | Target time                                                                              |
+| ----------------- | -------------------------------------- | -------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------- |
+| Fast checks       | `.github/workflows/ci.yml`             | all PR bases; pushes on `production`; `merge_group`            | `format`, `integrity`, `lint`, `typecheck`, `build`, `affected-tests`, `affected-database`, `affected-cms`, `test-unit` (3 shards), `acceptance-tests` → `ci-gate` | ~5 min on a pull request, ~20 min when it changes Web Studio; ~13 min in the merge queue |
+| Integration + E2E | `.github/workflows/ci-integration.yml` | all PR bases; pushes on `develop`, `production`; `merge_group` | `migrate → smoke`; `test-e2e-smoke → test-e2e`; `instant-nav`; `tenant-address-production`                                                                         | ~5–25 min                                                                                |
 
 The local operator MFA and auth-mail jobs exercise real authentication against local Supabase. Domain and session tests cover website-only admission and refusal of signed-in routes on organization names. CI cannot attest to the assigned domains, surface mappings, key presence or response headers of a hosted environment. The release operator records those checks against the actual release. See [Release 11 domain preflight and read-back](ops/release-job.md#release-11-domain-preflight-and-read-back).
 
@@ -43,7 +43,8 @@ the commit that lands (AL-3450). The push to `develop` does not start
 The fast checks are `format`, `integrity`, `lint`, `typecheck`, the build a
 change calls for and, only on the pull requests that leave the long tests to
 the queue, [`affected-tests`](#affected-tests) and, for a change to the
-database, [`affected-database`](#affected-database). The long tests are `test-unit`, `acceptance-tests`, every
+database, [`affected-database`](#affected-database), and for a change to Web Studio,
+[`affected-cms`](#affected-cms). The long tests are `test-unit`, `acceptance-tests`, every
 job of `ci-integration.yml` except `instant-nav` and the production-only
 `tenant-address-production` and `e2e-gate`, `api-contract`, and every job of `local-supabase.yml`.
 
@@ -54,8 +55,8 @@ unfiltered: a workflow that a trigger filter leaves out never reports, and the
 pull request would wait for it. `ci-gate` accepts the skip only when
 `compilation-plan` reports `tests-deferred=true`, both `test-unit` and
 `acceptance-tests` were skipped, and `affected-tests` succeeded. It accepts a
-skipped `affected-database` only when the plan said no database check was
-needed. `tests/unit/workflows/tests-once-in-merge-queue.test.ts` and
+skipped `affected-database` or `affected-cms` only when the plan said that
+check was not needed. `tests/unit/workflows/tests-once-in-merge-queue.test.ts` and
 `tests/unit/workflows/required-ci-checks.test.ts` hold these rules.
 
 The queue is now the only place these tests block a merge. Before anyone turns
@@ -81,9 +82,12 @@ required check.
   `develop` does. When pushes follow each other closely, a newer push replaces
   a report that is still waiting, never one that is running.
 - `queue-proof` reads the jobs of the merge queue's runs on the pushed commit.
-  It passes when all eight required checks succeeded there. If one is missing,
-  failed or skipped, or GitHub does not answer, it starts `ci.yml`,
-  `local-supabase.yml` and `api-contract.yml` on `develop` and fails.
+  It passes when all eight required checks succeeded there. GitHub can list a
+  run some seconds after it finished, and a read can fail, so when a check is
+  missing it asks again, up to four more times 15 seconds apart. A failed read
+  proves nothing. If a check is still missing, failed or skipped after the last
+  try, it starts `ci.yml`, `local-supabase.yml` and `api-contract.yml` on
+  `develop` and fails.
   `ci-integration.yml` has already started on the push. It waits for no other
   push, so every landed commit gets its own result.
 
@@ -251,9 +255,10 @@ check once, before the change lands. The pull request itself runs only the fast
 checks, the build of the apps a change calls for (every app on a pull
 request into `production`) and the unit tests that name a changed file
 ([`affected-tests`](#affected-tests)), and for a change to the database a short
-set of database suites ([`affected-database`](#affected-database)). So a
-handback or a push needs the checks the change itself calls for: no browser
-spec, and no other database suite, runs again before the queue. The rule and its six items are in
+set of database suites ([`affected-database`](#affected-database)), and for a
+change to Web Studio its browser specs ([`affected-cms`](#affected-cms)). So a
+handback or a push needs the checks the change itself calls for: no other
+browser spec, and no other database suite, runs again before the queue. The rule and its six items are in
 `docs/ai/rules/general.md` (CI gate). Two of the items are searches.
 
 **Every test file that names a file the branch changed.** A helper changed
@@ -351,8 +356,10 @@ Use the owning CI script’s runner, project, workers and filters. The Support H
 them (`tests/e2e/README.md`; `docs/ai/rules/testing.md`, "Working in parallel
 checkouts"). Run the spec files that drive what you changed, not the whole
 browser suite, and say in the handback which you ran. The full browser job
-(`test-e2e`) does not block a merge into `develop`, so a spec that nobody ran
-before the handback is otherwise first read after the merge.
+(`test-e2e`) does not block a merge into `develop`. Of its specs a pull request
+runs only the Web Studio ones, and only when it changes Web Studio
+([`affected-cms`](#affected-cms)), so any other spec that nobody ran before the
+handback is first read after the merge.
 
 ### Full profile
 
@@ -794,6 +801,18 @@ workspace.
 - _Keeping the list:_ Add a suite when it reads the whole catalog, needs no other suite to run first and takes a few seconds. A slower one must earn its place: `wp8a-part1` takes about 20 seconds and is listed because it failed in the queue for a migration that had not edited it. A suite missing from the list is still run by the merge queue. `tests/unit/scripts/database-suites-for-change.test.ts` fails when a listed suite is gone or no queue job runs it.
 - _Debug locally:_ Commit the change, set `DATABASE_URL`, `TENANT_GUARD_IT_ADMIN_DATABASE_URL` and `RELEASE_IT_ADMIN_DATABASE_URL` to a migrated and seeded throwaway database, and run `node scripts/verify/database-suites-for-change.mjs --base origin/develop`. It refuses a database that is not marked `disposable`, because the suites change rows outside their own fixtures. It compares commits, so it does not see an edit you have not committed.
 
+### `affected-cms`
+
+- _What it checks:_ The two Web Studio browser steps of [`test-e2e`](#test-e2e-needs-test-e2e-smoke), with the same seeds, servers and variables: `Run Playwright CMS E2E` (`bun run test:e2e:cms --project=chromium`) and `Web Studio tenant (admin app)` (`bun run test:e2e:web-studio-tenant`, no retries). The second runs after a failure of the first, so one run reports both.
+- _When it runs:_ On a same-repository pull request that leaves the long tests to the merge queue and changes a file in `CMS_BROWSER_INPUTS` (`scripts/verify/cms-browser-scope.mjs`): Web Studio and its Payload configuration, patches and migrations, the CMS code in `packages/`, the donor pages that show CMS content, the specs with their helpers and seeds, what starts the servers and the browser, and this job. `compilation-plan` decides, and asks for the job when it cannot read the change. The job is skipped everywhere else.
+- _Gate:_ `ci-gate` needs it. When the plan asked for it, or gave no clear answer, any result but `success` fails `ci-gate`, so the change cannot join the queue.
+- _Why it exists:_ The merge queue does not run `test-e2e`, so these specs ran only after a merge. Between 11 and 25 December 2026, 36 of about 43 red `CI Integration` runs on `develop` came from two pull requests that broke them, #3371 and #3731 (AL-3618). Both change files on the list.
+- _Share and time:_ 32 of the 200 merges up to 25 December 2026 change a file on the list, about one in six. Its first run, on 25 December 2026, took 17 minutes: 2.5 for the setup, 3.5 for the first step and 11 for the second, and no test needed a retry. On `develop` the same two steps take 4 to 5 and 12 to 15 minutes. The limit is 45 minutes.
+- _What it does not cover:_ Code that Web Studio shares with the rest of Mission Control: `proxy.ts`, the tenant and session code in `packages/auth` and `packages/database`, `next.config.ts` and `bun.lock`. Listing the proxy, tenant and session files would run the job on 6 more of those 200 merges. The push to `develop` still runs both steps on every merge.
+- _Keeping it right:_ `tests/unit/scripts/cms-browser-scope.test.ts` fails when a `@cms` spec, or a test file it loads, is not on the list. No test checks the app and package files: when you add code outside the listed folders that only Web Studio or the CMS pages use, add it to the list. `tests/unit/workflows/tests-once-in-merge-queue.test.ts` fails when a step here differs from the step of the same name in `test-e2e`.
+- _On failure:_ Also when the job is cancelled or reaches its limit, it prints the end of both server logs and uploads `affected-cms-report` (the Playwright reports, `test-results/` and the logs), kept 7 days.
+- _Debug locally:_ `bun run test:e2e:cms:local`, or the spec by path as in [Local checks before a handback](#local-checks-before-a-handback).
+
 ### `test-unit`
 
 - _What it checks:_ Runs `bun run test:unit --no-coverage` (Vitest, targets `tests/unit/**/*.test.ts(x)`, `environment: "node"`), excluding `tests/unit/acceptance/`, which runs once in `acceptance-tests`. Each event that runs the long tests runs all of these files. Fork pull requests skip this job, a same-repository pull request leaves it to the merge queue, and there is no changed-path filter.
@@ -933,7 +952,7 @@ All six jobs start independently. Each rejects forks, builds the same Postgres s
   job still runs; `migrate` and `smoke` are required checks in their own right
   on `develop` and on `production`, so a failed migration still blocks the
   merge and the release.
-- _Branch behavior:_ On `develop`, this job runs only on pushes, after the merge, so it blocks nothing. A failure fails the run (until AL-3537 `continue-on-error` hid it). On `production`, `e2e-gate` requires both this job and the deterministic `instant-nav` job (`--retries=0`) to succeed.
+- _Branch behavior:_ On `develop`, this job runs only on pushes, after the merge, so it blocks nothing. A failure fails the run (until AL-3537 `continue-on-error` hid it). A pull request that changes Web Studio runs the job's two Web Studio steps before the merge, in [`affected-cms`](#affected-cms). On `production`, `e2e-gate` requires both this job and the deterministic `instant-nav` job (`--retries=0`) to succeed.
 - _Donor-only default projects:_ When a local or CI caller sets
   `PLAYWRIGHT_INCLUDE_ADMIN=0`, `playwright.config.ts` omits the admin web
   server and the default `chromium`/`mobile-chrome` projects ignore specs that
@@ -972,8 +991,8 @@ All six jobs start independently. Each rejects forks, builds the same Postgres s
 
 ### Service container images
 
-- Fifteen jobs run one `postgres` service each: the six database jobs, `smoke`, `test-e2e-smoke`,
-  `test-e2e` and `tenant-address-production` here, `affected-database` (`ci.yml`), `api-contract` (`api-contract.yml`), `local-supabase`
+- Sixteen jobs run one `postgres` service each: the six database jobs, `smoke`, `test-e2e-smoke`,
+  `test-e2e` and `tenant-address-production` here, `affected-database` and `affected-cms` (`ci.yml`), `api-contract` (`api-contract.yml`), `local-supabase`
   (`local-supabase.yml`), `preview-database` (`qa-smoke-preview-deploy.yml`)
   and `release-database` (`release.yml`). Each pulls
   `ghcr.io/asymmetric-al/core-ci-postgres:17.11-alpine@sha256:b0f9560a2de083e2cc7382e75f808c7381a32852a7ec49117deedb300e552b24`,
@@ -984,7 +1003,7 @@ All six jobs start independently. Each rejects forks, builds the same Postgres s
   `public.ecr.aws/supabase/postgrest:v16.4`.
 - The pull uses the workflow's own token: each service sets `credentials:` to
   `github.actor` and `github.token`, and each of the six workflows grants
-  `packages: read`. The runner uses those credentials itself, before the first
+  `packages: read`, `ci.yml` to its two jobs alone. The runner uses those credentials itself, before the first
   step, and hands them to no step (the `api-contract` job's own login step,
   below, is given the token separately). No repository secret is needed. There is no
   fallback to a public registry: a digest the mirror does not hold fails the
@@ -999,9 +1018,9 @@ All six jobs start independently. Each rejects forks, builds the same Postgres s
   `tests/unit/workflows/ci-image-pulls.test.ts` fails if that order or the
   logout changes, or if `stack.mjs` pulls.
 - _Fork pull requests:_ a job's services start before its first step. Nine of
-  the fifteen jobs can start for a fork's pull request: the six database jobs, `smoke`,
+  the sixteen jobs can start for a fork's pull request: the six database jobs, `smoke`,
   `local-supabase` and `api-contract`. Each pulls its service image and then
-  fails at its first step, "Reject fork pull requests". `affected-database`, `test-e2e-smoke`,
+  fails at its first step, "Reject fork pull requests". `affected-database`, `affected-cms`, `test-e2e-smoke`,
   `test-e2e` and `tenant-address-production` skip forks in their job condition; `preview-database` needs the
   preview `deploy` job, which skips a fork's pull request; `release-database`
   never runs on a pull request. GitHub turns every write permission of a
@@ -1017,7 +1036,7 @@ All six jobs start independently. Each rejects forks, builds the same Postgres s
   workflow, or an image of `stack.mjs`, names a digest that
   `.github/ci-images.json` does not list, or names the public registry again.
 - _Bump:_ add the new digest to `.github/ci-images.json`, merge, and dispatch
-  the mirror (§ Mirror CI images workflow); then update the fifteen `image:`
+  the mirror (§ Mirror CI images workflow); then update the sixteen `image:`
   lines and `POSTGRES_IMAGE` (or `POSTGREST_IMAGE`) in `stack.mjs` together.
 - _Local runs:_ `bun run test:api-contract:up` does not pull. Run
   `docker pull` for the two mirrored images first, after `docker login ghcr.io`
@@ -1273,10 +1292,10 @@ Verified through the GitHub branch-protection API on 2026-12-19:
   that event, a condition may read only what that event fixes (the event
   name, the repository, the base ref, a pull request's head repository, the
   ref only on a push), and only the exact two-line fork reject, `failure()`
-  diagnostics and the named affected/full typecheck pair may be skipped by
+  or `failure() || cancelled()` diagnostics and the named affected/full typecheck pair may be skipped by
   design. `docs/ai/rules/testing.md` lists the rules and the guard's known
   limits (its run-line scan is a denylist, and work under exactly
-  `failure()` is accepted).
+  one of those two conditions is accepted).
 - `develop` merges through GitHub's merge queue, read back on 2026-12-19.
   The classic rule no longer asks a branch to be up to date
   (`required_status_checks.strict` is `false`); the repository ruleset

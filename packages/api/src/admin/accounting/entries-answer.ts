@@ -164,6 +164,7 @@ const shownLineSchema = z.object({
   accountNumber: z.string().nullable(),
   accountName: z.string().nullable(),
   fundName: z.string().nullable(),
+  towardMissionary: z.boolean(),
   donorRestriction: donorRestrictionSchema.nullable(),
   expenseFunction: expenseFunctionSchema.nullable(),
   activityRegion: activityRegionSchema.nullable(),

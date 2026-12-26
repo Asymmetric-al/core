@@ -1,5 +1,8 @@
+import { randomUUID } from "node:crypto";
+
 import type { JsonObject } from "@asym/database/types";
 import type { Client } from "pg";
+import { expect } from "vitest";
 
 import type { UnvalidatedFields } from "../../../../packages/api/src/shared/json-coerce";
 import type { Books } from "../issue-1041/accounting-effects-harness";
@@ -17,6 +20,7 @@ import {
   rowsIn,
   saved,
 } from "./openings-harness";
+import type { Told } from "./openings-harness";
 
 export const GIVEN = "2025-06-30T12:00:00Z";
 
@@ -38,11 +42,21 @@ export const APPLIED = { outcome: "applied" };
 
 export const INCOMPLETE = { outcome: "refused", reason: "package_unfinished" };
 
+export const CHANGED = {
+  outcome: "refused",
+  reason: "gift_changes_since_opening",
+};
+
 export const disputed = (cents: number, status = "needs_response") => ({
   status,
   cents,
   at: EARLY,
 });
+
+export const UNFINISHED = {
+  outcome: "refused",
+  reason: "gift_changes_unfinished",
+};
 
 export const ofGifts = (findings: UnvalidatedFields[]) =>
   findings.filter(({ reference }) => reference !== undefined);
@@ -88,5 +102,67 @@ export function disputesKit(db: Client) {
     return data;
   };
 
-  return { giving, ready, holding, missing, disputesOf, listed, opening };
+  const withoutGift = async (org: Books, told: Told) =>
+    await giving.dispute(
+      org,
+      { pi: `pi_${randomUUID().replaceAll("-", "")}` },
+      told,
+    );
+
+  async function givenUp(
+    kind: "refund" | "dispute",
+    event: string,
+    reason: string | null = "unmatched_payment",
+  ) {
+    for (let tries = 0; tries < 12; tries += 1) {
+      await role(db, null);
+      await db.query(
+        "UPDATE public.stripe_connect_events SET next_attempt_at = clock_timestamp() - interval '1 second' WHERE id = $1",
+        [event],
+      );
+
+      const job = await giving.machine(
+        `select public.claim_deferred_${kind}($1) r`,
+        [event],
+      );
+
+      if (job.claimed !== true) {
+        break;
+      }
+
+      await giving.machine(`select public.reduce_deferred_${kind}($1,$2) r`, [
+        event,
+        job.attempt,
+      ]);
+    }
+
+    await role(db, null);
+
+    const { rows } = await db.query(
+      "SELECT processing_outcome ->> 'reason' AS reason FROM public.stripe_connect_events WHERE id = $1",
+      [event],
+    );
+
+    expect(rows).toEqual([{ reason }]);
+  }
+
+  const abandoned = async (org: Books, told: Told) => {
+    const heard = await withoutGift(org, told);
+    await givenUp("dispute", heard.event);
+
+    return heard;
+  };
+
+  return {
+    giving,
+    ready,
+    holding,
+    missing,
+    disputesOf,
+    listed,
+    opening,
+    withoutGift,
+    givenUp,
+    abandoned,
+  };
 }

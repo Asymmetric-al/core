@@ -1,8 +1,14 @@
-import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
 import { describe, expect, it } from "vitest";
+
+import { wordsOf } from "../issue-3702/accounting-names";
+import { accountingNamesInMigrations } from "../issue-3702/accounting-names-in-migrations";
+import {
+  ACCOUNTING_SCHEDULES,
+  appSources,
+} from "../issue-3702/accounting-imports";
 
 const ROOT = path.resolve(import.meta.dirname, "../../../..");
 
@@ -13,46 +19,40 @@ const BANK_SERVICES = [
   "packages/api/src/admin/accounting/bank-statement-service.ts",
 ];
 
-const CORRECTION_CAUSES =
-  "packages/api/src/admin/accounting/corrections-answer.ts";
+const CORRECTION_CAUSES = [
+  "packages/api/src/admin/accounting/corrections-answer.ts",
+  "packages/api/src/admin/accounting/corrections-rows.ts",
+];
 
 const CORRECTIONS_SERVICE =
   "packages/api/src/admin/accounting/corrections-service.ts";
 
 const OPENING_SERVICE = "packages/api/src/admin/accounting/opening-service.ts";
 
-const DATABASE_NAMES =
-  /accounting_roots|accounting_source_|accounting_policy|accounting_gift_|accounting_books_position|accounting_posting_intent|accounting_effect_line|accounting_coverage_unit|admit_posted_gift_to_accounting|read_accounting_doorway|start_accounting_setup|accounting_destinations|accounting_native_|accounting_books_state|read_accounting_books|(prepare|abandon|approve)_native_books|native_books_can_start|accounting_accounts|accounting_account_commands|accounting_board_designations|accounting_designations_on|native_posting_admission|native_policy_|read_accounting_chart|change_accounting_account|record_board_designation|accounting_period_changes|native_period|accounting_entry_(lines|closed|complete)|native_entry|(read|preview|post)_accounting_entr|read_accounting_report|accounting_gifts_not_released|accounting_posted_gifts_changed|accounting_report_figure|read_accounting_periods|change_accounting_period|accounting_mapping_|(read|activate)_accounting_fund_mapping|accounting_connection_attempts|accounting_provider_grants|accounting_grant_credentials|accounting_destination_connections|(read|begin|consume|stage|reject|confirm)_accounting_connection|outside_books_can_connect|accounting_release|accounting_evidence_artifacts|accounting_terms_|accounting_line_terms|(read|decide)_accounting_donor_terms|native_expense_problems|native_shared_cost_left|accounting_connection_candidates|place_accounting_login|tenant_bank_accounts|bank_statements|bank_statement_(withdrawals|repeats)|bank_evidence_observations|read_bank_evidence|add_bank_account|(check|import|withdraw)_bank_statement|(start|pending|open)_bank_statement_file|(confirm|withdraw)_bank_evidence|accounting_opening_|(read_opening_package|(keep|start|pending|open)_opening_file)/u;
+const SETTLEMENT_SERVICE =
+  "packages/api/src/admin/accounting/settlement-schedule.ts";
 
 const read = (file: string) => readFileSync(path.resolve(ROOT, file), "utf-8");
 
 function filesNamingTheDatabase() {
-  return execFileSync(
-    "git",
-    [
-      "grep",
-      "--untracked",
-      "-lE",
-      DATABASE_NAMES.source,
-      "--",
-      "apps",
-      "packages",
-    ],
-    { cwd: ROOT, encoding: "utf-8" },
-  )
-    .trim()
-    .split("\n")
-    .toSorted();
+  const names = accountingNamesInMigrations();
+
+  return appSources().filter(
+    (file) =>
+      !Object.hasOwn(ACCOUNTING_SCHEDULES, file) &&
+      [...wordsOf(read(file))].some((word) => names.has(word)),
+  );
 }
 
 describe("AL-1041: one way in to Accounting", () => {
-  it("names the accounting tables and commands in the services alone, besides the kinds of its files, the cause named after a policy and the generated types", () => {
+  it("names the accounting tables and commands in the services and its schedules alone, besides the kinds of its files, the list of causes in the answer of the correction rules and the generated types", () => {
     expect(filesNamingTheDatabase()).toStrictEqual([
       ...BANK_SERVICES,
-      CORRECTION_CAUSES,
+      ...CORRECTION_CAUSES,
       CORRECTIONS_SERVICE,
       OPENING_SERVICE,
       SERVICE,
+      SETTLEMENT_SERVICE,
       "packages/api/src/files/kinds.ts",
       "packages/database/types/supabase.generated.ts",
     ]);

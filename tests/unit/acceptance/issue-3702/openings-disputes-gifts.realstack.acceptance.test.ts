@@ -2,6 +2,7 @@ import type { JsonObject } from "@asym/database/types";
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
+import { openingReviewRow } from "../../../../packages/api/src/admin/accounting/opening-rows";
 import type { UnvalidatedFields } from "../../../../packages/api/src/shared/json-coerce";
 import type { Books } from "../issue-1041/accounting-effects-harness";
 import { readInteger, readRow } from "../issue-2681/postgres-result";
@@ -51,8 +52,17 @@ describe.skipIf(!ADMIN_URL)(
   () => {
     const db = new Client({ connectionString: ADMIN_URL });
 
-    const { giving, ready, holding, missing, disputesOf, listed, opening } =
-      disputesKit(db);
+    const {
+      giving,
+      ready,
+      holding,
+      missing,
+      disputesOf,
+      listed,
+      opening,
+      withoutGift,
+      abandoned,
+    } = disputesKit(db);
 
     beforeAll(() => db.connect());
 
@@ -356,6 +366,88 @@ describe.skipIf(!ADMIN_URL)(
         },
       );
 
+      it.each([
+        ["nobody has worked off", false, null],
+        ["Giving still waits with", true, "waiting_for_evidence"],
+      ] as const)(
+        "stops the opening for messages that %s, about payments Core has no gift for",
+        async (_name, worked, expected) => {
+          await inTx(db, async () => {
+            const org = await ready();
+            await saved(db, org, simple(org.fund), { attested: true });
+
+            for (const cents of [1000, 2000]) {
+              const { outcome } = await withoutGift(org, {
+                ...disputed(cents),
+                worked,
+              });
+
+              expect(outcome).toBe(expected);
+            }
+
+            await expect(opening(org)).resolves.toMatchObject(INCOMPLETE);
+            await expect(
+              findingsOf(db, org, simple(org.fund)),
+            ).resolves.toEqual([{ reason: "dispute_not_recorded" }]);
+            await expect(
+              save(db, org, simple(org.fund), { attested: true }),
+            ).resolves.toMatchObject({ data: INCOMPLETE });
+            await role(db, null);
+
+            const shown = openingReviewRow.parse(
+              await packageAt(db, org, await saved(db, org, simple(org.fund))),
+            );
+
+            expect(shown.openDisputes).toEqual([
+              {
+                giftId: null,
+                reference: null,
+                giftDate: null,
+                amount: null,
+                beyond: 0,
+                unrecorded: true,
+                parts: [],
+              },
+            ]);
+          });
+        },
+      );
+
+      it("stands beside a disputed gift that Core knows", async () => {
+        await inTx(db, async () => {
+          const org = await ready();
+          const { stage, address } = await given(org, true);
+          await giving.dispute(org, stage, disputed(5000));
+          await withoutGift(org, waiting);
+          await expect(
+            findingsOf(db, org, [
+              ...simple(org.fund),
+              ...holding(org.fund, 5000, address),
+            ]),
+          ).resolves.toEqual([{ reason: "dispute_not_recorded" }]);
+        });
+      });
+
+      it("isn't said for a payment without a gift in another currency, and nothing waits for one that began since the opening once Giving gave up", async () => {
+        await inTx(db, async () => {
+          const org = await ready();
+          await withoutGift(org, { ...waiting, currency: "eur" });
+          await expect(findingsOf(db, org, simple(org.fund))).resolves.toEqual(
+            [],
+          );
+          await abandoned(org, {
+            ...waiting,
+            worked: true,
+            at: FIRST_MOMENT,
+          });
+          await expect(findingsOf(db, org, simple(org.fund))).resolves.toEqual(
+            [],
+          );
+          await saved(db, org, simple(org.fund), { attested: true });
+          await expect(opening(org)).resolves.toMatchObject(APPLIED);
+        });
+      });
+
       it("stands beside the amount of a dispute that is recorded", async () => {
         await inTx(db, async () => {
           const org = await ready();
@@ -528,6 +620,46 @@ describe.skipIf(!ADMIN_URL)(
           expect(sorted(await disputesOf(org, []))).toEqual(
             sorted(sharedOver(stage.donation, funds, [189, 371, 6])),
           );
+        });
+      });
+
+      it("asks for what the opening day knew: a refund or a lost dispute since then changes nothing (the refund raised by hand)", async () => {
+        await inTx(db, async () => {
+          const org = await ready();
+          const { stage } = await given(org, false);
+          await giving.refund(org, stage, {
+            status: "succeeded",
+            cents: 2000,
+            at: LATER,
+          });
+          await giving.dispute(org, stage, disputed(7500));
+          await byHand(
+            "UPDATE private.gift_refunds SET amount = 4000 WHERE donation_id = $1",
+            [stage.donation],
+          );
+          await expect(disputesOf(org, [])).resolves.toEqual([
+            missing(stage.donation, 7500, org.fund),
+          ]);
+
+          const { lines } = await threeFunds(org);
+          const other = await giving.given(org, GIVEN, lines);
+          await giving.dispute(org, other, disputed(566));
+
+          const alone = (await disputesOf(org, [])).filter(
+            ({ reference }) => reference === other.donation,
+          );
+
+          expect(alone).toHaveLength(3);
+          await giving.dispute(org, other, {
+            ...disputed(1111, "lost"),
+            at: LATER,
+          });
+
+          const since = (await disputesOf(org, [])).filter(
+            ({ reference }) => reference === other.donation,
+          );
+
+          expect(sorted(since)).toEqual(sorted(alone));
         });
       });
 

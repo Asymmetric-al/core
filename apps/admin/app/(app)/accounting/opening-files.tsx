@@ -35,6 +35,7 @@ import { RadioQuestion, focusSoon } from "./books-form";
 import { NOT_ALLOWED } from "./books-words";
 import { hasText } from "./chart-words";
 import { oneLine } from "./entries-words";
+import { LockedFields } from "./locked-fields";
 import { Moment } from "./moment";
 import {
   OPENING_FILE_ACCEPT,
@@ -162,54 +163,56 @@ function FileForm({
         </p>
       </div>
       {missing}
-      <Field data-invalid={fileProblem !== undefined}>
-        <FieldLabel htmlFor={`${id}-file`}>File</FieldLabel>
-        <Input
-          id={`${id}-file`}
-          type="file"
-          accept={OPENING_FILE_ACCEPT}
-          autoFocus
-          aria-invalid={fileProblem !== undefined}
-          aria-describedby={[
-            `${id}-file-description`,
-            ...(fileProblem ? [`${id}-file-problem`] : []),
-          ].join(" ")}
-          onClick={(event) => {
-            event.currentTarget.value = "";
-          }}
-          onChange={(event) => {
-            setFile(event.target.files?.[0] ?? null);
-            keep.reset();
-          }}
+      <LockedFields locked={keep.isPending}>
+        <Field data-invalid={fileProblem !== undefined}>
+          <FieldLabel htmlFor={`${id}-file`}>File</FieldLabel>
+          <Input
+            id={`${id}-file`}
+            type="file"
+            accept={OPENING_FILE_ACCEPT}
+            autoFocus
+            aria-invalid={fileProblem !== undefined}
+            aria-describedby={[
+              `${id}-file-description`,
+              ...(fileProblem ? [`${id}-file-problem`] : []),
+            ].join(" ")}
+            onClick={(event) => {
+              event.currentTarget.value = "";
+            }}
+            onChange={(event) => {
+              setFile(event.target.files?.[0] ?? null);
+              keep.reset();
+            }}
+          />
+          <FieldDescription id={`${id}-file-description`}>
+            A PDF, a photo or a CSV file, 15 MB at most.
+          </FieldDescription>
+          {fileProblem ? (
+            <FieldError id={`${id}-file-problem`} role={undefined}>
+              {fileProblem}
+            </FieldError>
+          ) : null}
+        </Field>
+        <RadioQuestion
+          id={`${id}-shows`}
+          question="What does it show?"
+          options={OPENING_FILE_SHOWS.map((value) => ({
+            value,
+            title: SHOWS_WORDS[value],
+          }))}
+          value={shows}
+          onChange={(value) => setShows(openingFileShowsSchema.parse(value))}
+          problem={problems.problemOf(`${id}-shows`)}
         />
-        <FieldDescription id={`${id}-file-description`}>
-          A PDF, a photo or a CSV file, 15 MB at most.
-        </FieldDescription>
-        {fileProblem ? (
-          <FieldError id={`${id}-file-problem`} role={undefined}>
-            {fileProblem}
-          </FieldError>
-        ) : null}
-      </Field>
-      <RadioQuestion
-        id={`${id}-shows`}
-        question="What does it show?"
-        options={OPENING_FILE_SHOWS.map((value) => ({
-          value,
-          title: SHOWS_WORDS[value],
-        }))}
-        value={shows}
-        onChange={(value) => setShows(openingFileShowsSchema.parse(value))}
-        problem={problems.problemOf(`${id}-shows`)}
-      />
-      <TextField
-        id={`${id}-label`}
-        label="Name"
-        description={`What your team calls it. ${OPENING_PRIVACY}`}
-        value={label}
-        onChange={setLabel}
-        problem={problems.problemOf(`${id}-label`)}
-      />
+        <TextField
+          id={`${id}-label`}
+          label="Name"
+          description={`What your team calls it. ${OPENING_PRIVACY}`}
+          value={label}
+          onChange={setLabel}
+          problem={problems.problemOf(`${id}-label`)}
+        />
+      </LockedFields>
       {keep.error && !missing ? (
         <Alert variant="destructive">
           <AlertCircle aria-hidden="true" />

@@ -4,6 +4,7 @@ import type { NextRequest } from "next/server";
 import { z } from "zod";
 
 import { ensureJsonBody } from "../../shared/http-errors";
+import type { ColumnView } from "./column-views";
 import type { AccessSubject } from "./data-tools-access";
 import {
   FILE_HEADERS,
@@ -154,23 +155,59 @@ function savedAs(result: CommandResult): NextResponse {
   return answerWith({ importId: id, revision } satisfies SavedAnswer);
 }
 
+type ShownMapping = NonNullable<
+  NonNullable<ImportAnswer["prepared"]>["mapping"]
+>;
+
+function shownColumn(
+  { header, dates, blankTokens, rules, ...column }: ColumnView,
+  hidden: boolean,
+): ShownMapping["columns"][number] {
+  const override = rules?.override;
+
+  return {
+    ...column,
+    header: hidden && column.proposed === null ? "" : header,
+    dates: dates && {
+      ...dates,
+      choices: dates.choices.map((choice) =>
+        hidden ? { ...choice, cell: null, reads: null } : { ...choice },
+      ),
+    },
+    blankTokens: blankTokens && [...blankTokens],
+    rules: rules && {
+      ...rules,
+      blankTokens: rules.blankTokens && [...rules.blankTokens],
+      override: override && {
+        ...override,
+        reason: hidden ? null : override.reason,
+      },
+    },
+  };
+}
+
 const shownMapping = (
   mapping: NonNullable<ImportView["prepared"]>["mapping"],
   hidden: boolean,
-) =>
+): ShownMapping | null =>
   mapping === undefined
     ? null
     : {
         ...mapping,
-        columns: mapping.columns.map((column) =>
-          hidden && column.proposed === null
-            ? { ...column, header: "" }
-            : column,
-        ),
+        columns: mapping.columns.map((column) => shownColumn(column, hidden)),
       };
 
 function shownImport(
-  { outcome: _, prepared, kind, plan, groups, check, ...view }: ImportView,
+  {
+    outcome: _,
+    prepared,
+    kind,
+    plan,
+    groups,
+    check,
+    overrides,
+    ...view
+  }: ImportView,
   hidden: boolean,
 ): ImportAnswer {
   const shown = (text: string | null) => (hidden ? null : text);
@@ -182,6 +219,10 @@ function shownImport(
     kind: kind.label,
     check: check ?? null,
     groups: [...groups],
+    overrides: overrides.map((override) => ({
+      ...override,
+      reason: shown(override.reason),
+    })),
     plan:
       plan === undefined
         ? null
@@ -202,6 +243,12 @@ function shownImport(
               : null,
             mapping: shownMapping(prepared.mapping, hidden),
             fields: [...prepared.fields],
+            idReport: prepared.idReport.map(({ column, header, problems }) => ({
+              column,
+              header: shown(header),
+              problems: [...problems],
+            })),
+            country: prepared.country,
           },
   };
 }
@@ -409,15 +456,19 @@ export function createImportHandlers({
         throw refusal("search_hidden");
       }
 
-      const page = await queries.readRows(asked, {
-        ...Object.fromEntries([
-          ...searchParams,
-          ...(search === null ? [] : [["search", search] as const]),
-        ]),
-        importId,
-        planRevision: Number(searchParams.get("planRevision")),
-        afterRow: afterRowOf(asked.request),
-      });
+      const page = await queries.readRows(
+        asked,
+        {
+          ...Object.fromEntries([
+            ...searchParams,
+            ...(search === null ? [] : [["search", search] as const]),
+          ]),
+          importId,
+          planRevision: Number(searchParams.get("planRevision")),
+          afterRow: afterRowOf(asked.request),
+        },
+        { hidden },
+      );
 
       requireAccepted(page);
 

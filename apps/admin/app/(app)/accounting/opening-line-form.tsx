@@ -13,6 +13,7 @@ import { RadioQuestion } from "./books-form";
 import { hasText } from "./chart-words";
 import { ChoiceField } from "./choice-field";
 import { oneLine } from "./entries-words";
+import { LockedFields } from "./locked-fields";
 import { sideOf } from "./opening-file";
 import {
   OPENING_PRIVACY,
@@ -92,6 +93,14 @@ const textProblem = (text: string, limit: number) =>
 
 const NO_FILE = "none";
 
+const opensDifferently = (
+  { closing, opening }: Pick<Draft, "closing" | "opening">,
+  oldBooks: boolean,
+) =>
+  oldBooks &&
+  sideOf(closing.debit, closing.credit) !==
+    sideOf(opening.debit, opening.credit);
+
 const NO_QUESTIONS = { restricted: false, bills: false, gift: false };
 
 function lineOfDraft(
@@ -114,7 +123,7 @@ function lineOfDraft(
     balance,
     closingBalance,
     source: oldBooks ? null : words(draft.source),
-    reason: oldBooks && balance !== closingBalance ? words(draft.reason) : null,
+    reason: opensDifferently(draft, oldBooks) ? words(draft.reason) : null,
     purpose: asks.restricted ? words(draft.purpose) : null,
     endsOn: asks.restricted && until ? draft.endsOn : null,
     perpetual:
@@ -167,7 +176,7 @@ function problemsOf(
     },
     {
       id: `${id}-reason`,
-      message: oldBooks
+      message: opensDifferently(draft, oldBooks)
         ? textProblem(draft.reason, OPENING_TEXT_LIMITS.reason)
         : undefined,
     },
@@ -288,10 +297,7 @@ export function OpeningLineForm({
   const asks = chosen ? questionsOf(chosen.accountRole) : NO_QUESTIONS;
   const oldBooks = review.outsideBooks === "exist";
 
-  const differs =
-    oldBooks &&
-    sideOf(draft.closing.debit, draft.closing.credit) !==
-      sideOf(draft.opening.debit, draft.opening.credit);
+  const differs = opensDifferently(draft, oldBooks);
 
   const problems = useProblems(problemsOf(id, draft, asks, oldBooks));
   const missing = problems.list("This line can’t be saved yet");
@@ -329,167 +335,169 @@ export function OpeningLineForm({
         </p>
       </div>
       {missing}
-      <div className="grid items-start gap-3 sm:grid-cols-2">
-        <ChoiceField
-          id={`${id}-account`}
-          label="Account"
-          placeholder="Choose an account"
-          choices={accounts.map(({ number, name }) => ({
-            value: number,
-            label: `${number} ${name}`,
-          }))}
-          value={draft.account}
-          onChange={(account) => change({ account })}
-          autoFocus
-        />
-        <ChoiceField
-          id={`${id}-fund`}
-          label="Fund"
-          placeholder="Choose a fund"
-          choices={review.fundChoices.map((fund) => ({
-            value: fund.fundId,
-            label: fund.fundName,
-          }))}
-          value={draft.fundId}
-          onChange={(chosenFund) => change({ fundId: chosenFund })}
-        />
-      </div>
-      {oldBooks ? (
+      <LockedFields locked={pending}>
+        <div className="grid items-start gap-3 sm:grid-cols-2">
+          <ChoiceField
+            id={`${id}-account`}
+            label="Account"
+            placeholder="Choose an account"
+            choices={accounts.map(({ number, name }) => ({
+              value: number,
+              label: `${number} ${name}`,
+            }))}
+            value={draft.account}
+            onChange={(account) => change({ account })}
+            autoFocus
+          />
+          <ChoiceField
+            id={`${id}-fund`}
+            label="Fund"
+            placeholder="Choose a fund"
+            choices={review.fundChoices.map((fund) => ({
+              value: fund.fundId,
+              label: fund.fundName,
+            }))}
+            value={draft.fundId}
+            onChange={(chosenFund) => change({ fundId: chosenFund })}
+          />
+        </div>
+        {oldBooks ? (
+          <AmountPair
+            id={`${id}-closing`}
+            title="Closing balance in the old books"
+            value={draft.closing}
+            problem={problems.problemOf(
+              amountField(`${id}-closing`, draft.closing),
+            )}
+            onChange={(closing) =>
+              setDraft((now) => ({
+                ...now,
+                closing,
+                opening:
+                  now.opening.debit === now.closing.debit &&
+                  now.opening.credit === now.closing.credit
+                    ? closing
+                    : now.opening,
+              }))
+            }
+          />
+        ) : null}
         <AmountPair
-          id={`${id}-closing`}
-          title="Closing balance in the old books"
-          value={draft.closing}
+          id={`${id}-opening`}
+          title="Opening balance in Asym"
+          {...(oldBooks
+            ? { description: "It follows the old books until you change it." }
+            : {})}
+          value={draft.opening}
           problem={problems.problemOf(
-            amountField(`${id}-closing`, draft.closing),
+            amountField(`${id}-opening`, draft.opening),
           )}
-          onChange={(closing) =>
-            setDraft((now) => ({
-              ...now,
-              closing,
-              opening:
-                now.opening.debit === now.closing.debit &&
-                now.opening.credit === now.closing.credit
-                  ? closing
-                  : now.opening,
-            }))
-          }
+          onChange={(opening) => change({ opening })}
         />
-      ) : null}
-      <AmountPair
-        id={`${id}-opening`}
-        title="Opening balance in Asym"
-        {...(oldBooks
-          ? { description: "It follows the old books until you change it." }
-          : {})}
-        value={draft.opening}
-        problem={problems.problemOf(
-          amountField(`${id}-opening`, draft.opening),
-        )}
-        onChange={(opening) => change({ opening })}
-      />
-      {differs ? (
-        <TextField
-          id={`${id}-reason`}
-          label="Why does it open with a different balance?"
-          value={draft.reason}
-          onChange={(reason) => change({ reason })}
-          problem={problems.problemOf(`${id}-reason`)}
-          multiline
-        />
-      ) : null}
-      {oldBooks ? null : (
-        <TextField
-          id={`${id}-source`}
-          label="Where does this figure come from?"
-          description="Such as the bank statement of December 2026."
-          value={draft.source}
-          onChange={(source) => change({ source })}
-          problem={problems.problemOf(`${id}-source`)}
-        />
-      )}
-      {asks.restricted ? (
-        <>
+        {differs ? (
           <TextField
-            id={`${id}-purpose`}
-            label="What did donors restrict this money to?"
-            description="One line holds one restriction. Add another line for another one."
-            value={draft.purpose}
-            onChange={(purpose) => change({ purpose })}
-            problem={problems.problemOf(`${id}-purpose`)}
+            id={`${id}-reason`}
+            label="Why does it open with a different balance?"
+            value={draft.reason}
+            onChange={(reason) => change({ reason })}
+            problem={problems.problemOf(`${id}-reason`)}
             multiline
           />
-          <RadioQuestion
-            id={`${id}-duration`}
-            question="How long does the restriction last?"
-            options={DURATIONS}
-            value={draft.duration}
-            onChange={(duration) => change({ duration })}
-            problem={undefined}
+        ) : null}
+        {oldBooks ? null : (
+          <TextField
+            id={`${id}-source`}
+            label="Where does this figure come from?"
+            description="Such as the bank statement of December 2026."
+            value={draft.source}
+            onChange={(source) => change({ source })}
+            problem={problems.problemOf(`${id}-source`)}
           />
-          {draft.duration === "until" ? (
-            <div className="w-full sm:w-56">
-              <TextField
-                id={`${id}-endsOn`}
-                label="Last day"
-                type="date"
-                value={draft.endsOn}
-                onChange={(endsOn) => change({ endsOn })}
-                problem={problems.problemOf(`${id}-endsOn`)}
-              />
-            </div>
-          ) : null}
-        </>
-      ) : null}
-      {asks.gift ? (
-        <>
-          <RadioQuestion
-            id={`${id}-giftPlace`}
-            question="Is the gift this is about in Asym?"
-            options={GIFT_PLACES}
-            value={draft.giftPlace}
-            onChange={(giftPlace) => change({ giftPlace, gift: "" })}
-            problem={undefined}
-          />
-          {draft.giftPlace ? (
+        )}
+        {asks.restricted ? (
+          <>
             <TextField
-              id={`${id}-gift`}
-              label={
-                draft.giftPlace === "asym"
-                  ? "Address of the gift’s page"
-                  : "How your records name this gift"
-              }
-              description={
-                draft.giftPlace === "asym"
-                  ? "Open the gift in Contributions and copy the address of the page."
-                  : "Such as a number or a month. Don’t write who gave it."
-              }
-              value={draft.gift}
-              onChange={(gift) => change({ gift })}
-              problem={problems.problemOf(`${id}-gift`)}
+              id={`${id}-purpose`}
+              label="What did donors restrict this money to?"
+              description="One line holds one restriction. Add another line for another one."
+              value={draft.purpose}
+              onChange={(purpose) => change({ purpose })}
+              problem={problems.problemOf(`${id}-purpose`)}
+              multiline
             />
-          ) : null}
-        </>
-      ) : null}
-      <ChoiceField
-        id={`${id}-file`}
-        label={evidence[asks.restricted ? "restricted" : evidenceFor]}
-        placeholder={
-          review.files.length > 0 ? "Choose a file" : "No file here yet"
-        }
-        choices={[
-          ...(draft.fileId ? [{ value: NO_FILE, label: "No file" }] : []),
-          ...review.files.map(({ fileId, label, shows }) => ({
-            value: fileId,
-            label,
-            note: SHOWS_WORDS[shows],
-          })),
-        ]}
-        value={draft.fileId}
-        onChange={(fileId) =>
-          change({ fileId: fileId === NO_FILE ? "" : fileId })
-        }
-        description="You add files under “Files that show your balances”."
-      />
+            <RadioQuestion
+              id={`${id}-duration`}
+              question="How long does the restriction last?"
+              options={DURATIONS}
+              value={draft.duration}
+              onChange={(duration) => change({ duration })}
+              problem={undefined}
+            />
+            {draft.duration === "until" ? (
+              <div className="w-full sm:w-56">
+                <TextField
+                  id={`${id}-endsOn`}
+                  label="Last day"
+                  type="date"
+                  value={draft.endsOn}
+                  onChange={(endsOn) => change({ endsOn })}
+                  problem={problems.problemOf(`${id}-endsOn`)}
+                />
+              </div>
+            ) : null}
+          </>
+        ) : null}
+        {asks.gift ? (
+          <>
+            <RadioQuestion
+              id={`${id}-giftPlace`}
+              question="Is the gift this is about in Asym?"
+              options={GIFT_PLACES}
+              value={draft.giftPlace}
+              onChange={(giftPlace) => change({ giftPlace, gift: "" })}
+              problem={undefined}
+            />
+            {draft.giftPlace ? (
+              <TextField
+                id={`${id}-gift`}
+                label={
+                  draft.giftPlace === "asym"
+                    ? "Address of the gift’s page"
+                    : "How your records name this gift"
+                }
+                description={
+                  draft.giftPlace === "asym"
+                    ? "Open the gift in Contributions and copy the address of the page."
+                    : "Such as a number or a month. Don’t write who gave it."
+                }
+                value={draft.gift}
+                onChange={(gift) => change({ gift })}
+                problem={problems.problemOf(`${id}-gift`)}
+              />
+            ) : null}
+          </>
+        ) : null}
+        <ChoiceField
+          id={`${id}-file`}
+          label={evidence[asks.restricted ? "restricted" : evidenceFor]}
+          placeholder={
+            review.files.length > 0 ? "Choose a file" : "No file here yet"
+          }
+          choices={[
+            ...(draft.fileId ? [{ value: NO_FILE, label: "No file" }] : []),
+            ...review.files.map(({ fileId, label, shows }) => ({
+              value: fileId,
+              label,
+              note: SHOWS_WORDS[shows],
+            })),
+          ]}
+          value={draft.fileId}
+          onChange={(fileId) =>
+            change({ fileId: fileId === NO_FILE ? "" : fileId })
+          }
+          description="You add files under “Files that show your balances”."
+        />
+      </LockedFields>
       {missing ? null : children}
       <div className="flex flex-wrap gap-2">
         <Button type="submit" disabled={pending} focusableWhenDisabled>

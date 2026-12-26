@@ -50,7 +50,7 @@ const TABS: TabDefinition[] = [
 export function ViewTabs({ value, onValueChange, baseFilter }: ViewTabsProps) {
   const currentAgentId = useCurrentSupportAgentId();
   const conversations = useSupportConversations();
-  const showCounts = !conversations.isError && !conversations.isLoading;
+  const showCounts = conversations.isReady;
   const nowIso = useSupportNow();
 
   const effectiveNow = baseFilter?.now ?? nowIso;

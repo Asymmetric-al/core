@@ -88,7 +88,9 @@ test("mobile filters apply before dismissal and stay selected on Escape and Clos
 
   const close = drawer.getByRole("button", { name: "Close", exact: true });
   await page.keyboard.press("Tab");
-  await expect(drawer.getByRole("button", { name: "Clear All" })).toBeFocused();
+  await expect(
+    drawer.getByRole("button", { name: "Reset filters" }),
+  ).toBeFocused();
   await page.keyboard.press("Tab");
   await expect(close).toBeFocused();
   await expect(close).toBeInViewport();

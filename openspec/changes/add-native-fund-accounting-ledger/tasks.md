@@ -42,7 +42,7 @@ Needs the accounting root (#1041).
       organization asks for two people, and prove the three rules that always hold.
 - [ ] 1.5 Add shadow books for practice, and prove that they never deliver, issue,
       feed a balance or count as a booking.
-- [ ] 1.6 Run the giving, receipt, Field Account, CRM and portal journeys with every
+- [x] 1.6 Run the giving, receipt, Field Account, CRM and portal journeys with every
       accounting permission removed, and prove that a planted dependency fails.
 - [ ] 1.7 Prove that payout evidence, bank statement import and Bank Match (#1080 to
       #1084, #1086, #1088 and #1089) work for an entity whose books are Not managed in
@@ -63,8 +63,7 @@ Needs the accounting policy (#1052).
       board designations. The mapping has no provider binding and does not wait for
       a Posting Profile. The live Funds and the board designations are built. Built with
       #1055: Finance chooses the program Fund of each missionary, and every other
-      Designation resolves to its own Fund. Not built: posting a missionary's gift, which
-      also needs #1053 and #696.
+      Designation resolves to its own Fund. A missionary's gift posts to that Fund (5.1).
 - [ ] 2.3 Hold what depends on a policy that nobody has confirmed, and tell Finance.
       Test both the refusal and the posting. The refusal is built and tested through
       the one admission every posting asks. Posting by hand is built and tested; telling
@@ -121,9 +120,11 @@ and 6.1.
       liability. Test a refund of each: for a conditional gift before, halfway and
       after its condition is met, and for agent money before and after it was passed
       on. Compare the result with the External effect of the same fact. Built so far:
-      a release posts each gift that isn't given toward a missionary, in its own
-      transaction, as income or as one of the two liabilities; refunds, corrections
-      and gifts toward a missionary are still open.
+      a release posts each gift in its own transaction, as income or as one of the
+      two liabilities. A gift toward a missionary posts to the program Fund, and its
+      line names the ministry assignment that Giving froze on the gift; the Support
+      Assignment of Phase 21 is reached from it once the two are linked. Refunds and
+      corrections are still open.
 - [ ] 5.2 Follow the entity's release cadence (#1092), and hold a release that a rule
       of the books stops, with the reason shown to Finance. Where the cadence asks
       for review, use the Release Candidate and the first two review steps of #1062,
@@ -159,8 +160,15 @@ and 6.1.
       Refuse an opening while the former books hold anything dated on or after its
       date. Prove that gift history imported after the opening gets no release and is
       booked no second time. Let a person settle a refund or dispute message that
-      Giving will never work off, with a reason and an audit row: until then an
-      opening waits for it, and nobody can end that wait by hand.
+      Giving will never work off, and a refund or dispute that Core still has as open
+      because the provider's last message never came, with a reason and an audit row:
+      until then an opening waits for it, and nobody can end that wait by hand. A
+      dismissed difference changes nothing in what Core has recorded. Decide before any
+      books can start what happens to a gift, a refund or a dispute that Giving is
+      writing at the moment of the approval: Giving takes no lock that the approval
+      could wait for, so the approval doesn't see it. A gift that arrives after the
+      approval brings its refunds and disputes with it, also those that Giving had given
+      up on: book all of them in the current books.
 - [ ] 6.3 Add manual and reversing entries, with a preview. Book a gift in kind once,
       by an entry that names it. Record a promise as a journal entry with a
       workpaper. Add the two entries that move a posted gift's amount: from its

@@ -4,6 +4,7 @@ import { OPERATION_DEFINITIONS } from "@asym/api/admin/contribution-operations/c
 import {
   formatSharedContributionAmount,
   resolveSharedDesignationLabel,
+  SHARED_CORRECTION_STATE_LABELS,
   SHARED_NO_RECEIPT_FROM_ASYM_LABEL,
   SHARED_REFUND_STATE_LABELS,
   sharedGiftDatePhrase,
@@ -139,6 +140,7 @@ function hasPaymentState({ shared, recordedOutsideAsym }: CrmGiftHistoryRow) {
   return (
     sharedGiftStatus(shared) !== "completed" ||
     shared.refundState === "partial_refund" ||
+    shared.correctionState !== "none" ||
     Boolean(shared.dispute) ||
     recordedOutsideAsym === true
   );
@@ -175,6 +177,13 @@ function GiftPaymentState({
           {SHARED_REFUND_STATE_LABELS.partial_refund}
         </Badge>
       ) : null}
+      {shared.correctionState === "none" ? null : (
+        <Badge
+          variant={shared.correctionState === "pending" ? "warning" : "outline"}
+        >
+          {SHARED_CORRECTION_STATE_LABELS[shared.correctionState]}
+        </Badge>
+      )}
       <ContributionDisputeState shared={shared} />
       <RecordedOutsideAsymBadge shown={gift.recordedOutsideAsym} />
     </span>

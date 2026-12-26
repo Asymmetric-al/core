@@ -496,6 +496,7 @@ a 4,000,000-byte file and at most 65,536 more bytes for multipart framing.
 | missionary | `/api/missionary/donors`                                       | Node.js (no `runtime` segment export) | Missionary donor list, redacted, `@asym/api`                            |
 | missionary | `/api/missionary/donors/[donorId]`                             | Node.js (no `runtime` segment export) | Missionary partner edit, `@asym/api`                                    |
 | missionary | `/api/missionary/donors/[donorId]/activities`                  | Node.js (no `runtime` segment export) | Missionary donor activity log, `@asym/api`                              |
+| missionary | `/api/missionary/donors/[donorId]/gifts`                       | Node.js (no `runtime` segment export) | One partner's gifts to the missionary, masked, `@asym/api`              |
 | missionary | `/api/missionary/recurring`                                    | Node.js (no `runtime` segment export) | Missionary monthly support, masked donors, `@asym/api`                  |
 | missionary | `/api/missionaries`                                            | Node.js (no `runtime` segment export) | Admin client                                                            |
 | missionary | `/api/missionaries/[id]/metrics`                               | Node.js (no `runtime` segment export) | Admin client                                                            |

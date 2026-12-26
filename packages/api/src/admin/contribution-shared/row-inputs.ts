@@ -48,6 +48,7 @@ export interface SharedRowDonationSource {
   missionary_id: string | null;
   status: string | null;
   intake_format?: string | null;
+  posted_only?: boolean | null;
 }
 
 export interface SharedRowStagedGiftSource {
@@ -548,13 +549,16 @@ export async function loadSharedContributionRowInputs(
     "Failed to load posted gift headers.",
   );
 
-  const postedHeaderDonationIds = new Set<string>(
-    (postedGiftsResult.data ?? []).flatMap((row) => {
+  const postedHeaderDonationIds = new Set<string>([
+    ...(postedGiftsResult.data ?? []).flatMap((row) => {
       const parsedId = nonEmptyStringSchema.safeParse(row.donation_id);
 
       return parsedId.success ? [parsedId.data] : [];
     }),
-  );
+    ...input.donations.flatMap((donation) =>
+      donation.posted_only ? [donation.id] : [],
+    ),
+  ]);
 
   const postedDonationIdList = postedLineBasedDonationIds({
     donations: input.donations,

@@ -80,7 +80,7 @@ RLS is necessary but not sufficient as the only control. Production should layer
 
 ## Principal and active assignment (wired by AL-2675)
 
-The resolver lives in `packages/auth/principal` (`@asym/auth/principal`), and `packages/api/src/principal` (`@asym/api/principal`, #2258) re-exports it beside the principal union. Since AL-2675 (WP2a of the CRM, CMS and database plan) it is the only way a request learns its tenant and role: `getAuthContext`, the three proxies' role check (`packages/auth/resolve-user-role.ts`) and Web Studio's Payload strategy all resolve through it. No code reads `profiles.role` or `profiles.tenant_id` to authorize. Since WP2b the page address or, in Web Studio, a signed cookie proposes the assignment (below). The fire-time re-check (#2259) is still to come.
+The resolver lives in `packages/auth/principal` (`@asym/auth/principal`), and `packages/api/src/principal` (`@asym/api/principal`, #2258) re-exports it beside the principal union. Since AL-2675 (WP2a of the CRM, CMS and database plan) it is the only way a request learns its tenant and role: `getAuthContext`, the three proxies' role check (`packages/auth/resolve-user-role.ts`) and Web Studio's Payload strategy all resolve through it. No code reads `profiles.role` or `profiles.tenant_id` to authorize. Since WP2b the page address or, in Web Studio, a signed cookie proposes the assignment (below). Work that runs later proves the assignment again when it runs (#2259, [below](#work-that-runs-after-the-request)).
 
 ### Four principal classes
 
@@ -158,7 +158,7 @@ Payload's screens and REST calls cannot carry a tenant in their address, so Web 
 
 - `proves_assignment`: the writes were not decided when the person acted. The command stores the caller's assignment, and each part proves it again in the transaction that reads or writes. The entry names the functions that do so.
 - `decided_when_asked`: the writes were decided and stored when the person acted. The entry says why.
-- `system`: no person's authority is used.
+- `system`: no person's authority is used. The entry may say why.
 
 An action with parts of more than one kind has the strictest class.
 
@@ -166,16 +166,22 @@ The one check is `tenant_guard.lock_live_assignment`. The assignment must be of 
 
 A People import whose assignment is no longer live pauses with the reason `authority_lost`. The people already added stay and are recorded, also when the assignment ended while they were being added. A check can be started again by a person with the permission. The command that resumes a paused import is #2576.
 
+Every event is sent from `packages/api/src/workflows/dispatch.ts`. The same test fails when product source names `client.send`, `inngest.send` or `step.sendEvent(` anywhere else, or destructures the sending function from one of them. It reads text, so a client or step under another name can pass it.
+
+An agent's work needs a class of its own. No agent action is queued today, so the list has none. The first one adds the class, and adds to this test the rule that every function named under it reaches `tenant_guard.lock_live_agent` ([below](#may-this-agent-act-now)). Until then the test does not check a new class. `proves_assignment` is not enough: a function that proves only the owner would pass, and forget the agent. The work stores the agent's context reference in the row that its event points to, as a member's work stores the assignment.
+
+Not covered here: work for a platform operator, whose support grants are not built (#2683), and a proof of a person's or an agent's authority inside Eve's schedules and streams.
+
 ## Service-account (NHI) principal (preparation, unwired)
 
-An agent acts through a service account, a non-human identity (NHI) with one organization, one human owner and rights of its own (#669 slice (c), AL-2310; [ADR-0240](../../adr/0240-agents-as-first-class-users-mcp-cli-and-risk-tiered-autonomy.md), section 5). The tables and the two resolvers exist. No route, worker or command uses them, no row exists and nothing can write one, so every real ceiling is empty.
+An agent acts through a service account, a non-human identity (NHI) with one organization, one human owner and rights of its own (#669 slice (c), AL-2310; [ADR-0240](../../adr/0240-agents-as-first-class-users-mcp-cli-and-risk-tiered-autonomy.md), section 5). The tables, the two resolvers and the database's own check exist. No route, worker or command uses them, no row exists and nothing can write one, so every real ceiling is empty.
 
 ### The tables
 
 - `authz.service_accounts`: the organization, the owner's membership (`owner_membership_id`), a name, `is_active`, and `credential_epoch`, which is raised to end every credential issued before it. An account has no role. `sender_constraint` is kept for credentials bound to their sender (T21); a check holds it empty until then.
 - `authz.service_account_capability_grants`: one row per right the account was given, with the membership that gave it and an optional end, which is a date and never `infinity`. The key follows the registry's pattern (`CAPABILITY_KEY_PATTERN`). No row denies.
 
-Both force row security, have no policy and give nobody a privilege, `tenant_guard` and `service_role` included. The keys on an owner and a granter carry the organization, so the database refuses one of another organization, and refuses to move an account, a grant or a named membership to another. An owner may be staff, a missionary or a donor: the tables do not limit it. Agents owned by staff come first.
+Both force row security. Only `tenant_guard` has a policy and a privilege (AL-2311): it reads the rows of the organization it has entered, and may lock an account's row. It writes neither table, and `service_role` and signed-in people reach neither. The keys on an owner and a granter carry the organization, so the database refuses one of another organization, and refuses to move an account, a grant or a named membership to another. An owner may be staff, a missionary or a donor: the tables do not limit it. Agents owned by staff come first.
 
 ### What an account may do
 
@@ -185,6 +191,8 @@ Both force row security, have no policy and give nobody a privilege, `tenant_gua
 - `resolveServiceAccountCeiling(contextRef, deps)` returns the account's own unexpired grants that its owner may use at this moment. It proves the context again and reads both sides on every call, and the clock last. Nothing is cached or stored. It never throws.
 
 The owner's side is the answer of `authz.assignment_capabilities(owner_membership_id)`. Only `tenant_guard` may execute that function, so the real call belongs in a guard-owned command.
+
+The resolver explains a refusal and shapes an answer. It does not authorize a write: what it read can have changed when the work commits. A command asks the database's check below.
 
 | Reason            | When                                                                                  |
 | ----------------- | ------------------------------------------------------------------------------------- |
@@ -205,6 +213,25 @@ The owner's rights come from the database and the registry from the deployed app
 
 The database ends a membership by setting `revoked_at` and `is_active` together, so an ended owner reads as `owner_revoked`. A change of role or team moves the person to another membership row and ends the old one, so their agents hold nothing. That is not final. Membership rows are reused: when the owner gets the old role back, or leaves and is invited to it again, the same row is live again, and so is every agent it owns, with nobody touching the agent.
 
+### May this agent act now
+
+`tenant_guard.lock_live_agent(p_tenant_id, p_agent_id, p_owner_assignment_id, p_credential_epoch, p_capability)` is the one check for an agent's work, for a request that arrives now and for work that was queued earlier. A guard-owned command enters the organization, calls it in the transaction that reads or writes, and goes on with the context it returns, the owner's `tenant_guard.command_context`. Only `tenant_guard` may execute it, and nothing calls it yet.
+
+- **The owner's half** is `tenant_guard.lock_live_assignment`: the organization is active, the membership is live and holds the right.
+- **The agent's half**: the account is in this organization, belongs to that membership, is active, has the epoch the caller names, and holds a grant of exactly this right that has not ended.
+- **It locks** the organization, then the owner's membership, then the agent, all `FOR SHARE` until the transaction ends. So whoever ends the authority either commits first, and the work is refused, or waits for the work. Take these locks in that order and never the other way round.
+- **A grant has no lock of its own.** Whoever adds, changes or removes a grant first locks the agent's row `FOR UPDATE`. Without that, a right can be withdrawn while work that uses it is under way.
+- **It refuses** with `42501` and one text, whatever the cause, so a caller does not learn whether an ID exists in another organization. Two refusals say nothing about the agent and have their own code. At any isolation level but `READ COMMITTED` it is `25001` (`read_committed_required`), because a grant withdrawn after the transaction's first statement would still be seen there. A missing argument or a blank right is `22023`: `lock_live_assignment` reads a missing right as "any missionary".
+
+Inner text written for a person does not serve an agent as it is, for two reasons:
+
+- **The context carries the owner's whole authority.** For the agent, only the named right is proved. Inner text that proves a second right from the context, or reads the administrator flag, proves it for the owner alone: `tenant_guard.require_file_right` and `tenant_guard.lock_live_assignment` do so. Ask `lock_live_agent` for the second right where it is really needed, or do not use that text for an agent.
+- **The context does not name the agent.** Inner text that writes the audit log from it records the owner as if they had acted, which [ADR-0240](../../adr/0240-agents-as-first-class-users-mcp-cli-and-risk-tiered-autonomy.md), section 5, forbids. An agent's command must write `acted_by_agent`, `token_id` and `human_owner_id`, so that text needs the agent passed to it first.
+
+It gives the same answer as the resolver, except for a right that the deployed registry does not know. Stored for the agent or held by the owner, such a right empties the resolver's whole ceiling, while the database judges only the right it is asked about.
+
+It proves authority and not the credential. The caller must have proved the credential first. Work that has committed is not undone when its agent is stopped.
+
 ### Who acted, in the audit log
 
 `public.audit_logs` has `acted_by_agent` (the service account), `token_id` (the id of its credential, never the credential) and `human_owner_id` (the login of the person it acted for). All three are empty and nothing writes them. They have no foreign key, like `user_id`, so the record outlives the account. The organization's staff can read them, as they can the rest of the row.
@@ -214,7 +241,7 @@ The database ends a membership by setting `revoked_at` and `is_active` together,
 - The keys on `authz.memberships` and `public.tenants` are `ON DELETE RESTRICT`. While an account exists, its owner's membership and its organization cannot be deleted, and neither can the membership of anyone who gave it a right. Erasing a person and closing an account delete memberships ([ADR-0239](../../adr/0239-tenant-erasure-is-distinct-from-account-closure.md)). Neither command is built. They must first end the agents the person owns, and decide what happens to rights that person gave to other people's agents.
 - Ending a membership, or changing its role, must switch off the agents it owns or raise their `credential_epoch`, in the same transaction. Without that, an agent comes back with its owner's old role.
 - The grant writer refuses what ADR-0240 keeps for people: payment accounts, domains, roles and agent rules, and bulk export of personal data. A Tier 3 grant needs fresh human proof.
-- It adds the grants, the policy and the reader the tables lack today.
+- It adds the write privileges the guard lacks today, and locks the agent's row `FOR UPDATE` before it writes a grant.
 
 ## Key files
 
@@ -224,4 +251,4 @@ The database ends a membership by setting `revoked_at` and `is_active` together,
 - `packages/auth/middleware.ts`
 - `packages/auth/principal/` (the resolver; `packages/api/src/principal/` re-exports it), `supabase/migrations/20261025120700_current_user_assignments_rpc.sql` and `supabase/migrations/20261117160000_membership_lifecycle_and_tenant_admin_flag.sql`
 - `packages/auth/capabilities/` and `supabase/migrations/20261117160100_assignment_capability_function.sql`
-- `packages/api/src/principal/service-account.ts` and `supabase/migrations/20270357363150_al2310_service_accounts.sql`
+- `packages/api/src/principal/service-account.ts`, `supabase/migrations/20270357363150_al2310_service_accounts.sql` and `supabase/migrations/20270357364365_al2311_live_agent.sql`

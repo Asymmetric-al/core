@@ -1,7 +1,7 @@
 import { isSuspendedMember } from "@asym/auth/suspended-member";
 import { TenantLink as Link } from "@asym/auth/tenant-navigation";
 import { SwitchAccountButton } from "@asym/ui/components/auth/SwitchAccountButton";
-import { buttonVariants } from "@asym/ui/components/shadcn/button";
+import { ButtonLink } from "@asym/ui/components/shadcn/button";
 import {
   Card,
   CardDescription,
@@ -14,14 +14,14 @@ import { Suspense } from "react";
 import type { Metadata } from "next";
 
 const NO_PERMISSION =
-  "Your account does not have permission to view this portal.";
+  "You need permission to view this page. Use “Switch account” to sign in, or try Home if you already have access to the Missionary Dashboard.";
 
 const ORGANIZATION_SUSPENDED =
   "Your organization is suspended or closed, so this workspace is not available to it.";
 
 export const metadata: Metadata = {
   title: "No access",
-  description: NO_PERMISSION,
+  description: "You need permission to view this page.",
 };
 
 async function RefusalReason() {
@@ -45,10 +45,10 @@ export default function NoAccessPage() {
           </CardDescription>
         </CardHeader>
         <CardFooter className="flex-wrap gap-2">
-          <Link href="/" className={buttonVariants()}>
+          <SwitchAccountButton />
+          <ButtonLink variant="outline" render={<Link href="/" />}>
             Go to home
-          </Link>
-          <SwitchAccountButton variant="outline" />
+          </ButtonLink>
         </CardFooter>
       </Card>
     </main>

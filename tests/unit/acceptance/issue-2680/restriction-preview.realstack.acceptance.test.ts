@@ -10,11 +10,13 @@ import {
   STAFF_ROLES,
   fixtureIds,
   fixtureSql,
+  migration,
   pgError,
   who,
 } from "./harness";
 import { insertRelease } from "./public-admission-fixture";
 import { migrationBody } from "../issue-2674/harness";
+import { claimSql } from "../issue-2676/site-fixture";
 import { checkSql } from "../issue-2678/harness";
 import { fixtureSessionId } from "../shared/provider-session";
 import {
@@ -35,6 +37,11 @@ const FORWARD =
 
 const ROLLBACK =
   "supabase/migrations/rollback_20270357348200_al2671_restriction_pages.sql";
+
+const LATER_ROLLBACK = migration("_al2671_link_standing").replace(
+  /(\d+_al2671_link_standing\.sql)$/,
+  "rollback_$1",
+);
 
 const NAMES = "private.withheld_folded_names_for_parties(uuid,uuid[])";
 
@@ -1259,6 +1266,37 @@ describe.skipIf(!ADMIN_URL)(
         });
       });
 
+      it("AL-2671 FR-182: a page is held back by a restricted worker its text links to on a name that became the organization's own later", async () => {
+        await aside(async () => {
+          const first = await addWorker(ORDINARY);
+          const linked = await addWorker({ display: "Paper Lantern" });
+          const host = `later.${id.TA}.example.org`;
+
+          const doc = await addPage({
+            ...about(first),
+            body: { url: `https://${host}/workers/${linked.worker}` },
+          });
+
+          const isLifted = async () => {
+            const rows = await editorPages();
+            expect(docsOf(rows)).toEqual([doc]);
+
+            return rows[0]?.safety_hold_lifted;
+          };
+
+          await restrict(first.party, hidden);
+          await restrict(linked.party, hidden);
+          await lift(first.party);
+          await expect(isLifted()).resolves.toBe(true);
+
+          await db.query(claimSql({ host, tenant: id.TA, site: sites.TA }));
+          await expect(isLifted()).resolves.toBe(false);
+
+          await lift(linked.party);
+          await expect(isLifted()).resolves.toBe(true);
+        });
+      });
+
       it("a page with a link Core cannot check is never marked", async () => {
         await aside(async () => {
           const worker = await addWorker(ORDINARY);
@@ -1645,6 +1683,7 @@ describe.skipIf(!ADMIN_URL)(
 
       it("down removes what it added and restores each replaced function byte for byte, up again gives the same functions, and the recovery check is true only while it is in force", async () => {
         await aside(async () => {
+          await db.query(migrationBody(LATER_ROLLBACK));
           const replaced = await catalog(Object.keys(BODY_BEFORE));
           const added = await catalog(ADDED);
           await expect(committed()).resolves.toBe(true);

@@ -30,8 +30,10 @@ const HEADINGS = {
   purpose: "Purpose",
   endsOn: "Ends on",
   perpetual: "Kept forever",
-  gift: "Gift",
+  gift: "Gift in Asym",
+  giftReference: "Gift in your records",
   evidence: "Evidence",
+  fundId: "Fund ID",
 } as const;
 
 type Column = keyof typeof HEADINGS;
@@ -49,7 +51,9 @@ const COLUMNS: readonly Column[] = [
   "endsOn",
   "perpetual",
   "gift",
+  "giftReference",
   "evidence",
+  "fundId",
 ];
 
 export const OPENING_HEADINGS = COLUMNS.map((column) => HEADINGS[column]);
@@ -110,13 +114,17 @@ function dayOf(text: string) {
   return z.iso.date().safeParse(written).data ?? null;
 }
 
+const isMarked = (text: string) =>
+  text.startsWith("'") && startsFormula(text.replace(/^'+/u, ""));
+
 const cellOf = (text: string) => {
   const shown = text.trim();
 
-  return shown.startsWith("'") && startsFormula(shown.slice(1))
-    ? shown.slice(1).trim()
-    : shown;
+  return isMarked(shown) ? shown.slice(1).trim() : shown;
 };
+
+const written = (text: string) =>
+  csvSafeCell(isMarked(text) ? `'${text}` : text);
 
 export const sideOf = (debit: string, credit: string) => {
   if (!debit.trim() && !credit.trim()) {
@@ -192,17 +200,44 @@ function lineOf(
 
   const gift = oneLine(textOf("gift"));
   const giftId = isId(gift) ? gift.toLowerCase() : null;
+
+  if (gift && giftId === null) {
+    say(
+      `${HEADINGS.gift}: write the ID at the end of the gift’s address. How your own records name a gift goes in “${HEADINGS.giftReference}”.`,
+    );
+  }
+
   const fundKey = nameKey(textOf("fund"));
+
+  const fundWithId = (fundId: string) => {
+    const fund = names.funds.find((one) => one.fundId === fundId.toLowerCase());
+
+    if (!fund) {
+      say(
+        `${HEADINGS.fundId}: “${fundId}” isn’t a fund you can choose here. Leave it empty and write the fund’s name.`,
+      );
+    } else if (fundKey && nameKey(fund.fundName) !== fundKey) {
+      say(
+        `${HEADINGS.fundId}: it belongs to “${fund.fundName}”, not to “${oneLine(textOf("fund"))}”. Correct one of them, or leave ${HEADINGS.fundId} empty.`,
+      );
+    }
+
+    return fund?.fundId ?? null;
+  };
+
+  const givenFundId = oneLine(textOf("fundId"));
   const evidenceKey = nameKey(textOf("evidence"));
 
   return {
     account: words("account", OPENING_TEXT_LIMITS.account),
-    fundId: named(
-      "fund",
-      names.funds.flatMap(({ fundId, fundName }) =>
-        nameKey(fundName) === fundKey ? [fundId] : [],
-      ),
-    ),
+    fundId: givenFundId
+      ? fundWithId(givenFundId)
+      : named(
+          "fund",
+          names.funds.flatMap(({ fundId, fundName }) =>
+            nameKey(fundName) === fundKey ? [fundId] : [],
+          ),
+        ),
     balance: amount("debit", "credit"),
     closingBalance: amount("closingDebit", "closingCredit"),
     source: words("source", OPENING_TEXT_LIMITS.source),
@@ -211,9 +246,7 @@ function lineOf(
     endsOn: lastDay,
     perpetual: forever || lastDay !== null ? forever === "yes" : null,
     giftId,
-    giftReference: giftId
-      ? null
-      : words("gift", OPENING_TEXT_LIMITS.giftReference),
+    giftReference: words("giftReference", OPENING_TEXT_LIMITS.giftReference),
     fileId: named(
       "evidence",
       names.files.flatMap(({ fileId, label }) =>
@@ -375,13 +408,15 @@ export function openingFileOf(
     line.purpose,
     line.endsOn,
     foreverOf(line),
-    line.giftId ?? line.giftReference,
+    line.giftId,
+    line.giftReference,
     files.find(({ fileId }) => fileId === line.fileId)?.label,
+    line.fundId,
   ]);
 
   return (
     [OPENING_HEADINGS, ...rows]
-      .map((row) => row.map((cell) => csvSafeCell(cell ?? "")).join(","))
+      .map((row) => row.map((cell) => written(cell ?? "")).join(","))
       .join(CSV_RECORD_SEPARATOR) + CSV_RECORD_SEPARATOR
   );
 }

@@ -27,8 +27,7 @@ export const CHECKOUT_WORDS = {
     "Your sign-in has ended. Your card wasn't charged. Sign in again to give from your account, or give as a guest.",
   signInRequiredNoGuest:
     "Your sign-in has ended. Your card wasn't charged. Sign in again to give from your account.",
-  oneEntityNotice:
-    "Each gift goes to one legal entity of this ministry. Designations of different entities need separate gifts.",
+  oneEntityNotice: "Each gift goes to one legal entity of this ministry.",
   linesSpanEntities:
     "These designations belong to different legal entities, so they can't be in one gift. Your card wasn't charged. Please give to each one separately.",
   contactRequired:

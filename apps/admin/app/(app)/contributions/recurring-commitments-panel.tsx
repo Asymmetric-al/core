@@ -1003,7 +1003,7 @@ function CommitmentCard({
 }
 
 const DONOR_RECORD_HINT =
-  "Gifts marked “Unverified donor” or “Donor not shown” are listed only in Contributions.";
+  "Gifts marked “Unverified donor” or “Donor not shown” aren’t listed on this record. Look in Contributions or CRM Relationships.";
 
 function emptyMessage(
   donorId: string | undefined,

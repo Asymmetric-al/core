@@ -50,8 +50,6 @@ test.describe("Donor giving history (live query)", () => {
               {
                 ...gift,
                 id: "void-import",
-                amount: 0,
-                amountCents: 0,
                 refundedAmountCents: 0,
                 designation: { ...gift.designation, name: "Imported gift" },
                 method: "Recorded outside Asym",
@@ -87,7 +85,7 @@ test.describe("Donor giving history (live query)", () => {
     ).toBeVisible();
     const voided = page.getByRole("article", { name: "Gift to Imported gift" });
     await expect(voided.getByText("Voided", { exact: true })).toBeVisible();
-    await expect(voided.getByText("$0.00", { exact: true })).toBeVisible();
+    await expect(voided.getByText("$80.00", { exact: true })).toBeVisible();
     const amounts = page.getByRole("button", { name: "Monthly amounts" });
     await amounts.focus();
     await page.keyboard.press("Enter");

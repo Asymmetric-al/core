@@ -124,8 +124,8 @@ export const openingReviewSchema = z.object({
   openDisputes: z.array(
     z.object({
       giftId: z.string().nullable(),
-      reference: z.string(),
-      giftDate: z.string(),
+      reference: z.string().nullable(),
+      giftDate: z.string().nullable(),
       amount: cents.nullable(),
       beyond: cents,
       unrecorded: z.boolean(),

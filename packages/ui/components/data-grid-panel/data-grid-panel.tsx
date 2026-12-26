@@ -88,6 +88,8 @@ export interface DataGridPanelVirtualOptions {
   estimateSize?: number;
   /** Fixed scroll height for the grid body (sticky header scrolls inside). */
   height?: number | string;
+  listKey?: string;
+  dataUpdatedAt?: number;
   hasMore?: boolean;
   isFetchingMore?: boolean;
   onFetchMore?: () => void;
@@ -220,11 +222,13 @@ function DataGridPanelErrorState({ error }: { error: DataGridPanelError }) {
 
 export function DataGridRefreshNotice({
   error,
+  className,
 }: {
   error: DataGridPanelError;
+  className?: string;
 }) {
   return (
-    <div className="px-4">
+    <div className={cn("px-4", className)}>
       <Alert variant="destructive">
         <AlertCircle aria-hidden="true" />
         <AlertTitle>{error.title ?? "Couldn't refresh records"}</AlertTitle>
@@ -479,6 +483,8 @@ export function DataGridPanel<TData extends object>({
           <DataGridTableVirtual
             height={virtual.height}
             estimateSize={virtual.estimateSize}
+            listKey={virtual.listKey}
+            dataUpdatedAt={virtual.dataUpdatedAt}
             hasMore={virtual.hasMore}
             isFetchingMore={virtual.isFetchingMore}
             onFetchMore={virtual.onFetchMore}

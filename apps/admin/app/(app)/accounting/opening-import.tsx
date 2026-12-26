@@ -14,7 +14,7 @@ import {
 } from "@asym/ui/components/shadcn/field";
 import { Input } from "@asym/ui/components/shadcn/input";
 import { AlertCircle } from "lucide-react";
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 import type { ReactNode, SubmitEvent } from "react";
 
 import { BOOKS_REFUSED } from "@asym/api/admin/accounting/answer";
@@ -24,6 +24,7 @@ import { runDetached } from "../_lib/route-guards";
 import { counted } from "./bank-words";
 import { useProblems } from "./bank-forms";
 import { RadioQuestion } from "./books-form";
+import { LockedFields } from "./locked-fields";
 import { OPENING_FILE_BYTES, readOpeningFile } from "./opening-file";
 import { OPENING_PRIVACY, excessWords, plainLine } from "./opening-words";
 
@@ -140,21 +141,27 @@ export function OpeningImport({
   const missing = problems.list("These can’t be saved yet");
   const fileProblem = problems.problemOf(`${id}-file`);
 
-  const choose = async (file: File | undefined) => {
-    if (!file) {
-      setRead(null);
+  const newest = useRef<File>(undefined);
 
+  const choose = async (file: File | undefined) => {
+    newest.current = file;
+    setRead(null);
+
+    if (!file) {
       return;
     }
 
-    setRead(
+    const answer: OpeningFileRead =
       file.size > OPENING_FILE_BYTES
         ? { state: "unreadable", message: "This file is larger than 2 MB." }
         : readOpeningFile(new Uint8Array(await file.arrayBuffer()), {
             funds: review.fundChoices,
             files: review.files,
-          }),
-    );
+          });
+
+    if (newest.current === file) {
+      setRead(answer);
+    }
   };
 
   const submit = (event: SubmitEvent<HTMLFormElement>) => {
@@ -178,50 +185,52 @@ export function OpeningImport({
         </h4>
         <p className="text-sm text-muted-foreground">
           Download the file, fill it in with your spreadsheet program, save it
-          as CSV and choose it here. The Gift column takes the ID at the end of
-          a gift’s address in Asym, or how your own records name it. The
-          Evidence column takes the name of a file you added here.{" "}
-          {OPENING_PRIVACY}
+          as CSV and choose it here. “Gift in Asym” takes the ID at the end of a
+          gift’s address in Asym, and “Gift in your records” how your own
+          records name it. Evidence takes the name of a file you added here. You
+          can leave Fund ID empty. {OPENING_PRIVACY}
         </p>
       </div>
       {missing}
-      <Field data-invalid={fileProblem !== undefined}>
-        <FieldLabel htmlFor={`${id}-file`}>Your spreadsheet</FieldLabel>
-        <Input
-          id={`${id}-file`}
-          type="file"
-          accept=".csv,text/csv"
-          autoFocus
-          aria-invalid={fileProblem !== undefined}
-          aria-describedby={[
-            `${id}-file-description`,
-            ...(fileProblem ? [`${id}-file-problem`] : []),
-          ].join(" ")}
-          onClick={(event) => {
-            event.currentTarget.value = "";
-          }}
-          onChange={(event) => runDetached(choose(event.target.files?.[0]))}
-        />
-        <FieldDescription id={`${id}-file-description`}>
-          A CSV file with {OPENING_LINE_LIMIT} lines or fewer.
-        </FieldDescription>
-        {fileProblem ? (
-          <FieldError id={`${id}-file-problem`} role={undefined}>
-            {fileProblem}
-          </FieldError>
+      <LockedFields locked={pending}>
+        <Field data-invalid={fileProblem !== undefined}>
+          <FieldLabel htmlFor={`${id}-file`}>Your spreadsheet</FieldLabel>
+          <Input
+            id={`${id}-file`}
+            type="file"
+            accept=".csv,text/csv"
+            autoFocus
+            aria-invalid={fileProblem !== undefined}
+            aria-describedby={[
+              `${id}-file-description`,
+              ...(fileProblem ? [`${id}-file-problem`] : []),
+            ].join(" ")}
+            onClick={(event) => {
+              event.currentTarget.value = "";
+            }}
+            onChange={(event) => runDetached(choose(event.target.files?.[0]))}
+          />
+          <FieldDescription id={`${id}-file-description`}>
+            A CSV file with {OPENING_LINE_LIMIT} lines or fewer.
+          </FieldDescription>
+          {fileProblem ? (
+            <FieldError id={`${id}-file-problem`} role={undefined}>
+              {fileProblem}
+            </FieldError>
+          ) : null}
+        </Field>
+        {read ? <Read read={read} /> : null}
+        {asksWay ? (
+          <RadioQuestion
+            id={`${id}-way`}
+            question="What should happen with these lines?"
+            options={WAYS}
+            value={way}
+            onChange={setWay}
+            problem={problems.problemOf(`${id}-way`)}
+          />
         ) : null}
-      </Field>
-      {read ? <Read read={read} /> : null}
-      {asksWay ? (
-        <RadioQuestion
-          id={`${id}-way`}
-          question="What should happen with these lines?"
-          options={WAYS}
-          value={way}
-          onChange={setWay}
-          problem={problems.problemOf(`${id}-way`)}
-        />
-      ) : null}
+      </LockedFields>
       {missing ? null : children}
       <div className="flex flex-wrap gap-2">
         <Button type="submit" disabled={pending} focusableWhenDisabled>

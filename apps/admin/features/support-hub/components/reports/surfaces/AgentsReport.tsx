@@ -12,10 +12,12 @@ import { UserRoundX } from "lucide-react";
 import { useSupportReport } from "../../../hooks/use-support-reports";
 import { useSupportReportRouteState } from "../../../lib/report-state";
 import { useReportStatus } from "../../../lib/report-status";
+import { ConversationWindowNotice } from "../../alerts/ConversationWindowNotice";
 import { ReportBarChart } from "../ReportBarChart";
 import { ReportExportMenu } from "../ReportExportMenu";
 import { ReportFilters } from "../ReportFilters";
 import { ReportLoadError } from "../ReportLoadError";
+import { ReportRefreshNotice } from "../ReportRefreshNotice";
 import { ReportTable } from "../ReportTable";
 
 /** The agent-mix bucket for conversations no agent holds yet. */
@@ -87,6 +89,11 @@ export function AgentsReport() {
             items={[{ label: "Conversations per agent", series: data }]}
           />
         }
+      />
+      <ReportRefreshNotice {...reportStatus} />
+      <ConversationWindowNotice
+        surface="report"
+        truncatedAt={series.truncatedAt}
       />
       {unassigned > 0 ? (
         <Alert role="status" aria-label="Unassigned conversations">

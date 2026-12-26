@@ -78,6 +78,7 @@ import {
   ContributionDisputeState,
   ContributionReceiptStatus,
   ContributionStatusBadge,
+  RecordedOutsideAsymBadge,
 } from "./contribution-status";
 import { formatPaymentMethod } from "./data";
 import { GiftDeductibilityPanel } from "./gift-deductibility-panel";
@@ -239,7 +240,7 @@ function DetailField({
       <dt className="text-xs text-muted-foreground">{label}</dt>
       <dd
         className={cn(
-          "text-sm text-foreground",
+          "text-sm wrap-anywhere text-foreground",
           mono && "font-mono text-xs break-all",
         )}
       >
@@ -327,6 +328,7 @@ interface ContributionDetailSheetProps {
     providerRecurrenceWithoutAgreement: boolean;
   };
   postedChangeIntakeId?: string | null;
+  postedOnly?: boolean;
   deductibilityIntakeId?: string | null;
   detailRevision?: string | null;
   receiptFileVisible?: boolean;
@@ -648,14 +650,14 @@ function ContributionDonorSummary({
           </AvatarFallback>
         </Avatar>
         <div className="flex min-w-0 flex-col">
-          <h3 className="truncate text-base font-semibold text-foreground">
+          <h3 className="text-base font-semibold wrap-anywhere text-foreground">
             {giverWithheld ? "Anonymous donor" : resolvedDonorDisplayName}
           </h3>
           {contributionAskedForAnonymity(contribution) ? (
             <Badge variant="outline">{ASKED_TO_BE_ANONYMOUS}</Badge>
           ) : null}
           {!giverWithheld && donorEmail && (
-            <p className="truncate text-sm text-muted-foreground">
+            <p className="text-sm wrap-anywhere text-muted-foreground">
               {donorEmail}
             </p>
           )}
@@ -677,6 +679,9 @@ function ContributionDonorSummary({
                 <ContributionDisputeState shared={contribution.shared} />
               </>
             )}
+            <RecordedOutsideAsymBadge
+              shown={contribution.shared.recordedOutsideAsym}
+            />
             <Badge variant="outline">{contribution.type}</Badge>
           </div>
         </div>
@@ -881,7 +886,7 @@ function ContributionDesignationsSection({
             const lineSummary = (
               <>
                 <span className="flex min-w-0 flex-1 flex-col">
-                  <span className="truncate text-sm font-medium text-foreground">
+                  <span className="text-sm font-medium wrap-anywhere text-foreground">
                     {designationLineLabel(line)}
                   </span>
                   {lineType ? (
@@ -1547,8 +1552,7 @@ function getContributionDetailWorkflow(
   const receiptEntry = availabilityByAction?.get("resend_receipt") ?? null;
   const refundEntry = availabilityByAction?.get("refund") ?? null;
 
-  const missingStagedGiftWorkflow =
-    Boolean(availabilityByAction) && !stagedGiftId;
+  const withoutStagedGift = Boolean(availabilityByAction) && !stagedGiftId;
 
   const blockedWorkflowEntries = availabilityByAction
     ? [approveEntry, receiptEntry].filter(
@@ -1568,9 +1572,7 @@ function getContributionDetailWorkflow(
       ? refundEntry
       : null;
 
-  const shownWorkflowEntries = missingStagedGiftWorkflow
-    ? []
-    : blockedWorkflowEntries;
+  const shownWorkflowEntries = withoutStagedGift ? [] : blockedWorkflowEntries;
 
   const visibleBlockedEntries = [
     ...shownWorkflowEntries,
@@ -1611,7 +1613,8 @@ function getContributionDetailWorkflow(
   );
 
   return {
-    missingStagedGiftWorkflow,
+    missingStagedGiftWorkflow:
+      withoutStagedGift && !contribution.shared.recordedOutsideAsym,
     canSendReceipt,
     receiptActionPending,
     canApproveGift,
@@ -1641,6 +1644,7 @@ export function ContributionDetailSheet({
   providerProof,
   recurring,
   postedChangeIntakeId,
+  postedOnly = false,
   deductibilityIntakeId,
   detailRevision,
   receiptFileVisible = false,
@@ -1804,7 +1808,7 @@ export function ContributionDetailSheet({
 
         {deductibilityIntakeId && (
           <GiftDeductibilityPanel
-            key={deductibilityIntakeId}
+            key={`received:${deductibilityIntakeId}`}
             donationId={deductibilityIntakeId}
           />
         )}
@@ -1813,6 +1817,7 @@ export function ContributionDetailSheet({
           <PostedGiftApprovalPanel
             key={postedChangeIntakeId}
             donationId={postedChangeIntakeId}
+            postedOnly={postedOnly}
           />
         )}
 

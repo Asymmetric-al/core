@@ -113,6 +113,8 @@ const RULES: ChangeRules<OpeningChange, OpeningShown> = {
           saved: "Your change was saved",
         },
   overtaken: BOOKS_OVERTAKEN,
+  editable:
+    "That was your earlier version. What you changed since then isn’t saved yet. If you were adding a line, change the one that is in the list now, or you’ll have two.",
   staysOpen: true,
 };
 

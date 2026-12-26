@@ -18,7 +18,6 @@ export interface DashboardSupportView {
   remainingCents: number | null;
   percentFunded: number | null;
   giftCount: number | undefined;
-  activeDonorCount: number | undefined;
   hasGoal: boolean;
 }
 
@@ -57,7 +56,6 @@ export function buildMissionaryDashboardView(
         remainingCents: progress?.remaining ?? null,
         percentFunded: progress?.percent ?? null,
         giftCount: rawSupport.giftCount,
-        activeDonorCount: rawSupport.activeDonorCount,
         hasGoal: progress !== null,
       }
     : null;

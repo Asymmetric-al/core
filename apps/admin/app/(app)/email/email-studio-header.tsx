@@ -114,6 +114,8 @@ export function EmailStudioHeader({
     EMAIL_STUDIO_SHORTCUTS.exitFullscreen,
   );
 
+  const fullscreenLabel = isFullscreen ? "Exit full screen" : "Full screen";
+
   return (
     <header className="flex flex-wrap items-center gap-3 border-b bg-card px-4 py-2">
       <h1 className="sr-only">Email Studio</h1>
@@ -317,7 +319,7 @@ export function EmailStudioHeader({
               variant="ghost"
               size="icon-sm"
               onClick={onToggleFullscreen}
-              aria-label={isFullscreen ? "Exit fullscreen" : "Fullscreen"}
+              aria-label={fullscreenLabel}
               aria-keyshortcuts={
                 isFullscreen
                   ? exitFullscreenShortcut.ariaKeyshortcuts
@@ -332,9 +334,7 @@ export function EmailStudioHeader({
             </Button>
           }
         />
-        <TooltipContent>
-          {isFullscreen ? "Exit fullscreen" : "Fullscreen"}
-        </TooltipContent>
+        <TooltipContent>{fullscreenLabel}</TooltipContent>
       </Tooltip>
     </header>
   );

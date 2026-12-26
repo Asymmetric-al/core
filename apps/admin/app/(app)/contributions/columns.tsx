@@ -3,6 +3,7 @@
 import {
   formatSharedContributionAmount,
   sharedReceiptDisplay,
+  SHARED_RECORDED_OUTSIDE_ASYM_LABEL,
 } from "@asym/api/admin/contribution-shared";
 import { useCopiedLinkHref } from "@asym/auth/tenant-navigation";
 import { withAppBasePath } from "@asym/database/document-reload";
@@ -512,6 +513,11 @@ export function getContributionColumns({
             status={effectiveContributionStatus(row.original)}
           />
           <ContributionDisputeState shared={row.original.shared} />
+          {row.original.shared.recordedOutsideAsym ? (
+            <span className="text-xs text-muted-foreground">
+              {SHARED_RECORDED_OUTSIDE_ASYM_LABEL}
+            </span>
+          ) : null}
         </div>
       ),
       filterFn: (row, _columnId, filterValue: HubFilterSelectionValue) =>

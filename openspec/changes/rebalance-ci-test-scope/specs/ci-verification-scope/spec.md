@@ -113,6 +113,39 @@ to the merge queue. The merge queue SHALL still run every suite.
 - **WHEN** CI cannot compare the pull request with its base
 - **THEN** the short database check runs the suites that read the whole schema
 
+### Requirement: A change to Web Studio passes its browser tests before it joins the queue
+
+A pull request that defers the long tests and changes a file that the Web
+Studio browser tests depend on SHALL run the CMS suite and the Web Studio
+tenant suite, in one job that prepares and runs them as the full browser job
+does. `ci-gate` SHALL fail unless they succeeded. The merge queue SHALL NOT run
+that job. The full browser job on `develop` SHALL still run both suites after
+every merge.
+
+#### Scenario: A pull request changes Web Studio
+
+- **WHEN** a pull request into `develop` changes Web Studio, the CMS code it
+  uses, the specs or how the job starts its servers
+- **THEN** both suites run, the second also when the first fails, and `ci-gate`
+  fails unless both pass
+
+#### Scenario: A pull request leaves Web Studio alone
+
+- **WHEN** a pull request changes none of those files
+- **THEN** the job is skipped and `ci-gate` accepts that
+
+#### Scenario: CI cannot tell what changed
+
+- **WHEN** CI cannot compare the pull request with its base, or the comparison
+  names no file
+- **THEN** both suites run
+
+#### Scenario: A change breaks Web Studio through code it shares
+
+- **WHEN** a change to code that Web Studio shares with other screens breaks one
+  of these tests, and the pull request changed no file they are listed for
+- **THEN** the push to `develop` still runs both suites and reports the failure
+
 ### Requirement: Only same-repository pull requests outside production defer the long tests
 
 The deferral SHALL be a job condition, never a trigger filter, so every
@@ -153,9 +186,11 @@ approved this on 2026-12-22 (AL-3537).
 ### Requirement: A landed commit without the merge queue's proof is tested
 
 A check on each push to `develop` SHALL pass only when every check `develop`
-requires succeeded in the merge queue on the pushed commit. Otherwise it SHALL
-fail and start the three workflows that the push leaves out on `develop`. The
-check SHALL NOT wait for, or be cancelled by, another push.
+requires succeeded in the merge queue on the pushed commit. When a result is
+missing or cannot be read it SHALL ask again a few times, a short wait apart,
+before it decides.
+Otherwise it SHALL fail and start the three workflows that the push leaves out
+on `develop`. The check SHALL NOT wait for, or be cancelled by, another push.
 
 #### Scenario: The merge queue lands a commit
 
@@ -170,15 +205,27 @@ check SHALL NOT wait for, or be cancelled by, another push.
 - **THEN** the check fails, names the checks that are not proved and starts
   the three workflows on `develop`
 
+#### Scenario: GitHub lists a finished run late
+
+- **WHEN** the queue's runs succeeded but GitHub does not list one yet when the
+  check first asks, and lists it within a minute
+- **THEN** the check passes and starts no other workflow
+
 #### Scenario: Pushes follow each other closely
 
 - **WHEN** a commit lands while the Shadscan report of an earlier push is
   still running
 - **THEN** the check runs on it at once, and neither push loses its result
 
+#### Scenario: One read fails
+
+- **WHEN** GitHub does not answer the check once, and answers within a minute
+  that every required check succeeded
+- **THEN** the check passes and starts no other workflow
+
 #### Scenario: GitHub does not answer
 
-- **WHEN** the queue's results cannot be read
+- **WHEN** the queue's results cannot be read in any of the tries
 - **THEN** the check fails and starts the three workflows on `develop`
 
 ### Requirement: A full browser failure on develop is not hidden

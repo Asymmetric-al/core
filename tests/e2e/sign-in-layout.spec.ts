@@ -116,6 +116,63 @@ for (const [width, height] of [
   });
 }
 
+test("marks the fields only when the email and password are refused (UI-076)", async ({
+  page,
+}) => {
+  await hideNextDevOverlay(page.context());
+
+  const answers = [
+    {
+      status: 503,
+      json: {
+        ok: false,
+        code: "SIGN_IN_UNAVAILABLE",
+        error: "Sign-in isn’t available right now. Try again in a few minutes.",
+      },
+    },
+    {
+      status: 401,
+      json: {
+        ok: false,
+        code: "SIGN_IN_REFUSED",
+        error: "We couldn’t sign you in with that email and password.",
+      },
+    },
+  ];
+
+  await page.route("**/api/auth/demo-account", (route) =>
+    route.fulfill({ json: { roles: {} } }),
+  );
+  await page.route("**/api/auth/sign-in", (route) =>
+    route.fulfill(answers.shift() ?? { status: 500 }),
+  );
+  const checking = page.waitForRequest("**/api/auth/demo-account");
+  await page.goto("/login", { waitUntil: "domcontentloaded" });
+  await checking;
+  const email = page.getByLabel("Email", { exact: true });
+  const password = page.getByLabel("Password", { exact: true });
+  const submit = page.getByRole("button", { name: "Sign in", exact: true });
+  const alert = page.getByRole("main").getByRole("alert");
+
+  await email.fill("avery@example.test");
+  await password.fill("example-only");
+  await submit.tap();
+  await expect(alert).toContainText("isn’t available right now");
+
+  for (const field of [email, password]) {
+    await expect(field).not.toHaveAttribute("aria-invalid", /.*/);
+    await expect(field).toHaveAccessibleDescription(/available right now/);
+  }
+
+  await submit.tap();
+  await expect(alert).toContainText("that email and password");
+
+  for (const field of [email, password]) {
+    await expect(field).toHaveAttribute("aria-invalid", "true");
+    await expect(field).toHaveAccessibleDescription(/that email and password/);
+  }
+});
+
 for (const [route, action, content] of [
   [
     "/register",
@@ -145,3 +202,17 @@ for (const [route, action, content] of [
     ).toBeVisible();
   });
 }
+
+test("opening password reset directly offers a link request instead of a password form (UI-092)", async ({
+  page,
+}) => {
+  await page.goto("/forgot-password/reset");
+  await expect(page).toHaveTitle(/^Reset your password(?: \||$)/);
+  await expect(
+    page.getByRole("heading", { name: "Open your reset link" }),
+  ).toBeVisible();
+  await expect(page.getByLabel("New password", { exact: true })).toHaveCount(0);
+  await page.getByRole("link", { name: "Request a reset link" }).click();
+  await expect(page).toHaveURL(/\/forgot-password$/);
+  await expect(page.getByLabel("Email", { exact: true })).toBeVisible();
+});

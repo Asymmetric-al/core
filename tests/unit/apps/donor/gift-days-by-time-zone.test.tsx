@@ -19,7 +19,7 @@ import { givenThisYear } from "../../../../apps/donor/features/donor/components/
 import { buildDonorPortalSnapshot } from "../../../../packages/api/src/donor-portal/model";
 import {
   donorHistoryTransactionsCollection as history,
-  toDonorHistoryTransaction,
+  toDonorHistoryTransactions,
 } from "../../../../packages/database/collections/donor-history";
 import { QueryClientProvider } from "../../../../packages/database/node_modules/@tanstack/react-query/build/modern/index.js";
 import { getQueryClient } from "../../../../packages/database/providers/query-client";
@@ -111,6 +111,16 @@ const startedGift = {
   missionary: null,
 } satisfies SnapshotInput["donations"][number];
 
+const undatedGift = {
+  ...startedGift,
+  id: "undated",
+  status: "completed",
+  intake_format: "line_based",
+  gift_date: "2026-01-01",
+  created_at: "2026-01-01T07:30:00.000Z",
+  staged_gift: { status: "needs_review", gift_date: null },
+} satisfies SnapshotInput["donations"][number];
+
 const monthlyGift = {
   id: "monthly",
   amount: 5000,
@@ -152,7 +162,7 @@ async function openPage(
   client.setQueryData(["donor", "wallet"], { status: "linked", methods: [] });
   client.setQueryData(
     ["donor", "history", "transactions"],
-    portal.donations.map(toDonorHistoryTransaction),
+    toDonorHistoryTransactions(portal),
   );
   await history.preload();
   render(
@@ -241,6 +251,27 @@ describe.each(zones)(
       });
 
       expect(card.textContent).toContain(`Started ${startedOn}`);
+    });
+
+    it("keeps a paid gift that nobody has dated yet on its stored day, so its year is not called complete (red in Los Angeles: December 31, and a complete year)", async () => {
+      const portal = {
+        ...snapshot({ donations: [undatedGift] }),
+        donationsComplete: false,
+      };
+
+      expect(givenThisYear(portal, NOW)).toMatchObject({
+        totals: [{ currency: "USD" }],
+        complete: false,
+      });
+
+      await openPage(DonorHistoryPage, portal);
+
+      const card = await screen.findByRole("article", {
+        name: "Gift to Water Wells",
+      });
+
+      expect(card.textContent).toContain("Started Jan 1, 2026");
+      expect(screen.getByText(/older gifts may be missing/i)).toBeTruthy();
     });
 
     it("gives the next monthly gift its own day", async () => {

@@ -34,7 +34,8 @@ export type AuthMailPurpose =
   | "auth_address_change_current"
   | "auth_address_change_new"
   | "auth_address_changed"
-  | "auth_account_claim";
+  | "auth_account_claim"
+  | "auth_monthly_gift_proof";
 
 export type AuthMailRequest<P extends AuthMailPurpose = AuthMailPurpose> = {
   purpose: P;

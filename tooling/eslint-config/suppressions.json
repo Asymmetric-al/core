@@ -82,7 +82,7 @@
   },
   "apps/missionary/app/donors/donors-page-columns.tsx": {
     "shadcn/no-restyle": {
-      "count": 17
+      "count": 7
     }
   },
   "apps/missionary/app/donors/donors-page-detail-contact.tsx": {

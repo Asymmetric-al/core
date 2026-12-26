@@ -50,7 +50,7 @@ Use this when adding tests, modifying critical flows, or verifying changes.
   `tests/e2e/instant-navigation.spec.ts`; rules:
   `docs/ai/rules/frontend.md` → Instant Navigation). Add `instant()` coverage
   when building or changing navigation-critical routes.
-- **Local checks before a handback:** sized by the change, never the whole suites: the tests you added or changed, every test file that names a file you changed, the browser spec that drives a screen you changed, the pins, and for a migration the replay and your own real-stack suites. `git push` runs the fast profile itself, so do not run it separately. The merge queue runs the whole suites once, before the change lands; a same-repository pull request runs only the fast checks unless it targets `production`. Of the tests, those include only the unit tests that name a changed file or scan the source (`affected-tests`) and, for a change to the database, the real-stack suites it edits and the ones that read the whole schema (`affected-database`), so any other test runs before the queue only if you run it here. The rule is in `docs/ai/rules/general.md` (CI gate); the searches are in `docs/ci.md` ("Local checks before a handback"). The full profile (`bun run ci:preflight`; `-- --full` compiles every app) stays the local mirror of CI for a push to `production`, the Samson workflow's publish step and a machine you do not share.
+- **Local checks before a handback:** sized by the change, never the whole suites: the tests you added or changed, every test file that names a file you changed, the browser spec that drives a screen you changed, the pins, and for a migration the replay and your own real-stack suites. `git push` runs the fast profile itself, so do not run it separately. The merge queue runs the whole suites once, before the change lands; a same-repository pull request runs only the fast checks unless it targets `production`. Of the tests, those include only the unit tests that name a changed file or scan the source (`affected-tests`) and, for a change to the database, the real-stack suites it edits and the ones that read the whole schema (`affected-database`). Of the browser specs, they include only the Web Studio ones, for a change to Web Studio (`affected-cms`). Any other test runs before the queue only if you run it here. The rule is in `docs/ai/rules/general.md` (CI gate); the searches are in `docs/ci.md` ("Local checks before a handback"). The full profile (`bun run ci:preflight`; `-- --full` compiles every app) stays the local mirror of CI for a push to `production`, the Samson workflow's publish step and a machine you do not share.
 - **Whole-suite local gate:** `bun run check` runs `lint`, `typecheck`, the whole `test:unit` and `verify:down-sql-ownership`. Use it only on a machine you do not share with other agents.
 - **Pre-push gate:** `git push` runs the fast profile (`bun run ci:preflight -- --fast`) automatically: changed-file formatting, lint of the changed files and affected workspaces (the whole repository when lint configuration changes), affected typechecks, and the verifiers whose inputs the push changed, with no unit, acceptance or build stage. Required CI runs the whole-repository lint on every pull request. Stages and coverage: `docs/ci.md`.
 - **Full mirror:** `bun run ci:preflight` runs `scripts/verify/ci-preflight.mjs`, which mirrors the blocking stages in `.github/workflows/ci.yml` (through `test:unit` and `test:acceptance`). It does **not** run `verify:deployment-discipline`; use `bun run verify:deployment-discipline` or `bun run release:production` when branch-protection or Vercel release posture changes.
@@ -634,7 +634,7 @@ npx playwright show-report
   earlier steps' outcomes; a read of anything else (a head ref, a pull
   request number, the actor, a variable, a step output) is reported as
   "reads <member>". Three kinds of step may be skipped by design: a step
-  whose condition is exactly `failure()`, the fork reject (the pinned
+  whose condition is exactly `failure()` or `failure() || cancelled()`, the fork reject (the pinned
   fork-only condition and exactly the two lines `echo "fork PRs need a
   maintainer to run CI"` and `exit 1`), and the steps the helper's
   `EVENT_ALTERNATIVES` names (today the affected typecheck on pull requests
@@ -648,7 +648,7 @@ npx playwright show-report
   It reads other run scripts as text, against a denylist that misses a pipe
   without `pipefail`, `|| exit 00`, `if ! cmd`, `trap 'exit 0' EXIT`, a
   trailing `&` and `|| true` inside a quoted command substitution; it
-  accepts work placed under exactly `failure()`, which never runs on a green
+  accepts work placed under exactly one of those conditions, which never runs on a green
   job; it reads a step id inside an expanded composite action as a step
   of the job; it compares a job's `name:` as written, so a name that an
   expression or a matrix value builds on another job is not matched; and it

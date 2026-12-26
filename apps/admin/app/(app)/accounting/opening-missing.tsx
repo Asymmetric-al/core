@@ -23,8 +23,8 @@ const LINKS_SHOWN = 8;
 
 export const disputesId = (id: string) => `${id}-disputes`;
 
-export const disputeId = (id: string, reference: string) =>
-  `${disputesId(id)}-${reference}`;
+export const disputeId = (id: string, reference: string | null) =>
+  `${disputesId(id)}-${reference ?? "without-gift"}`;
 
 function whatNext(
   review: OpeningReview,
@@ -120,7 +120,7 @@ export function StillMissing({
       return lineId(id, line);
     }
 
-    if (reference !== null) {
+    if (reference !== null || reason === "dispute_not_recorded") {
       return disputeId(id, reference);
     }
 
@@ -138,11 +138,11 @@ export function StillMissing({
       return `Line ${finding.line}: ${words}`;
     }
 
-    const gift = review.openDisputes.find(
-      ({ reference }) => reference === finding.reference,
-    );
+    const day = review.openDisputes.find(
+      ({ reference }) => reference !== null && reference === finding.reference,
+    )?.giftDate;
 
-    return gift ? `Gift of ${dayName(gift.giftDate)}. ${words}` : words;
+    return day ? `Gift of ${dayName(day)}. ${words}` : words;
   };
 
   const ofDisputes = findings.filter(({ reference }) => reference !== null);

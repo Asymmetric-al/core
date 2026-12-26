@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import type { supportConversationsAnswer } from "@asym/api/admin/support-hub/answers";
 import {
   act,
   cleanup,
@@ -9,6 +10,7 @@ import {
   waitFor,
 } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import type { z } from "zod";
 
 import { SupportInbox } from "../../../../../../../apps/admin/features/support-hub/components/SupportInbox";
 import { onlineManager } from "../../../../../../../apps/admin/node_modules/@tanstack/react-query/build/modern/index.js";
@@ -169,4 +171,49 @@ test("keeps the inbox mounted when initially paused setup reads start on reconne
     Node.DOCUMENT_POSITION_FOLLOWING,
   );
   expect(document.activeElement).toBe(statusFilter);
+});
+
+const WINDOW_NOTICE = "Showing the 2,000 most recently updated conversations";
+
+async function renderInboxWindow(
+  window: Pick<
+    z.input<typeof supportConversationsAnswer>,
+    "truncated" | "limit"
+  >,
+) {
+  const { fetchSupport, staffWrapper } = supportQueries();
+  fetchSupport.mockImplementation(async (path) =>
+    path === "/api/admin/support/conversations"
+      ? Response.json({ conversations: [], ...window })
+      : inboxResponse(path),
+  );
+  renderInbox(staffWrapper);
+  await screen.findByText("No conversations yet");
+}
+
+test.each([
+  ["the server returned every conversation", { truncated: false, limit: 2000 }],
+  ["an older server does not say whether the list was cut", {}],
+])("shows no conversation window notice when %s", async (_, window) => {
+  await renderInboxWindow(window);
+
+  expect(screen.queryByText(WINDOW_NOTICE)).toBeNull();
+  expect(screen.queryByText("The inbox could not load")).toBeNull();
+});
+
+test("discloses a cut conversation window above the inbox totals", async () => {
+  await renderInboxWindow({ truncated: true, limit: 2000 });
+
+  const notice = screen.getByText(WINDOW_NOTICE);
+  const summary = screen.getByRole("region", { name: "Inbox summary" });
+
+  expect(notice.closest("[role=note]")).toBeTruthy();
+  expect(
+    screen.getByText(
+      "Older conversations are not in this list, its search, filters, tabs or totals.",
+    ),
+  ).toBeTruthy();
+  expect(notice.compareDocumentPosition(summary)).toBe(
+    Node.DOCUMENT_POSITION_FOLLOWING,
+  );
 });

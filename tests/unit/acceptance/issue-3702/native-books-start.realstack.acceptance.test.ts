@@ -1702,6 +1702,7 @@ describe.skipIf(!ADMIN_URL)(
           "private.accounting_earlier_activity",
           "private.accounting_entry_complete",
           "private.accounting_gift_admission",
+          "private.accounting_gift_kind",
           "private.accounting_mapping_books",
           "private.accounting_opening_complete",
           "private.correction_answer",

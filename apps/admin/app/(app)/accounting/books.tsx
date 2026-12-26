@@ -181,7 +181,14 @@ function ChangeProblem({
   const lost = isUnknownOutcome(error);
   const fate = fateOf(change, books);
 
-  if (lost && fate === "stored") {
+  const unseenPackage =
+    change.action === "prepare" &&
+    change.body.answers.openingPackage !== undefined;
+
+  const unsure =
+    lost && (fate === "unknown" || (fate === "stored" && unseenPackage));
+
+  if (lost && fate === "stored" && !unsure) {
     return null;
   }
 
@@ -191,9 +198,9 @@ function ChangeProblem({
   return (
     <Alert variant="destructive">
       <AlertCircle aria-hidden="true" />
-      <AlertTitle>{lost && fate === "unknown" ? unknown : refused}</AlertTitle>
+      <AlertTitle>{unsure ? unknown : refused}</AlertTitle>
       <AlertDescription>
-        {fate === "unknown" ? said : BOOKS_OVERTAKEN}
+        {unsure || fate === "unknown" ? said : BOOKS_OVERTAKEN}
       </AlertDescription>
     </Alert>
   );

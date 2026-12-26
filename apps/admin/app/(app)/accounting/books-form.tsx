@@ -50,6 +50,7 @@ import {
   draftOf,
   starterChart,
 } from "./chart-fields";
+import { LockedFields } from "./locked-fields";
 import { Day } from "./moment";
 
 import type { BooksChange } from "./accounting-api";
@@ -508,74 +509,78 @@ export function BooksForm({
           ]}
         />
       ) : null}
-      {QUESTION_ORDER.map((question) => (
-        <RadioQuestion
-          key={question}
-          id={`${id}-${question}`}
-          question={QUESTIONS[question].question}
-          description={QUESTIONS[question].description}
-          options={QUESTIONS[question].options}
-          value={answers[question]}
-          onChange={(value) => {
-            setAnswers((current) => ({ ...current, [question]: value }));
+      <LockedFields locked={pending}>
+        {QUESTION_ORDER.map((question) => (
+          <RadioQuestion
+            key={question}
+            id={`${id}-${question}`}
+            question={QUESTIONS[question].question}
+            description={QUESTIONS[question].description}
+            options={QUESTIONS[question].options}
+            value={answers[question]}
+            onChange={(value) => {
+              setAnswers((current) => ({ ...current, [question]: value }));
+              setTicked(null);
+            }}
+            problem={stopOf(question)}
+          />
+        ))}
+        <MonthField
+          id={`${id}-firstMonth`}
+          value={firstMonth}
+          onChange={(month) => {
+            setFirstMonth(month);
+            setChosenDate(undefined);
             setTicked(null);
           }}
-          problem={stopOf(question)}
+          problem={messageOf("firstMonth")}
         />
-      ))}
-      <MonthField
-        id={`${id}-firstMonth`}
-        value={firstMonth}
-        onChange={(month) => {
-          setFirstMonth(month);
-          setChosenDate(undefined);
-          setTicked(null);
-        }}
-        problem={messageOf("firstMonth")}
-      />
-      {firstMonth === null ? null : (
-        <RadioQuestion
-          id={`${id}-openingDate`}
-          question="On which day should the books open?"
-          description="Books open on the first day of a fiscal year."
-          options={offeredDates.map((date) => ({
-            value: date,
-            title: <Day on={date} />,
-          }))}
-          value={openingDate}
-          onChange={(date) => {
-            setChosenDate(date);
+        {firstMonth === null ? null : (
+          <RadioQuestion
+            id={`${id}-openingDate`}
+            question="On which day should the books open?"
+            description="Books open on the first day of a fiscal year."
+            options={offeredDates.map((date) => ({
+              value: date,
+              title: <Day on={date} />,
+            }))}
+            value={openingDate}
+            onChange={(date) => {
+              setChosenDate(date);
+              setTicked(null);
+            }}
+            problem={messageOf("openingDate")}
+          />
+        )}
+        <ChartFields
+          id={id}
+          kinds={kinds}
+          draft={draft}
+          editing={editingChart}
+          onEdit={() => setEditingChart(true)}
+          onChange={(next) => {
+            setDraft(next);
             setTicked(null);
           }}
-          problem={messageOf("openingDate")}
+          messageOf={(field) =>
+            checked
+              ? wrongAccounts.find((problem) => problem.id === field)?.message
+              : undefined
+          }
         />
-      )}
-      <ChartFields
-        id={id}
-        kinds={kinds}
-        draft={draft}
-        editing={editingChart}
-        onEdit={() => setEditingChart(true)}
-        onChange={(next) => {
-          setDraft(next);
-          setTicked(null);
-        }}
-        messageOf={(field) =>
-          checked
-            ? wrongAccounts.find((problem) => problem.id === field)?.message
-            : undefined
-        }
-      />
-      {withBalances ? null : (
-        <TickBox
-          id={`${id}-attested`}
-          checked={attested}
-          onChange={(tick) => setTicked(tick ? books.attestation.sha256 : null)}
-          problem={messageOf("attested")}
-        >
-          {books.attestation.text}
-        </TickBox>
-      )}
+        {withBalances ? null : (
+          <TickBox
+            id={`${id}-attested`}
+            checked={attested}
+            onChange={(tick) =>
+              setTicked(tick ? books.attestation.sha256 : null)
+            }
+            problem={messageOf("attested")}
+          >
+            {books.attestation.text}
+          </TickBox>
+        )}
+      </LockedFields>
       {children}
       <div className="flex flex-wrap gap-2">
         <Button type="submit" disabled={pending} focusableWhenDisabled>

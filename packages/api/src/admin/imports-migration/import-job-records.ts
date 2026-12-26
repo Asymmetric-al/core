@@ -14,6 +14,13 @@ const row = z.int().positive();
 
 const needSchema = z.strictObject({ key: z.enum(DATA_TOOLS_KEYS) });
 
+export const valueSchema = z.object({
+  field: z.string(),
+  value: z.string(),
+  date: z.string().optional(),
+  country: z.string().optional(),
+});
+
 const jobSchema = z.object({
   outcome: z.literal("found"),
   tenant_id: z.guid(),
@@ -30,7 +37,7 @@ const rowsSchema = z.object({
   rows: z.array(
     z.object({
       ordinal: row,
-      effects: z.array(z.object({ field: z.string(), value: z.string() })),
+      effects: z.array(valueSchema),
     }),
   ),
 });

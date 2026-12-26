@@ -21,6 +21,7 @@ import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useId, useRef, useState } from "react";
 
+import { IdReport } from "./id-report";
 import {
   confirmHeaderRow,
   importKey,
@@ -28,6 +29,7 @@ import {
   readFileStart,
   refusalOf,
 } from "./import-api";
+import type { RowDraft } from "./kept-step";
 import { Choice, Problem, SubmitButton, TryAgain } from "./parts";
 import { askAgain } from "./polling";
 import type { PreparedStepProps } from "./step-props";
@@ -53,17 +55,23 @@ export function HeaderRow({
   prepared,
   busy,
   change,
+  kept,
+  onKeep,
   onReplace,
-}: PreparedStepProps & { onReplace: () => void }) {
+}: PreparedStepProps & {
+  kept: RowDraft | undefined;
+  onKeep: (row: RowDraft) => void;
+  onReplace: () => void;
+}) {
   const id = useId();
   const rows = useRef<HTMLDivElement>(null);
   const { file, mapping } = prepared;
 
-  const [chosen, setChosen] = useState<Separator | null>(
-    mapping?.separator ?? null,
-  );
+  const { separator: chosen, headerRow } = kept ?? {
+    separator: mapping?.separator ?? null,
+    headerRow: mapping?.headerRow,
+  };
 
-  const [headerRow, setHeaderRow] = useState(mapping?.headerRow);
   const [missing, setMissing] = useState(false);
 
   const start = useQuery({
@@ -98,6 +106,7 @@ export function HeaderRow({
           {FILE_WORDS.replace}
         </Button>
       </div>
+      <IdReport report={prepared.idReport ?? []} />
       {start.isPending ? (
         <div role="status" aria-label={PAGE_WORDS.loading}>
           <Skeleton className="h-40 w-full" />
@@ -159,8 +168,10 @@ export function HeaderRow({
               aria-labelledby={`${id}-separator`}
               value={separator}
               onValueChange={(value: string) => {
-                setChosen(separatorSchema.parse(value));
-                setHeaderRow(undefined);
+                onKeep({
+                  separator: separatorSchema.parse(value),
+                  headerRow: undefined,
+                });
               }}
             >
               <div className="flex flex-wrap gap-x-6 gap-y-3">
@@ -197,7 +208,7 @@ export function HeaderRow({
                   }
                   value={headerRow === undefined ? null : `${headerRow}`}
                   onValueChange={(value: string) => {
-                    setHeaderRow(Number(value));
+                    onKeep({ separator: chosen, headerRow: Number(value) });
                     setMissing(false);
                   }}
                 >

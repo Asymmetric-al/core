@@ -47,6 +47,7 @@ export const eveModelPolicyAnswerSchema = z.object({
   activePolicy: policyRecord.optional(),
   budgetOverrides: z.array(budgetOverride),
   canManage: z.boolean(),
+  nextBeforeVersion: z.number().int().positive().optional(),
   policies: z.array(policyRecord),
   mutation: z
     .object({
@@ -63,6 +64,16 @@ export const eveModelPolicyAnswerSchema = z.object({
     .optional(),
   requestId: z.string(),
 });
+
+export const eveModelPolicyVersionsAnswerSchema = z.object({
+  nextBeforeVersion: z.number().int().positive().optional(),
+  policies: z.array(policyRecord),
+  requestId: z.string(),
+});
+
+export type EveModelPolicyVersionsAnswer = z.infer<
+  typeof eveModelPolicyVersionsAnswerSchema
+>;
 
 export type EveModelPolicyWrite =
   | { action: "draft" | "evaluate" | "activate" | "rollback" }
