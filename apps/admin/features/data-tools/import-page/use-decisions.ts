@@ -57,11 +57,13 @@ export function useDecisions({
   hold,
   refresh,
   countAgain,
+  onRowAccess,
 }: {
   view: ImportAnswer;
   hold: () => void;
   refresh: () => Promise<void>;
   countAgain: () => Promise<void>;
+  onRowAccess: (current: boolean) => void;
 }) {
   const client = useQueryClient();
   const announce = useStatusAnnouncer();
@@ -76,6 +78,7 @@ export function useDecisions({
 
   const change = useImportChange<DecidedAnswer>({
     importId: view.id,
+    onRowAccess,
     onFailed: () => {
       runDetached(countAgain());
     },

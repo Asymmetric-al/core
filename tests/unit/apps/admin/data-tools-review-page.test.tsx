@@ -1096,6 +1096,27 @@ describe("#2567 correction recovery", () => {
     await pass();
   };
 
+  const expectCleared = (
+    details = /people\.csv|Chen|Reyes|row4@example\.org/u,
+  ) => {
+    const client = getQueryClient();
+    expect(document.body.textContent).not.toMatch(details);
+    expect(screen.queryByRole("grid")).toBeNull();
+    expect(
+      JSON.stringify(
+        client.getQueriesData({ queryKey: ["data-tools", "import"] }),
+      ),
+    ).not.toMatch(details);
+    expect(
+      JSON.stringify(
+        client
+          .getMutationCache()
+          .getAll()
+          .map((item) => item.state.variables),
+      ),
+    ).not.toMatch(details);
+  };
+
   it("keeps the unsaved surname next to the refreshed winner until an explicit retry", async () => {
     await conflict();
     expect(screen.getByText("Chen")).toBeDefined();
@@ -1180,32 +1201,13 @@ describe("#2567 correction recovery", () => {
       await press(button("Next rows"));
 
       const cleared = () => {
-        expect(document.body.textContent).not.toMatch(
-          /Amara|row4@example.org|Reyes|Chen/u,
-        );
-        expect(screen.queryByRole("grid")).toBeNull();
+        expectCleared(/Amara|row4@example\.org|Reyes|Chen/u);
         expect(
           screen.queryByRole("button", {
             name: /Save my value|Leave out row 4|Dismiss my edit|Undo last fix/,
           }),
         ).toBeNull();
         expect(screen.queryByRole("textbox", { name: SEARCH })).toBeNull();
-        const client = getQueryClient();
-        expect(
-          JSON.stringify(
-            client.getQueriesData({ queryKey: ["data-tools", "import"] }),
-          ),
-        ).not.toMatch(/Amara|row4@example.org|Reyes|Chen/u);
-        expect(
-          client
-            .getMutationCache()
-            .getAll()
-            .map((item) => item.state.variables),
-        ).not.toEqual(
-          expect.arrayContaining([
-            expect.objectContaining({ same: expect.stringContaining("Chen") }),
-          ]),
-        );
       };
 
       cleared();
@@ -1345,6 +1347,198 @@ describe("#2567 correction recovery", () => {
     later.resolve(answer(importWith({ needs_fixing: 1 }, { prepared: null })));
     await pass();
     expect(screen.queryByText("Chen")).toBeNull();
+  });
+
+  const currentImport = (name: string | null) =>
+    importWith(
+      { needs_fixing: 1, new: 2 },
+      {
+        prepared: { ...prepared, file: { name } },
+        revision: 8,
+        plan: {
+          revision: 2,
+          rows: 3,
+          new: 2,
+          needsFixing: 1,
+          needsCheck: true,
+        },
+      },
+    );
+
+  const fileStart = (cells: string[] | null) =>
+    Response.json({ separator: ",", rows: [{ row: 1, count: 1, cells }] });
+
+  const pickStep = async (name: RegExp) => {
+    fireEvent.click(button(name));
+    await pass();
+  };
+
+  it("rechecks the filename on File entry and keeps a preparer's edit for Review only", async () => {
+    await conflict();
+    expect(screen.getByText("Chen")).toBeDefined();
+    const earlier = Promise.withResolvers<Response>();
+    const latest = Promise.withResolvers<Response>();
+    const preview = Promise.withResolvers<Response>();
+    server.on("GET", async () => await earlier.promise);
+    await readAgain();
+    server.on("GET", async () => await latest.promise);
+    server.on("GET file", async () => await preview.promise);
+    await pickStep(/^File/);
+    expect(document.body.textContent).not.toMatch(/people\.csv|Chen/u);
+    latest.resolve(answer(currentImport(null)));
+    await pass();
+    earlier.resolve(answer(currentImport("people.csv")));
+    await pass();
+    expect(document.body.textContent).not.toMatch(/people\.csv|Chen/u);
+    preview.resolve(fileStart(["Surname"]));
+    await pass();
+    expect(screen.getByText("File name hidden")).toBeDefined();
+    expect(screen.getByText("Surname")).toBeDefined();
+    expect(document.body.textContent).not.toMatch(/people\.csv|Chen/u);
+    server.shows(currentImport(null));
+    await pickStep(/^Review/);
+    expect(screen.getByText("Chen")).toBeDefined();
+    expect(button("Save my value")).toBeDefined();
+    expect(server.askedFor("POST edits")).toHaveLength(1);
+  });
+
+  it.each(["refused", "concealed"])(
+    "purges the draft and filename when the File preview is %s before the import reload answers",
+    async (outcome) => {
+      await conflict();
+      const preview = Promise.withResolvers<Response>();
+      const reload = Promise.withResolvers<Response>();
+      server.on("GET file", async () => await preview.promise);
+      await pickStep(/^File/);
+      expect(server.askedFor("GET file")).toHaveLength(1);
+      expect(document.body.textContent).not.toMatch(/people\.csv|Chen/u);
+      server.on("GET", async () => await reload.promise);
+      preview.resolve(
+        outcome === "refused" ? refuse("access_refused") : fileStart(null),
+      );
+      await pass();
+      expectCleared();
+      reload.resolve(
+        answer(importWith({ needs_fixing: 1 }, { prepared: null })),
+      );
+      await pass();
+      expectCleared();
+      expect(screen.getByRole("region", { name: COUNTS })).toBeDefined();
+      server.shows(currentImport("people.csv"));
+      await readAgain();
+      expect(screen.queryByText("Chen")).toBeNull();
+      expect(server.askedFor("POST edits")).toHaveLength(1);
+    },
+  );
+
+  it("withholds the name on later File reads and returns a View holder to counts at the same revision", async () => {
+    await conflict();
+    server.on("GET file", () => fileStart(["Surname"]));
+    await pickStep(/^File/);
+    expect(screen.getByText("people.csv")).toBeDefined();
+    expect(document.activeElement).toBe(
+      screen.getByRole("heading", { name: "Which row names your columns?" }),
+    );
+    const next = Promise.withResolvers<Response>();
+    server.on("GET", async () => await next.promise);
+    await readAgain();
+    expect(screen.queryByText("people.csv")).toBeNull();
+    next.resolve(answer(currentImport(null)));
+    await pass();
+    expect(screen.getByText("File name hidden")).toBeDefined();
+    server.shows(currentImport(null));
+    await pickStep(/^Columns/);
+    expect(screen.queryByText("Chen")).toBeNull();
+    server.shows(
+      importWith({ needs_fixing: 1 }, { revision: 8, prepared: null }),
+    );
+    await pickStep(/^File/);
+    expectCleared();
+    expect(screen.getByRole("region", { name: COUNTS })).toBeDefined();
+    expect(screen.queryByText("Surname")).toBeNull();
+    expect(server.askedFor("POST edits")).toHaveLength(1);
+  });
+
+  it("keeps identifying details out of File on a failed refresh until an authorised read succeeds", async () => {
+    await conflict();
+    server.on("GET", () => refuse("temporarily_unavailable"));
+    server.on("GET file", () => fileStart(["Surname"]));
+    await pickStep(/^File/);
+    await pass(10_000);
+    expect(document.body.textContent).not.toMatch(/people\.csv|Chen|Surname/u);
+    expect(
+      screen.queryByRole("status", { name: "Loading this import…" }),
+    ).toBeNull();
+    server.shows(currentImport("people.csv"));
+    await press(button("Try again"));
+    expect(screen.getByText("people.csv")).toBeDefined();
+    expect(screen.getByText("Surname")).toBeDefined();
+    expect(server.askedFor("POST edits")).toHaveLength(1);
+  });
+
+  it("rechecks a stored name when a preparer changes the separator or retries a preview", async () => {
+    server.shows(currentImport("people.csv"));
+    server.on("GET file", () => fileStart(["Surname"]));
+    await openReview(server);
+    await pickStep(/^File/);
+    expect(screen.getByText("people.csv")).toBeDefined();
+    server.shows(currentImport(null));
+    fireEvent.click(screen.getByRole("radio", { name: "Semicolon" }));
+    await pass();
+    expect(screen.getByText("File name hidden")).toBeDefined();
+    server.shows(currentImport("people.csv"));
+    server.on("GET file", () => refuse("temporarily_unavailable"));
+    fireEvent.click(screen.getByRole("radio", { name: "Comma" }));
+    await pass(10_000);
+    expect(screen.queryByText("people.csv")).toBeNull();
+    server.shows(currentImport(null));
+    server.on("GET file", () => fileStart(["Surname"]));
+    await press(button("Try again"));
+    expect(screen.getByText("Surname")).toBeDefined();
+    expect(screen.getByText("File name hidden")).toBeDefined();
+  });
+
+  it("keeps the preparer's recovery when only Run is refused", async () => {
+    const next = importWith(
+      { new: 3 },
+      { revision: 10, prepared, confirm: "Add 3 people" },
+    );
+
+    await conflict(pageOf([]), next);
+    expect(screen.getByText("Chen")).toBeDefined();
+    server.on("POST confirm", () => refuse("access_refused"));
+    server.shows({ ...next, confirm: null });
+    await press(button("Add 3 people"));
+    expect(screen.getByText("Chen")).toBeDefined();
+    expect(screen.queryByRole("button", { name: "Add 3 people" })).toBeNull();
+    expect(server.askedFor("POST confirm")).toHaveLength(1);
+    expect(server.askedFor("POST edits")).toHaveLength(1);
+  });
+
+  it("purges values on a refused recheck before either follow-up read can answer", async () => {
+    await conflict(undefined, currentImport("people.csv"));
+    expect(screen.getByText("Chen")).toBeDefined();
+    expect(screen.getByRole("gridcell", { name: "Reyes" })).toBeDefined();
+    expect(screen.getByText("row4@example.org")).toBeDefined();
+    const reload = Promise.withResolvers<Response>();
+    const rows = Promise.withResolvers<Response>();
+    const before = server.askedFor("GET rows").length;
+    server.on("GET rows", async () => await rows.promise);
+    await readAgain();
+    expect(server.askedFor("GET rows")).toHaveLength(before + 1);
+    server.on("GET", async () => await reload.promise);
+    server.on("POST plan", () => refuse("access_refused"));
+    await press(button("Check the rows again"));
+    expectCleared();
+    rows.resolve(answer(pageOf([surname(4, "Reyes")])));
+    await pass();
+    expectCleared();
+    reload.resolve(answer(importWith({ needs_fixing: 1 }, { prepared: null })));
+    await pass();
+    expectCleared();
+    expect(screen.getByRole("region", { name: COUNTS })).toBeDefined();
+    expect(server.askedFor("POST plan")).toHaveLength(1);
+    expect(server.askedFor("POST edits")).toHaveLength(1);
   });
 
   it("removes cached import data and local edits when a direct import refresh refuses access", async () => {

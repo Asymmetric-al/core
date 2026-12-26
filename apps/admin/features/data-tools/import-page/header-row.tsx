@@ -18,8 +18,8 @@ import {
 } from "@asym/ui/components/shadcn/field";
 import { RadioGroup } from "@asym/ui/components/shadcn/radio-group";
 import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { useId, useRef, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { useId, useLayoutEffect, useRef, useState } from "react";
 
 import { IdReport } from "./id-report";
 import {
@@ -31,7 +31,7 @@ import {
 } from "./import-api";
 import type { RowDraft } from "./kept-step";
 import { ResetEdits, Choice, Problem, SubmitButton, TryAgain } from "./parts";
-import { askAgain } from "./polling";
+import { askAgain, isWithdrawn } from "./polling";
 import type { PreparedStepProps } from "./step-props";
 
 const CHECK_AGAIN_MS = 3000;
@@ -45,23 +45,32 @@ const SEPARATORS: readonly (readonly [Separator, string])[] = [
 const isBeingChecked = (error: Error | null) =>
   refusalOf(error)?.code === "file_being_checked";
 
-const startOf = ({ cells, count }: FileStartAnswer["rows"][number]) =>
-  cells === null
+const startOf = (
+  { cells, count }: FileStartAnswer["rows"][number],
+  hide: boolean,
+) =>
+  hide || cells === null
     ? `${valuesIn(count)}. ${PAGE_WORDS.hiddenValues}.`
     : cells.join(" | ");
 
 export function HeaderRow({
   view,
   prepared,
+  reading,
+  revalidate,
   busy,
   change,
   kept,
   onKeep,
   onReplace,
+  onRowAccess,
 }: PreparedStepProps & {
+  reading: boolean;
+  revalidate: () => void;
   kept: RowDraft | undefined;
   onKeep: (row: RowDraft) => void;
   onReplace: () => void;
+  onRowAccess: (current: boolean) => void;
 }) {
   const id = useId();
   const rows = useRef<HTMLDivElement>(null);
@@ -86,16 +95,37 @@ export function HeaderRow({
       chosen,
     ],
     queryFn: async ({ signal }) => await readFileStart(view.id, chosen, signal),
-    placeholderData: keepPreviousData,
+    refetchOnMount: "always",
     gcTime: 0,
     retry: askAgain,
     refetchInterval: ({ state }) =>
       isBeingChecked(state.error) ? CHECK_AGAIN_MS : false,
   });
 
+  const withdrawn =
+    isWithdrawn(start.error) ||
+    (!view.hidden &&
+      start.data?.rows.some((row) => row.cells === null) === true);
+
+  const current = start.isSuccess && start.fetchStatus === "idle" && !withdrawn;
+
+  useLayoutEffect(() => {
+    if (withdrawn || current) {
+      onRowAccess(!withdrawn);
+    }
+  }, [current, onRowAccess, withdrawn]);
+
   const separator = chosen ?? start.data?.separator ?? null;
   const beingChecked = isBeingChecked(start.error);
-  const found = start.isError ? undefined : start.data?.rows;
+  const found = current ? start.data.rows : undefined;
+  const hide = view.hidden || reading;
+  const name = current && !hide ? file?.name : null;
+
+  const retry = () => {
+    revalidate();
+
+    return start.refetch();
+  };
 
   return (
     <div className="flex max-w-2xl flex-col gap-6">
@@ -103,15 +133,15 @@ export function HeaderRow({
         <p className="min-w-0 text-sm wrap-anywhere">
           <span className="font-medium">{FILE_WORDS.yourFile}</span>{" "}
           <span className="text-muted-foreground">
-            {file?.name ?? FILE_WORDS.hiddenName}
+            {name ?? FILE_WORDS.hiddenName}
           </span>
         </p>
         <Button type="button" variant="outline" size="sm" onClick={onReplace}>
           {FILE_WORDS.replace}
         </Button>
       </div>
-      <IdReport report={prepared.idReport ?? []} />
-      {start.isPending ? (
+      {reading ? null : <IdReport report={prepared.idReport ?? []} />}
+      {start.isPending || start.isFetching ? (
         <div role="status" aria-label={PAGE_WORDS.loading}>
           <Skeleton className="h-40 w-full" />
         </div>
@@ -123,7 +153,7 @@ export function HeaderRow({
       ) : (
         <Problem error={start.error} otherwise={PAGE_WORDS.notLoaded}>
           {start.error !== null && isOutage(start.error) ? (
-            <TryAgain query={start} />
+            <TryAgain query={{ refetch: retry }} />
           ) : null}
         </Problem>
       )}
@@ -133,7 +163,7 @@ export function HeaderRow({
           onSubmit={(event) => {
             event.preventDefault();
 
-            if (busy || needsReview || start.isPlaceholderData) {
+            if (busy || needsReview || !current) {
               return;
             }
 
@@ -173,6 +203,7 @@ export function HeaderRow({
               aria-labelledby={`${id}-separator`}
               value={separator}
               onValueChange={(value: string) => {
+                revalidate();
                 onKeep({
                   separator: separatorSchema.parse(value),
                   headerRow: undefined,
@@ -222,7 +253,7 @@ export function HeaderRow({
                       key={each.row}
                       id={`${id}-row-${each.row}`}
                       value={`${each.row}`}
-                      hint={startOf(each)}
+                      hint={startOf(each, hide)}
                       shortHint
                     >
                       {rowName(each.row)}

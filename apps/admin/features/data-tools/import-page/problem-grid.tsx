@@ -20,34 +20,30 @@ import { UnsavedCorrection } from "./correction-draft";
 import type { CorrectionDraft } from "./correction-draft";
 import { changedAt, editRows, refusalOf } from "./import-api";
 import type { ReviewRow, RowEdit, RowGroup } from "./import-api";
-import { isWithdrawn } from "./polling";
 import { Cells } from "./row-values";
 import { Notice, Problem, TryAgain } from "./parts";
 import { changeProblem, useImportChange } from "./use-import-change";
+
+import { runDetached } from "@/lib/detached";
 
 type Result = Awaited<ReturnType<typeof editRows>>;
 
 type Replace = Extract<RowEdit, { action: "replace" }>;
 
 function savedWords(action: RowEdit["action"], count: number) {
-  switch (action) {
-    case "fix":
-    case "replace": {
-      return "Fix saved. Check the rows again when you finish.";
-    }
-
-    case "undo": {
-      return "Last fix undone.";
-    }
-
-    case "restore": {
-      return "Row put back.";
-    }
-
-    default: {
-      return count === 1 ? "One row left out." : `${count} rows left out.`;
-    }
+  if (action === "fix" || action === "replace") {
+    return "Fix saved. Check the rows again when you finish.";
   }
+
+  if (action === "undo") {
+    return "Last fix undone.";
+  }
+
+  if (action === "restore") {
+    return "Row put back.";
+  }
+
+  return count === 1 ? "One row left out." : `${count} rows left out.`;
 }
 
 export function useRowEdits({
@@ -89,6 +85,7 @@ export function useRowEdits({
   const change = useImportChange<Result>({
     importId: view.id,
     onOutOfDate: refresh,
+    onRowAccess,
   });
 
   const planRevision = view.plan?.revision ?? 0;
@@ -137,9 +134,7 @@ export function useRowEdits({
               request,
             );
           } catch (error) {
-            if (error instanceof Error && isWithdrawn(error)) {
-              onRowAccess(false);
-            } else if (
+            if (
               request.action === "fix" &&
               error instanceof Error &&
               (changedAt(error) ||
@@ -185,9 +180,9 @@ export function useRowEdits({
         },
       },
       {
-        onSuccess: async () => {
+        onSuccess: () => {
           if (!(request.action === "replace" && request.preview)) {
-            await refresh();
+            runDetached(refresh());
           }
         },
       },
@@ -249,7 +244,7 @@ export function useRowEdits({
       draft &&
       draft.planRevision === planRevision &&
       group === "needs_fixing" &&
-      view.plan?.needsFixing ? (
+      (view.plan?.needsFixing ?? 0) > 0 ? (
         <UnsavedCorrection
           draft={draft}
           busy={busy}
@@ -315,7 +310,9 @@ function FindAndReplace({ cells, edits }: { cells: Repair[]; edits: Edits }) {
   const [matchCase, setMatchCase] = useState(false);
 
   const column =
-    selected && names.has(selected) ? selected : names.keys().next().value;
+    selected !== undefined && names.has(selected)
+      ? selected
+      : names.keys().next().value;
 
   if (column === undefined) {
     return null;
@@ -335,6 +332,8 @@ function FindAndReplace({ cells, edits }: { cells: Repair[]; edits: Edits }) {
     JSON.stringify(edits.preview?.request) === JSON.stringify(request)
       ? edits.preview?.changed
       : undefined;
+
+  const hasChanges = (count ?? 0) > 0;
 
   const items = [...names].map(([value, label]) => ({
     value,
@@ -408,13 +407,13 @@ function FindAndReplace({ cells, edits }: { cells: Repair[]; edits: Edits }) {
           </Button>
         ) : null}
         {count === 0 ? <p className="text-sm">No cells would change.</p> : null}
-        {count && edits.preview?.overBudget ? (
+        {hasChanges && edits.preview?.overBudget ? (
           <p>
             {count} cells match. This change is too large to save at once.
             Narrow the search or split the file.
           </p>
         ) : null}
-        {count && !edits.preview?.overBudget ? (
+        {hasChanges && !edits.preview?.overBudget ? (
           <Button
             type="button"
             disabled={edits.busy}
@@ -580,7 +579,7 @@ export function ProblemGrid({
                   <p className="wrap-anywhere">{nextStep}</p>
                 </div>
               ))}
-              {row.cells?.length ? (
+              {row.cells !== null && row.cells.length > 0 ? (
                 <Cells row={row.row} cells={row.cells} />
               ) : null}
             </div>

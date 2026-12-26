@@ -99,7 +99,7 @@ function placeOf(
 ): Place {
   const furthest = furthestPlace(view, checkOf(view) !== null);
 
-  if (at === undefined || view.confirmed) {
+  if (at === undefined || view.confirmed || view.prepared === null) {
     return furthest;
   }
 

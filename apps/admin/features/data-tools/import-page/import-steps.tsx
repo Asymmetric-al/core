@@ -43,6 +43,8 @@ import { StatusBadge } from "./status-badge";
 import { useDecisions } from "./use-decisions";
 import { changeProblem, useImportChange } from "./use-import-change";
 
+import { runDetached } from "@/lib/detached";
+
 const STEP_OF = {
   choose: "file",
   row: "file",
@@ -270,9 +272,20 @@ function useNewPlan({ check, plan }: ImportAnswer, onReplaced: () => void) {
   return { replaced, checkedAgain: known.unasked };
 }
 
+function LoadingImport() {
+  return (
+    <div role="status" aria-label={PAGE_WORDS.loading}>
+      <Skeleton className="h-40 w-full" />
+    </div>
+  );
+}
+
 function OpenImport({
   view,
   kept,
+  current,
+  reading,
+  revalidate,
   counted,
   hold,
   refresh,
@@ -281,6 +294,9 @@ function OpenImport({
 }: {
   view: ImportAnswer;
   kept: KeptStep;
+  current: boolean;
+  reading: boolean;
+  revalidate: (source: "step" | "preview") => void;
   counted: boolean;
   hold: () => void;
   refresh: () => Promise<void>;
@@ -291,6 +307,7 @@ function OpenImport({
 
   const change = useImportChange({
     importId: view.id,
+    onRowAccess,
     onSaved: async ({ revision }) => {
       kept.ownSave(revision);
       await refresh();
@@ -301,20 +318,28 @@ function OpenImport({
   const heading = useRef<HTMLHeadingElement>(null);
   const address = useReviewAddress();
   const { replaced, checkedAgain } = useNewPlan(view, address.clear);
-  const decisions = useDecisions({ view, hold, refresh, countAgain });
+
+  const decisions = useDecisions({
+    view,
+    hold,
+    refresh,
+    countAgain,
+    onRowAccess,
+  });
 
   const pick = (next: Place) => {
     change.reset();
     decisions.leave();
     kept.pick(next);
+    revalidate("step");
   };
 
-  const { prepared, plan } = view;
+  const { plan } = view;
+  const prepared = current ? view.prepared : null;
   const correction = useCorrectionDraft(view);
   const { draft } = correction;
 
   const inGrid =
-    place === "review" &&
     address.group === "needs_fixing" &&
     plan?.revision === draft?.planRevision &&
     (plan?.needsFixing ?? 0) > 0;
@@ -361,6 +386,7 @@ function OpenImport({
         }}
       />
       <Section heading={heading} place={place} built={builtFrom(view, kept)}>
+        {!current && reading ? <LoadingImport /> : null}
         {place === "choose" && prepared !== null ? (
           <ChooseFile key={view.revision} {...step} />
         ) : null}
@@ -369,9 +395,12 @@ function OpenImport({
             key={view.revision}
             {...step}
             prepared={prepared}
+            reading={reading}
+            revalidate={() => revalidate("preview")}
             kept={kept.row}
             onKeep={kept.keepRow}
             onReplace={replace}
+            onRowAccess={onRowAccess}
           />
         ) : null}
         {place === "columns" && prepared !== null && columns !== undefined ? (
@@ -385,10 +414,10 @@ function OpenImport({
             />
           </>
         ) : null}
-        {draft && !inGrid ? (
+        {current && place === "review" && draft && !inGrid ? (
           <UnsavedCorrection draft={draft} dismiss={correction.dismiss} />
         ) : null}
-        {place === "review" && check !== null ? (
+        {current && place === "review" && check !== null ? (
           <CheckStatus
             check={check}
             busy={step.busy}
@@ -401,6 +430,7 @@ function OpenImport({
             key={plan.revision}
             {...step}
             plan={plan}
+            current={current}
             address={address}
             replaced={replaced}
             checkedAgain={checkedAgain}
@@ -439,6 +469,7 @@ function CurrentImport({
 }: ImportProps & { onRowAccess: (current: boolean) => void }) {
   const client = useQueryClient();
   const [needed, setNeeded] = useState(0);
+  const [visibleFrom, setVisibleFrom] = useState(0);
 
   const found = useQuery({
     queryKey: importKey(importId, hidden),
@@ -458,11 +489,7 @@ function CurrentImport({
   }, [onRowAccess, withdrawn]);
 
   if (found.isPending) {
-    return (
-      <div role="status" aria-label={PAGE_WORDS.loading}>
-        <Skeleton className="h-40 w-full" />
-      </div>
-    );
+    return <LoadingImport />;
   }
 
   if (found.data === undefined || kept === null || isWithdrawn(found.error)) {
@@ -500,6 +527,17 @@ function CurrentImport({
           key={`${view.id}/${view.hidden}/${view.prepared !== null}`}
           view={view}
           kept={kept}
+          current={
+            turn >= visibleFrom && (kept.place !== "row" || found.isSuccess)
+          }
+          reading={found.fetchStatus !== "idle"}
+          revalidate={(source) => {
+            if (source === "step") {
+              setVisibleFrom(nextTurn());
+            }
+
+            runDetached(found.refetch());
+          }}
           counted={turn >= needed}
           hold={() => {
             setNeeded(Number.POSITIVE_INFINITY);

@@ -13,6 +13,7 @@ const FIRST_WAIT_MS = 500;
 
 export interface ImportChange<Answer extends SavedAnswer = SavedAnswer> {
   readonly same: string;
+  readonly requiresRun?: boolean;
   readonly carryOut: (operationId: (step: number) => string) => Promise<Answer>;
 }
 
@@ -24,11 +25,13 @@ export function useImportChange<Answer extends SavedAnswer = SavedAnswer>({
   onSaved,
   onOutOfDate,
   onFailed,
+  onRowAccess,
 }: {
   importId?: string;
   onSaved?: (saved: Answer) => Promise<void> | void;
   onOutOfDate?: () => Promise<void>;
   onFailed?: () => void;
+  onRowAccess?: (current: boolean) => void;
 }) {
   const known = useRef<{ readonly same: string; readonly ids: string[] }>(null);
 
@@ -46,11 +49,20 @@ export function useImportChange<Answer extends SavedAnswer = SavedAnswer>({
     },
     retry: (count, error) => isUnknownOutcome(error) && count < REPEATS,
     retryDelay: (count) => FIRST_WAIT_MS * 2 ** count,
-    onError: async (error) => {
+    onError: async (error, { requiresRun }) => {
       const partlySaved = (known.current?.ids.length ?? 0) > 1;
 
       if (!isUnknownOutcome(error)) {
         known.current = null;
+      }
+
+      const runRefused =
+        requiresRun && refusalOf(error)?.code === "access_refused";
+
+      if (isWithdrawn(error) && onRowAccess && !runRefused) {
+        onRowAccess(false);
+
+        return;
       }
 
       onFailed?.();

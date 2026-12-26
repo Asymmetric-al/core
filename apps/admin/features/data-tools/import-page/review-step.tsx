@@ -87,6 +87,7 @@ function NoConfirm({
 export function ReviewStep({
   view,
   plan,
+  current,
   busy,
   change,
   address,
@@ -102,6 +103,7 @@ export function ReviewStep({
   onReplace,
 }: StepProps & {
   plan: Plan;
+  current: boolean;
   address: ReviewAddress;
   replaced: boolean;
   checkedAgain: boolean;
@@ -116,7 +118,7 @@ export function ReviewStep({
 }) {
   const heading = useRef<HTMLHeadingElement>(null);
   const [opened, setOpened] = useState<RowGroup | null>(null);
-  const mayOpen = view.prepared !== null;
+  const mayOpen = current && view.prepared !== null;
   const wanted = mayOpen && !replaced ? address.group : null;
   const found = view.groups.find((each) => each.group === wanted);
 
@@ -147,7 +149,7 @@ export function ReviewStep({
       }
     : undefined;
 
-  const waits = busy || decisions.busy || !counted;
+  const waits = busy || decisions.busy || !counted || !current;
 
   return (
     <div className="flex min-w-0 max-w-4xl flex-col gap-6">
@@ -160,7 +162,7 @@ export function ReviewStep({
         current={group}
         onOpen={open}
       />
-      <CheckedColumns overrides={view.overrides ?? []} />
+      {current ? <CheckedColumns overrides={view.overrides ?? []} /> : null}
       {plan.needsCheck ? (
         <p className="text-sm font-medium">
           Check your fixes before you start the import.
@@ -178,6 +180,7 @@ export function ReviewStep({
               if (!waits) {
                 change({
                   same: `confirm/${plan.revision}`,
+                  requiresRun: true,
                   carryOut: async (operationId) =>
                     await confirmImport(view.id, operationId(0), plan.revision),
                 });
