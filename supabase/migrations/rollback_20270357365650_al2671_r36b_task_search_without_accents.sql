@@ -3,9 +3,8 @@
 -- them. No stored row changes in either direction.
 --
 -- Run it before the rollback of 20270357365600, which drops the two functions
--- the changed text calls. In the other order every read of a missionary's Tasks
--- page fails until this file has run. It needs neither function, so it still
--- repairs that. Any release works with either text.
+-- the changed text calls. That rollback refuses to remove them while this
+-- reader depends on them. Any release works with either text.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';

@@ -30,8 +30,8 @@
 -- Check ends
 --
 -- Down: the rollback_ file of the same name. Run it BEFORE the rollback of
--- 20270357365600, which drops the two functions this one calls: the database
--- does not record that dependency and would not refuse.
+-- 20270357365600, which refuses to drop the shared search functions while
+-- the task reader still uses them.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';
