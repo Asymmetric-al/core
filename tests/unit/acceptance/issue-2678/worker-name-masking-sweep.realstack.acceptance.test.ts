@@ -816,6 +816,8 @@ const NOT_CALLED = {
 const SERVES_NO_WORKER_NAME = {
   "tenant_guard.confirm_data_import(uuid,uuid,uuid,integer,integer,boolean)":
     "the import's own record; asks tenant_guard.running_heavy_job only whether an import runs",
+  "tenant_guard.end_data_import(uuid,uuid,uuid,text)":
+    "the import's own record; asks tenant_guard.running_heavy_job only whether an import runs",
   "public.worker_public_display_name(text,text,text)":
     "a pure function of the names it is given",
   "public.worker_public_profile(public.missionaries)":
