@@ -102,6 +102,7 @@ export type MissionaryPortalSnapshot = {
         date: string;
       }[]
     | null;
+  giftHistoryComplete?: boolean;
   tasks?: MissionaryPortalTask[] | null;
   ministryUpdates?:
     | {
@@ -220,6 +221,7 @@ const missionaryPortalSnapshotSchema: z.ZodType<MissionaryPortalSnapshot> =
         }),
       )
       .nullish(),
+    giftHistoryComplete: z.boolean().optional(),
     tasks: z.array(missionaryPortalTaskSchema).nullish(),
     ministryUpdates: z
       .array(
