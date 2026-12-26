@@ -259,21 +259,24 @@ export async function serveImports(
     return importAnswer.parse(await response.json()).name ?? "";
   };
 
-  const finishFiles = async () => {
-    await Promise.all(waiting.splice(0).map(async (task) => await task()));
-    await drain(s.world.work, s.fileJob, box);
-  };
-
-  const finishChecks = async () => {
+  const finishOnly = async (own: typeof s.fileJob) => {
     await Promise.all(waiting.splice(0).map(async (task) => await task()));
     const sent = box.events.splice(0);
 
-    const isCheck = ({ data }: (typeof sent)[number]) =>
-      subjectOf.parse(data).subject.type === s.planJob.subjectType;
+    const isOwn = ({ data }: (typeof sent)[number]) =>
+      subjectOf.parse(data).subject.type === own.subjectType;
 
-    box.events.push(...sent.filter((event) => isCheck(event)));
-    await drain(s.world.work, s.planJob, box);
-    box.events.push(...sent.filter((event) => !isCheck(event)));
+    box.events.push(...sent.filter((event) => isOwn(event)));
+    await drain(s.world.work, own, box);
+    box.events.push(...sent.filter((event) => !isOwn(event)));
+  };
+
+  const finishFiles = async () => {
+    await finishOnly(s.fileJob);
+  };
+
+  const finishChecks = async () => {
+    await finishOnly(s.planJob);
   };
 
   const answer = async (incoming: IncomingMessage) => {
