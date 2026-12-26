@@ -194,10 +194,16 @@ function LoadError({
   );
 }
 
-function Loading({ name }: { name: string }) {
+function ListStatus({ name, message }: { name: string; message?: string }) {
   return (
-    <div role="status" aria-label={`Loading ${name}`}>
-      <Skeleton className="h-32 w-full" />
+    <div role="status" aria-label={message ? undefined : `Loading ${name}`}>
+      {message ? (
+        <Empty>
+          <EmptyTitle>{message}</EmptyTitle>
+        </Empty>
+      ) : (
+        <Skeleton className="h-32 w-full" />
+      )}
     </div>
   );
 }
@@ -312,7 +318,7 @@ function Posts({
             retry={() => runDetached(query.refetch())}
           />
         ) : (
-          <Loading name={name} />
+          <ListStatus name={name} />
         )}
       </div>
     );
@@ -588,7 +594,18 @@ function ModerationQueuePage({
       />
     );
   } else if (comments.isPending) {
-    commentsCardContent = <Loading name="comments" />;
+    commentsCardContent = <ListStatus name="comments" />;
+  } else if (comments.data.comments.length === 0) {
+    const { total } = comments.data;
+    let message = "No recent comments to show.";
+
+    if (total === 0) {
+      message = "No comments yet.";
+    } else if (total === null) {
+      message += " Total unavailable.";
+    }
+
+    commentsCardContent = <ListStatus name="comments" message={message} />;
   } else {
     commentsCardContent = (
       <div className="flex flex-col gap-4">
@@ -597,20 +614,16 @@ function ModerationQueuePage({
             ? `Showing up to 20 recent comments; total unavailable.`
             : `Showing the latest ${comments.data.comments.length} of ${comments.data.total} comments.`}
         </p>
-        {comments.data.comments.length === 0 ? (
-          <p className="text-sm text-muted-foreground">No comments yet.</p>
-        ) : (
-          <ul className="flex flex-col gap-4">
-            {comments.data.comments.map((comment) => (
-              <li key={comment.id}>
-                <p className="text-sm font-medium">
-                  {authorName(comment.author)}
-                </p>
-                <RichTextViewer value={comment.content ?? ""} />
-              </li>
-            ))}
-          </ul>
-        )}
+        <ul className="flex flex-col gap-4">
+          {comments.data.comments.map((comment) => (
+            <li key={comment.id}>
+              <p className="text-sm font-medium">
+                {authorName(comment.author)}
+              </p>
+              <RichTextViewer value={comment.content ?? ""} />
+            </li>
+          ))}
+        </ul>
       </div>
     );
   }
