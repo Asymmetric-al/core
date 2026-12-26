@@ -858,6 +858,8 @@ describe.skipIf(!ADMIN_URL)("#2561 the review plan on a real database", () => {
         records: [
           {
             record_id: recordIdOf("Mailbox2x"),
+            fitted_record_ids: [recordIdOf("Mailbox2x")],
+            left_out_fields: null,
             reason_code: "shared_mailbox",
             refused_choice: null,
             address_from_service: false,
