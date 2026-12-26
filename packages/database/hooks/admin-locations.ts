@@ -70,8 +70,9 @@ export function useLocations() {
 
 export function useLinkedEntities() {
   return useQuery({
-    queryKey: getAdminSurfaceQueryKey("locationLinkedEntities"),
-    queryFn: async () => (await fetchAdminLocationsResponse()).linkedEntities,
+    queryKey: getAdminSurfaceQueryKey("locations"),
+    queryFn: fetchAdminLocationsResponse,
+    select: (response) => response.linkedEntities,
   });
 }
 
