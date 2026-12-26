@@ -1,4 +1,4 @@
-import { spawnSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import {
   copyFileSync,
   mkdirSync,
@@ -114,6 +114,32 @@ export function policyFixture() {
   }
 
   return directory;
+}
+
+export function createFixFixture() {
+  const directory = policyFixture();
+
+  try {
+    for (const file of [
+      "tooling/quality/fix.mts",
+      "tooling/quality/format.mts",
+      "oxfmt.config.mts",
+      "scripts/lib/format-options.mts",
+      ".prettierignore",
+      ".gitignore",
+      "package.json",
+    ]) {
+      copyFileSync(path.join(root, file), path.join(directory, file));
+    }
+
+    execFileSync("git", ["init", "--quiet"], { cwd: directory });
+
+    return directory;
+  } catch (error) {
+    removeFixture(tmpdir(), directory);
+
+    throw error;
+  }
 }
 
 const reportSchema = z.object({

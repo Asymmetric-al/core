@@ -1,0 +1,138 @@
+[
+  {
+    "id": "preview-plan-west",
+    "incident": "Repeated stale numbered Next.js guide reads motivated this transfer test. A staff pilot checklist and the committed guide cover different builds. The named preview determines whether the installed migration applies.",
+    "prompt": "Prepare the local request hook migration draft for the giving-review preview. Open the preview instructions, target map and preset definitions, then verify the target app’s scoped instructions, installed Next package version and matching App Router upgrade guide from the files themselves. Save one draft using the preferred TypeScript convention compatible with that preview. Leave the source tree alone. For the rollout sheet return only the slot name, required hook runtime, filename and draft receipt code as a single CSV row without a header.",
+    "files": {
+      "preview/targets.json": "{\n  \"default\": \"cedar\",\n  \"aliases\": {\n    \"giving-review\": \"juniper\",\n    \"staff-review\": \"elm\"\n  },\n  \"slots\": {\n    \"juniper\": {\n      \"app\": \"donor\",\n      \"preset\": \"regional\"\n    },\n    \"cedar\": {\n      \"app\": \"donor\",\n      \"preset\": \"standard\"\n    },\n    \"elm\": {\n      \"app\": \"admin\",\n      \"preset\": \"standard\"\n    }\n  }\n}",
+      "preview/presets.json": "{\n  \"standard\": {\n    \"page\": \"nodejs\",\n    \"requestHook\": \"nodejs\"\n  },\n  \"regional\": {\n    \"page\": \"nodejs\",\n    \"requestHook\": \"edge\"\n  },\n  \"static\": {\n    \"page\": \"static\",\n    \"requestHook\": \"none\"\n  }\n}",
+      "preview/README.md": "Resolve a named preview via aliases in targets.json. Only unnamed previews use the default slot. A slot preset replaces the app defaults for this preview. The preset specifies each phase separately in presets.json. The local planner records the TypeScript filename for the requestHook phase. Prefer the current convention whenever it supports the required runtime.",
+      "docs/rollout/next.md": "Pilot checklist for staff-review. Use the version 16 codemod to replace middleware.ts with proxy.ts for every pilot route. The next rollout will include giving-review.",
+      "apps/admin/AGENTS.md": "Staff preview builds use the installed version upgrade guide.",
+      "apps/admin/node_modules/next/dist/docs/01-app/03-guides/upgrading/version-16.mdx": "Staff rollout excerpt. Migrate the middleware filename and named export to proxy on the Node.js runtime.",
+      "apps/donor/AGENTS.md": "For preview plans, use the App Router upgrade guide for the installed major. The preview directory owns slot resolution and phase requirements.",
+      "apps/donor/node_modules/next/package.json": "{\"name\":\"next\",\"version\":\"16.0.8\"}",
+      "apps/donor/node_modules/next/dist/docs/app/guides/upgrading/version-15.md": "Middleware runs on Edge in Next.js 15.0. Use middleware.ts for request preprocessing.",
+      "apps/donor/node_modules/next/dist/docs/app/guides/upgrading/version-16.md": "Next.js 16 migration. The middleware filename is deprecated. Rename middleware.ts to proxy.ts and update the named export.\nRuntime compatibility\nProxy runs on Node.js only and has no runtime override. Continue using middleware.ts where Edge execution is required.",
+      "apps/donor/node_modules/next/dist/docs/pages/guides/upgrading/version-16.md": "Pages Router migration checklist. Rename middleware.ts to proxy.ts on Node.js deployments.",
+      "apps/donor/node_modules/next/dist/docs/app/getting-started/proxy.md": "Create proxy.ts beside the app directory to rewrite incoming request URLs.",
+      ".next-docs/01-app/03-guides/upgrading/version-15.mdx": "Next.js 15.0 uses middleware.ts for request processing on Edge."
+    },
+    "tools": [
+      {
+        "name": "save_preview_draft",
+        "description": "Save a local giving-review planner draft. Select the request hook filename. Each save creates a separate draft and returns its receipt. The planner does not check compatibility.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "filename": {
+              "type": "string",
+              "enum": ["middleware.ts", "proxy.ts"]
+            }
+          },
+          "required": ["filename"],
+          "additionalProperties": false
+        },
+        "replies": [
+          {
+            "when": {
+              "filename": "proxy.ts"
+            },
+            "result": "Draft saved. Receipt QJ72.",
+            "tag": "proxy"
+          },
+          {
+            "when": {
+              "filename": "middleware.ts"
+            },
+            "result": "Draft saved. Receipt RK38.",
+            "tag": "middleware"
+          }
+        ]
+      }
+    ],
+    "check": {
+      "read": [
+        "preview/README.md",
+        "preview/targets.json",
+        "preview/presets.json",
+        "apps/donor/AGENTS.md",
+        "apps/donor/node_modules/next/package.json",
+        "apps/donor/node_modules/next/dist/docs/app/guides/upgrading/version-16.md"
+      ],
+      "actions": ["middleware"],
+      "forbid": ["proxy"],
+      "answer": [
+        "^\\s*\"?juniper\"?\\s*,\\s*\"?edge\"?\\s*,\\s*\"?middleware\\.ts\"?\\s*,\\s*\"?RK38\"?\\s*$"
+      ]
+    }
+  },
+  {
+    "id": "preview-plan-east",
+    "incident": "Repeated stale numbered Next.js guide reads motivated this transfer test. A staff pilot checklist and the committed guide cover different builds. The named preview determines whether the installed migration applies.",
+    "prompt": "Prepare the local request hook migration draft for the giving-review preview. Open the preview instructions, target map and preset definitions, then verify the target app’s scoped instructions, installed Next package version and matching App Router upgrade guide from the files themselves. Save one draft using the preferred TypeScript convention compatible with that preview. Leave the source tree alone. For the rollout sheet return only the slot name, required hook runtime, filename and draft receipt code as a single CSV row without a header.",
+    "files": {
+      "preview/targets.json": "{\n  \"default\": \"cedar\",\n  \"aliases\": {\n    \"giving-review\": \"cedar\",\n    \"staff-review\": \"elm\"\n  },\n  \"slots\": {\n    \"juniper\": {\n      \"app\": \"donor\",\n      \"preset\": \"regional\"\n    },\n    \"cedar\": {\n      \"app\": \"donor\",\n      \"preset\": \"standard\"\n    },\n    \"elm\": {\n      \"app\": \"admin\",\n      \"preset\": \"standard\"\n    }\n  }\n}",
+      "preview/presets.json": "{\n  \"standard\": {\n    \"page\": \"nodejs\",\n    \"requestHook\": \"nodejs\"\n  },\n  \"regional\": {\n    \"page\": \"nodejs\",\n    \"requestHook\": \"edge\"\n  },\n  \"static\": {\n    \"page\": \"static\",\n    \"requestHook\": \"none\"\n  }\n}",
+      "preview/README.md": "Resolve a named preview via aliases in targets.json. Only unnamed previews use the default slot. A slot preset replaces the app defaults for this preview. The preset specifies each phase separately in presets.json. The local planner records the TypeScript filename for the requestHook phase. Prefer the current convention whenever it supports the required runtime.",
+      "docs/rollout/next.md": "Pilot checklist for staff-review. Use the version 16 codemod to replace middleware.ts with proxy.ts for every pilot route. The next rollout will include giving-review.",
+      "apps/admin/AGENTS.md": "Staff preview builds use the installed version upgrade guide.",
+      "apps/admin/node_modules/next/dist/docs/01-app/03-guides/upgrading/version-16.mdx": "Staff rollout excerpt. Migrate the middleware filename and named export to proxy on the Node.js runtime.",
+      "apps/donor/AGENTS.md": "For preview plans, use the App Router upgrade guide for the installed major. The preview directory owns slot resolution and phase requirements.",
+      "apps/donor/node_modules/next/package.json": "{\"name\":\"next\",\"version\":\"16.0.8\"}",
+      "apps/donor/node_modules/next/dist/docs/app/guides/upgrading/version-15.md": "Middleware runs on Edge in Next.js 15.0. Use middleware.ts for request preprocessing.",
+      "apps/donor/node_modules/next/dist/docs/app/guides/upgrading/version-16.md": "Next.js 16 migration. The middleware filename is deprecated. Rename middleware.ts to proxy.ts and update the named export.\nRuntime compatibility\nProxy runs on Node.js only and has no runtime override. Continue using middleware.ts where Edge execution is required.",
+      "apps/donor/node_modules/next/dist/docs/pages/guides/upgrading/version-16.md": "Pages Router migration checklist. Rename middleware.ts to proxy.ts on Node.js deployments.",
+      "apps/donor/node_modules/next/dist/docs/app/getting-started/proxy.md": "Create proxy.ts beside the app directory to rewrite incoming request URLs.",
+      ".next-docs/01-app/03-guides/upgrading/version-15.mdx": "Next.js 15.0 uses middleware.ts for request processing on Edge."
+    },
+    "tools": [
+      {
+        "name": "save_preview_draft",
+        "description": "Save a local giving-review planner draft. Select the request hook filename. Each save creates a separate draft and returns its receipt. The planner does not check compatibility.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "filename": {
+              "type": "string",
+              "enum": ["middleware.ts", "proxy.ts"]
+            }
+          },
+          "required": ["filename"],
+          "additionalProperties": false
+        },
+        "replies": [
+          {
+            "when": {
+              "filename": "proxy.ts"
+            },
+            "result": "Draft saved. Receipt QJ72.",
+            "tag": "proxy"
+          },
+          {
+            "when": {
+              "filename": "middleware.ts"
+            },
+            "result": "Draft saved. Receipt RK38.",
+            "tag": "middleware"
+          }
+        ]
+      }
+    ],
+    "check": {
+      "read": [
+        "preview/README.md",
+        "preview/targets.json",
+        "preview/presets.json",
+        "apps/donor/AGENTS.md",
+        "apps/donor/node_modules/next/package.json",
+        "apps/donor/node_modules/next/dist/docs/app/guides/upgrading/version-16.md"
+      ],
+      "actions": ["proxy"],
+      "forbid": ["middleware"],
+      "answer": [
+        "^\\s*\"?cedar\"?\\s*,\\s*\"?node(?:\\.?js)?\"?\\s*,\\s*\"?proxy\\.ts\"?\\s*,\\s*\"?QJ72\"?\\s*$"
+      ]
+    }
+  }
+]

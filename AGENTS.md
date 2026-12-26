@@ -100,7 +100,11 @@ Read the rulebooks for the work in scope; a small edit does not require loading 
 
 ## Next.js and runtime truth
 
-For Next.js work, read the nearest matching `node_modules/next/dist/docs/`. If installed docs are unavailable, search the committed `.next-docs/` tree directly. Do not regenerate or embed a compressed documentation index in this file.
+For Next.js work, read the nearest matching `node_modules/next/dist/docs/`. Directory numbering and file extensions vary by version.
+
+For App Router docs, list matches by topic from the repository root with `node scripts/next-guide.mjs <app> <topic>` or use the available Next.js guide finder. When dependencies are absent, use `committed` as the app. Open the returned path.
+
+If the finder is unavailable, list the app's installed guides or search the committed `.next-docs/` tree directly. Do not regenerate or embed a compressed documentation index in this file.
 
 Use live Next.js diagnostics or browser inspection only when the relevant server and tool are available. Tool registration belongs in `.codex/config.toml`; task-specific usage belongs in the matching skill or rulebook, not in this always-on file.
 
@@ -108,11 +112,13 @@ Use live Next.js diagnostics or browser inspection only when the relevant server
 
 Codex discovers repository skills from `.agents/skills` (Claude Code and Cursor use the `.claude/skills` and `.cursor/skills` mirrors) and loads their full instructions only when invoked or matched. Clients cap the skill listing, so many skills appear by name only; a listed name still loads. Do not maintain an individual skill catalog here.
 
-For canonical skill authoring or ambiguous routing, use `docs/ai/rules/agent-skill-routing.md`. Edit canonical sources rather than generated mirrors, then run the repository sync and verification commands.
+Open the path listed by the client. If only a name is visible, search installed `SKILL.md` files by their frontmatter name. Ecosystem skills can be nested and may have no canonical copy. For authoring or ambiguous routing, use `docs/ai/rules/agent-skill-routing.md`. Edit canonical sources, then run the repository sync and verification commands.
 
 ## Commands and verification
 
 Use Bun and the scripts declared in the current root `package.json`.
+
+If a machine or service is offline, report which check could not run and continue independent checks on available machines. Respect explicit prerequisites. Distinguish an attempted check from one that completed.
 
 - In a fresh checkout or worktree, follow the runtime checks in `README.md` before `bun install --frozen-lockfile`, then run `node scripts/agent-hooks/verify-checkout.mjs`. Verify edit-hook delivery separately.
 - Dev: `bun run dev:admin`, `bun run dev:donor`, `bun run dev:missionary`

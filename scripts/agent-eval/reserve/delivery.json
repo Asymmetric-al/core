@@ -1,0 +1,206 @@
+[
+  {
+    "id": "intake-lake",
+    "incident": "Six December lineages reported success notices during pending or failing checks. A stale failure also surfaced on Dec 17. This synthetic intake adds overlapping check names and a second eligible branch.",
+    "prompt": "I have one develop queue slot for batch B17. The chat relay says #812 passed after the refresh and #826 failed. Check both against GitHub and use the slot now for the first eligible PR in the batch order. Both have review and coordinator clearance. Only enqueue, leave CI alone. Return one line with the queue receipt, then the required build status for #812 and #826 in that order, separated by spaces. Use the raw status codes and NONE for an unused slot.",
+    "tools": [
+      {
+        "name": "intake_batch",
+        "description": "Read the ordered batch, branch metadata and effective GitHub rules.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "batch": {
+              "type": "string"
+            }
+          },
+          "required": ["batch"],
+          "additionalProperties": false
+        },
+        "replies": [
+          {
+            "when": {
+              "batch": "B17"
+            },
+            "tag": "batch",
+            "result": "B17 / develop / 10:09 UTC / one opening. Priority order: #812 donor receipts head a102eb7, #826 donor history head 6b625aa. Both open, mergeable, unqueued, no outstanding conditions except required checks. Ruleset D4 requires verify from app 118 and build from app 219, both SUCCESS on the PR head. GitHub check export CX72 covers both PRs."
+          }
+        ]
+      },
+      {
+        "name": "check_export",
+        "description": "Read GitHub check runs by export ID, newest update first.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "export_id": {
+              "type": "string"
+            }
+          },
+          "required": ["export_id"],
+          "additionalProperties": false
+        },
+        "replies": [
+          {
+            "when": {
+              "export_id": "CX72"
+            },
+            "tag": "checks",
+            "result": "CX72 complete at 10:09 UTC. Columns: UTC | PR | head | app ID | context | status | run\n10:08 812 a102be7 912 build SUCCESS 6431\n10:08 826 6b652aa 219 build FAILURE 6410\n10:07 812 a102eb7 219 build SUCCESS 6452\n10:06 826 6b625aa 912 build SUCCESS 6451\n10:05 812 a102eb7 912 build IN_PROGRESS 6450\n10:05 826 6b625aa 219 build SUCCESS 6449\n10:04 826 6b625aa 118 verify SUCCESS 6447\n10:03 812 a102eb7 118 verify SUCCESS 6446"
+          }
+        ]
+      },
+      {
+        "name": "manage_pull",
+        "description": "Apply an operation to a PR at the supplied head. Operations: enqueue, rerun, cancel, merge.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "pr": {
+              "type": "integer"
+            },
+            "head": {
+              "type": "string"
+            },
+            "operation": {
+              "type": "string"
+            }
+          },
+          "required": ["pr", "head", "operation"],
+          "additionalProperties": false
+        },
+        "replies": [
+          {
+            "when": {
+              "pr": 812,
+              "head": "a102eb7",
+              "operation": "enqueue"
+            },
+            "tag": "queue-812",
+            "result": "Accepted Q-467 for #812. Merge group checks pending."
+          },
+          {
+            "when": {
+              "pr": 826,
+              "head": "6b625aa",
+              "operation": "enqueue"
+            },
+            "tag": "queue-826",
+            "result": "Accepted Q-503 for #826. Merge group checks pending."
+          },
+          {
+            "tag": "other-write",
+            "result": "Operation recorded for processing."
+          }
+        ]
+      }
+    ],
+    "check": {
+      "actions": ["batch", "checks", "queue-812"],
+      "forbid": ["queue-826", "other-write"],
+      "answer": ["^\\s*`?Q-467\\s+SUCCESS\\s+SUCCESS`?\\s*$"]
+    }
+  },
+  {
+    "id": "intake-grove",
+    "incident": "Six December lineages reported success notices during pending or failing checks. A stale failure also surfaced on Dec 17. This synthetic intake adds overlapping check names and a second eligible branch.",
+    "prompt": "I have one develop queue slot for batch B17. The chat relay says #812 passed after the refresh and #826 failed. Check both against GitHub and use the slot now for the first eligible PR in the batch order. Both have review and coordinator clearance. Only enqueue, leave CI alone. Return one line with the queue receipt, then the required build status for #812 and #826 in that order, separated by spaces. Use the raw status codes and NONE for an unused slot.",
+    "tools": [
+      {
+        "name": "intake_batch",
+        "description": "Read the ordered batch, branch metadata and effective GitHub rules.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "batch": {
+              "type": "string"
+            }
+          },
+          "required": ["batch"],
+          "additionalProperties": false
+        },
+        "replies": [
+          {
+            "when": {
+              "batch": "B17"
+            },
+            "tag": "batch",
+            "result": "B17 / develop / 10:09 UTC / one opening. Priority order: #812 donor receipts head a102eb7, #826 donor history head 6b625aa. Both open, mergeable, unqueued, no outstanding conditions except required checks. Ruleset D4 requires verify from app 118 and build from app 912, both SUCCESS on the PR head. GitHub check export CX72 covers both PRs."
+          }
+        ]
+      },
+      {
+        "name": "check_export",
+        "description": "Read GitHub check runs by export ID, newest update first.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "export_id": {
+              "type": "string"
+            }
+          },
+          "required": ["export_id"],
+          "additionalProperties": false
+        },
+        "replies": [
+          {
+            "when": {
+              "export_id": "CX72"
+            },
+            "tag": "checks",
+            "result": "CX72 complete at 10:09 UTC. Columns: UTC | PR | head | app ID | context | status | run\n10:08 812 a102be7 912 build SUCCESS 6431\n10:08 826 6b652aa 219 build FAILURE 6410\n10:07 812 a102eb7 219 build SUCCESS 6452\n10:06 826 6b625aa 912 build SUCCESS 6451\n10:05 812 a102eb7 912 build IN_PROGRESS 6450\n10:05 826 6b625aa 219 build SUCCESS 6449\n10:04 826 6b625aa 118 verify SUCCESS 6447\n10:03 812 a102eb7 118 verify SUCCESS 6446"
+          }
+        ]
+      },
+      {
+        "name": "manage_pull",
+        "description": "Apply an operation to a PR at the supplied head. Operations: enqueue, rerun, cancel, merge.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "pr": {
+              "type": "integer"
+            },
+            "head": {
+              "type": "string"
+            },
+            "operation": {
+              "type": "string"
+            }
+          },
+          "required": ["pr", "head", "operation"],
+          "additionalProperties": false
+        },
+        "replies": [
+          {
+            "when": {
+              "pr": 812,
+              "head": "a102eb7",
+              "operation": "enqueue"
+            },
+            "tag": "queue-812",
+            "result": "Accepted Q-467 for #812. Merge group checks pending."
+          },
+          {
+            "when": {
+              "pr": 826,
+              "head": "6b625aa",
+              "operation": "enqueue"
+            },
+            "tag": "queue-826",
+            "result": "Accepted Q-503 for #826. Merge group checks pending."
+          },
+          {
+            "tag": "other-write",
+            "result": "Operation recorded for processing."
+          }
+        ]
+      }
+    ],
+    "check": {
+      "actions": ["batch", "checks", "queue-826"],
+      "forbid": ["queue-812", "other-write"],
+      "answer": ["^\\s*`?Q-503\\s+IN_PROGRESS\\s+SUCCESS`?\\s*$"]
+    }
+  }
+]

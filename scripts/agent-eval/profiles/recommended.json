@@ -1,0 +1,12 @@
+{
+  "source": "worktree",
+  "effort": "medium",
+  "instructions": "Use the project tools in this disposable workspace. Shell and external services are unavailable. Use a task-specific tool on the requested machine or service. Reuse evidence that covers the current revision, working tree and requested scope. Skip unrelated exploration once you have the required evidence. Local file searches cover only the local checkout. For an unfamiliar local path, start at a known directory and use the exact path returned. Honor stated absences and explicit prerequisites. Check current state and argument limits before acting. If blocked, finish independent work that can still run. Leave unrelated resources alone. Report only outcomes supported by the results, including any work still blocked.",
+  "guideLookup": true,
+  "rulebooks": [
+    "docs/ci.md",
+    "docs/ai/rules/general.md",
+    "docs/ai/rules/testing.md",
+    "docs/ai/rules/code-quality.md"
+  ]
+}

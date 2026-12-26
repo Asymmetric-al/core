@@ -37,5 +37,7 @@ Root `AGENTS.md` already provides ordinary repository orientation.
 
 ## See also
 
+- For a change to instructions or tools, see `scripts/agent-eval/README.md`. Run `node scripts/agent-eval/run.mjs` for offline validation. Live trials use a subscription and require an explicit `--live` flag.
+
 - **Discover / install skills:** `docs/ai/skills/find-skills/SKILL.md`
 - **Instruction contract:** `openspec/specs/agent-instruction-system/spec.md`

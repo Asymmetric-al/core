@@ -93,8 +93,11 @@ Do not run `ultracite init`, `ultracite upgrade` or `ultracite fix --hook` here.
   `tsrs-lint` and set `TSRS_FAST=0`. Typed lint also catches floating and
   misused promises inferred in JavaScript. The launcher returns 1 for findings and
   2 for tool or configuration failures. `tooling/quality/fix.mts` applies
-  only audited mechanical Oxlint fixes followed by Oxfmt to named files or
-  subdirectories. It refuses the repository root. Repair other findings by hand.
+  audited mechanical Oxlint fixes to named files or subdirectories. It refuses
+  the repository root. After Oxfmt writes, a second lint pass handles spacing
+  exposed by line wrapping and a final check verifies formatting. If a target
+  becomes partially staged, the second lint pass is read-only for the whole
+  selection. Repair remaining findings by hand.
 - **Three narrow ESLint bridges.** After typed Oxlint passes, the launcher
   runs the three bridges in parallel. A tool failure (exit 2) takes precedence
   over findings (exit 1) from any other bridge. Query checks one workspace

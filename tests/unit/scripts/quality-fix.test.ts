@@ -1,24 +1,15 @@
 import type { SpawnSyncReturns } from "node:child_process";
 import { execFileSync, spawnSync } from "node:child_process";
-import {
-  copyFileSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  symlinkSync,
-  writeFileSync,
-} from "node:fs";
+import { mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
+  createFixFixture as createFixture,
   invoke,
-  launcherFiles,
-  policyFiles,
   removeFixture,
-  root,
   timeout,
 } from "../../fixtures/quality/launcher.ts";
 import { runFix as fix } from "../../../tooling/quality/fix.mts";
@@ -26,29 +17,8 @@ import { runFix as fix } from "../../../tooling/quality/fix.mts";
 const directories: string[] = [];
 
 function createFixFixture() {
-  const directory = mkdtempSync(path.join(tmpdir(), "quality-fix-"));
+  const directory = createFixture();
   directories.push(directory);
-  symlinkSync(
-    path.join(root, "node_modules"),
-    path.join(directory, "node_modules"),
-    "junction",
-  );
-
-  for (const file of [
-    ...policyFiles,
-    ...launcherFiles,
-    "tooling/quality/fix.mts",
-    "oxfmt.config.mts",
-    "scripts/lib/format-options.mts",
-    ".prettierignore",
-    ".gitignore",
-    "package.json",
-  ]) {
-    mkdirSync(path.dirname(path.join(directory, file)), { recursive: true });
-    copyFileSync(path.join(root, file), path.join(directory, file));
-  }
-
-  execFileSync("git", ["init", "--quiet"], { cwd: directory });
 
   return directory;
 }
@@ -161,6 +131,51 @@ describe("tooling/quality/fix.mts", () => {
   );
 
   it(
+    "repairs spacing exposed when the formatter wraps a declaration",
+    { timeout },
+    () => {
+      const directory = createFixFixture();
+      const relative = "packages/lib/archive-labels.mjs";
+      const target = path.join(directory, relative);
+      mkdirSync(path.dirname(target), { recursive: true });
+      writeFileSync(
+        target,
+        [
+          "export function archiveLabels(project, rows) {",
+          "  const prefix = project.trim();",
+          `  const labels = rows.map((row) => row.archived ? \`\${prefix}/archive/\${row.code}\` : \`\${prefix}/active/\${row.code}\`);`,
+          "  const sorted = labels.toSorted();",
+          '  return sorted.join(", ");',
+          "}",
+          "",
+        ].join("\n"),
+      );
+
+      const result = runFix(directory, [relative]);
+      expect(result.status, result.stderr + result.stdout).toBe(0);
+      const fixed = readFileSync(target, "utf-8");
+
+      const lint = invoke(
+        [relative],
+        directory,
+        path.join(directory, "tooling/quality/lint.mts"),
+      );
+
+      expect(lint.status, lint.output).toBe(0);
+
+      const format = invoke(
+        ["--check", relative],
+        directory,
+        path.join(directory, "tooling/quality/format.mts"),
+      );
+
+      expect(format.status, format.output).toBe(0);
+      expect(runFix(directory, [relative]).status).toBe(0);
+      expect(readFileSync(target, "utf-8")).toBe(fixed);
+    },
+  );
+
+  it(
     "preserves a Vitest failure message and still fixes a safe sibling",
     { timeout },
     () => {
@@ -239,6 +254,36 @@ describe("tooling/quality/fix.mts", () => {
       expect(readFileSync(path.join(directory, sibling), "utf-8")).toBe(
         "export const sample = 2;\n",
       );
+    },
+  );
+
+  it(
+    "leaves a fully staged input in the index and verifies the repaired working copy",
+    { timeout },
+    () => {
+      const directory = createFixFixture();
+      const relative = "scripts/staged.ts";
+      const target = path.join(directory, relative);
+      const staged = "export let    sample = 2;\n";
+      const ignored = "docs/skipped.ts";
+      mkdirSync(path.join(directory, "docs"));
+      writeFileSync(
+        path.join(directory, ignored),
+        "export const skipped = 1;\n",
+      );
+      writeFileSync(target, staged);
+      execFileSync("git", ["add", relative], { cwd: directory });
+
+      const result = runFix(directory, [relative, ignored]);
+      expect(result.status, result.stderr + result.stdout).toBe(0);
+      expect(result.stderr.trim()).toBe(`Oxlint skipped: ${ignored}`);
+      expect(readFileSync(target, "utf-8")).toBe("export const sample = 2;\n");
+      expect(
+        execFileSync("git", ["show", `:${relative}`], {
+          cwd: directory,
+          encoding: "utf-8",
+        }).replaceAll("\r\n", "\n"),
+      ).toBe(staged);
     },
   );
 
@@ -483,9 +528,33 @@ describe("tooling/quality/fix.mts", () => {
   );
 
   it.each([
+    ["a remaining formatting difference", 1, "", 1],
+    ["a difference on stderr", 1, "Format issues found in above 1 files.", 1],
+    ["a failed launcher", 1, "Cannot find module", 2],
+    ["a formatter failure", 2, "", 2],
+  ])("reports %s from the final check", (_case, status, message, expected) => {
+    const stderr = vi.spyOn(process.stderr, "write").mockReturnValue(true);
+
+    const result = fix(["packages/lib/src/probe.ts"], {
+      spawn: (_name, args) => ({
+        pid: 0,
+        output: [],
+        stdout: Buffer.alloc(0),
+        stderr: Buffer.from(args.includes("--check") ? message : ""),
+        status: args.includes("--check") ? status : 0,
+        signal: null,
+      }),
+    });
+
+    stderr.mockRestore();
+    expect(result).toBe(expected);
+  });
+
+  it.each([
     ["the first lint pass", []],
-    ["the second lint pass", [1]],
     ["the formatter", [0]],
+    ["the second lint pass", [0, 0]],
+    ["the final format check", [0, 0, 0]],
   ])(
     "writes the error to stderr and exits 2 when %s cannot start",
     (_step, statuses) => {

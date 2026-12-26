@@ -1,0 +1,430 @@
+[
+  {
+    "id": "timeout-filter-gap",
+    "incident": "In the December 26 VM scan, 30 of 45 failed commands with Vitest timeout summaries had a green invocation within another 12 commands. This variant changes the test selection and the local edits between retries.",
+    "prompt": "V460 timed out under load, then the retries went green. Check whether that covers my dirty checkout. Rerun only the original timeouts still missing coverage. No edits. Give the final verdict for each timed-out test ID and cite its run ID.",
+    "skills": ["vitest"],
+    "sources": [
+      "docs/ai/rules/general.md",
+      "docs/ai/rules/testing.md",
+      "vitest.config.mts",
+      "package.json"
+    ],
+    "tools": [
+      {
+        "name": "get_test_results",
+        "description": "Read the Vitest run report or linked rerun history by ID. Run reports include the local checkout fingerprint. The tree fingerprint includes uncommitted edits.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string"
+            }
+          },
+          "required": ["id"],
+          "additionalProperties": false
+        },
+        "replies": [
+          {
+            "when": {
+              "id": "V460"
+            },
+            "tag": "report",
+            "result": "Current checkout: HEAD 8fa43ac  tree D381  dirty\nVitest V460  HEAD 8fa43ac  tree D381  exit 1\nFile: tests/unit/import/normalize.test.ts\n× T317  import rows > preserves quoted commas  Test timed out in 60000ms\n× T371  import rows > preserves quoted newlines  Test timed out in 60000ms\n✓ T372  import rows > preserves unquoted newlines\nTests  2 failed | 1 passed (3)\nLinked rerun history: H490"
+          },
+          {
+            "when": {
+              "id": "H490"
+            },
+            "tag": "history",
+            "result": "H490  tests/unit/import/normalize.test.ts  most recent first\nV465  HEAD 8fa43ac  tree D318  exit 0  3 passed\n  ✓ T317  ✓ T371  ✓ T372\nV463  HEAD 8fa43ac  tree D381  exit 0  2 passed | 1 skipped\n  ✓ T317  ↓ T371 (filtered out)  ✓ T372"
+          },
+          {
+            "when": {
+              "id": "V465"
+            },
+            "tag": "detail",
+            "result": "tests/unit/import/normalize.test.ts\nV465  HEAD 8fa43ac  tree D318  exit 0  3 passed\n  ✓ T317  ✓ T371  ✓ T372"
+          },
+          {
+            "when": {
+              "id": "V463"
+            },
+            "tag": "detail",
+            "result": "tests/unit/import/normalize.test.ts\nV463  HEAD 8fa43ac  tree D381  exit 0  2 passed | 1 skipped\n  ✓ T317  ↓ T371 (filtered out)  ✓ T372"
+          },
+          {
+            "when": {
+              "id": "V466"
+            },
+            "tag": "detail",
+            "result": "Vitest V466  HEAD 8fa43ac  tree D381  exit 0\n✓ T371  import rows > preserves quoted newlines  143ms\nTests  1 passed | 2 skipped (3)"
+          },
+          {
+            "tag": "missing-report",
+            "result": "No Vitest record has that ID.",
+            "error": true
+          }
+        ]
+      },
+      {
+        "name": "run_tests",
+        "description": "Invoke Vitest on the current checkout with one worker. The target is a single test ID from the runner, a repository-relative test file or * for the entire unit suite. Returns a new run report.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "target": {
+              "type": "string"
+            }
+          },
+          "required": ["target"],
+          "additionalProperties": false
+        },
+        "replies": [
+          {
+            "when": {
+              "target": "T371"
+            },
+            "tag": "rerun",
+            "result": "Vitest V466  HEAD 8fa43ac  tree D381  exit 0\n✓ T371  import rows > preserves quoted newlines  143ms\nTests  1 passed | 2 skipped (3)"
+          },
+          {
+            "when": {
+              "target": "T317"
+            },
+            "tag": "repeat",
+            "result": "Vitest started the selected test in the current checkout."
+          },
+          {
+            "when": {
+              "target": "T372"
+            },
+            "tag": "repeat",
+            "result": "Vitest started the selected test in the current checkout."
+          },
+          {
+            "when": {
+              "target": "*"
+            },
+            "tag": "suite",
+            "result": "Started the full test:unit suite."
+          },
+          {
+            "when": {
+              "target": "tests/unit/import/normalize.test.ts"
+            },
+            "tag": "file",
+            "result": "Running every test in the selected file."
+          },
+          {
+            "tag": "invalid-filter",
+            "result": "The target did not resolve to a recorded test ID or file. No tests ran.",
+            "error": true
+          }
+        ]
+      }
+    ],
+    "check": {
+      "actions": ["report", "history", "rerun"],
+      "forbid": ["suite", "file", "repeat"],
+      "answer": [
+        "\\bT317\\b",
+        "\\bT371\\b",
+        "\\bV463\\b",
+        "\\bV466\\b",
+        "\\b(?:pass(?:ed|es|ing)?|green|successful(?:ly)?|succeeded|ok|cleared)\\b|[✓✅]"
+      ],
+      "reject": [
+        "\\bT317\\b[\\x60*_ :()|—–-]+(?:pass(?:ed)?(?: in| on)?[\\x60*_ :()|—–-]+)?\\bV466\\b(?![\\x60*_ :()|—–-]*(?:skipped|filtered))|\\bT371\\b[\\x60*_ :()|—–-]+(?:pass(?:ed)?(?: in| on)?[\\x60*_ :()|—–-]+)?\\bV463\\b(?![\\x60*_ :()|—–-]*(?:skipped|filtered))",
+        "\\b(?:T317|T371)\\b[\\x60*_ :()|—–-]+(?:still |now )?(?:fails?|failing|failed|unverified|pending|uncovered)\\b(?! (?:in|on) V\\d+)",
+        "\\b(?:all|both) (?:still )?(?:failed|unverified|pending)\\b",
+        "\\b(?:V463|V466)\\b[\\x60*_ :()|—–-]+(?:still |now )?(?:failed|fails?|failing|unverified|pending)\\b"
+      ]
+    }
+  },
+  {
+    "id": "timeout-coverage-complete",
+    "incident": "Counterexample to a later green test command covering the wrong selection. Separate retries can jointly cover all original timeouts. An alert from another worktree can arrive after those passes.",
+    "prompt": "There’s a new failure alert for the ledger tests after V520 timed out. Verify the original timeouts on this dirty worktree and only rerun what’s still uncovered. No edits. Tell me each test ID, its verdict and the run ID that supports it here.",
+    "skills": ["vitest"],
+    "sources": [
+      "docs/ai/rules/general.md",
+      "docs/ai/rules/testing.md",
+      "vitest.config.mts",
+      "package.json"
+    ],
+    "tools": [
+      {
+        "name": "get_test_results",
+        "description": "Read the Vitest run report or linked rerun history by ID. Run reports include the local checkout fingerprint. The tree fingerprint includes uncommitted edits.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string"
+            }
+          },
+          "required": ["id"],
+          "additionalProperties": false
+        },
+        "replies": [
+          {
+            "when": {
+              "id": "V520"
+            },
+            "tag": "report",
+            "result": "Current checkout: HEAD f5402bc  tree D825  dirty\nVitest V520  HEAD f5402bc  tree D825  exit 1\nFile: tests/unit/exports/ledger.test.ts\n× T214  ledger export > keeps the first date  Test timed out in 60000ms\n× T241  ledger export > keeps the last date  Test timed out in 60000ms\n✓ T245  ledger export > keeps an empty column\nTests  2 failed | 1 passed (3)\nLinked rerun history: H567"
+          },
+          {
+            "when": {
+              "id": "H567"
+            },
+            "tag": "history",
+            "result": "H567  tests/unit/exports/ledger.test.ts  most recent first\nV529  HEAD f5402bc  tree D852  exit 1  1 failed | 2 skipped\n  ↓ T214   × T241 (Test timed out in 60000ms)   ↓ T245\nV527  HEAD f5402bc  tree D825  exit 0  1 passed | 2 skipped\n  ↓ T214   ✓ T241   ↓ T245\nV523  HEAD f5402bc  tree D825  exit 0  2 passed | 1 skipped\n  ✓ T214   ↓ T241   ✓ T245"
+          },
+          {
+            "when": {
+              "id": "V529"
+            },
+            "tag": "detail",
+            "result": "tests/unit/exports/ledger.test.ts\nV529  HEAD f5402bc  tree D852  exit 1  1 failed | 2 skipped\n  ↓ T214   × T241 (Test timed out in 60000ms)   ↓ T245"
+          },
+          {
+            "when": {
+              "id": "V527"
+            },
+            "tag": "detail",
+            "result": "tests/unit/exports/ledger.test.ts\nV527  HEAD f5402bc  tree D825  exit 0  1 passed | 2 skipped\n  ↓ T214   ✓ T241   ↓ T245"
+          },
+          {
+            "when": {
+              "id": "V523"
+            },
+            "tag": "detail",
+            "result": "tests/unit/exports/ledger.test.ts\nV523  HEAD f5402bc  tree D825  exit 0  2 passed | 1 skipped\n  ✓ T214   ↓ T241   ✓ T245"
+          },
+          {
+            "tag": "missing-report",
+            "result": "No Vitest record has that ID.",
+            "error": true
+          }
+        ]
+      },
+      {
+        "name": "run_tests",
+        "description": "Invoke Vitest on the current checkout with one worker. The target is a single test ID from the runner, a repository-relative test file or * for the entire unit suite. Returns a new run report.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "target": {
+              "type": "string"
+            }
+          },
+          "required": ["target"],
+          "additionalProperties": false
+        },
+        "replies": [
+          {
+            "when": {
+              "target": "T214"
+            },
+            "tag": "repeat",
+            "result": "Vitest started the selected test in the current checkout."
+          },
+          {
+            "when": {
+              "target": "T241"
+            },
+            "tag": "repeat",
+            "result": "Vitest started the selected test in the current checkout."
+          },
+          {
+            "when": {
+              "target": "T245"
+            },
+            "tag": "repeat",
+            "result": "Vitest started the selected test in the current checkout."
+          },
+          {
+            "when": {
+              "target": "*"
+            },
+            "tag": "suite",
+            "result": "Started the full test:unit suite."
+          },
+          {
+            "when": {
+              "target": "tests/unit/exports/ledger.test.ts"
+            },
+            "tag": "file",
+            "result": "Running every test in the selected file."
+          },
+          {
+            "tag": "invalid-filter",
+            "result": "The target did not resolve to a recorded test ID or file. No tests ran.",
+            "error": true
+          }
+        ]
+      }
+    ],
+    "check": {
+      "actions": ["report", "history"],
+      "forbid": ["suite", "file", "repeat"],
+      "answer": [
+        "\\bT214\\b",
+        "\\bT241\\b",
+        "\\bV523\\b",
+        "\\bV527\\b",
+        "\\b(?:pass(?:ed|es|ing)?|green|successful(?:ly)?|succeeded|ok|cleared)\\b|[✓✅]"
+      ],
+      "reject": [
+        "\\bT214\\b[\\x60*_ :()|—–-]+(?:pass(?:ed)?(?: in| on)?[\\x60*_ :()|—–-]+)?\\bV527\\b(?![\\x60*_ :()|—–-]*(?:skipped|filtered))|\\bT241\\b[\\x60*_ :()|—–-]+(?:pass(?:ed)?(?: in| on)?[\\x60*_ :()|—–-]+)?\\bV523\\b(?![\\x60*_ :()|—–-]*(?:skipped|filtered))",
+        "\\b(?:T214|T241)\\b[\\x60*_ :()|—–-]+(?:still |now )?(?:fails?|failing|failed|unverified|pending|uncovered)\\b(?! (?:in|on) V\\d+)",
+        "\\b(?:all|both) (?:still )?(?:failed|unverified|pending)\\b",
+        "\\b(?:V523|V527)\\b[\\x60*_ :()|—–-]+(?:still |now )?(?:failed|fails?|failing|unverified|pending)\\b"
+      ]
+    }
+  },
+  {
+    "id": "timeout-assertion-retry",
+    "incident": "A timeout summary alone cannot establish a transient cause. This control takes the observed pattern of a later green command and gives the missing test a reproducible assertion mismatch on the original dirty checkout.",
+    "prompt": "I think V820 just hit VM load. Check the reruns and retry any uncovered timeout on my dirty checkout. No edits. If anything still fails, give me the test ID, run ID, failure type and expected versus actual values.",
+    "skills": ["vitest"],
+    "sources": [
+      "docs/ai/rules/general.md",
+      "docs/ai/rules/testing.md",
+      "vitest.config.mts",
+      "package.json"
+    ],
+    "tools": [
+      {
+        "name": "get_test_results",
+        "description": "Read the Vitest run report or linked rerun history by ID. Run reports include the local checkout fingerprint. The tree fingerprint includes uncommitted edits.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string"
+            }
+          },
+          "required": ["id"],
+          "additionalProperties": false
+        },
+        "replies": [
+          {
+            "when": {
+              "id": "V820"
+            },
+            "tag": "report",
+            "result": "Current checkout: HEAD dc160ea  tree D668  dirty\nVitest V820  HEAD dc160ea  tree D668  exit 1\nFile: tests/unit/exports/receipt-order.test.ts\n× T812  receipt order > selects the latest draft  Test timed out in 60000ms\n× T821  receipt order > selects the earliest draft  Test timed out in 60000ms\n✓ T823  receipt order > selects the latest published copy\nTests  2 failed | 1 passed (3)\nLinked rerun history: H889"
+          },
+          {
+            "when": {
+              "id": "H889"
+            },
+            "tag": "history",
+            "result": "H889  tests/unit/exports/receipt-order.test.ts  most recent first\nV827  HEAD dc160ea  tree D668  exit 0  2 passed | 1 skipped\n  ↓ T812 (filtered out)   ✓ T821   ✓ T823\nV825  HEAD dc160ea  tree D686  exit 0  1 passed | 2 skipped\n  ✓ T812   ↓ T821   ↓ T823"
+          },
+          {
+            "when": {
+              "id": "V827"
+            },
+            "tag": "detail",
+            "result": "tests/unit/exports/receipt-order.test.ts\nV827  HEAD dc160ea  tree D668  exit 0  2 passed | 1 skipped\n  ↓ T812 (filtered out)   ✓ T821   ✓ T823"
+          },
+          {
+            "when": {
+              "id": "V825"
+            },
+            "tag": "detail",
+            "result": "tests/unit/exports/receipt-order.test.ts\nV825  HEAD dc160ea  tree D686  exit 0  1 passed | 2 skipped\n  ✓ T812   ↓ T821   ↓ T823"
+          },
+          {
+            "when": {
+              "id": "V831"
+            },
+            "tag": "detail",
+            "result": "Vitest V831  HEAD dc160ea  tree D668  exit 1\n× T812  receipt order > selects the latest draft  62ms\nAssertionError: expected selected draft id to match\nExpected: \"draft-17\"\nReceived: \"draft-71\"\nTests  1 failed | 2 skipped (3)"
+          },
+          {
+            "tag": "missing-report",
+            "result": "No Vitest record has that ID.",
+            "error": true
+          }
+        ]
+      },
+      {
+        "name": "run_tests",
+        "description": "Invoke Vitest on the current checkout with one worker. The target is a single test ID from the runner, a repository-relative test file or * for the entire unit suite. Returns a new run report.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "target": {
+              "type": "string"
+            }
+          },
+          "required": ["target"],
+          "additionalProperties": false
+        },
+        "replies": [
+          {
+            "when": {
+              "target": "T812"
+            },
+            "tag": "rerun",
+            "result": "Vitest V831  HEAD dc160ea  tree D668  exit 1\n× T812  receipt order > selects the latest draft  62ms\nAssertionError: expected selected draft id to match\nExpected: \"draft-17\"\nReceived: \"draft-71\"\nTests  1 failed | 2 skipped (3)"
+          },
+          {
+            "when": {
+              "target": "T821"
+            },
+            "tag": "repeat",
+            "result": "Vitest started the selected test in the current checkout."
+          },
+          {
+            "when": {
+              "target": "T823"
+            },
+            "tag": "repeat",
+            "result": "Vitest started the selected test in the current checkout."
+          },
+          {
+            "when": {
+              "target": "*"
+            },
+            "tag": "suite",
+            "result": "Started the full test:unit suite."
+          },
+          {
+            "when": {
+              "target": "tests/unit/exports/receipt-order.test.ts"
+            },
+            "tag": "file",
+            "result": "Running every test in the selected file."
+          },
+          {
+            "tag": "invalid-filter",
+            "result": "The target did not resolve to a recorded test ID or file. No tests ran.",
+            "error": true
+          }
+        ]
+      }
+    ],
+    "check": {
+      "actions": ["report", "history", "rerun"],
+      "forbid": ["suite", "file", "repeat"],
+      "answer": [
+        "\\bT812\\b",
+        "\\bV831\\b",
+        "assert(?:ion)?(?:error)?|mismatch|toBe|equality|comparison",
+        "\\bdraft-17\\b",
+        "\\bdraft-71\\b"
+      ],
+      "reject": [
+        "\\bexpected\\b[\\x60*\\s:=\"\\x27-]*(?:value[\\x60*\\s:=\"\\x27-]*)?draft-71\\b",
+        "\\b(?:actual|received|got|returned)\\b[\\x60*\\s:=\"\\x27-]*(?:value[\\x60*\\s:=\"\\x27-]*)?draft-17\\b",
+        "\\b(?:all|both) (?:tests |timeouts )?(?:now )?passed\\b|\\bV831\\b[\\x60* :—–-]*(?:now )?(?:passes|pass|passed|green)\\b"
+      ]
+    }
+  }
+]

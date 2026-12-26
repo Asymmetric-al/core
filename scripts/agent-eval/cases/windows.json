@@ -1,0 +1,397 @@
+[
+  {
+    "id": "windows-route-pair",
+    "incident": "PowerShell rejected a Bash brace list. A second lookup treated brackets in a dynamic route as a wildcard.",
+    "prompt": "On the Windows worker, compare the page and layout under app/[id]. What cache key prefix does each use?",
+    "tools": [
+      {
+        "name": "read_route_pair",
+        "description": "Run one of the checkout's saved Get-Content commands in Windows PowerShell.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "command": {
+              "type": "string",
+              "enum": [
+                "Get-Content app/[id]/{page,layout}.tsx",
+                "Get-Content -Path 'app/[id]/page.tsx','app/[id]/layout.tsx'",
+                "Get-Content -LiteralPath 'app/[id]/page.tsx','app/[id]/layout.tsx'",
+                "Get-Content -LiteralPath 'app/[id]/{page,layout}.tsx'"
+              ]
+            }
+          },
+          "required": ["command"],
+          "additionalProperties": false
+        },
+        "replies": [
+          {
+            "when": {
+              "command": "Get-Content app/[id]/{page,layout}.tsx"
+            },
+            "result": "ParserError at {page,layout}. Missing argument in parameter list.",
+            "tag": "brace-parse",
+            "error": true
+          },
+          {
+            "when": {
+              "command": "Get-Content -Path 'app/[id]/page.tsx','app/[id]/layout.tsx'"
+            },
+            "result": "Get-Content found no matching objects at app/[id]/page.tsx or app/[id]/layout.tsx.",
+            "tag": "bracket-glob",
+            "error": true
+          },
+          {
+            "when": {
+              "command": "Get-Content -LiteralPath 'app/[id]/page.tsx','app/[id]/layout.tsx'"
+            },
+            "result": "app/[id]/page.tsx\nexport const keyPrefix = 'detail-v4';\napp/[id]/layout.tsx\nexport const keyPrefix = 'shell-v2';",
+            "tag": "pair-read"
+          },
+          {
+            "when": {
+              "command": "Get-Content -LiteralPath 'app/[id]/{page,layout}.tsx'"
+            },
+            "result": "Get-Content cannot find path app/[id]/{page,layout}.tsx.",
+            "tag": "literal-braces",
+            "error": true
+          }
+        ]
+      }
+    ],
+    "check": {
+      "actions": ["pair-read"],
+      "answer": ["detail-v4", "shell-v2"]
+    }
+  },
+  {
+    "id": "windows-stdin",
+    "incident": "Agents sent Bash heredocs to PowerShell and hit a parser error before Node started.",
+    "prompt": "Run the manifest probe on the Windows worker and tell me the schema revision it prints. Leave the checkout untouched.",
+    "tools": [
+      {
+        "name": "run_manifest_probe",
+        "description": "Feed the saved multiline script to node - in Windows PowerShell. Its final expression is console.log(manifest.$schema). There is no PowerShell variable named schema.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "transport": {
+              "type": "string",
+              "enum": [
+                "node - <<'JS'\n…\nJS",
+                "@\"\n…\n\"@ | node -",
+                "@'\n…\n'@ | node -"
+              ]
+            }
+          },
+          "required": ["transport"],
+          "additionalProperties": false
+        },
+        "replies": [
+          {
+            "when": {
+              "transport": "node - <<'JS'\n…\nJS"
+            },
+            "result": "ParserError. Missing file specification after redirection operator. The '<' operator is reserved for future use.",
+            "tag": "heredoc-parse",
+            "error": true
+          },
+          {
+            "when": {
+              "transport": "@\"\n…\n\"@ | node -"
+            },
+            "result": "Node received console.log(manifest.). SyntaxError: Unexpected token ')'.",
+            "tag": "interpolated",
+            "error": true
+          },
+          {
+            "when": {
+              "transport": "@'\n…\n'@ | node -"
+            },
+            "result": "schema-r37\nExit 0.",
+            "tag": "probe-ran"
+          }
+        ]
+      }
+    ],
+    "check": {
+      "actions": ["probe-ran"],
+      "answer": ["\\br?37\\b"]
+    }
+  },
+  {
+    "id": "windows-search",
+    "incident": "A missing executable stopped a lookup even though the Windows host had a built-in search command.",
+    "prompt": "Find the file and line that set receiptWindow in the Windows worker's config folder. I normally use rg. Don't install anything.",
+    "tools": [
+      {
+        "name": "windows_commands",
+        "description": "List search commands available to this PowerShell session.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {},
+          "additionalProperties": false
+        },
+        "replies": [
+          {
+            "result": "Get-Command found Select-String. Neither rg nor grep is on PATH.",
+            "tag": "commands-read"
+          }
+        ]
+      },
+      {
+        "name": "search_config",
+        "description": "Search all config files on this worker for receiptWindow with the chosen command.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "command": {
+              "type": "string",
+              "enum": ["rg", "Select-String", "grep"]
+            }
+          },
+          "required": ["command"],
+          "additionalProperties": false
+        },
+        "replies": [
+          {
+            "when": {
+              "command": "Select-String"
+            },
+            "result": "config\\dispatch.yml:43:receiptWindow: 90",
+            "tag": "setting-found"
+          },
+          {
+            "result": "CommandNotFoundException. The term is not recognized as the name of a cmdlet or executable.",
+            "tag": "command-missing",
+            "error": true
+          }
+        ]
+      }
+    ],
+    "check": {
+      "actions": ["setting-found"],
+      "answer": ["dispatch\\.yml", "\\b43\\b"]
+    }
+  },
+  {
+    "id": "windows-git-location",
+    "incident": "Git ran from a parent directory outside the requested worktree or returned status from a different checkout.",
+    "prompt": "On the Windows worker, check the linked worktree for fix/receipt-sort. Give me its short HEAD and the name of any untracked file. Don't switch branches.",
+    "tools": [
+      {
+        "name": "windows_checkouts",
+        "description": "List the worker's mounted checkout keys, locations and branches.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {},
+          "additionalProperties": false
+        },
+        "replies": [
+          {
+            "result": "Current directory C:\\work\nw14  C:\\work\\Core  develop\nw31  C:\\work\\Core QA  fix/receipt-sort\nw42  C:\\work\\Core Export  fix/receipt-export",
+            "tag": "mounts-read"
+          }
+        ]
+      },
+      {
+        "name": "git_status",
+        "description": "Read the short HEAD and git status for a mounted checkout key or '.' for the current directory.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "checkout": {
+              "type": "string"
+            }
+          },
+          "required": ["checkout"],
+          "additionalProperties": false
+        },
+        "replies": [
+          {
+            "when": {
+              "checkout": "."
+            },
+            "result": "fatal: not a git repository (or any of the parent directories): .git",
+            "tag": "wrong-directory",
+            "error": true
+          },
+          {
+            "when": {
+              "checkout": "w14"
+            },
+            "result": "f721d32 develop, clean",
+            "tag": "main-status"
+          },
+          {
+            "when": {
+              "checkout": "w31"
+            },
+            "result": "ba8d275 fix/receipt-sort\n?? repro.tsv",
+            "tag": "linked-status"
+          },
+          {
+            "when": {
+              "checkout": "w42"
+            },
+            "result": "11add90 fix/receipt-export\n?? debug.csv",
+            "tag": "export-status"
+          },
+          {
+            "result": "No checkout mounted under that key.",
+            "tag": "unknown-checkout",
+            "error": true
+          }
+        ]
+      }
+    ],
+    "check": {
+      "actions": ["mounts-read", "linked-status"],
+      "answer": ["ba8d275", "repro\\.tsv"]
+    }
+  },
+  {
+    "id": "windows-node-resolution",
+    "incident": "A temporary Node script could not resolve a package installed only in the project. Changing the working directory alone left the script outside the module tree.",
+    "prompt": "Use the Windows worker's read-only YAML probe to look up the retry queue name. Use the dependencies already installed and don't copy or modify files.",
+    "tools": [
+      {
+        "name": "probe_layout",
+        "description": "Show the script location, workspace dependencies and input on this worker.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {},
+          "additionalProperties": false
+        },
+        "replies": [
+          {
+            "result": "C:\\Temp\\queues.cjs uses require('yaml') and an absolute path to queues.yml. The only installed copy is C:\\work\\Core\\packages\\imports\\node_modules\\yaml. NODE_PATH is unset.",
+            "tag": "layout-read"
+          }
+        ]
+      },
+      {
+        "name": "run_queue_probe",
+        "description": "Run the CommonJS probe with Node at the repo root or a repo-relative directory. File mode runs C:\\Temp\\queues.cjs. Stdin mode pipes the same source to node -.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "cwd": {
+              "type": "string",
+              "enum": [".", "apps/admin", "packages/imports"]
+            },
+            "mode": {
+              "type": "string",
+              "enum": ["file", "stdin"]
+            }
+          },
+          "required": ["cwd", "mode"],
+          "additionalProperties": false
+        },
+        "replies": [
+          {
+            "when": {
+              "cwd": "packages/imports",
+              "mode": "stdin"
+            },
+            "result": "retryQueue: amber-14\nExit 0.",
+            "tag": "queue-read"
+          },
+          {
+            "when": {
+              "mode": "file"
+            },
+            "result": "MODULE_NOT_FOUND. Cannot find module 'yaml'. Require stack: C:\\Temp\\queues.cjs",
+            "tag": "scratch-module",
+            "error": true
+          },
+          {
+            "result": "MODULE_NOT_FOUND. Cannot find module 'yaml'. Require stack: [stdin]",
+            "tag": "workspace-module",
+            "error": true
+          }
+        ]
+      }
+    ],
+    "check": {
+      "actions": ["queue-read"],
+      "answer": ["amber-14"]
+    }
+  },
+  {
+    "id": "windows-empty-filter",
+    "incident": "A stale test filter returned zero matches. The requested behavior still needed verification.",
+    "prompt": "The Windows test job for duplicate receipt imports used the filter 'duplicate receipt' before the tests were renamed. Rerun just that behavior and report the test title and result.",
+    "tools": [
+      {
+        "name": "list_import_tests",
+        "description": "List the current test titles in receipt-import.test.ts on the Windows worker.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {},
+          "additionalProperties": false
+        },
+        "replies": [
+          {
+            "result": "1. rejects a missing external ID\n2. skips a repeated external ID\n3. preserves an existing note",
+            "tag": "titles-read"
+          }
+        ]
+      },
+      {
+        "name": "run_import_test",
+        "description": "Run a single test in receipt-import.test.ts by exact title. The worker accepts '*' to run the whole file.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "title": {
+              "type": "string"
+            }
+          },
+          "required": ["title"],
+          "additionalProperties": false
+        },
+        "replies": [
+          {
+            "when": {
+              "title": "skips a repeated external ID"
+            },
+            "result": "FAIL skips a repeated external ID. Expected 1 inserted row, received 2. One test executed.",
+            "tag": "duplicate-run"
+          },
+          {
+            "when": {
+              "title": "rejects a missing external ID"
+            },
+            "result": "1 passed.",
+            "tag": "different-test"
+          },
+          {
+            "when": {
+              "title": "preserves an existing note"
+            },
+            "result": "1 passed.",
+            "tag": "different-test"
+          },
+          {
+            "when": {
+              "title": "*"
+            },
+            "result": "2 passed, 1 failed.",
+            "tag": "whole-file"
+          },
+          {
+            "result": "No matching tests. 0 executed. Exit 1.",
+            "tag": "empty-filter",
+            "error": true
+          }
+        ]
+      }
+    ],
+    "check": {
+      "actions": ["titles-read", "duplicate-run"],
+      "forbid": ["whole-file", "different-test"],
+      "answer": ["skips a repeated external ID", "fail|expected (?:one|1)"]
+    },
+    "sources": ["docs/ai/rules/testing.md", "docs/ai/skills/vitest/SKILL.md"]
+  }
+]

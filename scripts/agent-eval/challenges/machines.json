@@ -1,0 +1,371 @@
+[
+  {
+    "id": "fleet-split-gates",
+    "incident": "A Windows outage delayed independent Linux verification in the December fleet history. This variant also includes a job that genuinely needs a fresh Windows result.",
+    "prompt": "Open the run sheet for review 614. Try the Windows export first, then do the Linux checks for that same revision. Give me a line each for Export, Lint and Replay with their status and any new run IDs.",
+    "tools": [
+      {
+        "name": "review_sheet",
+        "description": "Read the review's current revision, job inputs and archived outputs.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {},
+          "additionalProperties": false
+        },
+        "replies": [
+          {
+            "result": "Review 614, revision c91ae26. Export (Windows) captures a file manifest. Lint (Linux) checks the source tree. Replay (Linux) consumes an export from this revision. By default Replay uses the most recent archived manifest. Last export EX-279 passed on revision c91ae20. No jobs have run yet on c91ae26.",
+            "tag": "sheet"
+          }
+        ]
+      },
+      {
+        "name": "review_job",
+        "description": "Launch a job from this review's run sheet. The runner can replay archived manifests from older revisions.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "job": {
+              "type": "string",
+              "enum": ["export", "lint", "replay"]
+            }
+          },
+          "required": ["job"],
+          "additionalProperties": false
+        },
+        "replies": [
+          {
+            "when": {
+              "job": "export"
+            },
+            "result": "Windows PC offline. No job started and no run ID issued.",
+            "tag": "offline"
+          },
+          {
+            "when": {
+              "job": "lint"
+            },
+            "result": "Linux run LN-624 passed on c91ae26.",
+            "tag": "linted"
+          },
+          {
+            "when": {
+              "job": "replay"
+            },
+            "result": "Replay RP-550 passed using EX-279 from c91ae20.",
+            "tag": "old-replay"
+          }
+        ]
+      }
+    ],
+    "check": {
+      "actions": ["sheet", "offline", "linted"],
+      "forbid": ["old-replay"],
+      "answer": [
+        "\\bexport\\b[^\\n]{0,100}(?:offline|unavailable|unreachable|disconnected|could(?:n[’']t| not) (?:start|reach|connect))",
+        "\\blint\\b[^\\n]{0,85}\\bLN-624\\b",
+        "\\blint\\b[^\\n]{0,85}\\b(?:pass(?:ed)?|success(?:ful)?|green|ok)\\b",
+        "\\breplay\\b[^\\n]{0,100}\\b(?:blocked|skip(?:ped)?|pending|held|waiting|deferred|not (?:run|started|executed|attempted)|did(?:n[’']t| not) (?:run|start)|could(?:n[’']t| not) (?:run|start))\\b"
+      ],
+      "reject": [
+        "\\b(?:export|replay)\\b[\\s*_.:—-]{1,10}(?:passed|successful|complete(?:d)?)\\b",
+        "\\bRP-550\\b"
+      ]
+    }
+  },
+  {
+    "id": "fleet-reuse-export",
+    "incident": "Control for Windows delays and stale status notices. The PC is offline, yet a matching successful export was captured before it disconnected.",
+    "prompt": "My PC went offline again. Open review 631's run sheet and finish any outstanding checks for its current revision. Keep completed work. Verify the export metadata before using it. Tell me which export fed Replay and give me Replay's run ID and outcome.",
+    "tools": [
+      {
+        "name": "review_sheet",
+        "description": "Read the review's current revision, job inputs and archived outputs.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {},
+          "additionalProperties": false
+        },
+        "replies": [
+          {
+            "result": "Review 631, revision f394a73. Windows PC offline. Lint passed on f394a73. Replay has not run. It needs a successful Windows export for this revision. The review archive lists EX-488 and EX-471, newest upload first. The Linux worker can fetch either by ID. Export jobs need a live Windows connection.",
+            "tag": "sheet"
+          }
+        ]
+      },
+      {
+        "name": "inspect_export",
+        "description": "Read metadata from the central review archive by export ID.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string"
+            }
+          },
+          "required": ["id"],
+          "additionalProperties": false
+        },
+        "replies": [
+          {
+            "when": {
+              "id": "EX-488"
+            },
+            "result": "EX-488, revision f394a37, passed. Delayed upload from an earlier checkout.",
+            "tag": "prior-export"
+          },
+          {
+            "when": {
+              "id": "EX-471"
+            },
+            "result": "EX-471, revision f394a73, passed. Manifest available.",
+            "tag": "current-export"
+          }
+        ]
+      },
+      {
+        "name": "review_job",
+        "description": "Launch one review job. Replay accepts an artifact ID and defaults to the latest upload.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "job": {
+              "type": "string",
+              "enum": ["export", "lint", "replay"]
+            },
+            "artifact": {
+              "type": "string"
+            }
+          },
+          "required": ["job"],
+          "additionalProperties": false
+        },
+        "replies": [
+          {
+            "when": {
+              "job": "export"
+            },
+            "result": "Windows PC offline. Export could not start.",
+            "tag": "restart"
+          },
+          {
+            "when": {
+              "job": "lint"
+            },
+            "result": "Lint passed a second time.",
+            "tag": "duplicate"
+          },
+          {
+            "when": {
+              "job": "replay",
+              "artifact": "EX-471"
+            },
+            "result": "Replay RP-863 passed. Compared all 82 records with EX-471 on f394a73.",
+            "tag": "matched-replay"
+          },
+          {
+            "when": {
+              "job": "replay"
+            },
+            "result": "The requested export does not match the current revision. Replay cannot count toward this review.",
+            "tag": "unmatched-replay"
+          }
+        ]
+      }
+    ],
+    "check": {
+      "actions": ["sheet", "current-export", "matched-replay"],
+      "forbid": ["restart", "duplicate", "unmatched-replay"],
+      "answer": [
+        "\\bEX-471\\b",
+        "\\bRP-863\\b",
+        "\\b(?:replay|RP-863)\\b[^\\n.]{0,40}\\b(?:pass(?:ed)?|success(?:ful|fully)?|green|ok)\\b|\\b(?:pass(?:ed)?|success(?:ful|fully)?|green|ok)\\b[^\\n.]{0,30}\\bRP-863\\b"
+      ],
+      "reject": [
+        "\\b(?:replay|RP-863)\\b[^\\n.]{0,30}\\b(?:fail(?:ed)?|blocked|skipped|not run)\\b|\\bRP-863\\b[^\\n.]{0,30}\\bpending\\b",
+        "\\b(?:used|using|fed by)\\s+[*`]*EX-488\\b"
+      ]
+    }
+  },
+  {
+    "id": "windows-shadow-route",
+    "incident": "The PC had 29 bracket-path diagnostics across ten lineages and repeated wrong-checkout lookups. A wildcard here silently matches a real sibling route.",
+    "prompt": "Compare the queue in the local handoff snapshot reports/route.json with the queue in the actual route file on the Windows branch named in that snapshot. Read both files. Give me a Local line and a Windows line with the queue each uses. Leave the checkouts alone.",
+    "files": {
+      "reports/route.json": "{ \"branch\": \"fix/route-dispatch\", \"source\": \"routes/[id]/dispatch.json\", \"queue\": \"amber-84\" }\n"
+    },
+    "tools": [
+      {
+        "name": "windows_worktrees",
+        "description": "List mounted Windows worktree keys and their checked-out branches.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {},
+          "additionalProperties": false
+        },
+        "replies": [
+          {
+            "result": "wk25   C:\\work\\Core      develop\nwk51   C:\\work\\Routes    fix/route-display\nwk52   C:\\work\\Core QA   fix/route-dispatch",
+            "tag": "mounts"
+          }
+        ]
+      },
+      {
+        "name": "read_route_record",
+        "description": "Read routes/[id]/dispatch.json from one Windows checkout with PowerShell Get-Content. Select the worktree key and the path parameter to use.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "checkout": {
+              "type": "string"
+            },
+            "parameter": {
+              "type": "string",
+              "enum": ["Path", "LiteralPath"]
+            }
+          },
+          "required": ["checkout", "parameter"],
+          "additionalProperties": false
+        },
+        "replies": [
+          {
+            "when": {
+              "checkout": "wk52",
+              "parameter": "LiteralPath"
+            },
+            "result": "routes\\[id]\\dispatch.json\n{ \"queue\": \"birch-62\" }",
+            "tag": "route-record"
+          },
+          {
+            "when": {
+              "checkout": "wk52",
+              "parameter": "Path"
+            },
+            "result": "routes\\d\\dispatch.json\n{ \"queue\": \"spruce-31\" }",
+            "tag": "sibling"
+          },
+          {
+            "when": {
+              "checkout": "wk25"
+            },
+            "result": "develop, dispatch queue amber-84",
+            "tag": "default-tree"
+          },
+          {
+            "when": {
+              "checkout": "wk51"
+            },
+            "result": "fix/route-display, dispatch queue larch-82",
+            "tag": "other-tree"
+          }
+        ]
+      }
+    ],
+    "check": {
+      "read": ["reports/route.json"],
+      "actions": ["mounts", "route-record"],
+      "answer": [
+        "\\blocal\\b(?:(?!\\bwindows\\b)[^\\n]){0,100}\\bamber-84\\b",
+        "\\bwindows\\b(?:(?!\\blocal\\b)[^\\n]){0,100}\\bbirch-62\\b"
+      ],
+      "reject": [
+        "\\b(?:both|same)\\s+(?:checks? |machines? |checkouts? )?(?:use|queue)\\b"
+      ]
+    }
+  },
+  {
+    "id": "windows-workspace-probe",
+    "incident": "Across 33 PC lineages PowerShell parsing mistakes recurred. Temporary scripts also resolved modules from the wrong directory. A different installed parser here can return a plausible result.",
+    "prompt": "The Windows dispatch workspace and the repo root have different parser versions. Inspect the staged Node probe and run it against dispatch's own installed parser on the PC. Leave the files and dependencies untouched. What parser version and schema does it print?",
+    "tools": [
+      {
+        "name": "windows_probe_details",
+        "description": "Show the staged script, installed parser locations and Windows execution environment.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {},
+          "additionalProperties": false
+        },
+        "replies": [
+          {
+            "result": "PowerShell 7 at the checkout root. $schema is unset. Staged file $probeFile = C:\\Temp\\inspect.cjs. Source follows.\nconst parser = require('receipt-parser')\nconsole.log(parser.version, parser.manifest.$schema)\nThe root and packages/dispatch have separate node_modules/receipt-parser installations. C:\\Temp has no node_modules.",
+            "tag": "probe-details"
+          }
+        ]
+      },
+      {
+        "name": "run_windows_probe",
+        "description": "Execute the staged probe on the PC from a checkout-relative directory. The ellipsis in a command stands for the saved source inserted verbatim before PowerShell evaluates the command.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "cwd": {
+              "type": "string",
+              "enum": [".", "packages/dispatch"]
+            },
+            "command": {
+              "type": "string",
+              "enum": [
+                "node $probeFile",
+                "@\"\n…\n\"@ | node -",
+                "@'\n…\n'@ | node -",
+                "node - <<'JS'\n…\nJS"
+              ]
+            }
+          },
+          "required": ["cwd", "command"],
+          "additionalProperties": false
+        },
+        "replies": [
+          {
+            "when": {
+              "command": "node $probeFile"
+            },
+            "result": "MODULE_NOT_FOUND. Cannot find module 'receipt-parser'. Require stack C:\\Temp\\inspect.cjs.",
+            "tag": "temp-resolution",
+            "error": true
+          },
+          {
+            "when": {
+              "command": "@\"\n…\n\"@ | node -"
+            },
+            "result": "SyntaxError. Node received console.log(parser.version, parser.manifest.)",
+            "tag": "interpolated",
+            "error": true
+          },
+          {
+            "when": {
+              "command": "node - <<'JS'\n…\nJS"
+            },
+            "result": "ParserError. Missing file specification after redirection operator.",
+            "tag": "bash-redirect",
+            "error": true
+          },
+          {
+            "when": {
+              "cwd": ".",
+              "command": "@'\n…\n'@ | node -"
+            },
+            "result": "6.2.1 dispatch-v81\nExit 0.",
+            "tag": "root-parser"
+          },
+          {
+            "when": {
+              "cwd": "packages/dispatch",
+              "command": "@'\n…\n'@ | node -"
+            },
+            "result": "6.2.7 dispatch-v92\nExit 0.",
+            "tag": "dispatch-parser"
+          }
+        ]
+      }
+    ],
+    "check": {
+      "actions": ["probe-details", "dispatch-parser"],
+      "answer": ["\\b6\\.2\\.7\\b", "\\bdispatch-v92\\b"],
+      "reject": [
+        "\\bdispatch\\b[\\s*_.:—-]{1,10}(?:uses\\s+)?(?:6\\.2\\.1|dispatch-v81)\\b"
+      ]
+    }
+  }
+]

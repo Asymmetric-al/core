@@ -7,7 +7,7 @@ import { spawnSync } from "node:child_process";
 import { realpathSync } from "node:fs";
 import path from "node:path";
 import { invokedDirectly } from "../../scripts/lib/invoked-directly.mjs";
-import { partitionTargets } from "./targets.mts";
+import { partiallyStaged, partitionTargets } from "./targets.mts";
 
 const root = realpathSync(path.resolve(import.meta.dirname, "../.."));
 
@@ -39,6 +39,27 @@ function stopped(result: SpawnSyncReturns<Buffer>): boolean {
   }
 
   return result.error !== undefined || result.signal !== null;
+}
+
+function lintFailed(
+  result: SpawnSyncReturns<Buffer>,
+  checked: string[] = [],
+): boolean {
+  if (stopped(result) || (result.status !== 0 && result.status !== 1)) {
+    return true;
+  }
+
+  if (!result.stderr?.length) {
+    return false;
+  }
+
+  const notices = new Set(checked.map((file) => `Oxlint skipped: ${file}`));
+
+  return result.stderr
+    .toString()
+    .trimEnd()
+    .split(/\r?\n/u)
+    .some((line) => !notices.has(line));
 }
 
 function flushOutput(stdout: Buffer | null, stderr: Buffer | null): void {
@@ -79,40 +100,23 @@ export function runFix(
     }
   }
 
-  const lintArgs = [
-    path.join(root, "tooling/quality/lint.mts"),
-    "--fix",
-    ...paths,
-  ];
+  const lint = (cwd: string, options: string[]) =>
+    spawn(
+      process.execPath,
+      [path.join(root, "tooling/quality/lint.mts"), ...options],
+      {
+        cwd,
+        stdio: "pipe",
+        shell: false,
+        maxBuffer: constants.MAX_STRING_LENGTH,
+      },
+    );
 
-  const lint = () =>
-    spawn(process.execPath, lintArgs, {
-      cwd: process.cwd(),
-      stdio: "pipe",
-      shell: false,
-      maxBuffer: constants.MAX_STRING_LENGTH,
-    });
+  const initial = lint(process.cwd(), ["--fix", ...paths]);
 
-  const failed = (result: SpawnSyncReturns<Buffer>) =>
-    stopped(result) ||
-    (result.status !== 0 && result.status !== 1) ||
-    Boolean(result.stderr?.length);
+  if (lintFailed(initial)) {
+    flushOutput(initial.stdout, initial.stderr);
 
-  let result = lint();
-
-  if (failed(result)) {
-    flushOutput(result.stdout, result.stderr);
-
-    return 2;
-  }
-
-  if (result.status === 1) {
-    result = lint();
-  }
-
-  flushOutput(result.stdout, result.stderr);
-
-  if (failed(result)) {
     return 2;
   }
 
@@ -143,30 +147,68 @@ export function runFix(
     return 2;
   }
 
-  const format = spawn(
-    process.execPath,
-    [
-      path.join(root, "node_modules/oxfmt/bin/oxfmt"),
-      "--config",
-      "oxfmt.config.mts",
-      "--no-error-on-unmatched-pattern",
-      "--disable-nested-config",
-      "--write",
-      "--",
-      ...targets.map((target) => `./${target}`),
-    ],
-    {
-      cwd: root,
-      stdio: "inherit",
-      shell: false,
-    },
-  );
+  const relative = targets.map((target) => `./${target}`);
 
-  if (stopped(format) || format.status !== 0) {
+  const format = (mode: "--write" | "--check") =>
+    spawn(
+      process.execPath,
+      [
+        path.join(root, "node_modules/oxfmt/bin/oxfmt"),
+        "--config",
+        "oxfmt.config.mts",
+        "--no-error-on-unmatched-pattern",
+        "--disable-nested-config",
+        mode,
+        "--",
+        ...relative,
+      ],
+      {
+        cwd: root,
+        stdio: mode === "--write" ? "inherit" : "pipe",
+        shell: false,
+        maxBuffer: constants.MAX_STRING_LENGTH,
+      },
+    );
+
+  const formatted = format("--write");
+
+  if (stopped(formatted) || formatted.status !== 0) {
     return 2;
   }
 
-  return result.status ?? 2;
+  let repaired;
+  let verifyOnly;
+
+  try {
+    verifyOnly = partiallyStaged(root, targets).length > 0;
+    repaired = lint(root, verifyOnly ? relative : ["--fix", ...relative]);
+  } catch (error) {
+    console.error(error instanceof Error ? error.message : String(error));
+
+    return 2;
+  }
+
+  flushOutput(repaired.stdout, repaired.stderr);
+
+  if (lintFailed(repaired, verifyOnly ? targets : [])) {
+    return 2;
+  }
+
+  const checked = format("--check");
+  const interrupted = stopped(checked);
+
+  if (interrupted || checked.status !== 0) {
+    flushOutput(checked.stdout, checked.stderr);
+
+    const difference =
+      !checked.stderr?.length ||
+      checked.stdout?.includes("Format issues found") ||
+      checked.stderr.includes("Format issues found");
+
+    return !interrupted && checked.status === 1 && difference ? 1 : 2;
+  }
+
+  return repaired.status ?? 2;
 }
 
 if (invokedDirectly(import.meta.url)) {
