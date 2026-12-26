@@ -5,10 +5,11 @@ import type { Client } from "pg";
 import { z } from "zod";
 
 import { asServiceWithin } from "../issue-2547/database-world";
+import { claimArgs, dataOf } from "../issue-2547/harness";
 import { PEOPLE_FIELDS, stage, toReview, turnOn } from "../issue-2557/harness";
 import { confirmedImport, peopleFile } from "../issue-2557/job-scenarios";
 import { callAs, realWorld } from "../issue-2557/real-world";
-import type { Member } from "../issue-2557/real-world";
+import type { Member, RealWorld } from "../issue-2557/real-world";
 
 export const AUDIT = "public.crm_audit_events";
 export const RECEIPTS = "public.crm_person_receipts";
@@ -178,6 +179,38 @@ export async function runningImport(db: Client, count: number) {
   const { id } = await confirmedImport(world, peopleFile(count), 1);
 
   return { world, id, rows: await stagedValues(db, id) };
+}
+
+export async function claimedImport(
+  db: Client,
+  world: RealWorld,
+  count: number,
+) {
+  await turnOn(world);
+  const { id } = await confirmedImport(world, peopleFile(count), 1);
+
+  const request = (await world.work.requests()).find(
+    ({ subject_id: subject, subject_type: type }) =>
+      type === "import" && subject === id,
+  );
+
+  if (request === undefined) {
+    throw new Error("The import has no request");
+  }
+
+  const claimed = await world.work.rpc("claim_workflow_chunk", {
+    ...claimArgs(world.A, request.id),
+    p_chunk_size: 100,
+  });
+
+  return {
+    world,
+    id,
+    rows: await stagedValues(db, id),
+    request: request.id,
+    token: z.object({ fencing_token: z.number() }).parse(dataOf(claimed))
+      .fencing_token,
+  };
 }
 
 const PHONE_FILE = [

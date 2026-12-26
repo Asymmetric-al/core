@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
 
 import type { Json } from "@asym/database/types";
 import * as pg from "pg";
@@ -17,16 +18,28 @@ import { z } from "zod";
 import { createImportedPerson } from "../../../../packages/api/src/admin/crm/commands/create-person";
 import type { ImportedPersonValue } from "../../../../packages/api/src/admin/crm/commands/create-person";
 import { IN_MIGRATE_JOB } from "../../helpers/migrate-jobs";
+import { call } from "../issue-2547/database-world";
 import { clientOf } from "../issue-2547/harness";
-import { addMember, callAs, codeOf, realWorld } from "../issue-2557/real-world";
+import { recordArgs } from "../issue-2557/job-scenarios";
+import {
+  addMember,
+  callAs,
+  codeOf,
+  committedRows,
+  realWorld,
+  removeWorld,
+} from "../issue-2557/real-world";
+import type { RealWorld } from "../issue-2557/real-world";
 import {
   AUDIT,
   changeStored,
+  claimedImport,
   countsOf,
   createAllImported,
   createAsStaff,
   createImported,
   DONORS,
+  grantImportsRun,
   IMPORTS,
   OUTCOMES,
   PARTIES,
@@ -1312,5 +1325,135 @@ describe.skipIf(!ADMIN_URL)("#620 two callers at once", () => {
     await expect(waiting).resolves.toMatchObject({ code: "42501" });
     await other.query("commit");
     await expect(countsOf(db, tenant)).resolves.toEqual(before);
+  });
+});
+
+describe.skipIf(!ADMIN_URL)("#620 a late worker of an import", () => {
+  const db = new pg.Client({ connectionString: ADMIN_URL });
+  const late = new pg.Client({ connectionString: ADMIN_URL });
+  const recorder = new pg.Client({ connectionString: ADMIN_URL });
+  const worlds: RealWorld[] = [];
+  const counted: Record<string, number>[] = [];
+
+  beforeAll(async () => {
+    await Promise.all([db.connect(), late.connect(), recorder.connect()]);
+  });
+
+  beforeEach(async () => {
+    counted.push(await committedRows(db));
+  });
+
+  afterEach(async () => {
+    await Promise.all([late.query("rollback"), recorder.query("rollback")]);
+
+    for (const world of worlds.splice(0)) {
+      await removeWorld(db, world);
+    }
+
+    const left = await committedRows(db);
+
+    if (!isDeepStrictEqual(left, counted.at(-1))) {
+      throw new Error(`Rows were left behind: ${JSON.stringify(left)}`);
+    }
+  });
+
+  afterAll(async () => {
+    await Promise.all([db.end(), late.end(), recorder.end()]);
+  });
+
+  const claimed = async () => {
+    const world = await realWorld(db, { commits: true });
+    worlds.push(world);
+
+    return await claimedImport(db, world, 1);
+  };
+
+  const waitsFor = async (client: pg.Client) => {
+    const { rows } = await client.query("select pg_backend_pid() as pid");
+    const { pid } = z.object({ pid: z.number() }).parse(rows[0]);
+
+    return async () => {
+      await expect
+        .poll(
+          async () =>
+            await valueOf(
+              db,
+              "select to_jsonb(cardinality(pg_blocking_pids($1)) > 0) as value",
+              [pid],
+            ),
+          { timeout: 10_000 },
+        )
+        .toBe(true);
+    };
+  };
+
+  const recordNotAdded = async ({
+    request,
+    token,
+    rows,
+  }: Awaited<ReturnType<typeof claimedImport>>) => {
+    await recorder.query("begin");
+    await recorder.query("set local role service_role");
+
+    return await call(
+      recorder,
+      "record_import_outcomes",
+      recordArgs(request, token, [
+        {
+          row_number: rows[0]?.row ?? 0,
+          outcome: "not_added",
+          reason_code: "owner_refused",
+          added_record_id: null,
+        },
+      ]),
+    );
+  };
+
+  const ENDED = { outcome: "recorded", status: "needs_attention" };
+
+  it("holds the import, so the row gets its outcome after the person", async () => {
+    const running = await claimed();
+    const isWaiting = await waitsFor(recorder);
+
+    await late.query("begin");
+    await grantImportsRun(late);
+    personOf(await createImported(late, running));
+
+    const recording = recordNotAdded(running);
+
+    await isWaiting();
+    await late.query("rollback");
+    await expect(recording).resolves.toMatchObject(ENDED);
+  });
+
+  it("adds nobody for a row that got its outcome while it waited", async () => {
+    const running = await claimed();
+    const isWaiting = await waitsFor(late);
+
+    await late.query("begin");
+    await grantImportsRun(late);
+    await expect(recordNotAdded(running)).resolves.toMatchObject(ENDED);
+
+    const creating = createImported(late, running);
+
+    await isWaiting();
+    await recorder.query("commit");
+    await expect(creating).resolves.toEqual({
+      data: { outcome: "import_not_running" },
+    });
+    await expect(countsOf(late, running.world.A)).resolves.toEqual(
+      peopleCount(0),
+    );
+  });
+
+  it("adds nobody from an older snapshot, which could hide an outcome", async () => {
+    const running = await claimed();
+
+    await late.query("begin isolation level repeatable read");
+    await grantImportsRun(late);
+    await expect(createImported(late, running)).resolves.toEqual({
+      code: "25001",
+      message: "read_committed_required",
+    });
   });
 });

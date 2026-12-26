@@ -7,6 +7,10 @@
 -- that person's stored assignment with imports.run and admin.crm.manage, and the confirmed row with
 -- the same values.
 --
+-- Lock order: the organization, the assignment, the import, then the locks of create_person. The
+-- import stays locked until the person is made, so record_import_outcomes waits for that, and a row
+-- that has its outcome adds nobody.
+--
 -- Today no assignment holds imports.run, so it answers authority_lost to everybody. No page, route
 -- or job calls it yet.
 --
@@ -40,6 +44,9 @@ SET search_path = ''
 AS $$
 DECLARE
   v_import public.imports_migration_imports%ROWTYPE;
+  v_actor_id uuid;
+  v_assignment_id uuid;
+  v_proved boolean;
   v_staged jsonb;
   v_person jsonb;
   v_identity text;
@@ -47,21 +54,33 @@ DECLARE
 BEGIN
   PERFORM tenant_guard.enter(p_tenant_id);
 
-  SELECT * INTO v_import
+  IF pg_catalog.current_setting('transaction_isolation') <> 'read committed' THEN
+    RAISE EXCEPTION 'read_committed_required' USING ERRCODE = '25001';
+  END IF;
+
+  -- hold_import locks the organization and the assignment before the import, so this does too.
+  SELECT i.confirmed_by, i.acting_assignment_id
+    INTO v_actor_id, v_assignment_id
     FROM public.imports_migration_imports AS i
    WHERE i.tenant_id = p_tenant_id
      AND i.environment = private.imports_environment()
      AND i.id = p_import_id;
 
+  v_proved := tenant_guard.prove_live_assignment(p_tenant_id, v_actor_id, v_assignment_id, 'imports.run')
+    AND tenant_guard.prove_live_assignment(p_tenant_id, v_actor_id, v_assignment_id, 'admin.crm.manage');
+
+  SELECT * INTO v_import
+    FROM public.imports_migration_imports AS i
+   WHERE i.tenant_id = p_tenant_id
+     AND i.environment = private.imports_environment()
+     AND i.id = p_import_id
+     FOR SHARE OF i;
+
   IF NOT FOUND THEN
     RETURN pg_catalog.jsonb_build_object('outcome', 'unknown_anchor');
   END IF;
 
-  IF p_acting_profile_id IS DISTINCT FROM v_import.acting_profile_id
-     OR NOT tenant_guard.prove_live_assignment(
-       p_tenant_id, v_import.confirmed_by, v_import.acting_assignment_id, 'imports.run')
-     OR NOT tenant_guard.prove_live_assignment(
-       p_tenant_id, v_import.confirmed_by, v_import.acting_assignment_id, 'admin.crm.manage') THEN
+  IF v_proved IS NOT TRUE OR p_acting_profile_id IS DISTINCT FROM v_import.acting_profile_id THEN
     RETURN pg_catalog.jsonb_build_object('outcome', 'authority_lost');
   END IF;
 
