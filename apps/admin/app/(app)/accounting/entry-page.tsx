@@ -98,6 +98,14 @@ function Corrections({
     );
   }
 
+  if (entry.origin === "opening") {
+    return (
+      <p className="text-sm text-muted-foreground">
+        {ENTRY_REFUSED.entry_is_opening}
+      </p>
+    );
+  }
+
   return (
     <div className="flex flex-col gap-3 text-sm">
       {correctedBy ? (

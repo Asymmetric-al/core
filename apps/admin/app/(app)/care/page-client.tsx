@@ -43,12 +43,7 @@ function MemberCareDashboardContent() {
   const kept = readKeptLoad(dashboard);
 
   if (kept.loadError && isCareAccessDeniedError(kept.loadError)) {
-    return (
-      <CareNoAccessState
-        title="Member Care"
-        description={OVERVIEW_DESCRIPTION}
-      />
-    );
+    return <CareNoAccessState title="Member Care" />;
   }
 
   let content: React.ReactNode;
@@ -126,12 +121,7 @@ export default function MemberCareDashboardPage() {
   const { capabilities } = useMC();
 
   if (!capabilities.includes("care.access")) {
-    return (
-      <CareNoAccessState
-        title="Member Care"
-        description={OVERVIEW_DESCRIPTION}
-      />
-    );
+    return <CareNoAccessState title="Member Care" />;
   }
 
   return <MemberCareDashboardContent />;

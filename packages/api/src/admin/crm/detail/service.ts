@@ -2,6 +2,10 @@ import { custodyImagePath } from "@asym/database/media-address";
 import { z } from "zod";
 
 import {
+  buildCrmCommunicationTimeline,
+  loadCrmCommunications,
+} from "./communication-timeline";
+import {
   buildCrmGiftHistoryRow,
   buildCrmPostedGiftHistoryRow,
 } from "./gift-history";
@@ -27,6 +31,7 @@ import {
   postedLineBasedDonationIds,
 } from "../../contribution-shared/row-inputs";
 
+import type { PortalAssignment } from "../../../projection/portal";
 import type { RequestSessionClient } from "../../../shared/request-session-client";
 import type {
   CrmDonorDetailResponse,
@@ -263,6 +268,7 @@ function giftRowInputs(record: CrmPersonRecord) {
 export async function getAdminCrmDonorDetail(input: {
   sessionClient: RequestSessionClient;
   tenantId: string;
+  assignment: PortalAssignment;
   donorId: string;
   /** The staff row the request acts under carries the flag (AL-2675). */
   isTenantAdministrator: boolean;
@@ -270,7 +276,7 @@ export async function getAdminCrmDonorDetail(input: {
   /** Filters which contribution operations surface inline on gift rows (#270). */
   viewerCapabilities?: string[];
 }): Promise<CrmDonorDetailResponse> {
-  const [record, activityResult, duplicateResult] = await Promise.all([
+  const [record, activityResult, duplicateResult, loaded] = await Promise.all([
     loadCrmPersonRecord(input.sessionClient, input.donorId, GIFT_HISTORY_LIMIT),
     input.sessionClient
       .rpc("staff_donor_activities", {
@@ -292,6 +298,7 @@ export async function getAdminCrmDonorDetail(input: {
       )
       .order("id")
       .limit(DUPLICATE_WARNING_LIMIT + 1),
+    loadCrmCommunications(input),
   ]);
 
   if (!record) {
@@ -300,6 +307,7 @@ export async function getAdminCrmDonorDetail(input: {
 
   assertNoError(activityResult.error, "Failed to load donor activities.");
   assertNoError(duplicateResult.error, "Failed to load duplicate warnings.");
+  const messages = buildCrmCommunicationTimeline({ ...input, loaded });
   const activityRows = activityResult.data ?? [];
 
   const timelineActivityTruncated =
@@ -502,6 +510,7 @@ export async function getAdminCrmDonorDetail(input: {
       title: activity.title ?? activity.type ?? "Donor activity",
       visibility: "standard" as const,
     })),
+    ...messages.entries,
   ].sort(
     (left, right) =>
       new Date(right.occurredAt || 0).getTime() -
@@ -580,5 +589,6 @@ export async function getAdminCrmDonorDetail(input: {
     support: buildSupportSummary({ record, fundsById, missionariesById }),
     timeline,
     timelineActivityTruncated,
+    timelineCommunicationTruncated: messages.truncated,
   };
 }
