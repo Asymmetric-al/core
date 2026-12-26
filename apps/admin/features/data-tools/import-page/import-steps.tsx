@@ -466,14 +466,28 @@ interface ImportProps {
   hidden: boolean;
 }
 
-function clearImport(client: QueryClient, importId: string) {
+function clearImport(
+  client: QueryClient,
+  importId: string,
+  action: "withdraw" | "recheck",
+) {
   const scope = importScope(importId);
   const mutations = client.getMutationCache();
 
-  client.removeQueries({ queryKey: scope });
+  client.removeQueries({
+    queryKey: scope,
+    predicate: (query) =>
+      action === "withdraw" ||
+      query.meta?.importSummary !== true ||
+      !query.isActive(),
+  });
 
   for (const mutation of mutations.findAll({ mutationKey: scope })) {
     mutations.remove(mutation);
+  }
+
+  if (action === "recheck") {
+    runDetached(client.resetQueries({ queryKey: scope }));
   }
 }
 
@@ -488,6 +502,7 @@ function CurrentImport({
 
   const found = useQuery({
     queryKey: importKey(importId, hidden),
+    meta: { importSummary: true },
     queryFn: async ({ signal }) => await readInTurn(importId, signal),
     retry: askAgain,
     gcTime: 0,
@@ -550,12 +565,14 @@ function CurrentImport({
           }
           reading={found.fetchStatus !== "idle"}
           revalidate={(source) => {
-            if (source !== "preview") {
-              setVisibleFrom(nextTurn());
+            if (source === "confirm") {
+              clearImport(client, importId, "recheck");
+
+              return;
             }
 
-            if (source === "confirm") {
-              clearImport(client, importId);
+            if (source === "step") {
+              setVisibleFrom(nextTurn());
             }
 
             runDetached(found.refetch());
@@ -589,7 +606,7 @@ export function ImportSteps({ importId, hidden }: ImportProps) {
         return;
       }
 
-      clearImport(client, importId);
+      clearImport(client, importId, "withdraw");
 
       if (refreshing.current) {
         setAttempt(null);

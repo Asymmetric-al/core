@@ -14,6 +14,7 @@ import {
   decided,
   importWith,
   link,
+  mountReview,
   openReview,
   pageOf,
   pass,
@@ -1637,6 +1638,82 @@ describe("#2567 correction recovery", () => {
     expect(server.askedFor("POST confirm")).toHaveLength(1);
     expect(server.askedFor("POST edits")).toHaveLength(1);
   });
+
+  it.each(["reopening the import", "lifting Hide values"])(
+    "withdraws the current Review when Confirm is refused after %s",
+    async (change) => {
+      const confirm = Promise.withResolvers<Response>();
+      const reload = Promise.withResolvers<Response>();
+      const view = importWith({ new: 1 }, { confirm: "Add 1 person" });
+      const hidden = change === "lifting Hide values";
+      server.shows({
+        ...view,
+        hidden,
+        prepared: hidden ? { ...PREPARED, file: { name: null } } : PREPARED,
+      });
+      server.on("POST confirm", async () => await confirm.promise);
+      server.on("GET rows", () => answer(pageOf([plainRow(4, "new")])));
+      await openReview(server, "", hidden);
+      await press(button("Add 1 person"));
+      expect(server.askedFor("POST confirm")).toHaveLength(1);
+
+      server.shows(view);
+
+      if (hidden) {
+        await press(link(/^New/));
+      } else {
+        cleanup();
+        await pass();
+        await mountReview(server, "?group=new");
+      }
+
+      await pass();
+      expect(server.askedFor("GET")).toHaveLength(2);
+      expect(rowNamed(4).textContent).toContain("row4@example.org");
+      expect(button("Add 1 person")).toBeDefined();
+      expect(button("Choose another file")).toBeDefined();
+
+      const other = [
+        "data-tools",
+        "import",
+        "another-import",
+        { hidden: false },
+      ];
+
+      const client = getQueryClient();
+      client.setQueryData(other, { revision: 7 });
+      server.on("GET", async () => await reload.promise);
+      const rowReads = server.askedFor("GET rows").length;
+      confirm.resolve(refuse("access_refused"));
+      await pass();
+      expect(server.askedFor("GET")).toHaveLength(3);
+      expectCleared(
+        /people\.csv|row4@example\.org|Add 1 person|Choose another file/u,
+      );
+      expect(screen.queryAllByRole("link")).toEqual([]);
+
+      reload.resolve(answer({ ...view, prepared: null, confirm: null }));
+      await pass();
+      expectCleared();
+      expect(
+        screen.getByRole("region", { name: COUNTS }).textContent,
+      ).toContain("New1");
+      expect(screen.queryAllByRole("link")).toEqual([]);
+      expect(screen.queryByRole("button", { name: "Add 1 person" })).toBeNull();
+      expect(
+        screen.queryByRole("button", { name: "Choose another file" }),
+      ).toBeNull();
+      expect(server.askedFor("GET rows")).toHaveLength(rowReads);
+      expect(client.getQueryData(other)).toEqual({ revision: 7 });
+
+      server.shows(view);
+      server.on("GET rows", () => answer(pageOf([plainRow(5, "new")])));
+      await readAgain();
+      expect(rowNamed(5).textContent).toContain("row5@example.org");
+      expect(button("Add 1 person")).toBeDefined();
+      expect(server.askedFor("POST confirm")).toHaveLength(1);
+    },
+  );
 
   it("restores a draft only after retry proves Prepare following a refused Confirm", async () => {
     const next = await conflictAtConfirm();
