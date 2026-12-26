@@ -1,0 +1,210 @@
+"use client";
+
+import { CHECK_IN_MAX_CHARACTERS } from "@asym/api/check-in/answer";
+import { useLocaleFormat } from "@asym/lib/hooks";
+import { useStatusAnnouncer } from "@asym/ui/components/primitives/status-announcer";
+import {
+  Alert,
+  AlertDescription,
+  AlertTitle,
+} from "@asym/ui/components/shadcn/alert";
+import { Button } from "@asym/ui/components/shadcn/button";
+import {
+  Field,
+  FieldDescription,
+  FieldLabel,
+} from "@asym/ui/components/shadcn/field";
+import { Textarea } from "@asym/ui/components/shadcn/textarea";
+import { focusIsLost } from "@asym/ui/hooks";
+import { Check, LoaderCircle, TriangleAlert } from "lucide-react";
+import { useEffect, useId, useRef } from "react";
+
+import { useCheckInWriting } from "./use-check-in-writing";
+
+import type { CheckInStatus } from "./use-check-in-writing";
+import type { CheckInDraft } from "@asym/api/check-in/answer";
+
+function useWhen() {
+  const { formatDate, formatDateTime } = useLocaleFormat();
+
+  return {
+    moment: (value: string) =>
+      formatDateTime(value, { dateStyle: "medium", timeStyle: "short" }),
+    day: (value: string) => formatDate(value, { dateStyle: "long" }),
+  };
+}
+
+function SaveStatus({ id, status }: { id: string; status: CheckInStatus }) {
+  const when = useWhen();
+
+  if (status.kind === "not_saved") {
+    return (
+      <p id={id} className="flex items-start gap-2 text-sm">
+        <TriangleAlert
+          aria-hidden="true"
+          className="mt-0.5 size-4 shrink-0 text-destructive"
+        />
+        <span>
+          <strong className="font-medium">Not saved.</strong> {status.reason}
+        </span>
+      </p>
+    );
+  }
+
+  if (status.kind === "saved") {
+    return (
+      <p
+        id={id}
+        className="flex items-start gap-2 text-sm text-muted-foreground"
+      >
+        <Check aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+        <span>
+          <strong className="font-medium text-foreground">Draft saved</strong>{" "}
+          {when.moment(status.draft.savedAt)}. If you don’t change it again,
+          it’s deleted on {when.day(status.draft.keptUntil)}.
+        </span>
+      </p>
+    );
+  }
+
+  return (
+    <p id={id} className="flex items-start gap-2 text-sm text-muted-foreground">
+      {status.kind === "saving" ? (
+        <>
+          <LoaderCircle
+            aria-hidden="true"
+            className="mt-0.5 size-4 shrink-0 motion-safe:animate-spin"
+          />
+          Saving…
+        </>
+      ) : (
+        "Nothing is saved."
+      )}
+    </p>
+  );
+}
+
+function OtherText({ other }: { other: CheckInDraft | null }) {
+  const when = useWhen();
+  const heading = useId();
+
+  if (!other) {
+    return null;
+  }
+
+  return (
+    <section aria-labelledby={heading} className="flex flex-col gap-2">
+      <h2 id={heading} className="text-sm font-medium">
+        The other text, saved {when.moment(other.savedAt)}
+      </h2>
+      <p className="max-h-80 overflow-y-auto rounded-md border bg-muted/40 px-3 py-2 text-base wrap-anywhere whitespace-pre-wrap md:text-sm">
+        {other.text}
+      </p>
+    </section>
+  );
+}
+
+export function CheckInEditor({ draft }: { draft: CheckInDraft | null }) {
+  const id = useId();
+  const field = useRef<HTMLTextAreaElement>(null);
+  const status = useStatusAnnouncer();
+  const limit = useStatusAnnouncer();
+  const writing = useCheckInWriting(draft, { status, limit });
+  const { conflict } = writing;
+  const asksForChoice = conflict !== null;
+
+  const offersAction =
+    asksForChoice ||
+    (writing.status.kind === "not_saved" && writing.status.canTryAgain);
+
+  const offeredAction = useRef(offersAction);
+
+  useEffect(() => {
+    const actionLeft = offeredAction.current && !offersAction;
+    offeredAction.current = offersAction;
+
+    if (actionLeft && focusIsLost()) {
+      field.current?.focus();
+    }
+  }, [offersAction]);
+
+  return (
+    <div className="flex flex-col gap-6">
+      {conflict ? (
+        <div className="flex flex-col gap-4">
+          <Alert variant="warning">
+            <TriangleAlert aria-hidden="true" />
+            <AlertTitle className="line-clamp-none">
+              {conflict.other
+                ? "Your check-in was changed somewhere else"
+                : "Your saved check-in is gone"}
+            </AlertTitle>
+            <AlertDescription>
+              <p>
+                {conflict.other
+                  ? "Another tab or device saved a different text. Yours is still below, but it isn’t saved. Saving yours replaces the other one."
+                  : "It was deleted somewhere else, or its time ended. Your text is still below, but it isn’t saved."}
+              </p>
+            </AlertDescription>
+          </Alert>
+          <OtherText other={conflict.other} />
+          <div className="flex flex-col gap-2 sm:flex-row">
+            <Button
+              type="button"
+              disabled={!writing.storable}
+              onClick={writing.keepMine}
+            >
+              Save my text
+            </Button>
+            <Button type="button" variant="outline" onClick={writing.takeOther}>
+              {conflict.other ? "Use the other text" : "Discard my text"}
+            </Button>
+          </div>
+        </div>
+      ) : null}
+      <Field data-invalid={writing.storable ? undefined : true}>
+        <FieldLabel htmlFor={id}>Your check-in</FieldLabel>
+        <FieldDescription id={`${id}-help`}>
+          Write as much or as little as you like. It saves as you write. To
+          delete it, clear the text.
+        </FieldDescription>
+        <Textarea
+          ref={field}
+          id={id}
+          value={writing.text}
+          readOnly={!writing.canWrite}
+          autoComplete="off"
+          aria-describedby={`${id}-help`}
+          aria-invalid={writing.storable ? undefined : true}
+          aria-errormessage={writing.storable ? undefined : `${id}-status`}
+          className="min-h-64"
+          onChange={(event) => writing.write(event.target.value)}
+          onCompositionStart={() => writing.setComposing(true)}
+          onCompositionEnd={() => writing.setComposing(false)}
+          onBlur={writing.leaveField}
+        />
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
+          <SaveStatus id={`${id}-status`} status={writing.status} />
+          {writing.nearLimit ? (
+            <p className="shrink-0 text-sm text-muted-foreground tabular-nums">
+              {writing.length.toLocaleString("en-US")} of{" "}
+              {CHECK_IN_MAX_CHARACTERS.toLocaleString("en-US")} characters
+            </p>
+          ) : null}
+        </div>
+        {writing.status.kind === "not_saved" && writing.status.canTryAgain ? (
+          <Button
+            type="button"
+            variant="outline"
+            className="self-start"
+            disabled={writing.isSaving}
+            focusableWhenDisabled
+            onClick={writing.tryAgain}
+          >
+            {writing.isSaving ? "Trying again…" : "Try again"}
+          </Button>
+        ) : null}
+      </Field>
+    </div>
+  );
+}

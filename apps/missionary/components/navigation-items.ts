@@ -8,6 +8,7 @@ import {
   Info,
   ListChecks,
   Newspaper,
+  NotebookPen,
   Settings,
   UserRoundPen,
   Users,
@@ -93,29 +94,43 @@ const missionaryNavGroups: NavGroup[] = [
   },
 ];
 
-const resourcesNavGroup: NavGroup = {
-  label: "Help",
-  items: [{ title: "Resources", href: "/resources", icon: BookOpen }],
+export interface NavOffer {
+  resources?: boolean;
+  checkIn?: boolean;
+}
+
+const resourcesNavItem: NavItem = {
+  title: "Resources",
+  href: "/resources",
+  icon: BookOpen,
+};
+
+const checkInNavItem: NavItem = {
+  title: "Check-in",
+  href: "/check-in",
+  icon: NotebookPen,
 };
 
 export function getNavGroups(
   role: UserRole,
-  { resources = false }: { resources?: boolean } = {},
+  { resources = false, checkIn = false }: NavOffer = {},
 ): NavGroup[] {
   if (role !== "missionary") {
     return [{ items: donorNavItems }];
   }
 
-  return resources
-    ? [...missionaryNavGroups, resourcesNavGroup]
+  const help = [
+    ...(resources ? [resourcesNavItem] : []),
+    ...(checkIn ? [checkInNavItem] : []),
+  ];
+
+  return help.length > 0
+    ? [...missionaryNavGroups, { label: "Help", items: help }]
     : missionaryNavGroups;
 }
 
 /** Every destination, flat (search and the current-section label). */
-export function getNavItems(
-  role: UserRole,
-  offer: { resources?: boolean } = {},
-): NavItem[] {
+export function getNavItems(role: UserRole, offer: NavOffer = {}): NavItem[] {
   const items = getNavGroups(role, offer).flatMap((group) => group.items);
 
   return role === "missionary"

@@ -1,0 +1,157 @@
+"use client";
+
+import { readRefusalKind } from "@asym/database/load-failure";
+import { useSessionReadFailure } from "@asym/missionary/components/session-read-failure";
+import { PageHeader } from "@asym/ui/components/page-header";
+import {
+  Empty,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyTitle,
+} from "@asym/ui/components/shadcn/empty";
+import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
+import {
+  focusIsLost,
+  useRetainedDraftSessionPending,
+  useRetainedDraftSessionReadFailed,
+} from "@asym/ui/hooks";
+import { useEffect, useRef } from "react";
+
+import { ReadProblem } from "../resources/resource-states";
+import { CheckInEditor } from "./check-in-editor";
+import { useCheckInDraft } from "./use-check-in-writing";
+
+import { useCheckIn } from "@/components/check-in-data";
+
+function BeforeYouWrite() {
+  return (
+    <section
+      aria-labelledby="before-you-write"
+      className="flex flex-col gap-2 text-sm"
+    >
+      <h2 id="before-you-write" className="font-medium">
+        Before you write
+      </h2>
+      <ul className="flex list-disc flex-col gap-1 pl-5 leading-relaxed text-muted-foreground">
+        <li>
+          Only you can open your check-in in Core. It isn’t shared with a coach,
+          with staff or with partners.
+        </li>
+        <li>
+          Private doesn’t mean secret. It’s stored with your organization’s
+          records, and the law can require those records to be released.
+        </li>
+        <li>
+          Leave out medical and counseling matters, what partners gave or told
+          you, and exact places in sensitive areas. Core doesn’t check your text
+          for these.
+        </li>
+      </ul>
+    </section>
+  );
+}
+
+function AccessEnded() {
+  const notice = useRef<HTMLParagraphElement>(null);
+
+  useEffect(() => {
+    if (focusIsLost()) {
+      notice.current?.focus();
+    }
+  }, []);
+
+  return (
+    <p ref={notice} role="alert" tabIndex={-1} className="text-sm">
+      You can’t open check-ins with this account any more, so your text was
+      cleared from this page.
+    </p>
+  );
+}
+
+function NotOffered() {
+  return (
+    <Empty>
+      <EmptyHeader>
+        <EmptyTitle>Check-ins aren’t available</EmptyTitle>
+        <EmptyDescription>
+          You can’t write a check-in in Core right now.
+        </EmptyDescription>
+      </EmptyHeader>
+    </Empty>
+  );
+}
+
+function Loading() {
+  return (
+    <div role="status" aria-label="Loading your check-in">
+      <Skeleton className="h-64 rounded-lg" />
+    </div>
+  );
+}
+
+function CheckIn() {
+  const checkIn = useCheckIn();
+  const retained = useCheckInDraft();
+  const sessionPending = useRetainedDraftSessionPending();
+  const sessionReadFailed = useRetainedDraftSessionReadFailed();
+  const { revokeRead } = retained;
+
+  const sessionFailure = useSessionReadFailure(
+    !retained.active && sessionReadFailed,
+    "your check-in",
+  );
+
+  const refused = readRefusalKind(checkIn.error) !== null;
+
+  useEffect(() => {
+    if (refused) {
+      revokeRead();
+    }
+  }, [refused, revokeRead]);
+
+  if (sessionFailure) {
+    return sessionFailure;
+  }
+
+  if (!retained.active) {
+    return sessionPending ? <Loading /> : null;
+  }
+
+  if (refused || !retained.canRead) {
+    return <AccessEnded />;
+  }
+
+  const { data } = checkIn;
+  const isWriting = retained.value !== null;
+
+  if (data?.state === "not_offered" && !isWriting) {
+    return <NotOffered />;
+  }
+
+  const draft = data?.state === "offered" ? data.draft : null;
+
+  return (
+    <>
+      {isWriting ? null : <ReadProblem load={checkIn} />}
+      {data || isWriting ? (
+        <>
+          <BeforeYouWrite />
+          <CheckInEditor draft={draft} />
+        </>
+      ) : null}
+      {checkIn.isPending && !isWriting ? <Loading /> : null}
+    </>
+  );
+}
+
+export default function CheckInPage() {
+  return (
+    <div className="mx-auto flex max-w-3xl flex-col gap-6 pb-20">
+      <PageHeader
+        title="Check-in"
+        description="A private place to write down how things are going. It’s optional, and nobody is told when you write."
+      />
+      <CheckIn />
+    </div>
+  );
+}

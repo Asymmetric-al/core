@@ -32,9 +32,10 @@ export function AppShell({
 }: AppShellProps) {
   const pathname = usePathname();
 
-  const sectionLabel = getNavItems(role, { resources: true }).find((item) =>
-    isActivePath(pathname, item.href),
-  )?.title;
+  const sectionLabel = getNavItems(role, {
+    resources: true,
+    checkIn: true,
+  }).find((item) => isActivePath(pathname, item.href))?.title;
 
   return (
     <SidebarProvider>
