@@ -192,6 +192,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   toast.dismiss();
+  vi.useRealTimers();
   vi.unstubAllGlobals();
 });
 
@@ -480,6 +481,7 @@ describe("one conversation from Support", () => {
   });
 
   it("shows an emergency reader until when, and takes the text away at the end", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
     answer(`GET ${API}/intakes/${INTAKE}`, {
       ...intake,
       standing: "emergency",
@@ -489,7 +491,7 @@ describe("one conversation from Support", () => {
           user_id: YOU,
           name: "Eve Emergency",
           is_you: true,
-          until: new Date(Date.now() + 1500).toISOString(),
+          until: new Date(Date.now() + 3_600_000).toISOString(),
         },
       ],
     });
@@ -497,7 +499,10 @@ describe("one conversation from Support", () => {
     await screen.findByText(SECRET);
     expect(screen.getByText("Emergency access is on")).toBeTruthy();
     answer(`GET ${API}/intakes/${INTAKE}`, { error: "Not found" }, 404);
-    await screen.findByText("This conversation is not available");
+    act(() => {
+      vi.advanceTimersByTime(3_600_000);
+    });
+    expect(screen.getByText("This conversation is not available")).toBeTruthy();
     expect(document.body.textContent).not.toContain(SECRET);
     await waitFor(() => expect(kept()).not.toContain("Lantern-word"));
   });
