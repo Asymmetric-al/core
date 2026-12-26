@@ -26,6 +26,7 @@ import {
   replica,
   requiredFixture,
   role,
+  said,
   secondEntityBinding,
   seedTwoTenants,
   staff,
@@ -35,7 +36,7 @@ import {
   twoSessions,
   work,
 } from "./wp8a-rest2a-harness";
-import type { PaymentEvent, Side, Staff } from "./wp8a-rest2a-harness";
+import type { Attempt, PaymentEvent, Side, Staff } from "./wp8a-rest2a-harness";
 import {
   readCommand,
   readInteger,
@@ -65,13 +66,17 @@ const AUDIT_ACTION = "adopted_gift_payment_time_recorded";
 
 const MIGRATION = "20270357366100_al2671_adopted_gift_late_success.sql";
 
-const BINDER = "private.date_adopted_gift_from_success(uuid)";
+const BINDER = "private.date_adopted_gift_from_success(uuid,uuid)";
 
 const ENTITY_LOCK = "private.lock_undated_adopted_gift_entity(uuid,uuid)";
 
 const REDUCER = "tenant_guard.money_apply_payment_event(uuid)";
 
-const BIND_SQL = "SELECT private.date_adopted_gift_from_success($1::uuid)";
+const DECISION =
+  "tenant_guard.resolve_parked_provider_work(uuid,text,uuid,integer,text,text,boolean,uuid,jsonb)";
+
+const BIND_SQL =
+  "SELECT private.date_adopted_gift_from_success($1::uuid, NULL::uuid)";
 
 const seconds = () => Math.floor(Date.now() / 1000);
 
@@ -184,12 +189,12 @@ const ONE_FACT_OFF: [string, string][] = [
     "UPDATE public.staged_gifts SET gift_date = '2026-02-03', gift_date_time_zone = 'America/New_York' WHERE donation_id = $1",
   ],
   [
-    "a refunded gift",
-    "UPDATE public.staged_gifts SET status = 'refunded' WHERE donation_id = $1",
+    "a posted gift",
+    "UPDATE public.staged_gifts SET status = 'posted' WHERE donation_id = $1",
   ],
   [
-    "a voided gift",
-    "UPDATE public.staged_gifts SET status = 'voided' WHERE donation_id = $1",
+    "a failed gift",
+    "UPDATE public.staged_gifts SET status = 'failed' WHERE donation_id = $1",
   ],
   [
     "a gift that never had the adoption hold",
@@ -220,6 +225,67 @@ const ONE_FACT_OFF: [string, string][] = [
     "UPDATE public.parked_provider_resolutions SET livemode = NOT livemode WHERE donation_id = $1",
   ],
 ];
+
+const CANCELED: PaymentEvent = { type: "payment_intent.canceled" };
+
+const CONTRADICTIONS: [string, PaymentEvent][] = [
+  ["a cancellation", CANCELED],
+  ["a success for another amount", { amount: AMOUNT + 1 }],
+];
+
+type Reversal = {
+  kind: "refund" | "dispute";
+  done: string;
+  undone: string;
+  closed: string;
+};
+
+const REVERSALS: Reversal[] = [
+  {
+    kind: "refund",
+    done: "succeeded",
+    undone: "failed",
+    closed: "refunded",
+  },
+  { kind: "dispute", done: "lost", undone: "won", closed: "voided" },
+];
+
+const STEPS = [
+  "contradicted",
+  "case closed",
+  "paid",
+  "returned",
+  "reinstated",
+] as const;
+
+type Step = (typeof STEPS)[number];
+
+const comesAfter = (step: Step): Step | null => {
+  if (step === "case closed") {
+    return "contradicted";
+  }
+
+  return step === "reinstated" ? "returned" : null;
+};
+
+const ordersOf = (steps: readonly Step[]): Step[][] => {
+  if (steps.length === 0) {
+    return [[]];
+  }
+
+  return steps
+    .filter((step) => {
+      const earlier = comesAfter(step);
+
+      return earlier === null || !steps.includes(earlier);
+    })
+    .flatMap((step) =>
+      ordersOf(steps.filter((other) => other !== step)).map((rest) => [
+        step,
+        ...rest,
+      ]),
+    );
+};
 
 describe.skipIf(!ADMIN_URL)(
   "a gift finance adopted without a payment time (AL-2671 FR-121)",
@@ -465,7 +531,7 @@ describe.skipIf(!ADMIN_URL)(
       return answer;
     }
 
-    async function bind(tenant: string | null, event: string) {
+    async function bind(tenant: string | null, donation: string) {
       if (tenant) {
         await enterAs(db, "tenant_guard", tenant);
       } else {
@@ -475,7 +541,7 @@ describe.skipIf(!ADMIN_URL)(
         await role(db, "tenant_guard");
       }
 
-      const bound = await attempt(db, BIND_SQL, [event]);
+      const bound = await attempt(db, BIND_SQL, [donation]);
       await role(db, null);
       expect(bound.ok, bound.message).toBe(true);
     }
@@ -526,19 +592,23 @@ describe.skipIf(!ADMIN_URL)(
       expect(linked.ok, linked.message).toBe(true);
       await role(db, null);
 
-      const hold = await db.query(
-        "SELECT id FROM public.staged_gift_holds WHERE staged_gift_id = $1 AND reason = 'provider_adoption_review' AND resolved_at IS NULL",
+      const holds = await db.query(
+        "SELECT id FROM public.staged_gift_holds WHERE staged_gift_id = $1 AND resolved_at IS NULL ORDER BY reason",
         [gift.staged],
       );
 
-      const cleared = await asCaller(
-        db,
-        admin,
-        "SELECT public.resolve_gift_hold($1, $2, $3) AS r",
-        [side.tenant, readRowId(hold.rows[0]), "Reviewed the adoption"],
-      );
+      expect(holds.rows).not.toEqual([]);
 
-      expect(cleared.ok, cleared.message).toBe(true);
+      for (const hold of holds.rows) {
+        const cleared = await asCaller(
+          db,
+          admin,
+          "SELECT public.resolve_gift_hold($1, $2, $3) AS r",
+          [side.tenant, readRowId(hold), "Reviewed the adoption"],
+        );
+
+        expect(cleared.ok, cleared.message).toBe(true);
+      }
     }
 
     const approve = async (admin: Staff, gift: AdoptedGift) =>
@@ -573,22 +643,136 @@ describe.skipIf(!ADMIN_URL)(
       );
     }
 
-    async function settleContradiction(admin: Staff, gift: AdoptedGift) {
+    async function contradict(
+      side: Side,
+      gift: AdoptedGift,
+      over: PaymentEvent = CANCELED,
+    ) {
+      const event = await storeSuccess(db, side, gift.pi, over);
+
+      await expect(work(db, event.id)).resolves.toMatchObject({
+        outcome: "contradiction",
+        donation_id: gift.donation,
+      });
+
+      const opened = await db.query(
+        "SELECT id FROM public.payment_event_cases WHERE tenant_id = $1 AND event_id = $2 AND kind = 'payment_contradiction' AND resolved_at IS NULL",
+        [side.tenant, event.id],
+      );
+
+      return readRowId(opened.rows[0]);
+    }
+
+    const decide = (client: Client, who: Staff, item: string) =>
+      asCaller(
+        client,
+        who,
+        "SELECT public.resolve_parked_provider_work('event_case', $1, 0, 'abandon', 'Checked with the provider', true, NULL, NULL) AS r",
+        [item],
+      );
+
+    async function closeCase(who: Staff, item: string) {
+      const decided = await decide(db, who, item);
+      expect(decided.ok, decided.message).toBe(true);
       await role(db, null);
 
-      const open = await db.query(
-        "SELECT id FROM public.payment_event_cases WHERE tenant_id = $1 AND donation_id = $2 AND kind = 'payment_contradiction' AND resolved_at IS NULL",
-        [admin.tenant, gift.donation],
+      return readCommand(decided.rows[0]);
+    }
+
+    async function pays(side: Side, gift: AdoptedGift) {
+      const success = await storeSuccess(db, side, gift.pi);
+
+      await expect(work(db, success.id)).resolves.toMatchObject({
+        outcome: "applied",
+        effect: "succeeded",
+        donation_id: gift.donation,
+      });
+
+      return success;
+    }
+
+    async function serviceCommand(sql: string, params: unknown[]) {
+      const answer = await asService(sql, params);
+      expect(answer.ok, answer.message).toBe(true);
+
+      return readCommand(answer.rows[0]);
+    }
+
+    const reversalId = (kind: Reversal["kind"]) =>
+      `${kind === "refund" ? "re" : "dp"}_${randomUUID().replaceAll("-", "")}`;
+
+    const reduceSql = (kind: Reversal["kind"]) =>
+      `SELECT public.reduce_deferred_${kind}($1::uuid, $2) AS r`;
+
+    async function claimReversal(
+      side: Side,
+      gift: AdoptedGift,
+      kind: Reversal["kind"],
+      status: string,
+      id: string,
+    ): Promise<[string, number]> {
+      const refundType =
+        status === "failed" ? "refund.failed" : "refund.updated";
+
+      const stored = await storeEvent(db, side, {
+        type: kind === "dispute" ? "charge.dispute.updated" : refundType,
+        payload: (event) => ({
+          ...event,
+          data: {
+            object: {
+              object: kind,
+              id,
+              amount: AMOUNT,
+              status,
+              currency: "usd",
+              livemode: false,
+              payment_intent: gift.pi,
+            },
+          },
+        }),
+      });
+
+      const claimed = await claimEvent(db, stored.id);
+      await expect(
+        serviceCommand("SELECT public.defer_payment_event($1, $2) AS r", [
+          stored.id,
+          claimed.attempt,
+        ]),
+      ).resolves.toMatchObject({ outcome: "deferred" });
+
+      const claim = await serviceCommand(
+        `SELECT public.claim_deferred_${kind}($1) AS r`,
+        [stored.id],
       );
 
-      const settled = await asCaller(
-        db,
-        admin,
-        "SELECT public.resolve_parked_provider_work('event_case', $1, 0, 'abandon', 'Checked with the provider', true, NULL, NULL) AS r",
-        [readRowId(open.rows[0])],
+      expect(claim.claimed).toBe(true);
+
+      return [stored.id, readInteger(claim.attempt)];
+    }
+
+    async function reverse(
+      side: Side,
+      gift: AdoptedGift,
+      kind: Reversal["kind"],
+      status: string,
+      id: string,
+    ) {
+      const claim = await claimReversal(side, gift, kind, status, id);
+
+      await expect(
+        serviceCommand(reduceSql(kind), claim),
+      ).resolves.toMatchObject({ outcome: "applied" });
+    }
+
+    async function statusOf(gift: AdoptedGift) {
+      await role(db, null);
+
+      const found = await db.query(
+        "SELECT status FROM public.staged_gifts WHERE id = $1",
+        [gift.staged],
       );
 
-      expect(settled.ok, settled.message).toBe(true);
+      return readText(readRow(found.rows[0]).status);
     }
 
     async function openLiveMode(side: Side) {
@@ -608,20 +792,6 @@ describe.skipIf(!ADMIN_URL)(
          VALUES ($1, $2, $3, true, $4, now())`,
         [side.tenant, side.entity, side.account, intent],
       );
-    }
-
-    async function committedStaff(side: Side) {
-      await db.query("BEGIN");
-
-      try {
-        const admin = await staff(db, side, "admin");
-        await db.query("COMMIT");
-
-        return admin;
-      } catch (error) {
-        await db.query("ROLLBACK");
-        throw error;
-      }
     }
 
     it("takes its date from its own signed success, on the day the issuer's zone gives that payment, and changes nothing else", () =>
@@ -668,8 +838,8 @@ describe.skipIf(!ADMIN_URL)(
           [other.staged, gift.pi],
         );
 
-        const success = await storeSuccess(db, A, gift.pi);
-        await work(db, success.id);
+        const success = await pays(A, gift);
+        await bind(A.tenant, other.donation);
 
         await expect(datingOf(gift.donation)).resolves.toEqual(
           datedBy(success.stripeEventId),
@@ -844,8 +1014,7 @@ describe.skipIf(!ADMIN_URL)(
           outcome: "no_change",
           effect: "succeeded",
         });
-        await bind(A.tenant, success.id);
-        await bind(A.tenant, second.id);
+        await bind(A.tenant, gift.donation);
 
         await expect(datingRows(A.tenant)).resolves.toBe(dated);
         await expect(withoutDating(A.tenant)).resolves.toBe(rest);
@@ -901,7 +1070,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(coreOutcome(await core(db, A.tenant, stored.id))).toMatchObject(
           answer,
         );
-        await bind(A.tenant, stored.id);
+        await bind(A.tenant, gift.donation);
 
         await expect(datingOf(gift.donation)).resolves.toEqual(UNDATED);
         await expect(auditOf(A.tenant)).resolves.toEqual([]);
@@ -935,7 +1104,7 @@ describe.skipIf(!ADMIN_URL)(
         await expect(work(db, stored.id)).resolves.toMatchObject({
           outcome: "handled_by_invoice",
         });
-        await bind(A.tenant, stored.id);
+        await bind(A.tenant, gift.donation);
 
         await expect(datingOf(gift.donation)).resolves.toEqual(UNDATED);
         await expect(auditOf(A.tenant)).resolves.toEqual([]);
@@ -962,8 +1131,8 @@ describe.skipIf(!ADMIN_URL)(
             outcome: "unmatched",
             reason: "no_operation",
           });
-          await bind(tenant, stored.id);
-          await bind(A.tenant, stored.id);
+          await bind(tenant, gift.donation);
+          await bind(A.tenant, gift.donation);
         }
 
         await expect(datingOf(gift.donation)).resolves.toEqual(UNDATED);
@@ -994,40 +1163,350 @@ describe.skipIf(!ADMIN_URL)(
         }),
     );
 
-    it.each([
-      ["a cancellation", { type: "payment_intent.canceled" }],
-      ["a success for another amount", { amount: AMOUNT + 1 }],
-    ])(
-      "stays undated when %s already contradicts the payment, until finance settles that case",
+    it.each(CONTRADICTIONS)(
+      "waits while an open case says that %s contradicts the payment, and takes its date once finance closes that case, whether the success came before or after",
       (_name, first) =>
         inTx(async () => {
           const { A } = await seedTwoTenants(db);
           const admin = await staff(db, A, "admin");
-          const gift = await adopt(A, admin);
-          const settledGift = await adopt(A, admin);
+          const paidLast = await adopt(A, admin);
+          const closedLast = await adopt(A, admin);
+          const open = await adopt(A, admin);
 
-          for (const { pi } of [gift, settledGift]) {
-            await expect(
-              work(db, (await storeSuccess(db, A, pi, first)).id),
-            ).resolves.toMatchObject({ outcome: "contradiction" });
-          }
+          await closeCase(admin, await contradict(A, paidLast, first));
+          const waiting = await contradict(A, closedLast, first);
+          await contradict(A, open, first);
 
-          await settleContradiction(admin, settledGift);
+          const early = await pays(A, paidLast);
+          const late = await pays(A, closedLast);
+          await pays(A, open);
 
-          for (const { pi } of [gift, settledGift]) {
-            await expect(
-              work(db, (await storeSuccess(db, A, pi)).id),
-            ).resolves.toMatchObject({ outcome: "applied" });
-          }
+          await expect(datingOf(paidLast.donation)).resolves.toEqual(
+            datedBy(early.stripeEventId),
+          );
+          await expect(datingOf(closedLast.donation)).resolves.toEqual(UNDATED);
+          await expect(datingOf(open.donation)).resolves.toEqual(UNDATED);
 
-          await expect(datingOf(gift.donation)).resolves.toEqual(UNDATED);
-          await expect(datingOf(settledGift.donation)).resolves.toMatchObject({
-            gift_date: NEW_YORK_DATE,
+          await expect(closeCase(admin, waiting)).resolves.toEqual({
+            outcome: "abandoned",
+            donationId: closedLast.donation,
+            replayed: false,
           });
+
+          await expect(datingOf(closedLast.donation)).resolves.toEqual(
+            datedBy(late.stripeEventId),
+          );
+          await expect(datingOf(open.donation)).resolves.toEqual(UNDATED);
+
+          const dates = await datingRows(A.tenant);
+          const rest = await withoutDating(A.tenant);
+
+          await expect(closeCase(admin, waiting)).resolves.toMatchObject({
+            replayed: true,
+          });
+          await expect(datingRows(A.tenant)).resolves.toBe(dates);
+          await expect(withoutDating(A.tenant)).resolves.toBe(rest);
+
+          const recorded = (await auditOf(A.tenant)).map((row) => [
+            row.user_id,
+            row.resource_id,
+          ]);
+
+          expect(recorded).toHaveLength(2);
+          expect(recorded).toEqual(
+            expect.arrayContaining([
+              [null, paidLast.staged],
+              [admin.user, closedLast.staged],
+            ]),
+          );
         }),
     );
 
-    it("only the payment reducer reaches the bind: no request role may call it, and it answers for the entered organization and a sealed success alone", () =>
+    it("the decision that closes the case changes no hold, status, line, donor or posting, and finance then posts the gift on that date", () =>
+      inTx(async () => {
+        const { A } = await seedTwoTenants(db);
+        const admin = await staff(db, A, "admin");
+        const gift = await adopt(A, admin);
+
+        const giftRows = async (donation: string) => {
+          await role(db, null);
+
+          const rows = await db.query(
+            `SELECT to_jsonb(s) - ARRAY['stripe_event_id', 'paid_at', 'gift_date', 'gift_date_time_zone'] AS gift,
+                    (SELECT jsonb_agg(to_jsonb(h) ORDER BY h.id) FROM public.staged_gift_holds AS h WHERE h.staged_gift_id = s.id) AS holds,
+                    (SELECT jsonb_agg(to_jsonb(a) ORDER BY a.line_number) FROM public.staged_gift_allocations AS a WHERE a.staged_gift_id = s.id) AS lines,
+                    (SELECT to_jsonb(d) - 'gift_date' FROM public.donations AS d WHERE d.id = s.donation_id) AS intake
+               FROM public.staged_gifts AS s
+              WHERE s.donation_id = $1`,
+            [donation],
+          );
+
+          return requiredFixture(readRows(rows.rows)[0]);
+        };
+
+        const item = await contradict(A, gift);
+        const success = await pays(A, gift);
+        const before = await giftRows(gift.donation);
+        await closeCase(admin, item);
+
+        await expect(giftRows(gift.donation)).resolves.toEqual(before);
+        await expect(postedOf(gift.donation)).resolves.toEqual([]);
+
+        await clearForPosting(A, admin, gift);
+        const posted = await approve(admin, gift);
+        expect(posted.ok, posted.message).toBe(true);
+
+        await expect(postedOf(gift.donation)).resolves.toEqual([
+          {
+            gift_date: NEW_YORK_DATE,
+            zone: NEW_YORK,
+            evidence_ref: success.stripeEventId,
+            gift_method: "card",
+            settled_at: PAID_AT,
+          },
+        ]);
+      }));
+
+    it("with two contradictions it waits for both: the first case that closes dates nothing, the last one does", () =>
+      inTx(async () => {
+        const { A } = await seedTwoTenants(db);
+        const admin = await staff(db, A, "admin");
+        const gift = await adopt(A, admin);
+        const items: string[] = [];
+
+        for (const [, first] of CONTRADICTIONS) {
+          items.push(await contradict(A, gift, first));
+        }
+
+        const success = await pays(A, gift);
+        const [one, two] = items;
+
+        await closeCase(admin, requiredFixture(one));
+        await expect(datingOf(gift.donation)).resolves.toEqual(UNDATED);
+        await expect(auditOf(A.tenant)).resolves.toEqual([]);
+
+        await closeCase(admin, requiredFixture(two));
+        await expect(datingOf(gift.donation)).resolves.toEqual(
+          datedBy(success.stripeEventId),
+        );
+        await expect(auditOf(A.tenant)).resolves.toHaveLength(1);
+      }));
+
+    it("closing a contradiction without an accepted success of the gift dates nothing", () =>
+      inTx(async () => {
+        const { A } = await seedTwoTenants(db);
+        const admin = await staff(db, A, "admin");
+
+        for (const [, first] of CONTRADICTIONS) {
+          const gift = await adopt(A, admin);
+          await closeCase(admin, await contradict(A, gift, first));
+          await expect(datingOf(gift.donation)).resolves.toEqual(UNDATED);
+        }
+
+        await expect(auditOf(A.tenant)).resolves.toEqual([]);
+      }));
+
+    it("a refused decision dates nothing and leaves the case open: without the right to provider actions, from another organization, or on a changed case", () =>
+      inTx(async () => {
+        const { A, B } = await seedTwoTenants(db);
+        const admin = await staff(db, A, "admin");
+        const gift = await adopt(A, admin);
+        const item = await contradict(A, gift);
+        await pays(A, gift);
+        const rest = await withoutDating(A.tenant);
+
+        for (const [who, code] of [
+          [await staff(db, A, "member_care"), "42501"],
+          [await staff(db, B, "admin"), "P0002"],
+        ] as const) {
+          await expect(decide(db, who, item)).resolves.toMatchObject({
+            ok: false,
+            code,
+          });
+        }
+
+        await expect(
+          asCaller(
+            db,
+            admin,
+            "SELECT public.resolve_parked_provider_work('event_case', $1, 1, 'abandon', 'Checked with the provider', true, NULL, NULL) AS r",
+            [item],
+          ),
+        ).resolves.toMatchObject({ ok: false, code: "55000" });
+
+        await expect(datingOf(gift.donation)).resolves.toEqual(UNDATED);
+        await expect(withoutDating(A.tenant)).resolves.toBe(rest);
+        await expect(auditOf(A.tenant)).resolves.toEqual([]);
+      }));
+
+    it("closing a case of another kind about the same payment dates nothing", () =>
+      inTx(async () => {
+        const { A } = await seedTwoTenants(db);
+        const admin = await staff(db, A, "admin");
+        const gift = await adopt(A, admin);
+        const success = await pays(A, gift);
+        await replica(
+          db,
+          "UPDATE public.staged_gifts SET stripe_event_id = NULL, paid_at = NULL, gift_date = NULL, gift_date_time_zone = NULL WHERE id = $1",
+          [gift.staged],
+        );
+
+        const listed = await replica(
+          db,
+          `INSERT INTO public.payment_event_cases
+             (tenant_id, kind, provenance, payment_object_id, donation_id, legal_entity_id,
+              provider_account_ref, livemode, provider_object)
+           VALUES ($1, 'effect_missing_at_provider', 'reconciliation', $2, $3, $4, $5, false, '{}')
+           RETURNING id`,
+          [A.tenant, gift.pi, gift.donation, A.entity, A.account],
+        );
+
+        await closeCase(admin, readRowId(listed[0]));
+        await expect(datingOf(gift.donation)).resolves.toEqual(UNDATED);
+
+        await closeCase(admin, await contradict(A, gift));
+        await expect(datingOf(gift.donation)).resolves.toEqual(
+          datedBy(success.stripeEventId),
+        );
+      }));
+
+    it.each(REVERSALS)(
+      "a gift closed by a $kind takes its success without reopening, and once the $kind is $undone it has that date and answers approval like a gift that was paid first",
+      ({ kind, done, undone, closed }) =>
+        inTx(async () => {
+          const { A } = await seedTwoTenants(db);
+          const admin = await staff(db, A, "admin");
+          const paidFirst = await adopt(A, admin);
+          const closedFirst = await adopt(A, admin);
+          const [one, two] = [reversalId(kind), reversalId(kind)];
+
+          await pays(A, paidFirst);
+          await reverse(A, paidFirst, kind, done, one);
+          await reverse(A, closedFirst, kind, done, two);
+          await expect(statusOf(closedFirst)).resolves.toBe(closed);
+
+          const rest = await withoutDating(A.tenant);
+          const success = await pays(A, closedFirst);
+
+          await expect(datingOf(closedFirst.donation)).resolves.toEqual(
+            datedBy(success.stripeEventId),
+          );
+          await expect(statusOf(closedFirst)).resolves.toBe(closed);
+          await expect(withoutDating(A.tenant)).resolves.toBe(rest);
+          await expect(postedOf(closedFirst.donation)).resolves.toEqual([]);
+
+          const answers: [boolean, string | null][] = [];
+
+          for (const [gift, id] of [
+            [paidFirst, one],
+            [closedFirst, two],
+          ] as const) {
+            await reverse(A, gift, kind, undone, id);
+            await expect(statusOf(gift)).resolves.toBe("needs_review");
+            await expect(datingOf(gift.donation)).resolves.toMatchObject({
+              gift_date: NEW_YORK_DATE,
+            });
+            await clearForPosting(A, admin, gift);
+            const { ok, message } = await approve(admin, gift);
+            answers.push([ok, message ?? null]);
+          }
+
+          expect(answers[1]).toEqual(answers[0]);
+          expect(answers[0]?.[1]).not.toBe("staged_gift_payment_time_unknown");
+          await expect(auditOf(A.tenant)).resolves.toHaveLength(2);
+        }),
+    );
+
+    it.each(
+      REVERSALS.flatMap((reversal) =>
+        CONTRADICTIONS.map(([name, first]) => ({ ...reversal, name, first })),
+      ),
+    )(
+      "ends with the same date, status and one audit row in every order of its success, $name with its case, and a $kind that is $undone",
+      ({ kind, done, undone, first }) =>
+        inTx(async () => {
+          const { A } = await seedTwoTenants(db);
+          const admin = await staff(db, A, "admin");
+          const orders = ordersOf(STEPS);
+          const ends: JsonObject = {};
+          const expected: JsonObject = {};
+          const gifts: string[] = [];
+
+          expect(orders).toHaveLength(30);
+
+          for (const order of orders) {
+            const gift = await adopt(A, admin);
+            const reversal = reversalId(kind);
+            let item = "";
+            let event = "";
+
+            const run = {
+              contradicted: async () => {
+                item = await contradict(A, gift, first);
+              },
+              "case closed": () => closeCase(admin, item),
+              paid: async () => {
+                event = (await pays(A, gift)).stripeEventId;
+              },
+              returned: () => reverse(A, gift, kind, done, reversal),
+              reinstated: () => reverse(A, gift, kind, undone, reversal),
+            };
+
+            for (const step of order) {
+              await run[step]();
+            }
+
+            const name = order.join(", ");
+            gifts.push(gift.staged);
+            ends[name] = {
+              ...(await datingOf(gift.donation)),
+              status: await statusOf(gift),
+            };
+            expected[name] = { ...datedBy(event), status: "needs_review" };
+          }
+
+          expect(ends).toEqual(expected);
+          const recorded = await auditOf(A.tenant);
+          expect(recorded).toHaveLength(gifts.length);
+          expect(new Set(recorded.map((row) => row.resource_id))).toEqual(
+            new Set(gifts),
+          );
+        }),
+    );
+
+    it.each(["staged_gift_id", "donation_id"])(
+      "takes nothing when the ledger already holds a gift with its %s, whatever its status says",
+      (column) =>
+        inTx(async () => {
+          const { A } = await seedTwoTenants(db);
+          const admin = await staff(db, A, "admin");
+          await db.query(
+            "ALTER TABLE public.posted_gifts DISABLE TRIGGER posted_gifts_no_mutate",
+          );
+
+          const posted = await adopt(A, admin);
+          const gift = await adopt(A, admin);
+          await pays(A, posted);
+          await clearForPosting(A, admin, posted);
+          const approved = await approve(admin, posted);
+          expect(approved.ok, approved.message).toBe(true);
+          await role(db, null);
+          await replica(
+            db,
+            `UPDATE public.posted_gifts SET ${column} = $2 WHERE donation_id = $1`,
+            [
+              posted.donation,
+              column === "donation_id" ? gift.donation : gift.staged,
+            ],
+          );
+          await pays(A, gift);
+
+          await expect(datingOf(gift.donation)).resolves.toEqual(UNDATED);
+          await expect(auditOf(A.tenant)).resolves.toHaveLength(1);
+        }),
+    );
+
+    it("only the guard's commands reach the bind: no request role may call it, and it answers for the entered organization and a sealed success alone", () =>
       inTx(async () => {
         const { A, B } = await seedTwoTenants(db);
         const admin = await staff(db, A, "admin");
@@ -1052,11 +1531,11 @@ describe.skipIf(!ADMIN_URL)(
         for (const name of ["anon", "authenticated", "service_role"]) {
           await role(db, name);
           await expect(
-            attempt(db, BIND_SQL, [success.id]),
+            attempt(db, BIND_SQL, [gift.donation]),
           ).resolves.toMatchObject({ ok: false, code: "42501" });
         }
 
-        await bind(A.tenant, success.id);
+        await bind(A.tenant, gift.donation);
         await expect(datingOf(gift.donation)).resolves.toEqual(UNDATED);
 
         await work(db, success.id);
@@ -1066,26 +1545,34 @@ describe.skipIf(!ADMIN_URL)(
           [gift.staged],
         );
 
-        await bind(B.tenant, success.id);
-        await bind(null, success.id);
+        await bind(B.tenant, gift.donation);
+        await bind(null, gift.donation);
         await expect(datingOf(gift.donation)).resolves.toEqual(UNDATED);
 
-        await bind(A.tenant, success.id);
+        await bind(A.tenant, gift.donation);
         await expect(datingOf(gift.donation)).resolves.toEqual(
           datedBy(success.stripeEventId),
         );
       }));
 
-    it("a rollback keeps dated gifts and restores the old reducer, and a new apply dates later successes without reading earlier ones again", () =>
+    it("a rollback keeps dated gifts and restores the reducer and the staff decision, and a new apply changes no gift by itself", () =>
       inTx(async () => {
         const { A } = await seedTwoTenants(db);
         const admin = await staff(db, A, "admin");
-        const bound = await adopt(A, admin);
+        const paid = await adopt(A, admin);
+        const settled = await adopt(A, admin);
         const missed = await adopt(A, admin);
         const next = await adopt(A, admin);
-        const first = await storeSuccess(db, A, bound.pi);
-        await work(db, first.id);
-        const reducer = await definitionOf(REDUCER);
+        const item = await contradict(A, settled);
+        const first = await pays(A, paid);
+        const second = await pays(A, settled);
+        await closeCase(admin, item);
+        const dates = await datingRows(A.tenant);
+
+        const patched = [
+          await definitionOf(REDUCER),
+          await definitionOf(DECISION),
+        ];
 
         await db.query(migrationBody(`rollback_${MIGRATION}`));
         await db.query("SET LOCAL search_path TO DEFAULT");
@@ -1096,26 +1583,34 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(gone.rows).toEqual([{ binder: null, lock: null }]);
-        await expect(definitionOf(REDUCER)).resolves.not.toBe(reducer);
 
-        const late = await storeSuccess(db, A, missed.pi);
-        await expect(work(db, late.id)).resolves.toMatchObject({
-          outcome: "applied",
-        });
-        await expect(datingOf(missed.donation)).resolves.toEqual(UNDATED);
+        for (const signature of [REDUCER, DECISION]) {
+          await expect(definitionOf(signature)).resolves.not.toMatch(
+            /adopted_gift/,
+          );
+        }
+
+        const late = await pays(A, missed);
+        await expect(datingRows(A.tenant)).resolves.toBe(dates);
 
         await db.query(migrationBody(MIGRATION));
         await db.query("SET LOCAL search_path TO DEFAULT");
-        await expect(definitionOf(REDUCER)).resolves.toBe(reducer);
+        expect([
+          await definitionOf(REDUCER),
+          await definitionOf(DECISION),
+        ]).toEqual(patched);
+        await expect(datingRows(A.tenant)).resolves.toBe(dates);
 
         expect(coreOutcome(await core(db, A.tenant, late.id))).toMatchObject({
           outcome: "no_change",
         });
-        const after = await storeSuccess(db, A, next.pi);
-        await work(db, after.id);
+        const after = await pays(A, next);
 
-        await expect(datingOf(bound.donation)).resolves.toEqual(
+        await expect(datingOf(paid.donation)).resolves.toEqual(
           datedBy(first.stripeEventId),
+        );
+        await expect(datingOf(settled.donation)).resolves.toEqual(
+          datedBy(second.stripeEventId),
         );
         await expect(datingOf(missed.donation)).resolves.toEqual(UNDATED);
         await expect(datingOf(next.donation)).resolves.toEqual(
@@ -1123,22 +1618,110 @@ describe.skipIf(!ADMIN_URL)(
         );
       }));
 
-    async function committedLateSuccess(side: Side, admin: Staff) {
+    it("a success accepted before this migration dates its gift only through a new staff decision that closes a contradiction about that payment", () =>
+      inTx(async () => {
+        const { A } = await seedTwoTenants(db);
+        const admin = await staff(db, A, "admin");
+        const stillOpen = await adopt(A, admin);
+        const alreadyClosed = await adopt(A, admin);
+        const reopened = await adopt(A, admin);
+        const reversal = reversalId("dispute");
+
+        await db.query(migrationBody(`rollback_${MIGRATION}`));
+        await db.query("SET LOCAL search_path TO DEFAULT");
+
+        const openItem = await contradict(A, stillOpen);
+        const closedItem = await contradict(A, alreadyClosed);
+        await reverse(A, reopened, "dispute", "lost", reversal);
+        const waiting = await pays(A, stillOpen);
+        const passedOver = await pays(A, alreadyClosed);
+        await pays(A, reopened);
+        await closeCase(admin, closedItem);
+
+        const earlier = await datingRows(A.tenant);
+        await db.query(migrationBody(MIGRATION));
+        await db.query("SET LOCAL search_path TO DEFAULT");
+
+        await expect(closeCase(admin, closedItem)).resolves.toMatchObject({
+          replayed: true,
+        });
+        await reverse(A, reopened, "dispute", "won", reversal);
+        const zoned = await setZone(db, admin, A.entity, KIRITIMATI);
+        expect(zoned.ok, zoned.message).toBe(true);
+        await expect(datingRows(A.tenant)).resolves.toBe(earlier);
+        await expect(auditOf(A.tenant)).resolves.toEqual([]);
+
+        await closeCase(admin, openItem);
+        await expect(datingOf(stillOpen.donation)).resolves.toEqual(
+          datedBy(waiting.stripeEventId, KIRITIMATI, KIRITIMATI_DATE),
+        );
+        await expect(datingOf(alreadyClosed.donation)).resolves.toEqual(
+          UNDATED,
+        );
+
+        await closeCase(admin, await contradict(A, alreadyClosed));
+        await expect(datingOf(alreadyClosed.donation)).resolves.toEqual(
+          datedBy(passedOver.stripeEventId, KIRITIMATI, KIRITIMATI_DATE),
+        );
+        await expect(datingOf(reopened.donation)).resolves.toEqual(UNDATED);
+        await expect(auditOf(A.tenant)).resolves.toHaveLength(2);
+      }));
+
+    async function committed<T>(fn: () => Promise<T>) {
       await db.query("BEGIN");
 
       try {
-        await clearZone(db, side.entity);
-        const gift = await adopt(side, admin);
-        const success = await storeSuccess(db, side, gift.pi);
-        const claimed = await claimEvent(db, success.id);
+        const made = await fn();
         await db.query("COMMIT");
 
-        return { gift, success, attemptNo: readInteger(claimed.attempt) };
+        return made;
       } catch (error) {
         await db.query("ROLLBACK");
         throw error;
       }
     }
+
+    const committedStaff = (side: Side) =>
+      committed(() => staff(db, side, "admin"));
+
+    const claimedSuccess = async (side: Side, gift: AdoptedGift) => {
+      const success = await storeSuccess(db, side, gift.pi);
+      const claimed = await claimEvent(db, success.id);
+
+      return { success, attemptNo: readInteger(claimed.attempt) };
+    };
+
+    const committedLateSuccess = (side: Side, admin: Staff) =>
+      committed(async () => {
+        await clearZone(db, side.entity);
+        const gift = await adopt(side, admin);
+
+        return { gift, ...(await claimedSuccess(side, gift)) };
+      });
+
+    const committedContradiction = (side: Side, admin: Staff) =>
+      committed(async () => {
+        await clearZone(db, side.entity);
+        const gift = await adopt(side, admin);
+        const item = await contradict(side, gift);
+
+        return { gift, item, success: await pays(side, gift) };
+      });
+
+    async function waits<T>(client: Client, pid: number, running: Promise<T>) {
+      void running.catch(() => undefined);
+      await expect(blockedBy(db, pid)).resolves.toBe(true);
+
+      return async () => {
+        const answer = await running;
+        await client.query("COMMIT");
+
+        return answer;
+      };
+    }
+
+    const wentThrough = (answer: Attempt) =>
+      expect(said(answer)).toBe("committed");
 
     it("a success that reaches the gift while its issuer's zone is being set never deadlocks: the zone waits for the success, then dates the gift", () =>
       twoSessions(db, requiredFixture(ADMIN_URL), async (s1, s2, { A }) => {
@@ -1210,6 +1793,194 @@ describe.skipIf(!ADMIN_URL)(
 
         await expect(datingOf(gift.donation)).resolves.toEqual(
           datedBy(success.stripeEventId, KIRITIMATI, KIRITIMATI_DATE),
+        );
+      }));
+
+    it("a decision that closes the case while the issuer's zone is being set never deadlocks: the zone waits for the decision, then dates the gift", () =>
+      twoSessions(db, requiredFixture(ADMIN_URL), async (s1, s2, { A }) => {
+        const admin = await committedStaff(A);
+        const { gift, item, success } = await committedContradiction(A, admin);
+        const decisionPid = await pidOf(s1);
+        const zonePid = await pidOf(s2);
+
+        await db.query("BEGIN");
+        await db.query(
+          "SELECT 1 FROM public.staged_gifts WHERE id = $1 FOR UPDATE",
+          [gift.staged],
+        );
+
+        await s1.query("BEGIN");
+        const decided = await waits(s1, decisionPid, decide(s1, admin, item));
+        await s2.query("BEGIN");
+
+        const zoned = await waits(
+          s2,
+          zonePid,
+          setZone(s2, admin, A.entity, NEW_YORK),
+        );
+
+        await db.query("ROLLBACK");
+        wentThrough(await decided());
+        wentThrough(await zoned());
+
+        await expect(datingOf(gift.donation)).resolves.toEqual(
+          datedBy(success.stripeEventId),
+        );
+        await expect(auditOf(A.tenant)).resolves.toHaveLength(1);
+      }));
+
+    it("a decision that closes the case while a zone change is open waits for it, then dates the gift in the new zone", () =>
+      twoSessions(db, requiredFixture(ADMIN_URL), async (s1, s2, { A }) => {
+        const admin = await committedStaff(A);
+        const { gift, item, success } = await committedContradiction(A, admin);
+        const decisionPid = await pidOf(s1);
+
+        await s2.query("BEGIN");
+        wentThrough(await setZone(s2, admin, A.entity, KIRITIMATI));
+
+        await s1.query("BEGIN");
+        const decided = await waits(s1, decisionPid, decide(s1, admin, item));
+        await s2.query("COMMIT");
+        wentThrough(await decided());
+
+        await expect(datingOf(gift.donation)).resolves.toEqual(
+          datedBy(success.stripeEventId, KIRITIMATI, KIRITIMATI_DATE),
+        );
+      }));
+
+    it.each(["the decision", "the success"])(
+      "the success and the decision that closes the case at the same moment date the gift once: %s goes first",
+      (goesFirst) =>
+        twoSessions(db, requiredFixture(ADMIN_URL), async (s1, s2, { A }) => {
+          const admin = await committedStaff(A);
+
+          const { gift, item, success, attemptNo } = await committed(
+            async () => {
+              const adopted = await adopt(A, admin);
+              const opened = await contradict(A, adopted);
+
+              return {
+                gift: adopted,
+                item: opened,
+                ...(await claimedSuccess(A, adopted)),
+              };
+            },
+          );
+
+          const deciding = (client: Client) => decide(client, admin, item);
+
+          const applying = (client: Client) =>
+            tryApply(client, success.id, attemptNo);
+
+          const [first, second] =
+            goesFirst === "the decision"
+              ? [deciding, applying]
+              : [applying, deciding];
+
+          const waitingPid = await pidOf(s2);
+          await s1.query("BEGIN");
+          wentThrough(await first(s1));
+          await s2.query("BEGIN");
+          const finished = await waits(s2, waitingPid, second(s2));
+          await s1.query("COMMIT");
+          wentThrough(await finished());
+
+          await expect(datingOf(gift.donation)).resolves.toEqual(
+            datedBy(success.stripeEventId),
+          );
+          await expect(auditOf(A.tenant)).resolves.toHaveLength(1);
+        }),
+    );
+
+    it("two decisions that close two cases at the same moment date the gift once: the second waits for the first and finds no open case", () =>
+      twoSessions(db, requiredFixture(ADMIN_URL), async (s1, s2, { A }) => {
+        const admin = await committedStaff(A);
+
+        const { gift, items, success } = await committed(async () => {
+          const adopted = await adopt(A, admin);
+          const opened: string[] = [];
+
+          for (const [, first] of CONTRADICTIONS) {
+            opened.push(await contradict(A, adopted, first));
+          }
+
+          return {
+            gift: adopted,
+            items: opened,
+            success: await pays(A, adopted),
+          };
+        });
+
+        const [one, two] = items;
+        const secondPid = await pidOf(s2);
+        await s1.query("BEGIN");
+        wentThrough(await decide(s1, admin, requiredFixture(one)));
+        await s2.query("BEGIN");
+
+        const decided = await waits(
+          s2,
+          secondPid,
+          decide(s2, admin, requiredFixture(two)),
+        );
+
+        await s1.query("COMMIT");
+        wentThrough(await decided());
+
+        await expect(datingOf(gift.donation)).resolves.toEqual(
+          datedBy(success.stripeEventId),
+        );
+        await expect(auditOf(A.tenant)).resolves.toHaveLength(1);
+      }));
+
+    it("a decision that closes the case while a lost dispute closes the gift never deadlocks, and the closed gift has its date", () =>
+      twoSessions(db, requiredFixture(ADMIN_URL), async (s1, s2, { A }) => {
+        const admin = await committedStaff(A);
+        const { gift, item, success } = await committedContradiction(A, admin);
+
+        const lost = await committed(async () => {
+          await role(db, null);
+          await db.query(
+            "UPDATE public.legal_entities SET tax_time_zone = $2 WHERE id = $1",
+            [A.entity, NEW_YORK],
+          );
+
+          return await claimReversal(
+            A,
+            gift,
+            "dispute",
+            "lost",
+            reversalId("dispute"),
+          );
+        });
+
+        const decisionPid = await pidOf(s1);
+        const disputePid = await pidOf(s2);
+
+        await db.query("BEGIN");
+        await db.query(
+          "SELECT 1 FROM public.donations WHERE id = $1 FOR NO KEY UPDATE",
+          [gift.donation],
+        );
+
+        await s2.query("BEGIN");
+        await enterAs(s2, "service_role", "");
+
+        const reduced = await waits(
+          s2,
+          disputePid,
+          attempt(s2, reduceSql("dispute"), lost),
+        );
+
+        await s1.query("BEGIN");
+        const decided = await waits(s1, decisionPid, decide(s1, admin, item));
+
+        await db.query("ROLLBACK");
+        wentThrough(await reduced());
+        wentThrough(await decided());
+
+        await expect(statusOf(gift)).resolves.toBe("voided");
+        await expect(datingOf(gift.donation)).resolves.toEqual(
+          datedBy(success.stripeEventId),
         );
       }));
   },

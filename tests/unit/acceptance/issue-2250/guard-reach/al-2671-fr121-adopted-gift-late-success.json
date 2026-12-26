@@ -1,10 +1,10 @@
 {
   "reasons": [
-    "AL-2671 FR-121: the payment reducer dates a gift that finance adopted without a payment time from that payment's own sealed success. The guard gains no column right: the function writes only the event and the payment time of a gift that has neither.",
-    "AL-2671 FR-121: the payment reducer takes the legal entity of such a gift before its intake, in the order the tax time zone command uses."
+    "AL-2671 FR-121: a gift that finance adopted without a payment time is dated from that payment's own sealed success, by the payment reducer or by the staff decision that closes the last contradiction about it. The guard gains no column right: the function writes only the event and the payment time of an unposted gift that has neither.",
+    "AL-2671 FR-121: both commands take the legal entity of such a gift before its intake, in the order the tax time zone command uses."
   ],
   "entries": [
-    "private.date_adopted_gift_from_success(uuid) EXECUTE",
+    "private.date_adopted_gift_from_success(uuid,uuid) EXECUTE",
     "private.lock_undated_adopted_gift_entity(uuid,uuid) EXECUTE"
   ]
 }

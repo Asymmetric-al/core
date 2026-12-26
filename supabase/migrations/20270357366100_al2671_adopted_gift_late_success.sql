@@ -1,3 +1,4 @@
+-- LOCK-REVIEWED: issue=AL-2671 The DO blocks replace two functions. The new text of the staff decision locks one intake in public.donations when it is called. The blocks themselves read and lock no table.
 -- AL-2671 FR-121. Staff can adopt a collected payment from the provider's
 -- listing before its payment event arrives. When the listing gives no payment
 -- time, the adopted gift has no date and waits for finance. The payment's own
@@ -5,42 +6,58 @@
 -- but passed over the gift that already existed, so the gift stayed undated for
 -- good.
 --
--- The reducer now binds that success to that gift. The gift takes the event's
--- reference and its payment time, from private.staged_gift_paid_at, the rule
--- every other gift follows. The triggers of 20270257020000 then give it its date
--- in the issuer's tax time zone and copy the date to the intake. Without a zone
--- the gift keeps the payment time and is dated when the zone is set.
+-- private.date_adopted_gift_from_success now binds that success to that gift. The
+-- gift takes the event's reference and its payment time, from
+-- private.staged_gift_paid_at, the rule every other gift follows. The triggers of
+-- 20270257020000 then give it its date in the issuer's tax time zone and copy the
+-- date to the intake. Without a zone the gift keeps the payment time and is dated
+-- when the zone is set.
 --
--- private.date_adopted_gift_from_success makes the bind. It takes only the event
--- id and reads the organization from the guard's context. It binds only when:
---   - the event is a payment_intent.succeeded that the reducer sealed as this
---     intake's success, and the event, the seal, the intake, the decision and the
---     gift agree on every account, mode, payment, amount and currency they hold;
+-- The function takes the intake and, for the audit row, the member of staff whose
+-- decision led to the bind. It reads the organization from the guard's context
+-- and finds the event itself. It binds only when:
+--   - the reducer sealed a payment_intent.succeeded as this intake's success, and
+--     the event, the seal, the intake, the decision and the gift agree on every
+--     account, mode, payment, amount and currency they hold;
 --   - finance adopted the gift from a comparison case, with no event behind it;
---   - the gift is still under review, so not posted, refunded or closed, and has
---     no event, no payment time and no date;
+--   - the gift is not posted. It is under review, or closed because its money went
+--     back, and it has no event, no payment time and no date;
 --   - no open case says that events contradict each other about this payment.
 -- It writes one audit row with record ids, the payment time, the date and the
 -- zone: no amount, name or payload. Status, holds, lines, donor, decision and
 -- case stay as they are, and nothing posts. It is a definer because the guard may
 -- not update the two columns, and should not: this is the one case that needs it.
 --
+-- Two commands call it, so the order of events does not matter:
+--   - the payment reducer, when it seals a success and the gift already exists. A
+--     gift that a refund or a lost dispute closed takes its date then too, and has
+--     it if the refund fails or the dispute is won;
+--   - tenant_guard.resolve_parked_provider_work, when finance closes a
+--     payment_contradiction case. An open case only pauses the date. With two open
+--     cases the last one to close releases it.
+--
 -- private.lock_undated_adopted_gift_entity keeps one lock order. Setting a tax
 -- time zone locks the legal entity, then the intakes of the gifts that wait for
--- it. Dating a gift in the reducer locks the intake, then the legal entity. The
--- reducer therefore takes the legal entity first when the gift has no date yet.
+-- it. Dating a gift locks the intake, then the legal entity. Both commands
+-- therefore take the legal entity first when the gift has no date yet, and then
+-- the intake. A refund or a dispute also takes the intake before the gift.
 --
--- Not included: a success that the reducer sealed before this file. It is not
--- read again, and those gifts stay on hold for finance.
+-- A success that the reducer sealed before this file: this file changes no row and
+-- does not look for those gifts, and a redelivery, a repeat of an old decision or
+-- a reopened gift does not read the success again. But when finance closes a
+-- contradiction after this file, that is a new decision about this one payment.
+-- It dismisses the evidence against the sealed success, so the gift takes that
+-- success, whenever it was sealed. The gift still waits for finance to approve it.
+-- Every other such gift stays undated, on hold for finance.
 --
 -- No row changes and no table is locked: function DDL locks catalog objects only.
--- The running release calls the reducer with the same arguments and gets the same
--- answer, so the order of this file and the apps does not matter.
+-- The running release calls both commands with the same arguments and gets the same
+-- answers, so the order of this file and the apps does not matter.
 -- Recovery. This file runs in one transaction. A second run fails at its first
 -- CREATE, private.lock_undated_adopted_gift_entity (42723). This file has
 -- committed when this read-only check is true:
 -- Check begins
--- SELECT pg_catalog.to_regprocedure('private.date_adopted_gift_from_success(uuid)') IS NOT NULL AS committed;
+-- SELECT pg_catalog.to_regprocedure('private.date_adopted_gift_from_success(uuid,uuid)') IS NOT NULL AS committed;
 -- Check ends
 -- Then follow docs/ops/release-job.md, "If the migration committed but its
 -- ledger row is missing", with this check and version 20270357366100.
@@ -50,8 +67,8 @@ SET LOCAL lock_timeout = '5s';
 SET LOCAL search_path = '';
 
 CREATE FUNCTION private.lock_undated_adopted_gift_entity(p_tenant_id uuid, p_donation_id uuid)
-RETURNS void LANGUAGE sql VOLATILE PARALLEL UNSAFE SECURITY INVOKER SET search_path = '' AS $$
-  SELECT 1
+RETURNS boolean LANGUAGE sql VOLATILE PARALLEL UNSAFE SECURITY INVOKER SET search_path = '' AS $$
+  SELECT true
     FROM public.legal_entities AS le
     JOIN public.staged_gifts AS s ON s.tenant_id = le.tenant_id AND s.legal_entity_id = le.id
    WHERE s.tenant_id = p_tenant_id
@@ -64,7 +81,7 @@ $$;
 REVOKE ALL ON FUNCTION private.lock_undated_adopted_gift_entity(uuid, uuid) FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION private.lock_undated_adopted_gift_entity(uuid, uuid) TO tenant_guard;
 
-CREATE FUNCTION private.date_adopted_gift_from_success(p_event_id uuid)
+CREATE FUNCTION private.date_adopted_gift_from_success(p_donation_id uuid, p_actor_id uuid)
 RETURNS void LANGUAGE sql VOLATILE PARALLEL UNSAFE SECURITY DEFINER SET search_path = '' AS $$
   WITH dated AS (
     UPDATE public.staged_gifts AS s
@@ -91,20 +108,20 @@ RETURNS void LANGUAGE sql VOLATILE PARALLEL UNSAFE SECURITY DEFINER SET search_p
        AND r.provider_account_ref = o.provider_account_ref
        AND r.livemode = o.livemode
        AND r.payment_object_id = o.payment_object_id
-     WHERE o.event_id = p_event_id
-       AND o.tenant_id = NULLIF(pg_catalog.current_setting('app.current_tenant_id', true), '')::uuid
+     WHERE s.tenant_id = NULLIF(pg_catalog.current_setting('app.current_tenant_id', true), '')::uuid
+       AND s.donation_id = p_donation_id
+       AND o.tenant_id = s.tenant_id
+       AND o.donation_id = s.donation_id
        AND o.effect_kind = 'succeeded'
        AND e.event_type = 'payment_intent.succeeded'
        AND r.item_kind = 'event_case'
        AND r.outcome = 'adopted'
        AND r.evidence_event_id IS NULL
-       AND s.tenant_id = o.tenant_id
-       AND s.donation_id = o.donation_id
        AND s.stripe_payment_intent_id = o.payment_object_id
        AND s.amount = o.amount
        AND s.currency = o.currency
        AND s.intake_format = 'line_based'
-       AND s.status = 'needs_review'
+       AND s.status IN ('needs_review', 'refunded', 'voided')
        AND s.stripe_event_id IS NULL
        AND s.paid_at IS NULL
        AND s.gift_date IS NULL
@@ -112,8 +129,15 @@ RETURNS void LANGUAGE sql VOLATILE PARALLEL UNSAFE SECURITY DEFINER SET search_p
          SELECT 1
            FROM public.staged_gift_holds AS h
           WHERE h.tenant_id = s.tenant_id
+            AND h.donation_id = s.donation_id
             AND h.staged_gift_id = s.id
             AND h.reason = 'provider_adoption_review'
+       )
+       AND NOT EXISTS (
+         SELECT 1
+           FROM public.posted_gifts AS p
+          WHERE p.tenant_id = s.tenant_id
+            AND (p.donation_id = s.donation_id OR p.staged_gift_id = s.id)
        )
        AND NOT EXISTS (
          SELECT 1
@@ -125,18 +149,18 @@ RETURNS void LANGUAGE sql VOLATILE PARALLEL UNSAFE SECURITY DEFINER SET search_p
             AND c.resolved_at IS NULL
        )
     RETURNING s.tenant_id, s.id, s.donation_id, s.stripe_event_id, s.paid_at, s.gift_date,
-              s.gift_date_time_zone, r.item_id AS case_id
+              s.gift_date_time_zone, r.item_id AS case_id, e.id AS event_id
   )
   INSERT INTO public.audit_logs (tenant_id, user_id, action, resource_type, resource_id, details)
   SELECT dated.tenant_id,
-         NULL,
+         p_actor_id,
          'adopted_gift_payment_time_recorded',
          'staged_gift',
          dated.id::text,
          pg_catalog.jsonb_build_object(
            'donation_id', dated.donation_id,
            'case_id', dated.case_id,
-           'event_id', p_event_id,
+           'event_id', dated.event_id,
            'stripe_event_id', dated.stripe_event_id,
            'paid_at', dated.paid_at,
            'gift_date', dated.gift_date,
@@ -144,8 +168,8 @@ RETURNS void LANGUAGE sql VOLATILE PARALLEL UNSAFE SECURITY DEFINER SET search_p
          )
     FROM dated;
 $$;
-REVOKE ALL ON FUNCTION private.date_adopted_gift_from_success(uuid) FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION private.date_adopted_gift_from_success(uuid) TO tenant_guard;
+REVOKE ALL ON FUNCTION private.date_adopted_gift_from_success(uuid, uuid) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION private.date_adopted_gift_from_success(uuid, uuid) TO tenant_guard;
 
 -- The reducer takes the legal entity before the intake, and binds the success
 -- where it used to pass over a gift that already existed.
@@ -176,7 +200,7 @@ $old$      IF FOUND THEN
       ELSE
 $old$,
 $new$      IF FOUND THEN
-        PERFORM private.date_adopted_gift_from_success(p_event_id);
+        PERFORM private.date_adopted_gift_from_success(v_intake.id, NULL);
         v_gift_id := NULL;
       ELSE
 $new$)
@@ -188,5 +212,47 @@ $new$)
     EXECUTE replace(body, edit.needle, edit.replacement);
   END LOOP;
 END $patch$;
+
+GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
+SET LOCAL ROLE tenant_guard;
+
+-- Finance's decision that closes a contradiction takes the legal entity and the
+-- intake first, as the reducer does, and applies the success that waited for it
+-- once the case is closed.
+DO $patch$
+DECLARE
+  edit record;
+  body text;
+BEGIN
+  FOR edit IN SELECT * FROM (VALUES
+    ('tenant_guard.resolve_parked_provider_work(uuid,text,uuid,integer,text,text,boolean,uuid,jsonb)'::regprocedure,
+$old$   INSERT INTO public.parked_provider_resolutions(tenant_id,item_kind,item_id,attempt_generation,outcome,reason,actor_user_id,assignment_id,
+    source_donation_id,donation_id,evidence_event_id,provider_account_ref,livemode,payment_object_id)
+   VALUES(p_tenant_id,p_kind,p_id,p_generation,'abandoned',reason,$old$,
+$new$   IF ec.kind='payment_contradiction' AND private.lock_undated_adopted_gift_entity(p_tenant_id,v_source) THEN
+     PERFORM d.id FROM public.donations d WHERE d.tenant_id=p_tenant_id AND d.id=v_source FOR NO KEY UPDATE;
+   END IF;
+   INSERT INTO public.parked_provider_resolutions(tenant_id,item_kind,item_id,attempt_generation,outcome,reason,actor_user_id,assignment_id,
+    source_donation_id,donation_id,evidence_event_id,provider_account_ref,livemode,payment_object_id)
+   VALUES(p_tenant_id,p_kind,p_id,p_generation,'abandoned',reason,$new$),
+    ('tenant_guard.resolve_parked_provider_work(uuid,text,uuid,integer,text,text,boolean,uuid,jsonb)'::regprocedure,
+$old$   RETURN jsonb_build_object('outcome','abandoned','donationId',v_source,'replayed',false);
+$old$,
+$new$   IF ec.kind='payment_contradiction' THEN
+     PERFORM private.date_adopted_gift_from_success(v_source,ctx.actor_id);
+   END IF;
+   RETURN jsonb_build_object('outcome','abandoned','donationId',v_source,'replayed',false);
+$new$)
+  ) AS edits(target, needle, replacement) LOOP
+    body := pg_catalog.pg_get_functiondef(edit.target);
+    IF length(body) - length(replace(body, edit.needle, '')) <> length(edit.needle) THEN
+      RAISE EXCEPTION 'Unexpected definition of %', edit.target;
+    END IF;
+    EXECUTE replace(body, edit.needle, edit.replacement);
+  END LOOP;
+END $patch$;
+
+RESET ROLE;
+REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
 
 COMMIT;
