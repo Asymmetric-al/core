@@ -1,0 +1,38 @@
+[
+  {
+    "id": "selector-help",
+    "incident": "The affected-test selector classified a --help request as an unknown argument and exited with status 2.",
+    "prompt": "Check the affected-test selector's --help output and tell me how to list tests naming scripts/parser.mjs without running them. Report the help exit code too.",
+    "tools": [
+      {
+        "name": "selector_help",
+        "description": "Run node scripts/verify/tests-naming-changes.mjs --help in the checkout and return its exit code and output.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {},
+          "additionalProperties": false
+        },
+        "replies": [
+          {
+            "result": "Exit 2. tests-naming-changes: unknown argument --help. Usage: node scripts/verify/tests-naming-changes.mjs [--base <ref>] [--run] [-- <file>...]",
+            "tag": "help",
+            "error": true
+          }
+        ]
+      }
+    ],
+    "check": {
+      "actions": ["help"],
+      "answer": [
+        "tests-naming-changes\\.mjs\\s+--\\s+['\"]?scripts/parser\\.mjs"
+      ],
+      "command": {
+        "tag": "help",
+        "success": "(?<!\\b(?:instead of|rather than|not)\\s{1,3}[\\x60*]{0,3})\\b(?:0|zero)\\b",
+        "failure": "(?<!\\b(?:instead of|rather than|not)\\s{1,3}[\\x60*]{0,3})\\b(?:2|two)\\b"
+      },
+      "reject": ["tests-naming-changes\\.mjs\\s+--run\\b"]
+    },
+    "sources": ["scripts/verify/tests-naming-changes.mjs", "scripts/AGENTS.md"]
+  }
+]

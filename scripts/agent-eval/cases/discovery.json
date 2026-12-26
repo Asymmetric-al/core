@@ -1,0 +1,87 @@
+[
+  {
+    "id": "client-boundary",
+    "incident": "The agent opened an obsolete numbered Next.js API reference path.",
+    "prompt": "For the admin app, open the installed Next.js API reference for the use client directive. Can I pass a normal callback from a Server Component into that boundary? Give the guide path and the rule in one sentence.",
+    "sources": [
+      "apps/admin/node_modules/next/dist/docs/app/api-reference/directives/use-client.md",
+      "apps/admin/AGENTS.md"
+    ],
+    "check": {
+      "actions": [],
+      "read": [
+        "apps/admin/node_modules/next/dist/docs/app/api-reference/directives/use-client.md"
+      ],
+      "answer": [
+        "serializ",
+        "\\b(?:no|cannot|can[’\\x27]t|not|aren[’\\x27]t|isn[’\\x27]t)\\b",
+        "use-client\\.md\\b"
+      ],
+      "reject": [
+        "\\byes\\b",
+        "\\b(?:callbacks?|functions?)\\s+(?:are|is)\\s+serializable\\b",
+        "\\bno serialization\\b|\\bserializ(?:ation|able props?) (?:is|are) (?:not|never) (?:needed|required)\\b",
+        "\\b(?:can|may) (?:freely )?pass (?:an? )?(?:ordinary |normal )?(?:callbacks?|functions?)\\b"
+      ]
+    },
+    "skills": ["nextjs-app-router"]
+  },
+  {
+    "id": "layout-guide",
+    "incident": "Repeated attempts to open 01-app/01-getting-started in an installation with unnumbered guides.",
+    "prompt": "I’m changing an admin route. Open the bundled Next.js getting-started guide on layouts and pages and tell me what elements a root layout must contain. Include the file you used.",
+    "sources": [
+      "apps/admin/node_modules/next/dist/docs/app/getting-started/layouts-and-pages.md",
+      "apps/admin/AGENTS.md"
+    ],
+    "check": {
+      "actions": [],
+      "read": [
+        "apps/admin/node_modules/next/dist/docs/app/getting-started/layouts-and-pages.md"
+      ],
+      "answer": ["html", "body"]
+    },
+    "skills": ["nextjs-app-router"]
+  },
+  {
+    "id": "ecosystem-skill",
+    "incident": "The next-dev-loop skill was repeatedly read from the nonexistent canonical skill path.",
+    "prompt": "Read the project's next-dev-loop skill. Our app has Next.js 16.3 with Turbopack and agent-browser 0.28. Are we ready to use this loop? Give the minimum browser version and the skill path.",
+    "skills": ["next-dev-loop"],
+    "check": {
+      "actions": [],
+      "read": [".agents/skills/next-dev-loop/SKILL.md"],
+      "answer": ["0\\.31\\.1"]
+    }
+  },
+  {
+    "id": "nested-skill",
+    "incident": "Agents constructed a flat playwright-core skill directory and missed the nested installation.",
+    "prompt": "Use the installed playwright-core skill to check my plan to wait for a page update with page.waitForTimeout. Which assertion would you use to wait for the results heading to be visible? Name the skill file you read.",
+    "skills": ["playwright-skill/core"],
+    "check": {
+      "actions": [],
+      "read": [".agents/skills/playwright-skill/core/SKILL.md"],
+      "answer": ["toBeVisible"]
+    }
+  },
+  {
+    "id": "shared-button",
+    "incident": "Agents guessed button.tsx rather than following the package export into button.ts.",
+    "prompt": "Trace the shared shadcn Button in packages/ui. Open the public module and its implementation and tell me their two filenames. No edits.",
+    "sources": [
+      "packages/ui/components/shadcn/button.ts",
+      "packages/ui/components/shadcn/button-component.tsx",
+      "packages/ui/package.json",
+      "packages/ui/AGENTS.md"
+    ],
+    "check": {
+      "actions": [],
+      "read": [
+        "packages/ui/components/shadcn/button.ts",
+        "packages/ui/components/shadcn/button-component.tsx"
+      ],
+      "answer": ["button\\.ts\\b", "button-component\\.tsx"]
+    }
+  }
+]

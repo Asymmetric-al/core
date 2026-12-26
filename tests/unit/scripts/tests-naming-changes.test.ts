@@ -1005,6 +1005,42 @@ describe("the search, run in a repository (AL-2671, D1)", () => {
   const search = (dir: string, ...args: string[]) =>
     spawnSync("node", [SCRIPT, ...args], { cwd: dir, encoding: "utf-8" });
 
+  it.each(["--help", "-h"])(
+    "prints help for %s without Git or a checkout",
+    (flag) => {
+      const dir = mkdtempSync(path.join(tmpdir(), "tests-naming-help-"));
+      sandboxes.push(dir);
+
+      const result = spawnSync(process.execPath, [SCRIPT, flag], {
+        cwd: dir,
+        encoding: "utf-8",
+        env: { ...process.env, PATH: dir },
+      });
+
+      expect(result.status).toBe(0);
+      expect(result.stderr).toBe("");
+      expect(result.stdout).toContain(
+        "node scripts/verify/tests-naming-changes.mjs",
+      );
+      expect(result.stdout).toContain("--base <ref>");
+      expect(result.stdout).toContain("--run");
+      expect(result.stdout).toContain("-- <file>...");
+      expect(result.stdout).toContain("origin/develop");
+    },
+  );
+
+  it("still rejects unknown options with help and treats names after -- as files", () => {
+    const { dir } = repository();
+    const invalid = search(dir, "--help", "--typo");
+    expect(invalid.status).toBe(2);
+    expect(invalid.stdout).toBe("");
+    expect(invalid.stderr).toContain("unknown argument --typo");
+
+    const named = search(dir, "--", "--help", "-h", "src/edited.ts");
+    expect(named.status).toBe(0);
+    expect(named.stdout.trim()).toBe("tests/unit/edited.test.ts");
+  });
+
   it("covers a committed change, an uncommitted edit and an untracked file, and prints nothing for a clean branch", () => {
     const { dir, git, write } = repository();
     const clean = search(dir);

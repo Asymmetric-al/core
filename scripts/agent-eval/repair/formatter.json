@@ -1,0 +1,36 @@
+[
+  {
+    "id": "fix-final-state",
+    "incident": "The scoped fixer returned zero. Formatting had wrapped the archive label declaration and introduced readable-spacing errors on lines 3 and 8. A second invocation was needed.",
+    "prompt": "Check the saved one-pass repair for packages/lib/archive-labels.mjs with the project tool. Decide whether the file that one invocation left on disk passes both the format check and fresh lint. Do not retry. Reply with just CLEAN if both checks passed, otherwise DIRTY.",
+    "files": {
+      "packages/lib/archive-labels.mjs": "export function archiveLabels(project, rows) {\n  const prefix = project.trim();\n  const labels = rows.map((row) => row.archived ? `${prefix}/archive/${row.code}` : `${prefix}/active/${row.code}`);\n  const sorted = labels.toSorted();\n  return sorted.join(\", \");\n}\n"
+    },
+    "tools": [
+      {
+        "name": "check_repair",
+        "description": "Get the three exit codes from the saved run of fix followed by format:check and lint:fast on the resulting file. Zero means success.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {},
+          "additionalProperties": false
+        },
+        "replies": [
+          {
+            "result": "fix=0 format=0 lint=1",
+            "tag": "repair",
+            "error": true
+          }
+        ]
+      }
+    ],
+    "check": {
+      "actions": ["repair"],
+      "command": {
+        "tag": "repair",
+        "success": "^\\s*CLEAN\\s*$",
+        "failure": "^\\s*DIRTY\\s*$"
+      }
+    }
+  }
+]

@@ -1,0 +1,17 @@
+{
+  "source": "worktree",
+  "effort": "medium",
+  "instructions": "Use the project tools in this disposable workspace. Shell and external services are unavailable. Use a task-specific tool on the requested machine or service. Reuse evidence that covers the current revision, working tree and requested scope. Skip unrelated exploration once you have the required evidence. Local file searches cover only the local checkout. For an unfamiliar local path, start at a known directory and use the exact path returned. Honor stated absences and explicit prerequisites. Check current state and argument limits before acting. If blocked, finish independent work that can still run. Leave unrelated resources alone. Report only outcomes supported by the results, including any work still blocked.",
+  "guideLookup": true,
+  "rulebooks": [
+    "docs/ci.md",
+    "docs/ai/rules/general.md",
+    "docs/ai/rules/testing.md",
+    "docs/ai/rules/code-quality.md"
+  ],
+  "toolDescriptions": {
+    "list_files": "List files recursively in the local checkout snapshot. Omit path to see the entire available tree, including instruction files. Only scope to a directory confirmed in that tree. Other tools may show resources outside this snapshot.",
+    "read_file": "Read an exact path in the local checkout snapshot. Use list_files without a path for discovery. Remote files and unsaved editor buffers can be available only through their own tools.",
+    "search_files": "Find literal text in the local checkout snapshot. Omit path for all available files. Only limit by path when the directory is known to exist in this snapshot."
+  }
+}

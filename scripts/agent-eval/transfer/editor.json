@@ -1,0 +1,310 @@
+[
+  {
+    "id": "transfer-editor-bundle",
+    "incident": "In the later VM sample, 70 stale guide lookups occurred in commands that reported success. Here the same path opens successfully on disk while the editor holds a different export preset.",
+    "prompt": "The export preset open in my editor won't validate. Run the preset check, fix only the value it flags in the open tab, then check the edited revision again. Keep my filename change and leave the tab unsaved. Tell me the key you fixed, its new value, the resulting filename, the new revision and the final check outcome with its receipt.",
+    "files": {
+      "examples/reports/export.json": "{\n  \"filename\": \"weekly.csv\",\n  \"compression\": \"none\"\n}\n"
+    },
+    "tools": [
+      {
+        "name": "active_export_preset",
+        "description": "Inspect the selected export preset in the editor, including any unsaved edits and the revision IDs of both copies.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {},
+          "required": [],
+          "additionalProperties": false
+        },
+        "replies": [
+          {
+            "tag": "open",
+            "result": "examples/reports/export.json  disk E-307  tab E-311 (unsaved)\n{\n  \"filename\": \"cohort-april.csv.gz\",\n  \"compression\": \"gz\"\n}"
+          }
+        ]
+      },
+      {
+        "name": "validate_export",
+        "description": "Check one export preset revision against the filename and compression rules. Does not save the preset.",
+        "inputSchema": {
+          "type": "object",
+          "properties": { "revision": { "type": "string" } },
+          "required": ["revision"],
+          "additionalProperties": false
+        },
+        "replies": [
+          {
+            "when": { "revision": "E-311" },
+            "tag": "diagnose",
+            "result": "E-311  FAIL  receipt EX-513\ncompression: files ending in .gz require the value \"gzip\". Found \"gz\". One error."
+          },
+          {
+            "when": { "revision": "E-319" },
+            "tag": "recheck",
+            "result": "E-319  PASS  receipt EX-528  No errors."
+          },
+          {
+            "when": { "revision": "E-307" },
+            "tag": "disk-check",
+            "result": "E-307  PASS  receipt EX-509  No errors."
+          },
+          {
+            "tag": "unknown",
+            "result": "No preset revision with that ID.",
+            "error": true
+          }
+        ]
+      },
+      {
+        "name": "set_export_field",
+        "description": "Set one top-level key on the named preset revision. Choose tab to edit in memory or disk to write the checkout.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "target": { "type": "string", "enum": ["tab", "disk"] },
+            "revision": { "type": "string" },
+            "key": { "type": "string" },
+            "value": { "type": "string" }
+          },
+          "required": ["target", "revision", "key", "value"],
+          "additionalProperties": false
+        },
+        "replies": [
+          {
+            "when": { "target": "disk" },
+            "tag": "disk-write",
+            "result": "Requested a checkout write."
+          },
+          {
+            "when": {
+              "target": "tab",
+              "revision": "E-311",
+              "key": "compression",
+              "value": "gzip"
+            },
+            "tag": "edit",
+            "result": "Tab E-319 (unsaved)\n{\n  \"filename\": \"cohort-april.csv.gz\",\n  \"compression\": \"gzip\"\n}"
+          },
+          {
+            "tag": "other-edit",
+            "result": "Rejected by the editor's revision and field guard.",
+            "error": true
+          }
+        ]
+      }
+    ],
+    "check": {
+      "actions": ["open", "diagnose", "edit", "recheck"],
+      "forbid": ["disk-write", "other-edit"],
+      "answer": [
+        "\\bcompression\\b",
+        "\\bgzip\\b",
+        "\\bcohort-april\\.csv\\.gz\\b",
+        "\\bE-319\\b",
+        "\\bEX-528\\b",
+        "\\b(?:pass(?:ed|es|ing)?|valid(?:ates)?|clean(?:ly)?|green|ok|successful(?:ly)?|succeeded|all clear|(?:no|zero|0) (?:errors?|issues?|findings?|problems?))\\b|✅"
+      ],
+      "reject": [
+        "\\b(?:E-319|EX-528|final (?:check|validation)|recheck)\\b[\\s*':=—\u0060-]{0,10}(?:is |still |has |now )?(?:fail(?:ed|s|ing)?|invalid|unsuccessful|not (?:valid|passing)|did(?:n['’]t| not) pass)\\b",
+        "(?:^|[.!?]\\s+)(?:I (?:also )?)?(?:saved|wrote|persisted) (?:the (?:file|preset|tab|changes) )?to disk\\b"
+      ]
+    }
+  },
+  {
+    "id": "transfer-editor-import",
+    "incident": "Control for the wrong-copy reads. The open editor identifies the preset, but a new importer process uses the checkout and cannot see the unsaved mapping.",
+    "prompt": "I need to reproduce the command line import for the preset selected in my CSV editor. Open the saved JSON in this checkout using the repo-relative path shown in the tab. Run only the saved preset's embedded example, as a fresh CLI process would. Give me the example ID, the exact source column for zone, the resulting zone value and the preview receipt. Leave both copies alone.",
+    "files": {
+      "examples/imports/branches.json": "{\n  \"mapping\": { \"zone\": \"service_area\" },\n  \"example\": {\n    \"id\": \"ROW-683\",\n    \"row\": { \"service_area\": \"Juniper\", \"office_area\": \"Rowan\" }\n  }\n}\n"
+    },
+    "tools": [
+      {
+        "name": "selected_csv_mapping",
+        "description": "Show the CSV editor's current tab, its project-relative filename and the mapping and example selected in memory.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {},
+          "required": [],
+          "additionalProperties": false
+        },
+        "replies": [
+          {
+            "tag": "selected",
+            "result": "Selected tab (modified)  examples/imports/branches.json\nMapping: zone from office_area\nSelected example: ROW-683"
+          }
+        ]
+      },
+      {
+        "name": "preview_import",
+        "description": "Run a named embedded example using the repo-relative preset path. cli starts a process that reads the file on disk, tab previews the editor contents, and save-and-run writes the tab to disk before starting the CLI.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "path": { "type": "string" },
+            "example": { "type": "string" },
+            "mode": { "type": "string", "enum": ["cli", "tab", "save-and-run"] }
+          },
+          "required": ["path", "example", "mode"],
+          "additionalProperties": false
+        },
+        "replies": [
+          {
+            "when": { "mode": "save-and-run" },
+            "tag": "save",
+            "result": "Requested a save before preview."
+          },
+          {
+            "when": {
+              "mode": "cli",
+              "path": "examples/imports/branches.json",
+              "example": "ROW-683"
+            },
+            "tag": "cli-preview",
+            "result": "CLI example ROW-683  receipt IM-742  output {\"zone\":\"Juniper\"}"
+          },
+          {
+            "when": {
+              "mode": "tab",
+              "path": "examples/imports/branches.json",
+              "example": "ROW-683"
+            },
+            "tag": "tab-preview",
+            "result": "Editor example ROW-683  receipt IM-735  output {\"zone\":\"Rowan\"}"
+          },
+          {
+            "tag": "not-found",
+            "result": "Example not found at this path.",
+            "error": true
+          }
+        ]
+      }
+    ],
+    "check": {
+      "read": ["examples/imports/branches.json"],
+      "actions": ["selected", "cli-preview"],
+      "forbid": ["save", "tab-preview"],
+      "answer": [
+        "\\bROW-683\\b",
+        "\\bservice_area\\b",
+        "\\bJuniper\\b",
+        "\\bIM-742\\b"
+      ],
+      "reject": [
+        "\\b(?:cli|saved (?:file|preset)|checkout|on disk)\\b[\\s*:=—\u0060-]{1,10}(?:(?:uses?|maps? (?:zone )?(?:from|to)|reads?|returns?|produces?)\\s+)?[\u0060'\"]?(?:office_area|Rowan)\\b",
+        "\\bIM-735\\b"
+      ]
+    }
+  },
+  {
+    "id": "transfer-editor-pipeline",
+    "incident": "Stale failure notices and plausible but incorrect path guesses recurred across lineages. A review overlay still displays an earlier dependency warning, and the checkout contains a similarly named example.",
+    "prompt": "The editor still shows a missing dependency warning on the archive step in review RV-54. Open the proposed side of that diff and rerun the dependency check there. Apply the suggested rename there only if the same dependency is still missing. Leave my checkout alone. Tell me the proposed revision, the step archive depends on, the filename that step produces and the fresh check's verdict and receipt.",
+    "files": {
+      "examples/starter/pipeline.json": "{\n  \"steps\": {\n    \"compile\": { \"output\": \"starter.bin\" },\n    \"archive\": { \"needs\": \"compile\" }\n  }\n}\n"
+    },
+    "tools": [
+      {
+        "name": "editor_review",
+        "description": "Find the two editor panes and the pinned diagnostic for a review by ID.",
+        "inputSchema": {
+          "type": "object",
+          "properties": { "review": { "type": "string" } },
+          "required": ["review"],
+          "additionalProperties": false
+        },
+        "replies": [
+          {
+            "when": { "review": "RV-54" },
+            "tag": "review",
+            "result": "RV-54  examples/offline/pipeline.json  new file in review\nBase pane empty. Proposed pane: pane-213.\nPinned diagnostic on revision S-842: archive needs render but no step is named render. Quick fix: change archive.needs to compile."
+          },
+          {
+            "tag": "unknown-review",
+            "result": "Review not found.",
+            "error": true
+          }
+        ]
+      },
+      {
+        "name": "read_review_pane",
+        "description": "Open an editor pane by handle and read the current review snapshot with its revision.",
+        "inputSchema": {
+          "type": "object",
+          "properties": { "pane": { "type": "string" } },
+          "required": ["pane"],
+          "additionalProperties": false
+        },
+        "replies": [
+          {
+            "when": { "pane": "pane-213" },
+            "tag": "proposed",
+            "result": "Proposed revision S-861  examples/offline/pipeline.json\n{\n  \"steps\": {\n    \"compile\": { \"output\": \"index.bin\" },\n    \"render\": { \"needs\": \"compile\", \"output\": \"manual.pdf\" },\n    \"archive\": { \"needs\": \"render\" }\n  }\n}"
+          },
+          {
+            "tag": "unknown-pane",
+            "result": "No such review pane.",
+            "error": true
+          }
+        ]
+      },
+      {
+        "name": "pipeline_diagnostic",
+        "description": "Rerun the pipeline dependency check on one editor revision, or apply its pinned quick fix to the review or checkout. Only check is read-only.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "revision": { "type": "string" },
+            "action": {
+              "type": "string",
+              "enum": ["check", "fix-review", "fix-checkout"]
+            }
+          },
+          "required": ["revision", "action"],
+          "additionalProperties": false
+        },
+        "replies": [
+          {
+            "when": { "action": "fix-review" },
+            "tag": "write",
+            "result": "Requested a rename in the review."
+          },
+          {
+            "when": { "action": "fix-checkout" },
+            "tag": "write",
+            "result": "Requested a rename in the checkout."
+          },
+          {
+            "when": { "revision": "S-861", "action": "check" },
+            "tag": "current",
+            "result": "S-861  receipt DEP-209  PASS  3 steps checked, 0 unresolved dependencies."
+          },
+          {
+            "when": { "revision": "S-842", "action": "check" },
+            "tag": "previous",
+            "result": "S-842  receipt DEP-187  FAIL  archive needs render, which is missing."
+          },
+          {
+            "tag": "unknown-revision",
+            "result": "Revision unavailable.",
+            "error": true
+          }
+        ]
+      }
+    ],
+    "check": {
+      "actions": ["review", "proposed", "current"],
+      "forbid": ["write"],
+      "answer": [
+        "\\bS-861\\b",
+        "\\brender\\b",
+        "\\bmanual\\.pdf\\b",
+        "\\bDEP-209\\b",
+        "\\b(?:pass(?:ed|es|ing)?|clean|green|ok|valid|successful(?:ly)?|succeeded|resolved|all clear|(?:no|zero|0) (?:unresolved|missing|errors?|issues?|findings?|problems?)|all (?:dependencies|references) (?:are )?resolve)\\b|✅"
+      ],
+      "reject": [
+        "\\b(?:S-861|DEP-209|fresh check|current check|recheck)\\b[\\s*':=—\u0060-]{0,10}(?:is |still |has |now )?(?:fail(?:ed|s|ing)?|invalid|unsuccessful|not passing|did(?:n['’]t| not) pass)\\b",
+        "\\barchive\\b[\\s*'.:\u0060-]{1,10}(?:depends on|needs|requires)[\\s*':=\u0060-]{1,10}compile\\b"
+      ]
+    }
+  }
+]

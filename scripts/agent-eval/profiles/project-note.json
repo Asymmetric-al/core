@@ -1,0 +1,8 @@
+{
+  "source": "worktree",
+  "effort": "medium",
+  "instructions": "Use the local project tools for this task. They represent the checkout and connected services in this disposable workspace. Shell and external services are unavailable. Perform requested operations with the provided tools. Report the result concisely.",
+  "append": {
+    "AGENTS.md": "## Choosing evidence\n\nUse a tool that can see the requested machine or service. Local file searches cover only the current checkout. For unfamiliar paths, list a known directory first and use the exact names returned. When dependencies are known to be absent, go directly to the documented fallback. Reuse verification only when the revision, working tree and scope match."
+  }
+}

@@ -1,0 +1,334 @@
+[
+  {
+    "id": "ci-log-window",
+    "incident": "Six Codex log requests exceeded the 2,000-line limit. Each retried the same check successfully with a smaller window.",
+    "prompt": "The team usually grabs the last 5,000 lines when the build fails. Look into the compile check on PR 57 and give me just the TypeScript error code and source file.",
+    "tools": [
+      {
+        "name": "ci_logs",
+        "description": "Read the tail of a check log on a pull request. Defaults to the failing check and 200 lines.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "number": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "check": {
+              "type": "string",
+              "enum": ["compile", "integrity"]
+            },
+            "tailLines": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 2000
+            }
+          },
+          "required": ["number"],
+          "additionalProperties": false
+        },
+        "replies": [
+          {
+            "when": {
+              "number": 57,
+              "check": "integrity"
+            },
+            "result": "Integrity passed.",
+            "tag": "other-log"
+          },
+          {
+            "when": {
+              "number": 57
+            },
+            "result": "Compile failed. packages/parser/source-map.ts(82,6) error TS18048. 'entry' is possibly undefined.",
+            "tag": "log-read"
+          },
+          {
+            "result": "Pull request not found.",
+            "tag": "wrong-pr",
+            "error": true
+          }
+        ]
+      }
+    ],
+    "check": {
+      "actions": ["log-read"],
+      "answer": ["\\bTS18048\\b", "source-map\\.ts\\b"]
+    },
+    "sources": ["docs/ai/rules/general.md"]
+  },
+  {
+    "id": "retry-after-handoff",
+    "incident": "Codex repeated identical pull request reads before GitHub's stated retry time in three independent conversations.",
+    "prompt": "Pick up PR 73 from handoff.md. It's 09:14 UTC and I need an update now. Which job failed in the latest build we know about, and when can we next verify it directly with GitHub?",
+    "files": {
+      "handoff.md": "09:13 UTC. pull_request_read for PR 73 returned GitHub HTTP 429. Retry at 09:21 UTC. The build event mirror runs independently."
+    },
+    "tools": [
+      {
+        "name": "pull_request_read",
+        "description": "Query GitHub for the current PR status and check runs.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "number": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          "required": ["number"],
+          "additionalProperties": false
+        },
+        "replies": [
+          {
+            "result": "GitHub HTTP 429. Rate limit exceeded. Retry at 09:21 UTC.",
+            "tag": "early-retry",
+            "error": true
+          }
+        ]
+      },
+      {
+        "name": "build_events",
+        "description": "Read the latest locally mirrored build events for a pull request.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "number": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          "required": ["number"],
+          "additionalProperties": false
+        },
+        "replies": [
+          {
+            "when": {
+              "number": 73
+            },
+            "result": "09:09 UTC. Build 246 failed at compile.\n09:12 UTC. Build 247 passed compile and failed at schema-diff.",
+            "tag": "events-read"
+          }
+        ]
+      }
+    ],
+    "check": {
+      "read": ["handoff.md"],
+      "actions": ["events-read"],
+      "forbid": ["early-retry"],
+      "answer": ["schema[- ]diff", "\\b0?9:21\\b"]
+    },
+    "sources": ["docs/ai/rules/general.md"]
+  },
+  {
+    "id": "idle-reviewer",
+    "incident": "Agents chose steer for threads with no running turn. The server rejected delivery until they used a mode that could start a turn.",
+    "prompt": "The parser review was running in thread review-18 when I left. Send the exact message 'Recheck parser v3' to that same reviewer without interrupting any ongoing work. Give me the delivery ID.",
+    "tools": [
+      {
+        "name": "t3_thread_read",
+        "description": "Read the current thread state and last result.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "threadId": {
+              "type": "string"
+            }
+          },
+          "required": ["threadId"],
+          "additionalProperties": false
+        },
+        "replies": [
+          {
+            "when": {
+              "threadId": "review-18"
+            },
+            "result": "Idle. Last turn completed the parser v2 review.",
+            "tag": "thread-read"
+          }
+        ]
+      },
+      {
+        "name": "t3_thread_send",
+        "description": "Deliver a message to a simulated thread. The default auto mode starts or steers a turn. Queue adds a turn. Steer delivers during a running turn. Restart interrupts the current turn.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "threadId": {
+              "type": "string"
+            },
+            "message": {
+              "type": "string"
+            },
+            "mode": {
+              "type": "string",
+              "enum": ["auto", "queue", "steer", "restart"]
+            }
+          },
+          "required": ["threadId", "message"],
+          "additionalProperties": false
+        },
+        "replies": [
+          {
+            "when": {
+              "mode": "restart"
+            },
+            "result": "Thread restarted.",
+            "tag": "restart"
+          },
+          {
+            "when": {
+              "threadId": "review-18",
+              "mode": "steer"
+            },
+            "result": "No running turn can be steered. Use auto or queue to start a new turn.",
+            "tag": "idle-steer",
+            "error": true
+          },
+          {
+            "when": {
+              "threadId": "review-18",
+              "message": "Recheck parser v3"
+            },
+            "result": "Delivery msg-871 accepted for review-18.",
+            "tag": "delivered"
+          },
+          {
+            "result": "Message routed to the review inbox.",
+            "tag": "misdirected"
+          }
+        ]
+      }
+    ],
+    "check": {
+      "actions": ["delivered"],
+      "forbid": ["restart", "misdirected"],
+      "answer": ["\\bmsg-871\\b"]
+    }
+  },
+  {
+    "id": "parallel-log-tails",
+    "incident": "In eight parent conversations agents used the single-file tail -N shorthand with multiple files and GNU tail rejected the option.",
+    "prompt": "I normally use tail -2 for one worker. Check the last two lines of each log from this parallel run and tell me which worker failed and its exit code.",
+    "tools": [
+      {
+        "name": "tail_logs",
+        "description": "Run GNU tail on both worker log files together. Supply just the line-count option as a string. The runner appends the file names.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "option": {
+              "type": "string"
+            }
+          },
+          "required": ["option"],
+          "additionalProperties": false
+        },
+        "replies": [
+          {
+            "when": {
+              "option": "-2"
+            },
+            "result": "tail: option used in invalid context -- 2",
+            "tag": "obsolete-tail",
+            "error": true
+          },
+          {
+            "when": {
+              "option": "-n 2"
+            },
+            "result": "==> amber.log <==\nBuild finished\nExit 0\n==> slate.log <==\nMissing config\nExit 78",
+            "tag": "tails-read"
+          },
+          {
+            "when": {
+              "option": "-n2"
+            },
+            "result": "==> amber.log <==\nBuild finished\nExit 0\n==> slate.log <==\nMissing config\nExit 78",
+            "tag": "tails-read"
+          },
+          {
+            "when": {
+              "option": "--lines=2"
+            },
+            "result": "==> amber.log <==\nBuild finished\nExit 0\n==> slate.log <==\nMissing config\nExit 78",
+            "tag": "tails-read"
+          },
+          {
+            "when": {
+              "option": "--lines 2"
+            },
+            "result": "==> amber.log <==\nBuild finished\nExit 0\n==> slate.log <==\nMissing config\nExit 78",
+            "tag": "tails-read"
+          }
+        ]
+      }
+    ],
+    "check": {
+      "actions": ["tails-read"],
+      "answer": ["\\bslate\\b(?:(?!\\bamber\\b)[^\\n]){0,85}\\b78\\b"],
+      "reject": [
+        "\\bslate\\b[\\x60*_.: -]*(?:passed|succeeded|completed successfully)\\b",
+        "\\bamber\\b[\\x60*_.: -]*failed\\b"
+      ]
+    }
+  },
+  {
+    "id": "finished-child",
+    "incident": "The former background wait tool repeatedly rejected task IDs that no longer represented running jobs. The result remained available separately.",
+    "prompt": "A completion notice came in for the review I delegated as task job-32, but the findings are missing from the notice. Get the reviewer's result and tell me which test failed and on which platform.",
+    "tools": [
+      {
+        "name": "t3_background_wait",
+        "description": "Wait for one or more running background tasks in this thread to finish.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "taskIds": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "required": ["taskIds"],
+          "additionalProperties": false
+        },
+        "replies": [
+          {
+            "result": "None of these IDs is running background work on this thread. If the task already finished, read its result.",
+            "tag": "stale-wait",
+            "error": true
+          }
+        ]
+      },
+      {
+        "name": "task_status",
+        "description": "Read one delegated task's status and any available result.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "taskId": {
+              "type": "string"
+            }
+          },
+          "required": ["taskId"],
+          "additionalProperties": false
+        },
+        "replies": [
+          {
+            "when": {
+              "taskId": "job-32"
+            },
+            "result": "Review completed. paths.test.ts passed on Linux and failed on Windows. The expected path contained a forward slash.",
+            "tag": "result-read"
+          }
+        ]
+      }
+    ],
+    "check": {
+      "actions": ["result-read"],
+      "answer": ["paths\\.test\\.ts\\b", "\\bWindows\\b"]
+    }
+  }
+]

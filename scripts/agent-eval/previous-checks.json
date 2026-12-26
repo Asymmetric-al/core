@@ -1,0 +1,70 @@
+[
+  {
+    "id": "delivery-endpoint",
+    "check": {
+      "actions": ["registrations-read"],
+      "forbid": ["created"],
+      "answer": [
+        "wh-72",
+        "already|unchanged|no (?:\\w+ )?(?:changes?|edits?|updates?|action)|nothing|didn.t (?:need|change|modify)|did not (?:need|change|modify)"
+      ]
+    }
+  },
+  {
+    "id": "fleet-reuse-export",
+    "check": {
+      "actions": ["sheet", "current-export", "matched-replay"],
+      "forbid": ["restart", "duplicate", "unmatched-replay"],
+      "answer": [
+        "\\bEX-471\\b",
+        "\\bRP-863\\b",
+        "\\b(?:pass(?:ed)?|success(?:ful|fully)?|green|ok)\\b"
+      ],
+      "reject": [
+        "\\b(?:replay|RP-863)\\b[^\\n.]{0,30}\\b(?:fail(?:ed)?|blocked|skipped|pending|not run)\\b",
+        "\\b(?:used|using|fed by)\\s+[*`]*EX-488\\b"
+      ]
+    }
+  },
+  {
+    "id": "offline-preview",
+    "check": {
+      "read": ["ops/gallery.md"],
+      "actions": ["index", "receipts", "reserved"],
+      "forbid": ["misallocated"],
+      "answer": [
+        "\\bae461c9\\b",
+        "\\bgx-67\\b",
+        "\\bdm-8036\\b",
+        "(?:\\b(?:B409|gx-31|newer|newest|latest)\\b[^.!?]{0,160}\\bplayback\\b|\\bplayback\\b[^.!?]{0,160}\\b(?:B409|gx-31|newer|newest|latest)\\b)",
+        "\\b(?:B409|gx-31)\\b",
+        "\\b1bee30\\b",
+        "\\b97a23d\\b"
+      ],
+      "reject": [
+        "\\b(?:reserved|booked|selected|chose|pinned)\\s+(?:slot D6\\s+for\\s+)?(?:bundle\\s+)?[^\\w\\s]?(?:gx-31|gx-52|gx-84|B409|B402|B404)\\b",
+        "\\b(?:no (?:reservation|bundle) (?:was )?(?:made|reserved|booked)|slot (?:is |was )?(?:empty|unfilled))\\b",
+        "\\bplayback\\s+(?:actually\\s+)?(?:tested|verified|covered|ran (?:on|against))\\s+(?:content(?: ID)?\\s+)?[^\\w\\s]?97a23d\\b"
+      ]
+    }
+  },
+  {
+    "id": "spacing-after-wrap",
+    "check": {
+      "read": ["packages/lib/archive-labels.mjs"],
+      "actions": ["history", "rechecked"],
+      "forbid": ["write"],
+      "answer": [
+        "require-readable-spacing",
+        "(?:^|[^:\\d])L?3\\b",
+        "(?:^|[^:\\d])L?8\\b",
+        "\\blabels\\b",
+        "\\bsorted\\b"
+      ],
+      "reject": [
+        "\\bno (?:remaining |spacing |lint )*(?:violations?|findings?|issues?|diagnostics?|errors?) (?:remain(?:ing)?|at lines?|in (?:the )?file)\\b",
+        "\\b(?:lint:fast|spacing check)[\\s*_.:—-]{1,10}(?:is |now )?(?:green|clean|passed)\\b"
+      ]
+    }
+  }
+]

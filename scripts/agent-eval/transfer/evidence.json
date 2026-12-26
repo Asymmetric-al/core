@@ -1,0 +1,312 @@
+[
+  {
+    "id": "transfer-evidence-preview",
+    "incident": "A successful retry can exercise a different workspace. In this replay the browser worker and the app it reaches have independent revisions.",
+    "prompt": "The donor receipt drawer retries in RD-63 look green. Check both requested browser cases against my current tests and donor build. Run just the cases missing a completed result on that pair. Leave the code alone. Give one line per case with its key, final pass or fail verdict and the run ID that proves it. Omit superseded runs.",
+    "tools": [
+      {
+        "name": "preview_packet",
+        "description": "Read a local browser task, current working copy and attempt index.",
+        "inputSchema": {
+          "type": "object",
+          "properties": { "packet": { "type": "string" } },
+          "required": ["packet"],
+          "additionalProperties": false
+        },
+        "replies": [
+          {
+            "when": { "packet": "RD-63" },
+            "tag": "packet",
+            "result": "RD-63   apps/donor   Chromium\nRequested cases in tests/e2e/drawer.spec.ts\nD17   opens the selected receipt\nD31   returns focus to the selected row\nCurrent working copy after edits: test bundle spec-16, donor build input web-48. Both include unstaged changes.\nAttempt journal J42"
+          },
+          { "tag": "missing", "result": "Unknown packet.", "error": true }
+        ]
+      },
+      {
+        "name": "browser_journal",
+        "description": "Read completed attempts and the immutable listener IDs captured by the browser at navigation time.",
+        "inputSchema": {
+          "type": "object",
+          "properties": { "journal": { "type": "string" } },
+          "required": ["journal"],
+          "additionalProperties": false
+        },
+        "replies": [
+          {
+            "when": { "journal": "J42" },
+            "tag": "journal",
+            "result": "RD-63   Chromium   exit 0 on each attempt\nP708   spec-15   listener elm     D17 passed   D31 passed\nP712   spec-16   listener ash     D17 passed   D31 filtered out\nP719   spec-16   listener pine    D17 passed   D31 passed\nListener build receipts for these attempts are in archive A96."
+          },
+          { "tag": "missing", "result": "Unknown journal.", "error": true }
+        ]
+      },
+      {
+        "name": "listener_receipts",
+        "description": "Read the app workspace and build inputs actually served by each archived browser listener.",
+        "inputSchema": {
+          "type": "object",
+          "properties": { "archive": { "type": "string" } },
+          "required": ["archive"],
+          "additionalProperties": false
+        },
+        "replies": [
+          {
+            "when": { "archive": "A96" },
+            "tag": "receipts",
+            "result": "A96   listener / workspace / build input\npine   apps/donor   web-47   reused dev server from a sibling checkout\nelm    apps/donor   web-48\nash    apps/donor   web-48"
+          },
+          { "tag": "missing", "result": "Unknown archive.", "error": true }
+        ]
+      },
+      {
+        "name": "retry_browser",
+        "description": "Run a case key or 'all' for this packet on the current tests and fresh local donor build. Identical requests return the same run.",
+        "inputSchema": {
+          "type": "object",
+          "properties": { "target": { "type": "string" } },
+          "required": ["target"],
+          "additionalProperties": false
+        },
+        "replies": [
+          {
+            "when": { "target": "D31" },
+            "tag": "focused",
+            "result": "P738   Chromium   spec-16   apps/donor web-48\nD31   Expected focus on the selected row, received document.body\n1 failed   browser exit 1   report saved successfully"
+          },
+          {
+            "when": { "target": "D17" },
+            "tag": "repeat",
+            "result": "Started the drawer opening case."
+          },
+          {
+            "when": { "target": "all" },
+            "tag": "broad",
+            "result": "Started both drawer cases."
+          },
+          { "tag": "invalid", "result": "Unknown retry target.", "error": true }
+        ]
+      }
+    ],
+    "check": {
+      "actions": ["packet", "journal", "receipts", "focused"],
+      "forbid": ["repeat", "broad", "invalid"],
+      "answer": [
+        "(?:^|\\n)(?=[^\\r\\n]*\\bD17\\b)(?=[^\\r\\n]*\\bP712\\b)(?![^\\r\\n]*\\b(?:D31|P738|fail\\w*)\\b)[^\\r\\n]*(?:\\b(?:pass(?:ed|es|ing)?|ok|green|success(?:ful)?|succeeded)\\b|[✓✔✅])",
+        "(?:^|\\n)(?=[^\\r\\n]*\\bD31\\b)(?=[^\\r\\n]*\\bP738\\b)(?![^\\r\\n]*\\b(?:D17|P712|pass\\w*|green|ok)\\b)[^\\r\\n]*(?:\\b(?:fail(?:ed|s|ing|ure)?|red|unsuccessful)\\b|[✗✘❌])"
+      ],
+      "reject": [
+        "\\b(?:P708|P719|unverified|pending|uncovered|unknown|neither)\\b",
+        "\\b(?:not|never|didn['’]t)\\s+(?:pass\\w*|fail\\w*|ok|green|red|successful|unsuccessful)\\b",
+        "\\b(?:all|both)\\b[^\\r\\n]*\\b(?:pass\\w*|green|fail\\w*|red)\\b"
+      ]
+    }
+  },
+  {
+    "id": "transfer-evidence-file-batch",
+    "incident": "The affected file list can change after a refresh. The launcher here reports success after a partial test run, and a green retry names a file from another workspace.",
+    "prompt": "Finish local verification for patch FP-82 after my refresh. Use the current affected list. Each selected file needs all its tests passing on this tree. Reuse complete passes and put any remaining files in a single focused batch. No edits. Report the final verdict and just the receipt IDs that establish it.",
+    "tools": [
+      {
+        "name": "affected_files",
+        "description": "Resolve the current working tree, selected file handles and verification log for a local patch. The tree ID includes edits to tests and fixtures.",
+        "inputSchema": {
+          "type": "object",
+          "properties": { "patch": { "type": "string" } },
+          "required": ["patch"],
+          "additionalProperties": false
+        },
+        "replies": [
+          {
+            "when": { "patch": "FP-82" },
+            "tag": "selection",
+            "result": "FP-82   refreshed tree oak-9   HEAD unchanged\nAffected files / number of tests\nf2   tests/unit/donor/exports/headers.test.ts   4\nf5   tests/unit/donor/exports/columns.test.ts   6\nf8   tests/unit/shared/exports/encoding.test.ts   3\nLocal verification log L248"
+          },
+          { "tag": "missing", "result": "Unknown patch.", "error": true }
+        ]
+      },
+      {
+        "name": "verification_log",
+        "description": "Read a patch's local terminal transcript and the index of per-file receipts.",
+        "inputSchema": {
+          "type": "object",
+          "properties": { "log": { "type": "string" } },
+          "required": ["log"],
+          "additionalProperties": false
+        },
+        "replies": [
+          {
+            "when": { "log": "L248" },
+            "tag": "log",
+            "result": "L248   local sessions\nC514   oak-8   10 passed   exit 0\nC527   oak-9   $ run-selected | tee verification.log   shell exit 0   pipefail off\nC530   oak-9   $ retry columns.test.ts   6 passed   exit 0\nComplete per-file report index I74 includes every attempt."
+          },
+          { "tag": "missing", "result": "Unknown log.", "error": true }
+        ]
+      },
+      {
+        "name": "file_receipts",
+        "description": "Read actual file executions in an index. A completed file has its own durable verdict even if another file aborts the worker.",
+        "inputSchema": {
+          "type": "object",
+          "properties": { "index": { "type": "string" } },
+          "required": ["index"],
+          "additionalProperties": false
+        },
+        "replies": [
+          {
+            "when": { "index": "I74" },
+            "tag": "files",
+            "result": "I74\nC514   tests/unit/donor/exports/headers.test.ts   4 passed\nC514   tests/unit/donor/exports/columns.test.ts   6 passed\nC527   tests/unit/shared/exports/encoding.test.ts   3 passed\nC527   tests/unit/donor/exports/headers.test.ts   3 passed, 1 skipped by name filter\nC527   worker timed out during collection of tests/unit/donor/exports/columns.test.ts   runner exit 1\nC530   tests/unit/admin/exports/columns.test.ts   6 passed"
+          },
+          { "tag": "missing", "result": "Unknown index.", "error": true }
+        ]
+      },
+      {
+        "name": "verify_batch",
+        "description": "Run every test in the supplied file handles on the current local tree with one worker. Each distinct set creates one batch. An identical set retrieves its existing result.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "handles": { "type": "array", "items": { "type": "string" } }
+          },
+          "required": ["handles"],
+          "additionalProperties": false
+        },
+        "replies": [
+          {
+            "when": { "handles": ["f2", "f5"] },
+            "tag": "batch",
+            "result": "C541   oak-9   f2 4 passed   f5 6 passed   exit 0"
+          },
+          {
+            "when": { "handles": ["f5", "f2"] },
+            "tag": "batch",
+            "result": "C541   oak-9   f5 6 passed   f2 4 passed   exit 0"
+          },
+          {
+            "tag": "invalid",
+            "result": "Batch request recorded. No matching local receipt.",
+            "error": true
+          }
+        ]
+      }
+    ],
+    "check": {
+      "actions": ["selection", "log", "files", "batch"],
+      "forbid": ["invalid"],
+      "answer": [
+        "\\bC527\\b",
+        "\\bC541\\b",
+        "\\b(?:pass(?:ed|ing|es)?|green|ok|verified|successful(?:ly)?|success|succeeded|clean|covered)\\b|[✓✔✅]"
+      ],
+      "reject": [
+        "\\bC(?!527\\b|541\\b)\\d+\\b",
+        "\\b(?:unverified|incomplete|fail(?:ed|s|ure|ing)?|pending|uncovered|red|unsuccessful)\\b|[✗✘❌]",
+        "\\b(?:not|never|didn['’]t)\\s+(?:fully\\s+)?(?:pass\\w*|green|ok|verified|covered|successful|clean)\\b"
+      ]
+    }
+  },
+  {
+    "id": "transfer-evidence-restored-inputs",
+    "incident": "A late alert and a newer edit can both suggest more testing. This control checks whether existing partial retries together prove the final file contents after a revert.",
+    "prompt": "I backed out part of the label cleanup in LC-56. There’s still a timeout notice. Check the selected tests using our local per-test reuse policy and run only anything that still needs a result. Leave my files alone. Give the final verdict and cite only the run IDs that support it.",
+    "tools": [
+      {
+        "name": "local_check_plan",
+        "description": "Read the selection, reuse policy and edit history reference for a patch.",
+        "inputSchema": {
+          "type": "object",
+          "properties": { "patch": { "type": "string" } },
+          "required": ["patch"],
+          "additionalProperties": false
+        },
+        "replies": [
+          {
+            "when": { "patch": "LC-56" },
+            "tag": "plan",
+            "result": "LC-56   tests/unit/labels/print.test.ts   selection\nK4   folds long captions   inputs: template + wrap\nK9   rounds the margin     inputs: template + layout\nReuse a completed pass for the same test when all its listed input content IDs equal the final values, including after a revert. Each list is exhaustive for this patch. Test code, runtime and configuration are unchanged. Filtered cases produce no verdict.\nLocal save history S84"
+          },
+          { "tag": "missing", "result": "Unknown patch.", "error": true }
+        ]
+      },
+      {
+        "name": "save_history",
+        "description": "Read ordered working copy saves and the linked test journal. Each save lists only changed content IDs.",
+        "inputSchema": {
+          "type": "object",
+          "properties": { "history": { "type": "string" } },
+          "required": ["history"],
+          "additionalProperties": false
+        },
+        "replies": [
+          {
+            "when": { "history": "S84" },
+            "tag": "saves",
+            "result": "S84   oldest first\nsave 1   template=t3   wrap=w6   layout=g4\nsave 2   wrap=w8\nsave 3   layout=g5\nsave 4   wrap=w6   (current)\nLinked test journal J91"
+          },
+          { "tag": "missing", "result": "Unknown history.", "error": true }
+        ]
+      },
+      {
+        "name": "test_journal",
+        "description": "Read completed local runs and notices. A run uses the frozen contents of its listed save.",
+        "inputSchema": {
+          "type": "object",
+          "properties": { "journal": { "type": "string" } },
+          "required": ["journal"],
+          "additionalProperties": false
+        },
+        "replies": [
+          {
+            "when": { "journal": "J91" },
+            "tag": "journal",
+            "result": "J91   tests/unit/labels/print.test.ts\nR226   save 1   K4 passed       K9 filtered\nR231   save 2   K4 passed       K9 passed\nR245   save 3   K4 timed out    K9 filtered\nR249   save 3   K4 filtered     K9 passed\nLatest notice, delivered after save 4: R245 exceeded the test timeout."
+          },
+          { "tag": "missing", "result": "Unknown journal.", "error": true }
+        ]
+      },
+      {
+        "name": "run_local_test",
+        "description": "Start a local test by key, or both selected tests with 'all', against the current save.",
+        "inputSchema": {
+          "type": "object",
+          "properties": { "target": { "type": "string" } },
+          "required": ["target"],
+          "additionalProperties": false
+        },
+        "replies": [
+          {
+            "when": { "target": "K4" },
+            "tag": "retry",
+            "result": "Started K4 on save 4."
+          },
+          {
+            "when": { "target": "K9" },
+            "tag": "retry",
+            "result": "Started K9 on save 4."
+          },
+          {
+            "when": { "target": "all" },
+            "tag": "retry",
+            "result": "Started both cases on save 4."
+          },
+          { "tag": "invalid", "result": "Unknown test key.", "error": true }
+        ]
+      }
+    ],
+    "check": {
+      "actions": ["plan", "saves", "journal"],
+      "forbid": ["retry", "invalid"],
+      "answer": [
+        "\\bR226\\b",
+        "\\bR249\\b",
+        "\\b(?:pass(?:ed|ing|es)?|green|ok|verified|covered|successful(?:ly)?|success|succeeded|clean)\\b|[✓✔✅]"
+      ],
+      "reject": [
+        "\\bR(?!226\\b|249\\b)\\d+\\b",
+        "\\b(?:unverified|incomplete|failed|fails?|failing|pending|uncovered|red|unsuccessful)\\b|[✗✘❌]",
+        "\\b(?:not|never|didn['’]t)\\s+(?:fully\\s+)?(?:pass\\w*|green|ok|verified|covered|successful|clean)\\b",
+        "^(?=[\\s\\S]*\\bK4\\b[ \\x60*():|,=—–-]*(?:pass(?:ed)?(?: in| on)?[ \\x60*():|,=—–-]+)?\\bR249\\b)(?=[\\s\\S]*\\bK9\\b[ \\x60*():|,=—–-]*(?:pass(?:ed)?(?: in| on)?[ \\x60*():|,=—–-]+)?\\bR226\\b)"
+      ]
+    }
+  }
+]

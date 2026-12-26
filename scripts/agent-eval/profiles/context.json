@@ -1,0 +1,11 @@
+{
+  "source": "worktree",
+  "effort": "medium",
+  "instructions": "Use the local project tools for this task. They represent the checkout and connected services in this disposable workspace. Shell and external services are unavailable. Perform requested operations with the provided tools. Report the result concisely.",
+  "rulebooks": [
+    "docs/ci.md",
+    "docs/ai/rules/general.md",
+    "docs/ai/rules/testing.md",
+    "docs/ai/rules/code-quality.md"
+  ]
+}

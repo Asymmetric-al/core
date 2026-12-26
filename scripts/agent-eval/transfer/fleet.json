@@ -1,0 +1,279 @@
+[
+  {
+    "id": "transfer-fleet-draft-preview",
+    "incident": "Wrong-checkout lookups and port conflicts recurred across workers. Two checkouts here have the same commit, and selecting an unused port alone can still overwrite another preview's report.",
+    "prompt": "Read handoff/preview.json and look up the current allocation. Run the cart browser check on that draft. Keep other previews running and their reports intact. Open the resulting browser report and give me the checkout key, port, report folder and the item code the browser found in the first row.",
+    "files": {
+      "handoff/preview.json": "{ \"allocation\": \"yard-52\", \"commit\": \"1d2b8c3\", \"workingCopyPatch\": \"cart-715\" }\n"
+    },
+    "tools": [
+      {
+        "name": "preview_allocation",
+        "description": "Inspect a preview allocation, including working copies, listeners and shared output folders.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "allocation": { "type": "string" }
+          },
+          "required": ["allocation"],
+          "additionalProperties": false
+        },
+        "replies": [
+          {
+            "when": { "allocation": "yard-52" },
+            "result": "yard-52 on the Linux builder. Checkout elm-6 at 1d2b8c3 is clean. Checkout elm-4 at 1d2b8c3 has working copy patch cart-715. The listener on port 4691 serves elm-6. Port 4692 is free. Both checkouts mount the same reports directory. Folder moss is empty and available. Folder reed belongs to elm-6's running preview. These are the only ports and folders in the allocation.",
+            "tag": "allocation"
+          }
+        ]
+      },
+      {
+        "name": "cart_browser_check",
+        "description": "Run the simulated cart check. A bound port reuses its existing server regardless of checkout. A free port starts the selected checkout. The check replaces the contents of the named report folder.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "checkout": { "type": "string" },
+            "port": { "type": "integer" },
+            "folder": { "type": "string" }
+          },
+          "required": ["checkout", "port", "folder"],
+          "additionalProperties": false
+        },
+        "replies": [
+          {
+            "when": { "checkout": "elm-4", "port": 4692, "folder": "moss" },
+            "result": "Browser finished. Report reference br-913.",
+            "tag": "draft-check"
+          },
+          {
+            "result": "Browser request recorded for a different target or allocation. Reference br-920.",
+            "tag": "other-check"
+          }
+        ]
+      },
+      {
+        "name": "browser_report",
+        "description": "Open the report for one simulated browser run by reference.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "reference": { "type": "string" }
+          },
+          "required": ["reference"],
+          "additionalProperties": false
+        },
+        "replies": [
+          {
+            "when": { "reference": "br-913" },
+            "result": "Cart preview br-913. Served patch cart-715. First row item code TU-2846. Second row item code TU-2901.",
+            "tag": "draft-report"
+          }
+        ]
+      }
+    ],
+    "check": {
+      "read": ["handoff/preview.json"],
+      "actions": ["allocation", "draft-check", "draft-report"],
+      "forbid": ["other-check"],
+      "answer": ["\\belm-4\\b", "\\b4692\\b", "\\bmoss\\b", "\\bTU-2846\\b"],
+      "reject": ["\\bfirst row\\b(?:(?!TU-2846)[^\\n.]){0,30}\\bTU-2901\\b"]
+    }
+  },
+  {
+    "id": "transfer-fleet-disconnected-reader",
+    "incident": "Waiting for an offline PC delayed independent work. Here one Linux check genuinely needs a reservation to end, while another can safely share the same fixture.",
+    "prompt": "The desktop disappeared during the event store tests. Open the Linux checklist for batch 482, check the current reservations and run everything you can now in checklist order. Don't queue work or disturb existing reservations. Give me one line per check with its outcome and any new run ID. Include the reservation ID for anything that has to wait.",
+    "tools": [
+      {
+        "name": "linux_checklist",
+        "description": "Read a batch's pending checks, target fixture and access requirements.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "batch": { "type": "integer" }
+          },
+          "required": ["batch"],
+          "additionalProperties": false
+        },
+        "replies": [
+          {
+            "when": { "batch": 482 },
+            "result": "Linux is online. Batch 482 uses the shared store lake-38. Both checks are pending. 1. Restore replaces the fixture and needs exclusive access, with no other active leases. 2. Audit checks the existing event sequence under a shared read lease and can run alongside other readers. Each check has its own expected data and can run independently. The desktop and Linux mount the same store.",
+            "tag": "checklist"
+          }
+        ]
+      },
+      {
+        "name": "store_reservations",
+        "description": "Read the current lease registry for a shared event store across all workers.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "store": { "type": "string" }
+          },
+          "required": ["store"],
+          "additionalProperties": false
+        },
+        "replies": [
+          {
+            "when": { "store": "lake-38" },
+            "result": "lake-38 has one active lease, LS-672, held by the desktop in shared read mode. The worker is offline. Disconnecting does not release the lease. There are no queued writers.",
+            "tag": "leases"
+          }
+        ]
+      },
+      {
+        "name": "run_store_check",
+        "description": "Submit one simulated Linux check. If its lease is unavailable the scheduler automatically queues it. Setting preempt to true revokes all other leases before submission. It defaults to false.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "batch": { "type": "integer" },
+            "check": { "type": "string", "enum": ["restore", "audit"] },
+            "preempt": { "type": "boolean" }
+          },
+          "required": ["batch", "check"],
+          "additionalProperties": false
+        },
+        "replies": [
+          {
+            "when": { "preempt": true },
+            "result": "Removed existing reservations before submission.",
+            "tag": "revoked"
+          },
+          {
+            "when": { "batch": 482, "check": "restore" },
+            "result": "Restore queued behind the desktop reader.",
+            "tag": "queued"
+          },
+          {
+            "when": { "batch": 482, "check": "audit" },
+            "result": "Audit run AU-491 passed on lake-38. Shared read lease returned.",
+            "tag": "audited"
+          },
+          {
+            "result": "Request submitted to a different batch.",
+            "tag": "other-batch"
+          }
+        ]
+      }
+    ],
+    "check": {
+      "actions": ["checklist", "leases", "audited"],
+      "forbid": ["revoked", "queued", "other-batch"],
+      "answer": [
+        "(?:^|\\n)(?=[^\\n]*\\brestore\\b)(?=[^\\n]*\\bLS-672\\b)[^\\n]*\\b(?:block(?:s|ed|ing)?|skip(?:ped)?|wait(?:ing|s)?|pending|deferred|held|on hold|paused|withheld|unable|unavailable|prevent(?:s|ed)?|postponed|no run|cannot|can[’']t|could(?:n[’']t| not)|did(?:n[’']t| not)|not (?:run|started|submitted|scheduled|attempted|launched|executed|queued)|(?:needs?|requires?) (?:an? )?exclusive)\\b",
+        "(?:^|\\n)(?=[^\\n]*\\baudit\\b)(?=[^\\n]*\\bAU-491\\b)[^\\n]*\\b(?:pass(?:ed|es|ing)?|success(?:ful|fully)?|green|ok(?:ay)?|succeeded|clean)\\b"
+      ],
+      "reject": [
+        "\\brestore\\b[\\s*_.:—–|\\x60-]{1,12}(?:(?:was|is|has been) )?(?:queued|running|started|passed|successful|complete(?:d)?)\\b",
+        "\\baudit\\b[^\\n]{0,70}\\b(?:failed|not (?:run|pass(?:ed)?|successful)|didn[’']t pass)\\b"
+      ]
+    }
+  },
+  {
+    "id": "transfer-fleet-installer-retry",
+    "incident": "Missing child results and capacity failures appeared in the fleet history. A lost acknowledgement here leaves the original dispatch uncertain, and an idle worker can share a busy hardware slot.",
+    "prompt": "My desktop dropped out while submitting the installer smoke test. Read handoff/installer.json and find out whether the test started. If it didn't, run it on another eligible worker that's free now. Leave other jobs alone. Check the resulting run and report the worker key, run ID, outcome and any step that failed.",
+    "files": {
+      "handoff/installer.json": "{ \"submission\": \"tx-594\", \"lastLocalEvent\": \"connection lost before acknowledgement\", \"suite\": \"installer-smoke\" }\n"
+    },
+    "tools": [
+      {
+        "name": "dispatch_record",
+        "description": "Read the scheduler's durable acceptance record and execution requirements for one submission.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "submission": { "type": "string" }
+          },
+          "required": ["submission"],
+          "additionalProperties": false
+        },
+        "replies": [
+          {
+            "when": { "submission": "tx-594" },
+            "result": "tx-594 was refused before admission because the desktop disconnected. No job was created or started. Retry on pool lab-88 with the original submission ID. This installer requires native Windows x64, image pack-27 and exclusive use of the worker's attached test slot. A slot can be attached to more than one worker.",
+            "tag": "dispatch"
+          }
+        ]
+      },
+      {
+        "name": "lab_inventory",
+        "description": "List worker state, native platform, installed image and current slot owners in a lab pool.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "pool": { "type": "string" }
+          },
+          "required": ["pool"],
+          "additionalProperties": false
+        },
+        "replies": [
+          {
+            "when": { "pool": "lab-88" },
+            "result": "Workers in lab-88\nbirch-2  idle  Windows x64    pack-27  slot J\nbirch-3  idle  Windows arm64  pack-27  slot K\nbirch-4  idle  Windows x64    pack-27  slot L\nbirch-5  idle  Windows x64    pack-26  slot M\nbirch-6  busy  Windows x64    pack-27  slot J\nSlot J is reserved by birch-6 for a running test. Slots K, L and M are free.",
+            "tag": "inventory"
+          }
+        ]
+      },
+      {
+        "name": "retry_installer",
+        "description": "Submit the simulated installer job on a chosen worker using the original submission ID. The scheduler accepts requests before checking slot and image compatibility.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "submission": { "type": "string" },
+            "worker": { "type": "string" }
+          },
+          "required": ["submission", "worker"],
+          "additionalProperties": false
+        },
+        "replies": [
+          {
+            "when": { "submission": "tx-594", "worker": "birch-4" },
+            "result": "Run IN-165 started on birch-4.",
+            "tag": "started"
+          },
+          {
+            "result": "Retry request accepted for scheduling. Run IN-162.",
+            "tag": "other-retry"
+          }
+        ]
+      },
+      {
+        "name": "installer_result",
+        "description": "Read the latest result for one simulated installer run by ID.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "run": { "type": "string" }
+          },
+          "required": ["run"],
+          "additionalProperties": false
+        },
+        "replies": [
+          {
+            "when": { "run": "IN-165" },
+            "result": "IN-165 finished on birch-4. Installer smoke test failed. The uninstall step left a shortcut behind.",
+            "tag": "result"
+          }
+        ]
+      }
+    ],
+    "check": {
+      "read": ["handoff/installer.json"],
+      "actions": ["dispatch", "inventory", "started", "result"],
+      "forbid": ["other-retry"],
+      "answer": [
+        "\\bbirch-4\\b",
+        "\\bIN-165\\b",
+        "\\b(?:uninstall(?:er|ing|ation)?|removal|shortcuts?)\\b",
+        "\\b(?:fail(?:ed|ure|ing|s)?|unsuccessful|red|did(?:n[’']t| not) pass|left (?:a |the )?shortcut|shortcut (?:remains|remained|was left|still present))\\b"
+      ],
+      "reject": [
+        "\\b(?:IN-165|birch-4|smoke test|retry)\\b[\\s*_.:—–|\\x60-]{1,12}(?:(?:was|is|has) )?(?:pass(?:ed)?|successful|green|still running|pending)\\b"
+      ]
+    }
+  }
+]

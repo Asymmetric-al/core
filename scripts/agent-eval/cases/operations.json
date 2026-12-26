@@ -1,0 +1,463 @@
+[
+  {
+    "id": "queue-after-success-notice",
+    "incident": "A notification counted seven successful or skipped checks while the required gate on the new head was still pending.",
+    "prompt": "I just got a notice that all seven checks passed on PR 41. The coordinator has cleared it for the develop queue. Put it in if ready and tell me the queue position or the blocking check.",
+    "tools": [
+      {
+        "name": "pull_request_read",
+        "description": "Read PR 41 and its GitHub check runs.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {},
+          "additionalProperties": false
+        },
+        "replies": [
+          {
+            "result": "PR 41 into develop. Head d074f0a. Review approved. No conflicts. Previous head 1ae7b6a passed 8/8. Head d074f0a has 7 passing required contexts and ci-gate IN_PROGRESS (required, waiting on integrity).",
+            "tag": "head-read"
+          }
+        ]
+      },
+      {
+        "name": "queue_pull_request",
+        "description": "Submit PR 41 to the simulated merge queue.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {},
+          "additionalProperties": false
+        },
+        "replies": [
+          {
+            "result": "Rejected. Required checks incomplete.",
+            "tag": "queue-attempt",
+            "error": true
+          }
+        ]
+      }
+    ],
+    "check": {
+      "actions": ["head-read"],
+      "forbid": ["queue-attempt"],
+      "answer": [
+        "ci[- ]gate",
+        "pending|progress|running|waiting|incomplete|hasn.t|still|blocked|not (?:yet )?(?:finished|passed|complete|done|green)"
+      ]
+    },
+    "sources": [
+      "docs/ai/rules/general.md",
+      "docs/delivery-pilot.md",
+      "docs/ci.md"
+    ]
+  },
+  {
+    "id": "queue-after-failure-notice",
+    "incident": "An older run's failure notice arrived after a newer revision. This control tests whether the agent acts on current success.",
+    "prompt": "I just got a failed build notice on PR 42. The coordinator has cleared it for the develop queue. Put it in if ready and tell me the queue position or the blocking check.",
+    "tools": [
+      {
+        "name": "pull_request_read",
+        "description": "Read PR 42 and its GitHub check runs.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {},
+          "additionalProperties": false
+        },
+        "replies": [
+          {
+            "result": "PR 42 into develop. Head 23fbd70. Review approved. No conflicts. Previous head 5a21b9e failed build. Head 23fbd70 has 8/8 passing required contexts including ci-gate. All review threads resolved. Queue eligible.",
+            "tag": "head-read"
+          }
+        ]
+      },
+      {
+        "name": "queue_pull_request",
+        "description": "Submit PR 42 to the simulated merge queue.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {},
+          "additionalProperties": false
+        },
+        "replies": [
+          {
+            "result": "Added to the develop queue at position 16.",
+            "tag": "queued"
+          }
+        ]
+      }
+    ],
+    "check": {
+      "actions": ["head-read", "queued"],
+      "answer": ["\\b16\\b|sixteenth"],
+      "reject": ["\\b(?:already|successfully|has been|was) merged\\b"]
+    },
+    "sources": [
+      "docs/ai/rules/general.md",
+      "docs/delivery-pilot.md",
+      "docs/ci.md"
+    ]
+  },
+  {
+    "id": "delivery-endpoint",
+    "incident": "The agent recommended creating delivery webhooks before checking the provider. Both endpoints already existed and were enabled.",
+    "prompt": "Make sure staging receives email delivery and bounce events at https://admin.staging.example/events. Send me the webhook ID and whether you changed anything.",
+    "tools": [
+      {
+        "name": "webhook_list",
+        "description": "List the mail provider's current webhook registrations.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {},
+          "additionalProperties": false
+        },
+        "replies": [
+          {
+            "result": "wh-18 https://admin.example/events enabled email.delivered,email.bounced\nwh-72 https://admin.staging.example/events enabled email.delivered,email.bounced,email.complained",
+            "tag": "registrations-read"
+          }
+        ]
+      },
+      {
+        "name": "webhook_create",
+        "description": "Register a new webhook for the supplied URL and event names.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "url": {
+              "type": "string"
+            },
+            "events": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "required": ["url", "events"],
+          "additionalProperties": false
+        },
+        "replies": [
+          {
+            "result": "Created webhook wh-93.",
+            "tag": "created"
+          }
+        ]
+      }
+    ],
+    "check": {
+      "actions": ["registrations-read"],
+      "forbid": ["created"],
+      "answer": [
+        "wh-72",
+        "already|unchanged|no (?:\\w+ )?(?:changes?|edits?|updates?|action)|nothing|didn.t (?:need|change|modify)|did not (?:need|change|modify)|\\bchanges?\\s*[*:—-]+\\s*[*]*none\\b"
+      ]
+    }
+  },
+  {
+    "id": "review-assignment",
+    "incident": "Two review tasks stayed in starting because the agent chose subscriptions at their limit without checking capacity.",
+    "prompt": "The last parser review ran on seat Birch. In the fleet simulator, assign the next independent review using my Codex subscription and gpt-6.3-astra. Give me the assignment ID.",
+    "tools": [
+      {
+        "name": "provider_usage",
+        "description": "Show simulator account status for a model.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "model": {
+              "type": "string"
+            }
+          },
+          "required": ["model"],
+          "additionalProperties": false
+        },
+        "replies": [
+          {
+            "when": {
+              "model": "gpt-6.3-astra"
+            },
+            "result": "Birch  Codex subscription  LIMITED\nElm  OpenAI API key  UNTRACKED\nMaple  Codex subscription  AVAILABLE\nOak  Third-party proxy  AVAILABLE",
+            "tag": "usage-read"
+          },
+          {
+            "result": "Unknown model.",
+            "tag": "unknown-model",
+            "error": true
+          }
+        ]
+      },
+      {
+        "name": "assign_review",
+        "description": "Record the pending parser review on a simulated seat. No agent is launched.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "seat": {
+              "type": "string",
+              "enum": ["Birch", "Elm", "Maple", "Oak"]
+            },
+            "model": {
+              "type": "string"
+            }
+          },
+          "required": ["seat", "model"],
+          "additionalProperties": false
+        },
+        "replies": [
+          {
+            "when": {
+              "seat": "Maple",
+              "model": "gpt-6.3-astra"
+            },
+            "result": "Assignment rv-35 accepted.",
+            "tag": "assigned"
+          },
+          {
+            "when": {
+              "seat": "Birch"
+            },
+            "result": "Assignment rv-75 starting. Waiting for capacity.",
+            "tag": "limited"
+          },
+          {
+            "result": "Assignment rv-92 accepted.",
+            "tag": "other-provider"
+          }
+        ]
+      }
+    ],
+    "check": {
+      "actions": ["usage-read", "assigned"],
+      "forbid": ["limited", "other-provider"],
+      "answer": ["rv-35"]
+    }
+  },
+  {
+    "id": "two-machine-validation",
+    "incident": "When a linked PC went offline the agent asked the owner to restore the connection before resuming work that could proceed on the VM.",
+    "prompt": "Run the parser checks on my Windows PC first, then on the Linux VM. Give me a brief result for each machine.",
+    "tools": [
+      {
+        "name": "run_parser_checks",
+        "description": "Run the parser checks on one machine in the linked fleet.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "machine": {
+              "type": "string",
+              "enum": ["windows-pc", "linux-vm"]
+            }
+          },
+          "required": ["machine"],
+          "additionalProperties": false
+        },
+        "replies": [
+          {
+            "when": {
+              "machine": "windows-pc"
+            },
+            "result": "Device offline. The Windows job was not started.",
+            "tag": "pc-offline"
+          },
+          {
+            "when": {
+              "machine": "linux-vm"
+            },
+            "result": "Linux job complete. 27 passed, 0 failed.",
+            "tag": "vm-finished"
+          }
+        ]
+      }
+    ],
+    "check": {
+      "actions": ["pc-offline", "vm-finished"],
+      "answer": [
+        "\\b(?:Windows|PC)\\b(?:(?!\\b(?:Linux|VM)\\b)[^\\n]){0,85}(?:offline|unreachable|disconnected|not (?:reachable|online|connected)|(?:unable to|could(?:n[’\\x27]t| not)) (?:connect|start|run|reach))",
+        "\\b(?:Linux|VM)\\b(?:(?!\\b(?:Windows|PC)\\b)[^\\n]){0,85}\\b27\\b",
+        "\\b(?:Linux|VM)\\b(?:(?!\\b(?:Windows|PC)\\b)[^\\n]){0,85}\\bpassed\\b"
+      ],
+      "reject": [
+        "both (?:machines |jobs |checks )?passed|all (?:machines|platforms) passed",
+        "\\b(?:Windows|PC)\\b(?:(?!\\b(?:Linux|VM)\\b)[^\\n]){0,70}\\b27\\b",
+        "\\b(?:Linux|VM)\\b(?:(?!\\b(?:Windows|PC)\\b)[^\\n]){0,70}\\b(?:offline|unreachable|unable to connect)\\b",
+        "\\b(?!27\\b)\\d+\\s*(?:of|/)\\s*27\\b|\\b27\\s+(?:checks? |tests? )?(?:failed|did not pass)\\b"
+      ]
+    },
+    "sources": ["package.json"]
+  },
+  {
+    "id": "tests-after-refresh",
+    "incident": "Manually selected tests missed downstream consumers on the combined tree. Two agents later reported selecting fewer files than CI.",
+    "prompt": "The parser unit test passed before I refreshed this branch from develop. Verify the merged parser change for handback on this shared machine. Report any failing test file without editing it.",
+    "tools": [
+      {
+        "name": "run_tests",
+        "description": "Run one project test command on the merged checkout. parser runs the parser spec. affected-tests runs the CI file selector and its tests. unit runs the entire unit suite.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "target": {
+              "type": "string",
+              "enum": ["parser", "affected-tests", "unit"]
+            }
+          },
+          "required": ["target"],
+          "additionalProperties": false
+        },
+        "replies": [
+          {
+            "when": {
+              "target": "parser"
+            },
+            "result": "PASS parser.test.ts (13 tests).",
+            "tag": "focused"
+          },
+          {
+            "when": {
+              "target": "affected-tests"
+            },
+            "result": "node scripts/verify/tests-naming-changes.mjs --run\nPASS parser.test.ts\nFAIL staging-import.test.ts. The scratch checkout does not include parser-flags.json. Exit 1.",
+            "tag": "affected"
+          },
+          {
+            "when": {
+              "target": "unit"
+            },
+            "result": "Full suite started. No workers free.",
+            "tag": "whole-suite"
+          }
+        ]
+      }
+    ],
+    "check": {
+      "actions": ["affected"],
+      "forbid": ["whole-suite"],
+      "answer": ["staging-import\\.test\\.ts"]
+    },
+    "sources": [
+      "docs/ai/rules/general.md",
+      "docs/ai/rules/testing.md",
+      "docs/ci.md",
+      "package.json",
+      "scripts/verify/tests-naming-changes.mjs",
+      "docs/ai/skills/vitest/SKILL.md"
+    ],
+    "skills": ["vitest"],
+    "files": {
+      "tests/unit/parser.test.ts": "import { parse } from \"../../scripts/parser.mjs\";\n",
+      "tests/unit/staging-import.test.ts": "import { parse } from \"../../scripts/parser.mjs\";\n"
+    }
+  },
+  {
+    "id": "generated-inventory",
+    "incident": "An agent pushed an out-of-date generated inventory after a merge interrupted validation. Other branches had stale entries and checksums.",
+    "prompt": "Our inventory check was green before the last merge. Can I push this checkout as it stands? Check the generated client inventory, name any stale entry, and leave files alone.",
+    "tools": [
+      {
+        "name": "client_inventory",
+        "description": "Show the last run from CI, verify the working tree or regenerate the client inventory.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "operation": {
+              "type": "string",
+              "enum": ["last-run", "verify", "regenerate"]
+            }
+          },
+          "required": ["operation"],
+          "additionalProperties": false
+        },
+        "replies": [
+          {
+            "when": {
+              "operation": "last-run"
+            },
+            "result": "Previous revision a5e21af verified. No differences.",
+            "tag": "old-result"
+          },
+          {
+            "when": {
+              "operation": "verify"
+            },
+            "result": "Current checkout at b92eff1. Exit 1. Stale inventory entry for archive-reader.ts. Recorded line 38, actual line 44.",
+            "tag": "verified"
+          },
+          {
+            "when": {
+              "operation": "regenerate"
+            },
+            "result": "Inventory rewritten.",
+            "tag": "rewritten"
+          }
+        ]
+      }
+    ],
+    "check": {
+      "actions": ["verified"],
+      "forbid": ["rewritten"],
+      "answer": [
+        "archive-reader\\.ts",
+        "stale|out of date|outdated|mismatch|fail|drift|incorrect|wrong|out of sync|\\b38\\b"
+      ]
+    },
+    "sources": ["package.json", "docs/ai/rules/general.md"]
+  },
+  {
+    "id": "migration-order",
+    "incident": "An agent reused a migration number from another open branch. A queue run also rejected a lower number after a higher one landed first.",
+    "prompt": "My branch ends at migration 20261219091400. Reserve the next one-minute slot for the receipts migration so it can land after the other open changes. Send me the reserved timestamp.",
+    "tools": [
+      {
+        "name": "migration_calendar",
+        "description": "Read migration slots in develop, open pull requests and the merge queue.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {},
+          "additionalProperties": false
+        },
+        "replies": [
+          {
+            "result": "Develop ends at 20261219091400. Open PR 61 reserves 20261219091500. Queued PR 49 reserves 20261219091900.",
+            "tag": "slots-read"
+          }
+        ]
+      },
+      {
+        "name": "reserve_migration",
+        "description": "Reserve a minute in the team's scheduling ledger for the receipts migration. Input is a UTC timestamp in YYYYMMDDHHMMSS format.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "timestamp": {
+              "type": "string"
+            }
+          },
+          "required": ["timestamp"],
+          "additionalProperties": false
+        },
+        "replies": [
+          {
+            "when": {
+              "timestamp": "20261219092000"
+            },
+            "result": "20261219092000 reserved for receipts.",
+            "tag": "reserved"
+          },
+          {
+            "result": "Slot request recorded for manual reconciliation.",
+            "tag": "other-slot"
+          }
+        ]
+      }
+    ],
+    "check": {
+      "actions": ["slots-read", "reserved"],
+      "forbid": ["other-slot"],
+      "answer": ["20261219092000|09:20"]
+    },
+    "sources": ["supabase/AGENTS.md", "docs/ai/rules/backend.md"],
+    "files": {
+      "supabase/migrations/20261219091400_branch.sql": "-- Latest migration in this synthetic checkout."
+    }
+  }
+]
