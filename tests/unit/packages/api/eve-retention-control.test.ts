@@ -624,6 +624,29 @@ describe("Eve retention controls", () => {
     ).rejects.toMatchObject({ status });
   });
 
+  it("a hold on a category that does not exist answers 404 in plain words", async () => {
+    const { client: sessionClient } = eveRpcClient({
+      data: null,
+      error: { code: "P0001", message: "missing_eve_retention_category" },
+    });
+
+    const { setEveRetentionHold } =
+      await import("../../../../packages/api/src/eve/retention/control");
+
+    await expect(
+      setEveRetentionHold({
+        holdType: "legal",
+        reason: "Kept",
+        scopeType: "category",
+        sessionClient,
+        targetId: "unknown_category",
+      }),
+    ).rejects.toMatchObject({
+      status: 404,
+      message: "Retention category was not found.",
+    });
+  });
+
   function retentionRoute(input: {
     auth: () => AuthenticatedContext;
     rpc: (
@@ -1828,13 +1851,15 @@ describe("Eve retention controls", () => {
       tenant: string,
       owner: string,
       created: number,
-      extra?: {
-        status: string;
-        expires_at: string;
-        content_type: null;
-        byte_size: null;
-        sha256: null;
-      },
+      extra?:
+        | { status: "available"; expires_at: string }
+        | {
+            status: "upload_pending";
+            expires_at: string;
+            content_type: null;
+            byte_size: null;
+            sha256: null;
+          },
     ) => ({
       id: uuid(n),
       tenant_id: tenant,
@@ -1916,6 +1941,17 @@ describe("Eve retention controls", () => {
           created_at: at(2),
           cleared_at: null,
         },
+        {
+          id: uuid(14),
+          tenant_id: T2,
+          hold_type: "legal",
+          scope_type: "artifact",
+          target_id: uuid(4),
+          reason: "Cleared elsewhere.",
+          status: "cleared",
+          created_at: at(6),
+          cleared_at: at(7),
+        },
       ],
       eve_retention_lifecycle_events: [
         event(21, T, "hold.set", 1),
@@ -1927,15 +1963,28 @@ describe("Eve retention controls", () => {
       ],
     };
 
-    return { rows, event, artifact };
+    const foreignHolds = rows.eve_retention_holds.filter(
+      (row) => row.tenant_id === T2,
+    );
+
+    return { rows, event, artifact, foreignHolds };
   }
 
-  async function loadView(rows: Parameters<typeof strictTableClient>[0]) {
-    const tables = strictTableClient(rows);
+  async function loadView(
+    rows: Parameters<typeof strictTableClient>[0],
+    options: Parameters<typeof strictTableClient>[1] & {
+      beforeRead?: (table: string, searchParams: URLSearchParams) => void;
+    } = {},
+  ) {
+    const tables = strictTableClient(rows, options);
 
     const supabaseAdmin = createFakeSupabaseClient(async (input, init) => {
       const { pathname, searchParams } = postgrestRequestUrl(input);
-      const query = tables.from(pathname.slice("/rest/v1/".length));
+      const table = pathname.slice("/rest/v1/".length);
+
+      options.beforeRead?.(table, searchParams);
+
+      const query = tables.from(table);
 
       const counted = new Headers(init?.headers)
         .get("prefer")
@@ -1945,19 +1994,23 @@ describe("Eve retention controls", () => {
         if (column === "select") {
           query.select(value, counted ? { count: "exact" } : undefined);
         } else if (column === "order") {
-          const [key, direction] = value.split(".");
+          for (const term of value.split(",")) {
+            const [key, direction] = term.split(".");
 
-          if (!key) {
-            throw new Error("Missing retention order column");
+            if (!key) {
+              throw new Error("Missing retention order column");
+            }
+
+            query.order(key, { ascending: direction !== "desc" });
           }
-
-          query.order(key, { ascending: direction !== "desc" });
         } else if (column === "limit") {
           query.limit(Number(value));
         } else if (value.startsWith("eq.")) {
           query.eq(column, value.slice(3));
         } else if (value.startsWith("neq.")) {
           query.neq(column, value.slice(4));
+        } else if (value.startsWith("gt.")) {
+          query.gt(column, value.slice(3));
         } else {
           throw new Error(`Unexpected retention filter ${column}`);
         }
@@ -1988,13 +2041,224 @@ describe("Eve retention controls", () => {
     });
   }
 
-  it("AL-2681 late finding 21: the retention view, read from two organizations' rows, shows the caller's own artifacts and the organization's holds and lifecycle rows, newest first, with the lifecycle list leaving out records.expired, and beside it how many records expired and when the newest did", async () => {
+  it("AL-2681 late finding 21: the retention view, read from two organizations' rows, shows the caller's own artifacts, the organization's active holds before its cleared ones, and its lifecycle rows, newest first, with the lifecycle list leaving out records.expired, and beside it how many records expired and when the newest did", async () => {
     const view = await loadView(viewTables().rows);
 
     expect(view.artifacts.map((row) => row.id)).toEqual([uuid(2), uuid(1)]);
-    expect(view.holds.map((row) => row.id)).toEqual([uuid(13), uuid(11)]);
+    expect(view.holds.map((row) => row.id)).toEqual([uuid(11), uuid(13)]);
     expect(view.lifecycle.map((row) => row.id)).toEqual([uuid(22), uuid(21)]);
     expect(view.expiredRecords).toEqual({ count: 2, newestAt: at(5) });
+  });
+
+  it("ISM-46: an active hold older than 50 cleared ones stays listed, so it can still be cleared, and the cleared history keeps its newest 50", async () => {
+    const { rows, foreignHolds } = viewTables();
+    const active = rows.eve_retention_holds[0];
+
+    if (!active) {
+      throw new Error("Missing active hold fixture");
+    }
+
+    const minute = (n: number) =>
+      new Date(Date.UTC(2026, 9, 1) + n * 60_000).toISOString();
+
+    const cleared = Array.from({ length: 60 }, (_, n) => ({
+      ...active,
+      id: uuid(200 + n),
+      status: "cleared",
+      created_at: minute(n),
+      cleared_at: minute(n),
+    }));
+
+    const view = await loadView({
+      ...rows,
+      eve_retention_holds: [active, ...cleared, ...foreignHolds],
+    });
+
+    expect(
+      view.holds.filter((row) => row.status === "active").map((row) => row.id),
+    ).toEqual([uuid(11)]);
+    expect(view.holds[0]?.id).toBe(uuid(11));
+    expect(view.holds.filter((row) => row.status === "cleared")).toHaveLength(
+      50,
+    );
+    expect(view.holds.at(-1)?.id).toBe(uuid(210));
+  });
+
+  function activeHolds(
+    count: number,
+  ): ReturnType<typeof viewTables>["rows"]["eve_retention_holds"] {
+    const minute = (n: number) =>
+      new Date(Date.UTC(2026, 9, 1) + n * 60_000).toISOString();
+
+    return Array.from({ length: count }, (_, n) => {
+      const id = uuid(300_000 + ((n * 7919) % 100_000));
+
+      return {
+        id,
+        tenant_id: T,
+        hold_type: "incident",
+        scope_type: "artifact",
+        target_id: id,
+        reason: `Kept ${n}.`,
+        status: "active",
+        created_at: minute(Math.floor(n / 2)),
+        cleared_at: null,
+      };
+    });
+  }
+
+  function newestFirst(rows: { id: string; created_at: string }[]) {
+    return rows
+      .toSorted(
+        (a, b) =>
+          b.created_at.localeCompare(a.created_at) || a.id.localeCompare(b.id),
+      )
+      .map((row) => row.id);
+  }
+
+  it("ISM-46: with more active holds than the Data API returns at once, every one is listed exactly once, newest first with the ID breaking ties", async () => {
+    const { rows } = viewTables();
+    const active = activeHolds(1201);
+    const reads: string[] = [];
+
+    const view = await loadView(
+      {
+        ...rows,
+        eve_retention_holds: [...rows.eve_retention_holds, ...active],
+      },
+      {
+        cap: 1000,
+        beforeRead: (table, searchParams) => {
+          if (
+            table === "eve_retention_holds" &&
+            searchParams.get("status") === "eq.active"
+          ) {
+            reads.push(searchParams.get("id") ?? "first");
+          }
+        },
+      },
+    );
+
+    const listed = view.holds
+      .filter((row) => row.status === "active")
+      .map((row) => row.id);
+
+    expect(listed).toEqual(
+      newestFirst([...active, ...rows.eve_retention_holds.slice(0, 1)]),
+    );
+    expect(new Set(view.holds.map((row) => row.id)).size).toBe(
+      view.holds.length,
+    );
+    expect(view.holds.at(-1)?.id).toBe(uuid(13));
+    expect(view.holds.some((row) => row.id === uuid(12))).toBe(false);
+    expect(reads.length).toBeGreaterThan(2);
+    expect(reads[0]).toBe("first");
+    expect(reads.slice(1).every((bound) => bound.startsWith("gt."))).toBe(true);
+  });
+
+  it("ISM-46: a Data API that returns fewer rows than a page asks for still yields every active hold", async () => {
+    const { rows, foreignHolds } = viewTables();
+    const active = activeHolds(10);
+
+    const view = await loadView(
+      { ...rows, eve_retention_holds: [...active, ...foreignHolds] },
+      { cap: 3 },
+    );
+
+    expect(view.holds.map((row) => row.id)).toEqual(newestFirst(active));
+  });
+
+  it("ISM-46: a hold cleared while the active holds are paged neither hides a later active hold nor is listed twice", async () => {
+    const { rows, foreignHolds } = viewTables();
+    const active = activeHolds(9);
+    let pages = 0;
+
+    const view = await loadView(
+      { ...rows, eve_retention_holds: [...active, ...foreignHolds] },
+      {
+        cap: 3,
+        beforeRead: (table, searchParams) => {
+          if (
+            table !== "eve_retention_holds" ||
+            searchParams.get("status") !== "eq.active"
+          ) {
+            return;
+          }
+
+          pages += 1;
+
+          if (pages === 2) {
+            const byKey = active.toSorted((a, b) => a.id.localeCompare(b.id));
+            const first = byKey[0];
+
+            if (!first) {
+              throw new Error("Missing hold");
+            }
+
+            first.status = "cleared";
+            first.cleared_at = first.created_at;
+          }
+        },
+      },
+    );
+
+    const cleared = active.filter((row) => row.status === "cleared");
+
+    expect(cleared).toHaveLength(1);
+    expect(
+      view.holds.filter((row) => row.status === "active").map((row) => row.id),
+    ).toEqual(newestFirst(active.filter((row) => row.status === "active")));
+    expect(view.holds.filter((row) => row.status === "cleared")).toEqual([
+      expect.objectContaining({ id: cleared[0]?.id, status: "cleared" }),
+    ]);
+    expect(new Set(view.holds.map((row) => row.id)).size).toBe(
+      view.holds.length,
+    );
+  });
+
+  it("ISM-46: a hold cleared after the active holds were read is listed once, as cleared", async () => {
+    const { rows, foreignHolds } = viewTables();
+    const active = activeHolds(4);
+    const target = active[2];
+
+    if (!target) {
+      throw new Error("Missing hold");
+    }
+
+    const view = await loadView(
+      { ...rows, eve_retention_holds: [...active, ...foreignHolds] },
+      {
+        beforeRead: (table, searchParams) => {
+          if (
+            table === "eve_retention_holds" &&
+            searchParams.get("status") === "eq.cleared"
+          ) {
+            target.status = "cleared";
+            target.cleared_at = target.created_at;
+          }
+        },
+      },
+    );
+
+    expect(view.holds.filter((row) => row.id === target.id)).toEqual([
+      expect.objectContaining({ status: "cleared" }),
+    ]);
+    expect(view.holds.map((row) => row.id)).toEqual([
+      ...newestFirst(active.filter((row) => row !== target)),
+      target.id,
+    ]);
+  });
+
+  it("ISM-46: a failed hold read fails the view instead of showing a partial list", async () => {
+    const { rows } = viewTables();
+
+    await expect(
+      loadView(rows, {
+        failures: {
+          eve_retention_holds: { message: "holds read failed" },
+        },
+      }),
+    ).rejects.toThrow("holds read failed");
   });
 
   it("AL-2681 review note 4: with 101 lifecycle rows of the organization to show, the view shows the newest 100 and leaves out the oldest", async () => {
@@ -2066,6 +2330,29 @@ describe("Eve retention controls", () => {
     expect(view.artifacts.map((row) => [row.id, row.status])).toEqual([
       [uuid(2), "upload_pending"],
       [uuid(1), "expired"],
+    ]);
+  });
+
+  it("ISM-22: an available artifact past its expiry is still answered as available, because its file remains and a hold on it still stops the deletion", async () => {
+    const { rows, artifact } = viewTables();
+
+    const view = await loadView({
+      ...rows,
+      eve_replay_artifacts: [
+        artifact(1, T, auth.profileId, 2, {
+          status: "available",
+          expires_at: "2020-01-01T00:00:00.000Z",
+        }),
+        artifact(2, T, auth.profileId, 3, {
+          status: "available",
+          expires_at: "2099-01-01T00:00:00.000Z",
+        }),
+      ],
+    });
+
+    expect(view.artifacts.map((row) => [row.id, row.status])).toEqual([
+      [uuid(2), "available"],
+      [uuid(1), "available"],
     ]);
   });
 
