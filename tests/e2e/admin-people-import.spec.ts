@@ -15,6 +15,7 @@ import {
   fileOf as fileWithIds,
 } from "../unit/acceptance/issue-2569/people";
 import { openAs } from "./helpers/data-tools";
+import { checkPartCors } from "./helpers/import-part-cors";
 import { hideNextDevOverlay } from "./helpers/next-dev-overlay";
 import { csv, manyPeople, serveImports } from "./helpers/people-import";
 import type { ServedImports } from "./helpers/people-import";
@@ -783,6 +784,27 @@ test("hides the values of the file, its name and the name of the import", async 
   }
 
   await check(page);
+});
+
+test("sends a part only after the other origin permits the PUT preflight", async ({
+  page,
+}) => {
+  const { origin, results, requests } = await checkPartCors(page);
+
+  const preflight = {
+    origin,
+    method: "OPTIONS",
+    requestedMethod: "PUT",
+    requestedHeaders: "content-type",
+    bytes: 0,
+  };
+
+  expect(results).toEqual([false, true]);
+  expect(requests).toEqual([
+    { ...preflight, denied: true },
+    { ...preflight, denied: false },
+    { origin, method: "PUT", denied: false, bytes: 3 },
+  ]);
 });
 
 test("sends a large file in parts, over a lost connection, and gives it up on Cancel", async ({
