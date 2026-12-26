@@ -87,10 +87,10 @@ const refusal = (statusCode?: number, code?: string) =>
   Object.assign(new Error("Ann Donor secret"), { statusCode, code });
 
 describe("the settlement schedule", () => {
-  it("runs every half hour, once at a time, without retries", () => {
+  it("runs once an hour, once at a time, without retries", () => {
     expect(settlementSchedule.opts).toMatchObject({
       id: "settlement-schedule",
-      triggers: [{ cron: "*/30 * * * *" }],
+      triggers: [{ cron: "43 * * * *" }],
       retries: 0,
       concurrency: [{ limit: 1 }],
     });
@@ -627,14 +627,14 @@ describe("the settlement schedule", () => {
         failed: ["read_failed"],
       }));
 
-    await expect(runSettlementTick(run, 0)).rejects.toThrow(
+    await expect(runSettlementTick(run, 43 * 60 * 1000)).rejects.toThrow(
       "settlement_evidence_failed read_failed",
     );
-    await expect(runSettlementTick(run, 30 * 60 * 1000)).resolves.toStrictEqual(
-      {
-        failed: "settlement_evidence_failed read_failed",
-      },
-    );
+    await expect(
+      runSettlementTick(run, 103 * 60 * 1000),
+    ).resolves.toStrictEqual({
+      failed: "settlement_evidence_failed read_failed",
+    });
 
     expect(logged.mock.calls).toStrictEqual(
       Array.from({ length: 2 }, () => [

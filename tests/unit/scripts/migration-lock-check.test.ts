@@ -84,6 +84,7 @@ describe("the large-table list", () => {
     "public.staged_gift_allocations",
     "authz.memberships",
     "private.crm_donor_giving",
+    "private.ministry_update_create_keys",
     "private.workflow_mail_outcomes",
     "public.communication_events",
     "public.communication_event_relations",

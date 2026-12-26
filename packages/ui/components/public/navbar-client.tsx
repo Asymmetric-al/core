@@ -6,7 +6,7 @@ import {
   useRoutePathname,
 } from "@asym/auth/tenant-navigation";
 import { useIsHydrated } from "@asym/lib/hooks/use-locale-format";
-import { Menu } from "lucide-react";
+import { ExternalLink, Menu } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { ComponentProps, ReactNode } from "react";
 
@@ -25,6 +25,7 @@ import {
 export interface NavLink {
   label: string;
   href: string;
+  opensInNewTab?: boolean;
 }
 
 interface NavbarClientProps {
@@ -104,6 +105,29 @@ function MenuLink({
   ) : (
     <Link href={href} {...props} />
   );
+}
+
+function MenuItemContent({ link }: { link: NavLink }) {
+  if (link.opensInNewTab !== true) {
+    return link.label;
+  }
+
+  return (
+    <>
+      {link.label}{" "}
+      <ExternalLink aria-hidden="true" className="ml-1 inline-block size-4" />
+      <span className="sr-only"> (opens in a new tab)</span>
+    </>
+  );
+}
+
+const NEW_TAB_PROPS = {
+  target: "_blank",
+  rel: "noopener noreferrer",
+} as const;
+
+function menuLinkTabProps(link: NavLink) {
+  return link.opensInNewTab === true ? NEW_TAB_PROPS : null;
 }
 
 function MenuBar({
@@ -189,8 +213,9 @@ function MenuBar({
                       href={link.href}
                       aria-current={currentPage(link.href)}
                       className="flex min-h-11 min-w-28 items-center justify-center text-center text-sm font-semibold tracking-tight whitespace-nowrap text-muted-foreground transition-colors hover:text-foreground lg:min-w-32"
+                      {...menuLinkTabProps(link)}
                     >
-                      {link.label}
+                      <MenuItemContent link={link} />
                     </MenuLink>
                   ))}
                 </div>
@@ -227,8 +252,9 @@ function MenuBar({
                     aria-current={currentPage(link.href)}
                     onClick={() => setIsMobileMenuOpen(false)}
                     className="text-xl font-bold text-foreground wrap-anywhere py-4 border-b border-border touch-target flex items-center focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+                    {...menuLinkTabProps(link)}
                   >
-                    {link.label}
+                    <MenuItemContent link={link} />
                   </MenuLink>
                 ))}
               </div>

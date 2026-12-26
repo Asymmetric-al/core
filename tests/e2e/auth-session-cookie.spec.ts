@@ -470,7 +470,9 @@ test("Sign out other devices ends the other sessions through Core's route and ke
     await other.goto(surface.homePath).catch((error: unknown) => {
       if (
         !(error instanceof Error) ||
-        !error.message.includes("net::ERR_ABORTED")
+        !/net::ERR_ABORTED|interrupted by another navigation to "[^"]*\/login\?/.test(
+          error.message,
+        )
       ) {
         throw error;
       }
