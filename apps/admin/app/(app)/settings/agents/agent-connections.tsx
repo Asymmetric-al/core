@@ -18,12 +18,11 @@ import {
 } from "./agents-api";
 import { useAgentDates } from "./use-agent-dates";
 
+export const PROGRAM_NAME_LABEL =
+  "The name it gives itself, which Core can’t check";
+
 export function ProgramName({ name }: { name: string }) {
-  return (
-    <bdi className="block overflow-hidden wrap-anywhere text-foreground">
-      {name}
-    </bdi>
-  );
+  return <bdi className="block overflow-hidden wrap-anywhere">{name}</bdi>;
 }
 
 const disconnect = (connection: AgentConnection): Ending => ({
@@ -73,7 +72,7 @@ function ConnectionRow({
       <div className="flex flex-col gap-1 text-sm">
         <p className="font-medium wrap-anywhere">{programHost}</p>
         <p className="text-muted-foreground">
-          Calls itself
+          {PROGRAM_NAME_LABEL}:
           <ProgramName name={connection.programName} />
         </p>
         <p className="text-xs text-muted-foreground wrap-anywhere">

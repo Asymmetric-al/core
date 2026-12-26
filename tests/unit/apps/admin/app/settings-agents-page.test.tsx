@@ -430,7 +430,9 @@ test("shows an agent's programs by their host first, and disconnects one or all 
   });
 
   const [live, ended] = within(programs).getAllByRole("listitem");
-  expect(live?.textContent).toMatch(/^program\.exampleCalls itselfProgram/);
+  expect(live?.textContent).toMatch(
+    /^program\.exampleThe name it gives itself, which Core can’t check:Program/,
+  );
   expect(live?.textContent).toContain(PROGRAM.clientId);
   expect(live?.querySelector("bdi")?.textContent).toBe("Program");
   expect(ended?.textContent).toContain("which can mean it was stolen");

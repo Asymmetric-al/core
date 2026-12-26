@@ -20,7 +20,7 @@ import { useMutation } from "@tanstack/react-query";
 import { useId, useState } from "react";
 import type { ReactNode } from "react";
 
-import { ProgramName } from "../agent-connections";
+import { PROGRAM_NAME_LABEL, ProgramName } from "../agent-connections";
 import { Problem } from "../agent-parts";
 import { AgentRightsDialog } from "../agent-rights-dialog";
 import { inDays, rightWords, usableRights } from "../agent-text";
@@ -118,7 +118,7 @@ function Program({ request }: { request: ConnectionRequest }) {
       </div>
       <dl className="flex flex-col gap-3">
         {program.name === null ? null : (
-          <Fact term="The name it gives itself, which Core can’t check">
+          <Fact term={PROGRAM_NAME_LABEL}>
             <ProgramName name={program.name} />
           </Fact>
         )}
