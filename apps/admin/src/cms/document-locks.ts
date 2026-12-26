@@ -1,12 +1,20 @@
 import { getTenantContext } from "./access/tenant-context";
+import {
+  EDITOR_CALL_HEADER,
+  EDITOR_LEFT_HEADER,
+  readEditorCall,
+} from "./editor-calls";
+import { hasEditorLeftSince, lockEditorDeparture } from "./ports/service-port";
 import { idOf } from "./tenancy/reference-id";
 
 import { isJsonBodyRecord, isNumber, isString } from "../../lib/value-guards";
 import type { JsonBodyValue } from "../../lib/value-guards";
+import type { EditedDocument } from "./ports/service-port";
 import type {
   Access,
   Collection,
   CollectionBeforeChangeHook,
+  CollectionBeforeOperationHook,
   CollectionSlug,
   PayloadRequest,
   SanitizedConfig,
@@ -217,6 +225,86 @@ export const lockAccessInOrganization: Access = async ({ req }) => {
     : { id: { exists: false } };
 };
 
+function releasedDocument(where: Where | undefined): EditedDocument | null {
+  const asked = (path: string): JsonBodyValue => {
+    const condition: unknown = where?.[path];
+
+    return isJsonBodyRecord(condition) ? condition.equals : undefined;
+  };
+
+  const collection = asked("document.relationTo");
+  const id = asked("document.value");
+
+  return isString(collection) && (isString(id) || isNumber(id))
+    ? { collection, id }
+    : null;
+}
+
+type LockDelete = Extract<
+  Parameters<CollectionBeforeOperationHook>[0],
+  { operation: "delete" }
+>;
+
+function isLockDelete(hook: { operation: string }): hook is LockDelete {
+  return hook.operation === "delete";
+}
+
+export const noteLeftEditor: CollectionBeforeOperationHook = async (hook) => {
+  if (!isLockDelete(hook)) {
+    return;
+  }
+
+  const { args, req } = hook;
+  const document = releasedDocument(args.where);
+
+  if (!document || !req.user) {
+    return;
+  }
+
+  const left = readEditorCall(req.headers, EDITOR_LEFT_HEADER);
+  const call = left ?? readEditorCall(req.headers, EDITOR_CALL_HEADER);
+
+  if (!call) {
+    return;
+  }
+
+  const departure = await lockEditorDeparture(req, document, call, !!left);
+
+  if (
+    departure === null ||
+    (left ? departure !== left.order : departure <= call.order)
+  ) {
+    args.where = { id: { exists: false } };
+  }
+};
+
+async function hasLeftSince(
+  req: PayloadRequest,
+  document: EditedDocument,
+  phase: "start" | "finish",
+): Promise<boolean> {
+  const call = readEditorCall(req.headers, EDITOR_CALL_HEADER);
+
+  return call ? await hasEditorLeftSince(req, document, call, phase) : false;
+}
+
+async function releaseOwnLock(
+  req: PayloadRequest,
+  { collection, id }: EditedDocument,
+): Promise<void> {
+  await req.payload.delete({
+    collection: LOCKED_DOCUMENTS_SLUG,
+    depth: 0,
+    overrideAccess: false,
+    req,
+    where: {
+      "document.relationTo": { equals: collection },
+      "document.value": { equals: id },
+      "user.value": { equals: req.user?.id },
+    },
+  });
+}
+
 /** No lock is created through the API: Payload writes its locks itself. */
 export const noLockCreate: Access = () => false;
 
@@ -268,20 +356,33 @@ export function withOrganizationLocks<Args extends FormStateLockArgs, Result>(
       return await handler(args);
     }
 
-    const inOrganization =
-      !args.globalSlug &&
-      args.req !== undefined &&
-      args.collectionSlug !== undefined &&
-      args.collectionSlug.length > 0 &&
-      args.id !== undefined &&
-      args.id !== null &&
-      (await canLockDocument(args.req, args.collectionSlug, args.id));
+    const { collectionSlug, globalSlug, id, req } = args;
 
-    return await handler(
-      inOrganization
-        ? args
-        : { ...args, returnLockStatus: false, updateLastEdited: false },
-    );
+    const document =
+      !globalSlug && collectionSlug && id !== undefined && id !== null
+        ? { collection: collectionSlug, id }
+        : null;
+
+    if (
+      !req ||
+      !document ||
+      !(await canLockDocument(req, document.collection, document.id)) ||
+      (await hasLeftSince(req, document, "start"))
+    ) {
+      return await handler({
+        ...args,
+        returnLockStatus: false,
+        updateLastEdited: false,
+      });
+    }
+
+    const result = await handler(args);
+
+    if (await hasLeftSince(req, document, "finish")) {
+      await releaseOwnLock(req, document);
+    }
+
+    return result;
   };
 }
 
@@ -312,6 +413,7 @@ export function keepDocumentLocksInOrganization(
   locks.hooks = {
     ...locks.hooks,
     beforeChange: [...(locks.hooks?.beforeChange ?? []), lockHeldByCaller],
+    beforeOperation: [...(locks.hooks?.beforeOperation ?? []), noteLeftEditor],
   };
 
   return config;
