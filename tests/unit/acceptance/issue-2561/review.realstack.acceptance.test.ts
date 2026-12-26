@@ -739,6 +739,7 @@ describe.skipIf(!ADMIN_URL)("#2561 the review plan on a real database", () => {
       "cancel_data_import_upload",
       "confirm_data_import",
       "confirm_data_import_file_encoding",
+      "count_data_import_people",
       "finish_data_import_plan",
       "finish_data_import_upload",
       "open_data_import_plan",

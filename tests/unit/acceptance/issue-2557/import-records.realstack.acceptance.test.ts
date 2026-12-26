@@ -296,6 +296,7 @@ describe.skipIf(!ADMIN_URL)("#2557 import records on a real database", () => {
       "read_data_import_outcomes",
       { p_import_id: id, p_outcome: "added", p_after_row: 0, p_limit: 10 },
     ],
+    ["count_data_import_people", { p_import_id: id, p_left_out_fields: [] }],
   ];
 
   describeImports("the shared scenarios", async () => await realWorld(db));
@@ -462,9 +463,9 @@ describe.skipIf(!ADMIN_URL)("#2557 import records on a real database", () => {
     );
 
     expect(rows).toEqual([
-      { holder: "anon", any: false, every: false, functions: 40 },
-      { holder: "authenticated", any: true, every: true, functions: 40 },
-      { holder: "service_role", any: false, every: false, functions: 40 },
+      { holder: "anon", any: false, every: false, functions: 42 },
+      { holder: "authenticated", any: true, every: true, functions: 42 },
+      { holder: "service_role", any: false, every: false, functions: 42 },
     ]);
   });
 
