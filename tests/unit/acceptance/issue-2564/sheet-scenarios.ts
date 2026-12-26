@@ -517,7 +517,13 @@ export function describeSheets(
       });
     });
 
-    it("reports numeric padding without a peer and never matches the shortened ID", async () => {
+    const formats = [
+      "00000",
+      "[&lt;=99999]00000;00000-0000",
+      "[&lt;10000]00000;0",
+    ];
+
+    it.each(formats)("stops a padded ID without a peer in %s", async (code) => {
       s.offer([
         ...PEOPLE_FIELDS,
         {
@@ -544,8 +550,7 @@ export function describeSheets(
           : { match: "none" };
 
       const { id } = await uploadWorkbook(s, {
-        styles:
-          '<numFmts><numFmt numFmtId="170" formatCode="00000"/></numFmts><cellXfs><xf/><xf numFmtId="170"/></cellXfs>',
+        styles: `<numFmts><numFmt numFmtId="170" formatCode="${code}"/></numFmts><cellXfs><xf/><xf numFmtId="170"/></cellXfs>`,
         sheets: [
           {
             name: "People",

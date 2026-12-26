@@ -47,12 +47,29 @@ const LITERAL_MARK = "|";
 const LITERAL_COMMA = "~";
 const FIXED_FRACTION = /[0#?] ?\/ ?\d/u;
 const DIGITS_IN_GROUP = 3;
+const CONDITION = /\[[<>=]/u;
+
+type Comparison = (value: number, limit: number) => boolean;
+
+interface WidthRule {
+  readonly compare: Comparison;
+  readonly limit: number;
+  readonly width: number;
+}
+
+interface ConditionalWidth {
+  readonly rules: readonly WidthRule[];
+  readonly minimum: number;
+  readonly fallback: number;
+}
 
 export interface CellStyle {
   readonly date: DateStyle;
   readonly altersDigits: boolean;
   readonly shownDigits: number;
-  readonly padding?: { readonly positive: number; readonly zero: number };
+  readonly padding?:
+    | { readonly positive: number; readonly zero: number }
+    | ConditionalWidth;
 }
 
 export const PLAIN_STYLE: CellStyle = {
@@ -172,6 +189,20 @@ function minimumDigits(section: string): number {
   return whole.match(/0/gu)?.length ?? 0;
 }
 
+function selectedWidth(widths: ConditionalWidth, value: number) {
+  if (!Number.isSafeInteger(value)) {
+    return widths.minimum;
+  }
+
+  for (const rule of widths.rules) {
+    if (rule.compare(value, rule.limit)) {
+      return rule.width;
+    }
+  }
+
+  return widths.fallback;
+}
+
 export function hasLeadingPadding(
   { padding }: CellStyle,
   stored: string,
@@ -181,16 +212,64 @@ export function hasLeadingPadding(
   }
 
   const [whole = ""] = stored.split(".");
+
+  if ("rules" in padding) {
+    return whole.length < selectedWidth(padding, Number(whole));
+  }
+
   const digits = /^0+$/u.test(whole) ? padding.zero : padding.positive;
 
   return whole.length < digits;
 }
 
+const COMPARISONS = new Map<string, Comparison>([
+  ["<", (value, limit) => value < limit],
+  ["<=", (value, limit) => value <= limit],
+  ["=", (value, limit) => value === limit],
+  ["<>", (value, limit) => value !== limit],
+  [">=", (value, limit) => value >= limit],
+  [">", (value, limit) => value > limit],
+]);
+
+function integerPadding(pattern: string, sections: readonly string[]) {
+  if (!CONDITION.test(pattern)) {
+    const [positive = "", , zero = positive] = sections;
+
+    return { positive: minimumDigits(positive), zero: minimumDigits(zero) };
+  }
+
+  const numeric = pattern.split(";").slice(0, 3);
+  const widths = sections.slice(0, 3).map(minimumDigits);
+  const rules: WidthRule[] = [];
+
+  const minimum = CONDITION.test(numeric.at(-1) ?? "")
+    ? 0
+    : Math.min(...widths);
+
+  for (const [index, part] of numeric.entries()) {
+    const [, operator = "", bound] =
+      /\[([<>=]{1,2})([+-]?\d+)\]/u.exec(part) ?? [];
+
+    const compare = COMPARISONS.get(operator);
+    const limit = Number(bound);
+    const width = widths[index] ?? 0;
+
+    if (!compare || !Number.isSafeInteger(limit)) {
+      const fallback =
+        index === numeric.length - 1 && !CONDITION.test(part) ? width : minimum;
+
+      return { rules, minimum, fallback };
+    }
+
+    rules.push({ compare, limit, width });
+  }
+
+  return { rules, minimum, fallback: minimum };
+}
+
 function numberStyleOf(code: string): Omit<CellStyle, "date"> {
-  const sections = code
-    .replaceAll(LITERAL_TEXT, literalShown)
-    .replaceAll(BRACKETS, "")
-    .split(";");
+  const pattern = code.replaceAll(LITERAL_TEXT, literalShown);
+  const sections = pattern.replaceAll(BRACKETS, "").split(";");
 
   let altersDigits = false;
   let shownDigits = 0;
@@ -214,17 +293,10 @@ function numberStyleOf(code: string): Omit<CellStyle, "date"> {
     }
   }
 
-  const [positive = "", , zero = positive] = sections;
-
-  const padding = {
-    positive: minimumDigits(positive),
-    zero: minimumDigits(zero),
-  };
-
   return {
     altersDigits,
     shownDigits,
-    ...(shownDigits > 1 && !/\[[<>=]/u.test(code) && { padding }),
+    ...(shownDigits > 1 && { padding: integerPadding(pattern, sections) }),
   };
 }
 

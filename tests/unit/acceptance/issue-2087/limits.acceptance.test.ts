@@ -209,6 +209,12 @@ describe("#2087 A6 limits, at the limit and one above", () => {
       ],
       [
         {
+          styles: `<numFmts>${Array.from({ length: 100 }, (_none, index) => `<numFmt numFmtId="${index + 200}" formatCode="[>=10000]000000;[>0]00000;0"/>`).join("")}</numFmts>`,
+        },
+        51_200,
+      ],
+      [
+        {
           sheets: [
             { rows: simpleRows },
             ...Array.from({ length: 100 }, () => ({ kind: "chartsheet" })),

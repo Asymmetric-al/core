@@ -95,7 +95,8 @@ parser. Only `packages/lib/import/xlsx/xml.ts` imports it.
 `tests/unit/acceptance/issue-2564/read-large-workbook.mts`, with the limits of
 `staff-import` version 3, Node 24.22.3, 26 December 2026, on the same busy machine (load
 about 200 on 22 threads). It covers the digest, the list of sheets and all rows. The check
-of the rows reads the file twice more.
+of the rows reads the file twice more. The table counts the rows after the first
+row of headings. The reader includes that first row in its count.
 
 | Workbook                  | File    | Unpacked | Clock       | Processor time | Peak of the process | Longest gap between lease checks |
 | ------------------------- | ------- | -------- | ----------- | -------------- | ------------------- | -------------------------------- |

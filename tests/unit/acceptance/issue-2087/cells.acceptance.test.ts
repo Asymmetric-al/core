@@ -648,22 +648,56 @@ describe("#2087 A7 formulas", () => {
 });
 
 describe("#2087 digits that a person sees otherwise", () => {
-  const formatted = async (format: string, value: string) => {
+  const formattedRow = async (format: string, value: string) => {
     const code = format
       .replaceAll("&", "&amp;")
       .replaceAll('"', "&quot;")
       .replaceAll("<", "&lt;");
 
-    const found = await cellOf(`<c r="A2" s="0"><v>${value}</v></c>`, {
-      styles: format.startsWith("id ")
-        ? `<cellXfs><xf numFmtId="${format.slice(3)}"/></cellXfs>`
-        : `<numFmts><numFmt numFmtId="200" formatCode="${code}"/></numFmts><cellXfs><xf numFmtId="200"/></cellXfs>`,
-    });
+    const styles = format.startsWith("id ")
+      ? `<cellXfs><xf numFmtId="${format.slice(3)}"/></cellXfs>`
+      : `<numFmts><numFmt numFmtId="200" formatCode="${code}"/></numFmts><cellXfs><xf numFmtId="200"/></cellXfs>`;
 
-    expect(found?.value).toBe(value);
+    const [found] = await rowsOf(
+      oneCell(`<c r="A2" s="0"><v>${value}</v></c>`, { styles }),
+    );
 
-    return found?.marks;
+    expect(found?.cells).toEqual([value]);
+
+    return found;
   };
+
+  const formatted = async (format: string, value: string) =>
+    (await formattedRow(format, value))?.marks;
+
+  it.each([
+    ["[<=99999]00000;00000-0000", "1234", [1]],
+    ["[<=99999]00000;00000-0000", "12345", []],
+    ["[<=99999]00000;00000-0000", "99999", []],
+    ["[<=99999]00000;00000-0000", "100000", [1]],
+    ["[<=99999]00000;00000-0000", "123456789", []],
+    ["[<10000]00000;0", "1234", [1]],
+    ["[Red][>=10000]000000;[Blue][>0]00000;0;@", "5", [1]],
+    ["[Red][>=10000]000000;[Blue][>0]00000;0;@", "0", []],
+    ["[=0]000;0", "0", [1]],
+    ["[<>0]000;0", "0", []],
+    ["[<>0]000;0", "2", [1]],
+    ['"[<5];"00000;0', "1234", [1]],
+    ["[Red][>0]00000;[Blue]00000", "0", [1]],
+    ["[>9999]00000;0", "1234", []],
+    ["[>9999]00000", "1234", []],
+    ["[>1.5]00000;0", "1", []],
+    ["[>1.5]00000;00000", "1", [1]],
+    ["[>9999]00000;[<10]000", "1234", []],
+    ["[<10]000%;0", "2", []],
+  ] as const)(
+    "reports only definite padding for %s on %s",
+    async (format, value, expected) => {
+      const found = await formattedRow(format, value);
+
+      expect(found?.paddedColumns ?? []).toEqual(expected);
+    },
+  );
 
   it.each([
     ["00000", "2134"],

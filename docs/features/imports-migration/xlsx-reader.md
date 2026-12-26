@@ -112,9 +112,15 @@ say that the person saw something else. A formula cell gets it for its saved val
 
 The row also lists `paddedColumns` when the applicable positive or zero section
 requires more integer zeros than the stored number has digits. This narrower check
-uses nonnegative whole numbers and skips conditional formats, percentages,
-fractions, scaling and scientific formats. It excludes formulas and text cells.
-The shared cell rules refuse such an ID and warn about such a postal code.
+covers nonnegative whole numbers. A condition comparing safe integers selects
+the width for that value. For example, `[<=99999]00000;00000-0000` requires five
+digits through 99999 and nine above it. The reader detects lost zeros on
+`1234` and `100000`, but accepts `12345`. When a comparison is uncertain,
+only padding required by every numeric section, including the fallback, counts.
+Percentages, fractions, scaling, scientific formats, formulas and text cells are
+excluded. The shared cell rules refuse an ID with detected padding and warn
+about a postal code. The reader counts the list of comparisons and each rule
+against the workbook's memory limit. It keeps no copy of the format string.
 
 A cell is marked when its number format has one of these:
 
@@ -128,7 +134,7 @@ A cell is marked when its number format has one of these:
 
 `#,##0.00`, `0.00`, currency and accounting formats give no mark.
 
-The rule looks at every section of a format, also the one for negative numbers. So
+The broader `digits` mark looks at every section, including the one for negative numbers. So
 `[<=99999]00000;00000-0000` marks a five-digit code that looks the same. It does **not**
 find:
 
