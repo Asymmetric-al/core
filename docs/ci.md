@@ -472,7 +472,7 @@ The lint stage runs the parts of `bun run lint` on what the push changed:
 
 It runs the whole `bun run lint` instead when the push changes
 `oxlint.config.mts`, `oxfmt.config.mts`, anything under `tooling/quality/` or
-`tooling/eslint-config/` (with the exception below) or `tooling/typescript-config/`, any `package.json`,
+`tooling/eslint-config/` (with the exceptions below) or `tooling/typescript-config/`, any `package.json`,
 `bun.lock`, an ESLint configuration file (`*eslint*.config.*`, `.eslintrc*`,
 `.eslintignore`), a suppression file (`eslint-suppressions.json` or
 `oxlint-suppressions.json`), a `.gitignore` or any `tsconfig*.json`, and when
@@ -481,6 +481,12 @@ or either suppression filename at any depth also trigger `bun run verify:eslint`
 inside the lint stage before full lint. A push that changes no JavaScript or TypeScript file, Turbo configuration or UI
 bridge input skips lint. Required CI's `lint` job runs the whole-repository
 lint on every pull request.
+
+Five verification records under `tooling/quality/` do not configure lint.
+Changing `manual-tests.json`, `message-census.json`, `module-mock-inventory.json`,
+`program-inventory.json` or `supabase-client-inventory.json` leaves the fast
+profile's lint scope up to the other changed files. Formatting still checks
+the records. Other files under that directory still trigger full lint.
 
 The fast profile keeps lint scoped when the only shared lint input that
 changed is `tooling/eslint-config/comment-baseline.json` and every change
