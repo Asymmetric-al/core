@@ -402,6 +402,81 @@ describe("AL-2681 WP8d PR 2: Mod+K organization funds", () => {
     expect(within(option).getByText("General Fund")).toBeTruthy();
   });
 
+  it.each(["quinones", "Quiñones", "QUIÑONES", "Quin\u0303ones"])(
+    "finds pinned and other funds with or without accents, typed as %s (FR-76)",
+    async (typed) => {
+      summaryCalls.mockResolvedValueOnce(
+        Response.json(
+          summary([
+            fund("f1", "Quiñones Family Fund", { shortcutRank: 1 }),
+            fund("f2", "Quinones Relief"),
+            fund("f3", "Quin\u0303ones School"),
+            fund("f4", "Water Wells"),
+          ]),
+        ),
+      );
+      const { view, input } = await openSearch(["admin.reports.view"]);
+      await view.findByRole("option", { name: /Quiñones Family Fund/ });
+      fireEvent.change(input, { target: { value: typed } });
+
+      const names = view
+        .getAllByRole("option")
+        .map((option) => option.textContent.normalize("NFC"));
+
+      expect(names).toHaveLength(3);
+      expect(names).toEqual(
+        expect.arrayContaining([
+          expect.stringContaining("Quiñones Family Fund"),
+          expect.stringContaining("Quinones Relief"),
+          expect.stringContaining("Quiñones School"),
+        ]),
+      );
+    },
+  );
+
+  it("puts the fund whose whole name was typed first, also without its accents (FR-76)", async () => {
+    summaryCalls.mockResolvedValueOnce(
+      Response.json(
+        summary([
+          fund("f1", "Josephine House"),
+          fund("f2", "José Relief"),
+          fund("e3", "José"),
+        ]),
+      ),
+    );
+    const { view, input } = await openSearch(["admin.reports.view"]);
+    fireEvent.change(input, { target: { value: "jose" } });
+    const options = await view.findAllByRole("option");
+
+    expect(
+      options.map(
+        (option) =>
+          /^(?<name>.+)Unrestricted/.exec(option.textContent)?.groups?.name,
+      ),
+    ).toEqual(["José", "Josephine House", "José Relief"]);
+  });
+
+  it.each(["report", "Report"])(
+    "keeps a page ahead of a pinned fund that matches equally well, typed as %s",
+    async (typed) => {
+      summaryCalls.mockResolvedValueOnce(
+        Response.json(
+          summary([fund("f1", "Reports Outreach", { shortcutRank: 1 })]),
+        ),
+      );
+      const { view, input } = await openSearch(["admin.reports.view"]);
+      await view.findByRole("option", { name: /Reports Outreach/ });
+      fireEvent.change(input, { target: { value: typed } });
+
+      expect(view.getAllByRole("option")[0]).toBe(
+        view.getByRole("option", { name: "Reports" }),
+      );
+      expect(
+        view.getByRole("option", { name: /Reports Outreach/ }),
+      ).toBeTruthy();
+    },
+  );
+
   it("offers no fund and asks nothing without admin.reports.view", async () => {
     const { view, input } = await openSearch(["admin.crm.manage"]);
     fireEvent.change(input, { target: { value: "fund" } });

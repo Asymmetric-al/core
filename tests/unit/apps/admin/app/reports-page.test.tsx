@@ -678,6 +678,64 @@ describe("apps/admin/app/(app)/reports/page-client", () => {
     expect(within(funds).getByText("Food Bank")).toBeTruthy();
   });
 
+  it.each([
+    ["funds", "Funds"],
+    ["missionaries", "Missionaries"],
+    ["donors", "Donors"],
+  ] as const)(
+    "finds a name in the list of %s with or without its accents (FR-76)",
+    (slice, title) => {
+      const labels = [
+        "Ana Quiñones",
+        "Jose Quinones",
+        "Luis Quin\u0303ones",
+        "Ana Quintero",
+        "50% off_road",
+      ];
+
+      const view = render(
+        <ReportsPageView
+          hasLoadedData
+          isError={false}
+          isLoading={false}
+          report={createReport({
+            slice,
+            rows: labels.map((label, index) => ({
+              amountCents: 500_050 - index,
+              donorCount: 1,
+              giftCount: 1,
+              id: `row-${index}`,
+              label,
+              lastGiftAt: null,
+              metadata: {},
+              status: null,
+            })),
+          })}
+        />,
+      );
+
+      const list = view.getByRole("region", { name: title });
+
+      const found = (typed: string) => {
+        fireEvent.change(
+          within(list).getByRole("searchbox", { name: `Search ${slice}` }),
+          { target: { value: typed } },
+        );
+
+        return labels.filter((label) => within(list).queryByText(label));
+      };
+
+      for (const typed of ["quinones", " QUIÑONES ", "Quin\u0303ones"]) {
+        expect(found(typed), typed).toEqual(labels.slice(0, 3));
+      }
+
+      expect(found("quintero")).toEqual(["Ana Quintero"]);
+      expect(found("0% OFF_")).toEqual(["50% off_road"]);
+      expect(found("quin.ones")).toEqual([]);
+      expect(found("  ")).toEqual(labels);
+    },
+  );
+
   it("lets phones jump past the charts to the funds list", () => {
     const view = render(
       <ReportsPageView

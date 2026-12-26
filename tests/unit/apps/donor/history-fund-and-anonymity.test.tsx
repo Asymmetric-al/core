@@ -168,6 +168,61 @@ describe("the fund of each gift in giving history", () => {
   });
 });
 
+describe("searching giving history without accents (FR-76)", () => {
+  const gifts = [
+    portalGift("e1b2-to-fund", 5, { fund: "Educación Quiñones" }),
+    portalGift("e1b2-to-worker", 6, { worker: "José Quinones" }),
+    portalGift(
+      "e1b2-split",
+      7,
+      { fund: "Two purposes" },
+      {
+        purposes: [
+          { name: "Quin\u0303ones family", amountCents: 2050 },
+          { name: "Relief", amountCents: 2950 },
+        ],
+      },
+    ),
+    portalGift("e1b2-other", 8, { fund: "Quintero Relief" }),
+  ];
+
+  const found = async (typed: string) => {
+    fireEvent.change(screen.getByPlaceholderText("Name, fund or gift ID"), {
+      target: { value: typed },
+    });
+
+    return screen
+      .queryAllByRole("article", { name: /^Gift to / })
+      .map((card) => card.getAttribute("aria-label"));
+  };
+
+  it("finds a recipient, a fund and a purpose with or without the accents, however they are stored or typed", async () => {
+    await show(gifts);
+    await expect(cards()).resolves.toHaveLength(4);
+
+    const every = await found("quin");
+    expect(every).toHaveLength(4);
+
+    for (const typed of ["quinones", " QUIÑONES ", "Quin\u0303ones"]) {
+      const names = await found(typed);
+      expect(names, typed).toHaveLength(3);
+      expect(names, typed).not.toContain("Gift to Quintero Relief");
+    }
+
+    await expect(found("jose")).resolves.toEqual(["Gift to José Quinones"]);
+  });
+
+  it("still finds one gift by its ID, and never by an accented letter in place of the ID's own", async () => {
+    await show(gifts);
+    await expect(cards()).resolves.toHaveLength(4);
+
+    await expect(found("E1B2-TO-W")).resolves.toEqual([
+      "Gift to José Quinones",
+    ]);
+    await expect(found("é1b2")).resolves.toEqual([]);
+  });
+});
+
 describe("sorting giving history by fund", () => {
   const gifts = [
     ...Array.from({ length: 10 }, (_, index) =>

@@ -989,6 +989,249 @@ describe.skipIf(!ADMIN_URL)(
         await expect(titles("raise  50")).resolves.toEqual([]);
       }));
 
+    it("finds a title, a description and a named partner with or without accents, however they were stored or typed (FR-76)", () =>
+      inTx(db, async () => {
+        const { A, B } = await seedTwoTenants(db);
+        const one = await missionaryIn(A);
+        const bengali = "\u099C\u09DF \u09B0\u09BE\u09DF";
+        const korean = "\uAC01\uD558";
+
+        await addTasks(one, [
+          { title: "Élan" },
+          { title: "elan plain" },
+          { title: "E\u0301lan apart" },
+          {
+            title: "described",
+            description: `${"x".repeat(4000)} Fundación Quiñones`,
+          },
+          { title: "partner", donor: await partnerOf(one, "Søren Ågård") },
+          {
+            title: "plain partner",
+            donor: await partnerOf(one, "Soren Agard"),
+          },
+          { title: bengali },
+          { title: "Йовков" },
+          { title: "Иовков" },
+          { title: korean.normalize("NFD") },
+          { title: "가하" },
+        ]);
+
+        for (const someoneElse of [
+          await missionaryIn(A),
+          await missionaryIn(B),
+        ]) {
+          await addTasks(someoneElse, [
+            { title: "Élan of another worker" },
+            {
+              title: "elan partner",
+              donor: await partnerOf(someoneElse, "Søren Ågård"),
+            },
+          ]);
+        }
+
+        const titles = async (p_search: string) =>
+          (await pageOf(one, { p_view: "all", p_search })).tasks.map(
+            (task) => task.title,
+          );
+
+        for (const typed of ["elan", "ÉLAN", "e\u0301lan"]) {
+          await expect(titles(typed), typed).resolves.toEqual([
+            "Élan",
+            "elan plain",
+            "E\u0301lan apart",
+          ]);
+        }
+
+        for (const typed of ["fundacion quinones", "FUNDACIÓN QUIÑONES"]) {
+          await expect(titles(typed), typed).resolves.toEqual(["described"]);
+        }
+
+        for (const typed of ["soren agard", "Søren Ågård", "SØREN A\u030Ag"]) {
+          await expect(titles(typed), typed).resolves.toEqual([
+            "partner",
+            "plain partner",
+          ]);
+        }
+
+        for (const form of ["NFC", "NFD"]) {
+          await expect(
+            titles(bengali.normalize(form)),
+            `Bengali, ${form}`,
+          ).resolves.toEqual([bengali]);
+          await expect(
+            titles(korean.normalize(form)),
+            `Korean, ${form}`,
+          ).resolves.toEqual([korean.normalize("NFD")]);
+          await expect(
+            titles("йовков".normalize(form)),
+            `Cyrillic, ${form}`,
+          ).resolves.toEqual(["Йовков"]);
+        }
+
+        await expect(titles("иовков")).resolves.toEqual(["Иовков"]);
+        await expect(titles("el.n")).resolves.toEqual([]);
+        await expect(titles(" elan")).resolves.toEqual([]);
+      }));
+
+    it("counts, pages and deletes the same tasks a search without accents finds (FR-76)", () =>
+      inTx(db, async () => {
+        const { A } = await seedTwoTenants(db);
+        const one = await missionaryIn(A);
+
+        await addTasks(
+          one,
+          Array.from({ length: 20 }, (_, n) => ({
+            title: `other ${n}`,
+            sort: n,
+          })),
+        );
+
+        const found = await addTasks(
+          one,
+          Array.from({ length: 63 }, (_, n) => ({
+            title: `Tódo ${n}`,
+            sort: 1000 + n,
+          })),
+        );
+
+        await addTasks(one, [
+          { title: "Tódo waiting", status: "waiting" },
+          { title: "Tódo later", status: "deferred" },
+        ]);
+        await role(db, null);
+        await db.query(
+          "UPDATE public.missionary_tasks SET deleted_at = now() WHERE id = ANY ($1::uuid[])",
+          [found.slice(60)],
+        );
+
+        const expected = Array.from({ length: 60 }, (_, n) => `Tódo ${n}`);
+        const board = await boardOf(one, { p_search: "todo" });
+        const column = board.columns.not_started;
+        expect(column.tasks).toHaveLength(25);
+        expect(column.total).toBe(60);
+        expect(board.columns.waiting.total).toBe(1);
+        expect(board.columns.completed.total).toBe(0);
+        expect(board.deferred).toBe(1);
+
+        const rest = await pageOf(one, {
+          p_view: "all",
+          p_status: "not_started",
+          p_search: "todo",
+          p_after: column.next,
+          p_limit: 100,
+        });
+
+        expect(rest.next).toBeNull();
+        expect(
+          [...column.tasks, ...rest.tasks].map((task) => task.title),
+        ).toEqual(expected);
+
+        const { tasks, pages } = await everyPage(one, {
+          p_view: "all",
+          p_status: "not_started",
+          p_search: "TODO",
+          p_limit: 25,
+        });
+
+        expect(pages).toBe(3);
+        expect(tasks.map((task) => task.title)).toEqual(expected);
+        await expect(
+          pageOf(one, { p_view: "all", p_search: "todo 61" }),
+        ).resolves.toEqual({ tasks: [], next: null });
+      }));
+
+    it("accepts up to 500 characters in a task search, even when the caller skips the app", () =>
+      inTx(db, async () => {
+        const { A } = await seedTwoTenants(db);
+        const one = await missionaryIn(A);
+        const limit = "é".repeat(500);
+
+        await addTasks(one, [
+          {
+            title: "Review",
+            donor: await partnerOf(one, "Sécret", { anonymous: true }),
+          },
+        ]);
+
+        await expect(
+          pageAttempt(one, { p_search: limit }),
+        ).resolves.toMatchObject({
+          ok: true,
+        });
+        await expect(
+          pageAttempt(one, { p_search: `${limit}a` }),
+        ).resolves.toMatchObject({
+          ok: false,
+          code: "22023",
+          message: "task_search_invalid",
+        });
+      }));
+
+    it("never finds a hidden partner by an accented stored name, and finds them by the label shown with or without accents (FR-76)", () =>
+      inTx(db, async () => {
+        const { A } = await seedTwoTenants(db);
+        const one = await missionaryIn(A);
+        const other = await missionaryIn(A);
+
+        await addTasks(one, [
+          {
+            title: "anonymous",
+            donor: await partnerOf(one, "Sécretname One", { anonymous: true }),
+          },
+          {
+            title: "unstated",
+            donor: await partnerOf(one, "Sécretname Two", { anonymous: null }),
+          },
+          {
+            title: "restricted",
+            donor: await partnerOf(one, "Sécretname Three", {
+              restricted: true,
+            }),
+          },
+          {
+            title: "theirs",
+            donor: await partnerOf(other, "Sécretname Four"),
+          },
+          { title: "named", donor: await partnerOf(one, "Ópennames Pártner") },
+        ]);
+
+        const nowhere = "no such text anywhere";
+
+        for (const p_view of ["all", "board"]) {
+          const unknown = await pageText(one, { p_view, p_search: nowhere });
+
+          for (const p_search of [
+            "secretname",
+            "Sécretname",
+            "SE\u0301CRETNAME ONE",
+            "secretname three",
+          ]) {
+            await expect(
+              pageText(one, { p_view, p_search }),
+              `${p_view}, ${p_search}`,
+            ).resolves.toEqual(unknown);
+          }
+        }
+
+        const titles = async (p_search: string) =>
+          (await pageOf(one, { p_view: "all", p_search })).tasks.map(
+            (task) => task.title,
+          );
+
+        await expect(titles("ánonymous pártner")).resolves.toEqual([
+          "anonymous",
+          "unstated",
+          "restricted",
+        ]);
+        await expect(titles("opennames")).resolves.toEqual(["named"]);
+        await expect(titles("partner")).resolves.toEqual([
+          "anonymous",
+          "unstated",
+          "restricted",
+          "named",
+        ]);
+      }));
+
     it("never names, finds or counts a hidden partner by the stored name, and finds them by the label shown", () =>
       inTx(db, async () => {
         const { A } = await seedTwoTenants(db);
