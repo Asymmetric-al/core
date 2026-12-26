@@ -28,6 +28,10 @@ const testConfig: NonNullable<ViteUserConfig["test"]> = {
   ],
   environment: "node",
   env: {
+    NODE_COMPILE_CACHE: path.join(
+      rootDir,
+      "node_modules/.cache/vitest-compile",
+    ),
     SKIP_ENV_VALIDATION: "1",
     NEXT_PUBLIC_SUPABASE_URL: "http://127.0.0.1:54321",
     NEXT_PUBLIC_SUPABASE_ANON_KEY: "test-anon-key",
