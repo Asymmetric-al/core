@@ -12,7 +12,7 @@ import {
   checkReferences,
   collectReferences,
   idOf,
-  refusalAtTextField,
+  refusalsAtTextFields,
 } from "./reference-guard";
 import { refuse } from "./refusal";
 import { recordLoadedSave, refuseStaleSave } from "./stale-save";
@@ -228,7 +228,7 @@ export function guardReferences(
       refuse(
         req,
         collection.slug,
-        firstRefusalPerPath(refusals.map(refusalAtTextField)),
+        firstRefusalPerPath(refusalsAtTextFields(refusals)),
       );
     }
 

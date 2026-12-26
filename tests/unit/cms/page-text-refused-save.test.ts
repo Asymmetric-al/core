@@ -16,6 +16,7 @@ import type { FormState } from "../../../apps/admin/node_modules/payload/dist/in
 
 const PAGE = "00000000-0000-4000-8000-00000000f001";
 const GONE = "00000000-0000-4000-8000-00000000f002";
+const ALSO_GONE = "00000000-0000-4000-8000-00000000f003";
 const TENANT = "00000000-0000-4000-8000-0000000000a1";
 const SITE = "00000000-0000-4000-8000-0000000000c1";
 
@@ -30,6 +31,9 @@ const EDITOR = {
 
 const GONE_PAGE =
   "A link in this text leads to a page that was deleted or is not on this Site. Change or remove that link.";
+
+const GONE_MEDIA =
+  "This text shows media that was deleted or is not in this organization. Remove it or choose other media.";
 
 const wireSchema = z.record(z.string(), z.json());
 
@@ -67,11 +71,12 @@ type PageLink = {
   children: Words[];
 };
 
+type TextMedia = { type: string; relationTo: string; value: string };
+
+type TextPart = Words | PageLink | TextMedia;
+
 type PageText = {
-  root: {
-    type: string;
-    children: { type: string; children: (Words | PageLink)[] }[];
-  };
+  root: { type: string; children: { type: string; children: TextPart[] }[] };
 };
 
 type Section = { id: string; blockType: string; body: PageText };
@@ -80,7 +85,7 @@ type PageBody = { content: PageText } | { layout: Section[] };
 
 const words = (value: string): Words => ({ type: "text", text: value });
 
-const text = (children: (Words | PageLink)[]): PageText => ({
+const text = (children: TextPart[]): PageText => ({
   root: { type: "root", children: [{ type: "paragraph", children }] },
 });
 
@@ -88,6 +93,12 @@ const linkTo = (page: string): PageLink => ({
   type: "link",
   fields: { linkType: "internal", doc: { relationTo: "pages", value: page } },
   children: [words("our work")],
+});
+
+const media = (id: string): TextMedia => ({
+  type: "relationship",
+  relationTo: "media",
+  value: id,
 });
 
 async function openPage(page: PageBody) {
@@ -210,4 +221,17 @@ describe("AL-2671: a page whose text was refused keeps what was typed", () => {
       );
     },
   );
+
+  it("names a text once, and says everything that is wrong with it", async () => {
+    const refused = await save(
+      await openPage({
+        content: text([linkTo(GONE), linkTo(ALSO_GONE), media(GONE)]),
+      }),
+    );
+
+    expect(refused.refused).toEqual([
+      { path: "content", message: `${GONE_PAGE} ${GONE_MEDIA}` },
+    ]);
+    expect(refused.toast).toBe("The following field is invalid: Body text");
+  });
 });

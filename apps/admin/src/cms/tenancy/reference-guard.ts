@@ -532,14 +532,31 @@ function textFieldLabel(path: string): string | undefined {
     : `Section ${Number(section) + 1} > ${initial.toUpperCase()}${rest}`;
 }
 
-export function refusalAtTextField(refusal: FieldRefusal): FieldRefusal {
-  if (!INSIDE_TEXT.test(refusal.path)) {
-    return refusal;
+export function refusalsAtTextFields(
+  refusals: readonly FieldRefusal[],
+): FieldRefusal[] {
+  const messagesByText = new Map<string, Set<string>>();
+  const elsewhere: FieldRefusal[] = [];
+
+  for (const refusal of refusals) {
+    if (!INSIDE_TEXT.test(refusal.path)) {
+      elsewhere.push(refusal);
+      continue;
+    }
+
+    const path = refusal.path.replace(INSIDE_TEXT, "");
+    const messages = messagesByText.get(path) ?? new Set<string>();
+    messages.add(refusal.message);
+    messagesByText.set(path, messages);
   }
 
-  const path = refusal.path.replace(INSIDE_TEXT, "");
+  const texts = Array.from(messagesByText, ([path, messages]) => ({
+    path,
+    label: textFieldLabel(path),
+    message: [...messages].join(" "),
+  }));
 
-  return { ...refusal, path, label: textFieldLabel(path) };
+  return [...elsewhere, ...texts];
 }
 
 function textRefusalMessageFor(relationTo: FieldTarget): string {
