@@ -5,26 +5,22 @@ import {
   RELEASE_ID_HEADER,
   SITE_ID_HEADER,
 } from "@asym/auth/request-headers";
-import { TenantFragmentLink, TenantLink } from "@asym/auth/tenant-navigation";
 import { isReservedPublicPageSlug } from "@asym/lib/cms/public-page";
 import {
   isLexicalObject,
   renderPublicCmsPageContent,
-  renderReleaseImage,
 } from "@asym/lib/cms/public-page-renderer";
 import { renderPublicBlocks } from "@asym/ui/components/public/blocks";
-import { buttonVariants } from "@asym/ui/components/shadcn/button";
-import { cn } from "@asym/ui/lib/utils";
 import { headers } from "next/headers";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 
 import { ProjectFrame, WorkerFrame } from "./release-frames";
+import { releaseSurface } from "./release-surface";
 import { SupportOurMinistry } from "./support-our-ministry";
 import { servedSite, SiteChromeSync } from "../../site-chrome";
 
 import type { PublicReleasePage } from "@asym/api/cms/public";
-import type { PublicBlockSurface } from "@asym/ui/components/public/blocks";
 import type { Metadata } from "next";
 
 import {
@@ -52,35 +48,6 @@ function parsePositiveInteger(value: string | null): number | null {
 }
 
 const SUPPORT_ANCHOR = "support-our-ministry";
-
-const releaseSurface: PublicBlockSurface = {
-  renderMedia: ({ releaseImage, slot }) =>
-    renderReleaseImage(releaseImage, slot),
-  renderAction: ({ label, href, emphasis, openInNewTab }) => {
-    let ActionLink: typeof TenantLink | typeof TenantFragmentLink | "a" = "a";
-
-    if (href.startsWith("/")) {
-      ActionLink = href.includes("#") ? TenantFragmentLink : TenantLink;
-    }
-
-    return (
-      <ActionLink
-        href={href}
-        className={cn(
-          buttonVariants({
-            variant: emphasis === "secondary" ? "outline" : "default",
-          }),
-          "h-auto max-w-full shrink text-center whitespace-normal",
-        )}
-        {...(openInNewTab
-          ? { target: "_blank", rel: "noopener noreferrer" }
-          : {})}
-      >
-        {label}
-      </ActionLink>
-    );
-  },
-};
 
 type RequestedRelease = {
   page: PublicReleasePage;

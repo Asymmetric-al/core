@@ -337,7 +337,14 @@ export function useCreateWorker() {
 
   return useMutation({
     mutationFn: async (body: CreateWorkerBody) =>
-      (await postJson("/api/admin/workers", body, workerEnvelopeSchema)).worker,
+      (
+        await postJson(
+          "/api/admin/workers",
+          body,
+          workerEnvelopeSchema,
+          "Check the worker list before trying again to avoid a duplicate.",
+        )
+      ).worker,
     onSettled: () => {
       queryClient
         .invalidateQueries({ queryKey: WORKERS_QUERY_KEY })
@@ -366,6 +373,7 @@ export function useInviteWorker(assignmentId: string) {
         `/api/admin/workers/${encodeURIComponent(assignmentId)}/invite`,
         body,
         inviteEnvelopeSchema,
+        "Don’t send another invitation until you know whether this one was created.",
       ),
     onSettled: () => {
       queryClient
