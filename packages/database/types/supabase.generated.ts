@@ -23546,37 +23546,70 @@ export type Database = {
         Args: { p_details: Json | null; p_email_send_log_id: string | null };
         Returns: string;
       };
-      record_missionary_partner_activity: {
-        Args: {
-          p_date: string | null;
-          p_donor_id: string | null;
-          p_note: string | null;
-          p_tenant_id: string;
-          p_title: string | null;
-          p_type: string | null;
-        };
-        Returns: {
-          amount: number | null;
-          created_at: string | null;
-          date: string | null;
-          description: string | null;
-          donor_id: string | null;
-          gift_type: string | null;
-          id: string;
-          note: string | null;
-          status: string | null;
-          tenant_id: string;
-          title: string;
-          type: string;
-          updated_at: string | null;
-        }[];
-        SetofOptions: {
-          from: "*";
-          to: "donor_activities";
-          isOneToOne: false;
-          isSetofReturn: true;
-        };
-      };
+      record_missionary_partner_activity:
+        | {
+            Args: {
+              p_date: string | null;
+              p_donor_id: string | null;
+              p_note: string | null;
+              p_tenant_id: string;
+              p_title: string | null;
+              p_type: string | null;
+            };
+            Returns: {
+              amount: number | null;
+              created_at: string | null;
+              date: string | null;
+              description: string | null;
+              donor_id: string | null;
+              gift_type: string | null;
+              id: string;
+              note: string | null;
+              status: string | null;
+              tenant_id: string;
+              title: string;
+              type: string;
+              updated_at: string | null;
+            }[];
+            SetofOptions: {
+              from: "*";
+              to: "donor_activities";
+              isOneToOne: false;
+              isSetofReturn: true;
+            };
+          }
+        | {
+            Args: {
+              p_date: string | null;
+              p_donor_id: string | null;
+              p_idempotency_key: string | null;
+              p_note: string | null;
+              p_tenant_id: string;
+              p_title: string | null;
+              p_type: string | null;
+            };
+            Returns: {
+              amount: number | null;
+              created_at: string | null;
+              date: string | null;
+              description: string | null;
+              donor_id: string | null;
+              gift_type: string | null;
+              id: string;
+              note: string | null;
+              status: string | null;
+              tenant_id: string;
+              title: string;
+              type: string;
+              updated_at: string | null;
+            }[];
+            SetofOptions: {
+              from: "*";
+              to: "donor_activities";
+              isOneToOne: false;
+              isSetofReturn: true;
+            };
+          };
       record_provider_event_failure: {
         Args: {
           p_attempt: number | null;

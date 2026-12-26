@@ -1,5 +1,6 @@
 "use client";
 
+import { isFinalAnswer } from "@asym/database/command-keys";
 import { useMissionaryDonorRows } from "@asym/database/hooks";
 import { invalidateSupabaseTableQuery } from "@asym/database/query-keys";
 import { isWorkerRecordNotSetUpError } from "@asym/database/worker-record-state";
@@ -95,6 +96,7 @@ type DonorsPageViewModel = {
 
 type NoteSession = {
   donorId: string;
+  draftId: string;
   open: boolean;
   text: string;
   activityType: DonorActivityType;
@@ -106,7 +108,29 @@ function noteSessionFor(
 ): NoteSession {
   return previous?.donorId === donorId
     ? previous
-    : { donorId, open: false, text: "", activityType: "note" };
+    : {
+        donorId,
+        draftId: crypto.randomUUID(),
+        open: false,
+        text: "",
+        activityType: "note",
+      };
+}
+
+function noteSessionAfterSave(
+  current: NoteSession | null,
+  sent: NoteSession,
+): NoteSession | null {
+  if (current?.draftId !== sent.draftId) {
+    return current;
+  }
+
+  const next = { ...current, draftId: crypto.randomUUID() };
+
+  return current.text === sent.text &&
+    current.activityType === sent.activityType
+    ? { ...next, text: "", open: false }
+    : next;
 }
 
 function useDonorsPageView(): DonorsPageViewModel {
@@ -296,27 +320,41 @@ function useDonorsPageView(): DonorsPageViewModel {
       return;
     }
 
-    const { donorId, activityType, text } = activeNote;
-
     setIsSavingNote(true);
 
     try {
       const outcome = await insertDonorActivity({
-        donorId,
-        activityType,
-        note: text.trim(),
+        donorId: activeNote.donorId,
+        activityType: activeNote.activityType,
+        note: activeNote.text.trim(),
+        idempotencyKey: activeNote.draftId,
       });
 
       if (outcome.ok) {
         toast.success("Activity logged successfully");
-        setNoteSession((previous) =>
-          previous?.donorId === donorId
-            ? { ...previous, text: "", open: false }
-            : previous,
-        );
+        setNoteSession((current) => noteSessionAfterSave(current, activeNote));
         handleRefreshDonors().catch(() => undefined);
       } else if (isWorkerRecordNotSetUpError(outcome)) {
         refusedNotSetUp();
+      } else if (outcome.code === "idempotency_conflict") {
+        toast.warning("An earlier version of this note was already saved.", {
+          description: "Check the activity list before you save again.",
+        });
+        setNoteSession((current) =>
+          current?.draftId === activeNote.draftId
+            ? { ...current, draftId: crypto.randomUUID() }
+            : current,
+        );
+        handleRefreshDonors().catch(() => undefined);
+      } else if (
+        outcome.status === undefined ||
+        !isFinalAnswer(outcome.status)
+      ) {
+        toast.warning("The note may have been saved.", {
+          description: "Check the activity list before you save again.",
+        });
+        handleRefreshDonors().catch(() => undefined);
+        console.error(outcome.error);
       } else {
         toast.error("Failed to add activity");
         console.error(outcome.error);
