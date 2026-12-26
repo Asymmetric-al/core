@@ -1215,7 +1215,7 @@ const sheetChoice = (page: Page, name: string | RegExp) =>
     .getByRole("radiogroup", { name: WHICH_SHEET })
     .getByRole("radio", { name });
 
-for (const width of [1280, 320]) {
+for (const width of [1280, 768, 390, 320]) {
   test(`imports the chosen sheet of an Excel file with the keyboard at ${width} px`, async ({
     page,
   }) => {

@@ -340,82 +340,115 @@ describe.skipIf(!ADMIN_URL)("#2564 Excel files on a real database", () => {
     });
   });
 
-  it("lets either another sheet or the columns win, and the other gets the newer state", async () => {
-    const both = async () => {
-      const { record, member } = await chosen();
+  it.each([false, true])(
+    "lets only one of two preparers change sheets or save columns (confirmed %s)",
+    async (confirmed) => {
+      const both = async () => {
+        const { record: read, member, s } = await chosen();
 
-      const sheet: Arguments = {
-        p_operation_id: randomUUID(),
-        p_import_id: record.id,
-        p_expected_revision: record.revision,
-        p_upload_id: record.file?.id ?? "",
-        p_separator: null,
-        p_sheet: 1,
+        const record = confirmed
+          ? saved(await nameSheetRow(s, read, 3, 3))
+          : read;
+
+        const sheet: Arguments = {
+          p_operation_id: randomUUID(),
+          p_import_id: record.id,
+          p_expected_revision: record.revision,
+          p_upload_id: record.file?.id ?? "",
+          p_separator: null,
+          p_sheet: 1,
+        };
+
+        const columns: Arguments = {
+          p_operation_id: randomUUID(),
+          p_import_id: record.id,
+          p_expected_revision: record.revision,
+          p_header_row: 3,
+          p_separator: null,
+          p_text_encoding: null,
+          p_columns: COLUMNS,
+          p_confirmed: confirmed,
+          p_source_namespace_id: null,
+        };
+
+        return {
+          member,
+          importId: record.id,
+          sheet: ["request_data_import_file_read", sheet] as const,
+          columns: ["record_data_import_columns", columns] as const,
+        };
       };
 
-      const columns: Arguments = {
-        p_operation_id: randomUUID(),
-        p_import_id: record.id,
-        p_expected_revision: record.revision,
-        p_header_row: 3,
-        p_separator: null,
-        p_text_encoding: null,
-        p_columns: COLUMNS,
-        p_confirmed: false,
-        p_source_namespace_id: null,
+      const race = async (
+        member: Member,
+        one: readonly [string, Arguments],
+        two: readonly [string, Arguments],
+      ) => {
+        const colleague = await addMember(db, member.tenant, { admin: true });
+        const { rows } = await second.query("select pg_backend_pid() as pid");
+        const { pid } = z.object({ pid: z.number() }).parse(rows[0]);
+        await first.query("begin");
+        const early = await asked(first, member, ...one);
+        const late = committed(second, colleague, ...two);
+
+        await expect
+          .poll(async () => {
+            const found = await db.query(
+              "select cardinality(pg_blocking_pids($1)) as blockers",
+              [pid],
+            );
+
+            return z.object({ blockers: z.number() }).parse(found.rows[0])
+              .blockers;
+          })
+          .toBeGreaterThan(0);
+        await first.query("commit");
+
+        return { early, late: await late };
       };
 
-      return {
-        member,
-        sheet: ["request_data_import_file_read", sheet] as const,
-        columns: ["record_data_import_columns", columns] as const,
+      const expected = {
+        early: { outcome: "recorded" },
+        late: { outcome: "changed_elsewhere" },
       };
-    };
 
-    const race = async (
-      member: Member,
-      one: readonly [string, Arguments],
-      two: readonly [string, Arguments],
-    ) => {
-      const { rows } = await second.query("select pg_backend_pid() as pid");
-      const { pid } = z.object({ pid: z.number() }).parse(rows[0]);
-      await first.query("begin");
-      const early = await asked(first, member, ...one);
-      const late = committed(second, member, ...two);
+      const current = async (id: string) =>
+        await rowOf(
+          `select jsonb_build_object('sheet', u.sheet, 'plan', i.plan_revision,
+          'mapping', i.mapping_version, 'confirmed', m.confirmed) as row
+         from public.imports_migration_imports i
+         join ${UPLOADS} u on u.id = i.file_id
+         left join ${MAPPINGS} m on m.import_id = i.id and m.version = i.mapping_version
+         where i.id = $1`,
+          id,
+        );
 
-      await expect
-        .poll(async () => {
-          const found = await db.query(
-            "select cardinality(pg_blocking_pids($1)) as blockers",
-            [pid],
-          );
+      const one = await both();
 
-          return z.object({ blockers: z.number() }).parse(found.rows[0])
-            .blockers;
-        })
-        .toBeGreaterThan(0);
-      await first.query("commit");
+      await expect(
+        race(one.member, one.sheet, one.columns),
+      ).resolves.toMatchObject(expected);
 
-      return { early, late: await late };
-    };
+      await expect(current(one.importId)).resolves.toEqual({
+        sheet: 1,
+        plan: null,
+        mapping: null,
+        confirmed: null,
+      });
 
-    const expected = {
-      early: { outcome: "recorded" },
-      late: { outcome: "changed_elsewhere" },
-    };
+      const two = await both();
 
-    const one = await both();
-
-    await expect(
-      race(one.member, one.sheet, one.columns),
-    ).resolves.toMatchObject(expected);
-
-    const two = await both();
-
-    await expect(
-      race(two.member, two.columns, two.sheet),
-    ).resolves.toMatchObject(expected);
-  });
+      await expect(
+        race(two.member, two.columns, two.sheet),
+      ).resolves.toMatchObject(expected);
+      await expect(current(two.importId)).resolves.toEqual({
+        sheet: 3,
+        plan: null,
+        mapping: confirmed ? 2 : 1,
+        confirmed,
+      });
+    },
+  );
 
   it("refuses its rollback over an Excel file, and else leaves nothing behind", async () => {
     const rollback = migration(`rollback_${FORWARD}`);
