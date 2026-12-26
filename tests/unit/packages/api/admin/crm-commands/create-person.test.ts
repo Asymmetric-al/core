@@ -165,6 +165,35 @@ describe("createCrmPerson", () => {
     ).rejects.toMatchObject({ status: 403 });
   });
 
+  it("says that the session has expired", async () => {
+    const { client } = answering(
+      { code: "42501", message: "no", hint: "SESSION_EXPIRED" },
+      403,
+    );
+
+    await expect(
+      createCrmPerson({
+        actor,
+        client,
+        operationId,
+        person: { firstName: "Ana" },
+      }),
+    ).rejects.toMatchObject({ status: 401, message: "Sign in again." });
+  });
+
+  it("gives another error of the database as it is", async () => {
+    const { client } = answering({ code: "57014", message: "canceled" }, 500);
+
+    await expect(
+      createCrmPerson({
+        actor,
+        client,
+        operationId,
+        person: { firstName: "Ana" },
+      }),
+    ).rejects.toMatchObject({ code: "57014" });
+  });
+
   it("asks nothing for another organization or without an operation id", async () => {
     const { client, sent } = answering(ADDED);
     const person = { firstName: "Ana" };
@@ -217,11 +246,29 @@ describe("createImportedPerson", () => {
     ]);
   });
 
-  it("refuses a value with more than a field and a text before it asks", async () => {
+  it("sends the country of a phone number", async () => {
     const { client, sent } = answering(ADDED);
 
-    const phone = { field: "phone", value: "5", country: "TH" } as const;
-    const values: ImportedPersonValue[] = [phone];
+    const values: ImportedPersonValue[] = [
+      { field: "first_name", value: "Ana" },
+      { field: "phone", value: "(555) 123-4567", country: "US" },
+      { field: "address_city", value: "Bangkok" },
+    ];
+
+    await expect(
+      createImportedPerson({ ...imported, client, values }),
+    ).resolves.toEqual(ADDED);
+    expect(sent[0]?.args.p_values).toEqual(values);
+  });
+
+  it.each([
+    ["a further key", { field: "phone", value: "5", extension: "7" }],
+    ["a date", { field: "phone", value: "5", date: "2026-01-01" }],
+    ["a small country", { field: "phone", value: "5", country: "us" }],
+    ["a country elsewhere", { field: "email", value: "5", country: "US" }],
+  ] as const)("refuses %s before it asks", async (_, value) => {
+    const { client, sent } = answering(ADDED);
+    const values: ImportedPersonValue[] = [value];
 
     await expect(
       createImportedPerson({ ...imported, client, values }),

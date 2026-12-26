@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
 
 import type { Json } from "@asym/database/types";
 import * as pg from "pg";
@@ -14,10 +15,14 @@ import {
 } from "vitest";
 import { z } from "zod";
 
+import { createImportedPerson } from "../../../../packages/api/src/admin/crm/commands/create-person";
+import type { ImportedPersonValue } from "../../../../packages/api/src/admin/crm/commands/create-person";
 import { IN_MIGRATE_JOB } from "../../helpers/migrate-jobs";
+import { clientOf } from "../issue-2547/harness";
 import { addMember, callAs, codeOf, realWorld } from "../issue-2557/real-world";
 import {
   AUDIT,
+  changeStored,
   countsOf,
   createAllImported,
   createAsStaff,
@@ -30,8 +35,11 @@ import {
   personOf,
   RECEIPTS,
   refused,
+  REQUESTS,
   rowsPerTable,
   runningImport,
+  runningImportWithPhones,
+  STAGED,
   takeCrmManage,
   takeImportsRun,
   valueOf,
@@ -47,6 +55,10 @@ const ANA = valuesOf({
   last_name: "Reyes",
   email: "ana@example.org",
 });
+
+const phoneIn = (country: Json) => ({ field: "phone", value: "5", country });
+
+const withEmail = (email: string) => valuesOf({ first_name: "Ana", email });
 
 const FULL = {
   first_name: "José, 50% (Jr)",
@@ -80,7 +92,15 @@ const NOT_ACCEPTED: readonly (readonly [string, Json])[] = [
   ["a field without a value", [...ANA, { field: "phone" }]],
   ["a value that is NULL", [...ANA, { field: "phone", value: null }]],
   ["a value that is a number", [...ANA, { field: "phone", value: 5 }]],
-  ["a further key", [...ANA, { field: "phone", value: "5", country: "TH" }]],
+  ["a further key", [...ANA, { field: "phone", value: "5", extension: "7" }]],
+  ["a date", [...ANA, { field: "phone", value: "5", date: "2026-01-01" }]],
+  ["a country in small letters", [...ANA, phoneIn("us")]],
+  ["a country of three letters", [...ANA, phoneIn("USA")]],
+  ["a country that is NULL", [...ANA, phoneIn(null)]],
+  [
+    "a country of another field",
+    [...ANA, { field: "address_city", value: "Bangkok", country: "TH" }],
+  ],
   ["a field twice", [...ANA, { field: "email", value: "b@example.org" }]],
   ["no name at all", valuesOf({ email: "a@example.org" })],
   [
@@ -88,6 +108,17 @@ const NOT_ACCEPTED: readonly (readonly [string, Json])[] = [
     valuesOf({ first_name: " \u200B", last_name: "\t" }),
   ],
   ["a first name that is too long", valuesOf({ first_name: "a".repeat(101) })],
+  ["a last name that is too long", valuesOf({ last_name: "a".repeat(101) })],
+  [
+    "a postal code that is too long",
+    valuesOf({ first_name: "A", address_zip: "1".repeat(201) }),
+  ],
+  ["an e-mail that is too long", withEmail(`${"a".repeat(243)}@example.org`)],
+  ["a domain with two dots", withEmail("ana@example..org")],
+  ["a domain that starts with a dot", withEmail("ana@.example.org")],
+  ["a domain that ends with a dot", withEmail("ana@example.org.")],
+  ["a domain with a slash", withEmail("ana@example/x.org")],
+  ["a domain with an underscore", withEmail("ana@exam_ple.org")],
   [
     "an e-mail that is no address",
     valuesOf({ first_name: "A", email: "ana.example.org" }),
@@ -406,6 +437,94 @@ describe.skipIf(!ADMIN_URL)("#620 one command creates a person", () => {
       await expect(countsOf(db, world.A)).resolves.toEqual(peopleCount(3));
     });
 
+    it("keeps the joiners a name needs, and an address in the form mail can go to", async () => {
+      const { world, staff } = await staffWorld();
+
+      const names = [
+        "\u0DC1\u0DCA\u200D\u0DBB\u0DD3\u0DB8\u0DCF",
+        "\u0639\u0644\u06CC\u200C\u0631\u0636\u0627",
+      ];
+
+      const [first = "", last = ""] = names;
+
+      personOf(
+        await createAsStaff(
+          db,
+          staff,
+          valuesOf({
+            first_name: `\u200D${first}\u200C`,
+            last_name: last,
+            email: "Ana\uFF20example.org",
+          }),
+        ),
+      );
+      personOf(
+        await createAsStaff(
+          db,
+          staff,
+          valuesOf({ first_name: "Two", email: "ana@ex\u00E4mple.org" }),
+        ),
+      );
+
+      await expect(
+        valueOf(
+          db,
+          `select jsonb_agg(jsonb_build_array(d.name, d.email, d.email_normalized,
+                    concat_ws(' ', e.after_snapshot ->> 'first_name', e.after_snapshot ->> 'last_name')) order by d.name) as value
+             from ${DONORS} d join ${AUDIT} e on e.resource_id = d.party_id where d.tenant_id = $1`,
+          [world.A],
+        ),
+      ).resolves.toEqual([
+        ["Two", "ana@ex\u00E4mple.org", "ana@ex\u00E4mple.org", "Two"],
+        [
+          names.join(" "),
+          "Ana@example.org",
+          "ana@example.org",
+          names.join(" "),
+        ],
+      ]);
+      await expect(
+        valueOf(
+          db,
+          `select to_jsonb(private.mail_bare_address(email)) as value from ${DONORS} where tenant_id = $1 and name <> 'Two'`,
+          [world.A],
+        ),
+      ).resolves.toBe("Ana@example.org");
+    });
+
+    it("gives the error of another unique index as it is", async () => {
+      const { staff } = await staffWorld();
+      await db.query(`create unique index on ${DONORS} (phone)`);
+      personOf(await createAsStaff(db, staff, valuesOf(FULL)));
+
+      await expect(
+        createAsStaff(
+          db,
+          staff,
+          valuesOf({ first_name: "Ben", phone: FULL.phone }),
+        ),
+      ).resolves.toMatchObject({ code: "23505" });
+    });
+
+    it("holds the lock of settlement on the address, and none without one", async () => {
+      const { world, staff } = await staffWorld();
+
+      const locks = async () =>
+        await valueOf(
+          db,
+          `select to_jsonb(count(*)) as value from pg_locks
+            where locktype = 'advisory' and pid = pg_backend_pid() and objsubid = 2
+              and classid::bigint = hashtext('donor_email_writer')::bigint & 4294967295
+              and objid::bigint = hashtext($1 || ':ana@example.org')::bigint & 4294967295`,
+          [world.A],
+        );
+
+      personOf(await createAsStaff(db, staff, valuesOf({ first_name: "Ben" })));
+      await expect(locks()).resolves.toBe(0);
+      personOf(await createAsStaff(db, staff, withEmail("ANA@example.org")));
+      await expect(locks()).resolves.toBe(1);
+    });
+
     it("takes the same e-mail in another organization", async () => {
       const { world, staff } = await staffWorld();
       personOf(await createAsStaff(db, staff, ANA));
@@ -582,6 +701,133 @@ describe.skipIf(!ADMIN_URL)("#620 one command creates a person", () => {
       );
     });
 
+    it("adds a person with a phone number that needs its country", async () => {
+      const running = await runningImportWithPhones(db);
+      const { world, id, rows } = running;
+      const [first, second] = rows;
+      const values = first?.values ?? [];
+
+      expect(values.at(-1)).toEqual({
+        field: "phone",
+        value: "(555) 123-4567",
+        country: "US",
+      });
+
+      const number = { field: "phone", value: "(555) 123-4567" };
+      const elsewhere = [...values.slice(0, -1), { ...number, country: "CA" }];
+
+      for (const other of [[...values.slice(0, -1), number], elsewhere]) {
+        await expect(
+          createImported(db, running, { values: other }),
+        ).resolves.toEqual(refused("value_not_accepted"));
+      }
+
+      const client = clientOf({
+        ...world.work,
+        rpc: async (name, args) =>
+          await world.work.rpc(name, {
+            ...args,
+            p_values: JSON.stringify(args.p_values),
+          }),
+      });
+
+      for (const row of [first, second]) {
+        await expect(
+          createImportedPerson({
+            client,
+            tenantId: world.A,
+            actingProfileId: world.personOf(world.A),
+            importId: id,
+            row: row?.row ?? 0,
+            values: z.array(z.custom<ImportedPersonValue>()).parse(row?.values),
+            separateFrom: [],
+          }),
+        ).resolves.toMatchObject({ outcome: "added", repeated: false });
+      }
+
+      await expect(
+        createImported(db, running, { values: elsewhere }),
+      ).resolves.toEqual(refused("changed_since_check"));
+      await expect(
+        valueOf(
+          db,
+          `select jsonb_agg(jsonb_build_array(d.phone, e.after_snapshot) order by d.name) as value
+             from ${DONORS} d join ${AUDIT} e on e.resource_id = d.party_id where d.tenant_id = $1`,
+          [world.A],
+        ),
+      ).resolves.toEqual([
+        [
+          "(555) 123-4567",
+          {
+            first_name: "Ana",
+            last_name: "Reyes",
+            phone: "(555) 123-4567",
+            phone_country: "US",
+          },
+        ],
+        [
+          "+44 20 7946 0018",
+          { first_name: "Ben", last_name: "Okoro", phone: "+44 20 7946 0018" },
+        ],
+      ]);
+    });
+
+    it.each([
+      ["was left out", "row_not_open", STAGED, "planned = 'left_out'"],
+      ["is held", "row_not_open", STAGED, "planned = 'held'"],
+      [
+        "needs fixing",
+        "row_not_open",
+        STAGED,
+        `planned = 'needs_fixing', content = jsonb_set(content, '{disposition}', '"needs_correction"')`,
+      ],
+      [
+        "fills in a person",
+        "row_not_open",
+        STAGED,
+        `planned = 'fill_in', match_planned = 'fill_in', matched_by = 'source_id', changes = '[]',
+         record_id = gen_random_uuid(), record_revision = '1'`,
+      ],
+      ["is of another plan", "row_not_open", STAGED, "plan_revision = 2"],
+      [
+        "is of another environment",
+        "unknown_anchor",
+        IMPORTS,
+        "environment = case environment when 'preview' then 'production' else 'preview' end",
+      ],
+      [
+        "was asked for by another kind of request",
+        "unknown_anchor",
+        REQUESTS,
+        "subject_type = 'import_other'",
+      ],
+      [
+        "is of a finished import",
+        "import_not_running",
+        IMPORTS,
+        "status = 'done', written_count = new_count, finished_at = now()",
+      ],
+    ])("adds nobody for a row that %s", async (_, outcome, table, change) => {
+      const running = await runningImport(db, 1);
+
+      const column =
+        { [STAGED]: "import_id", [IMPORTS]: "id" }[table] ??
+        "subject_type = 'import' and subject_id";
+
+      await changeStored(
+        db,
+        `update ${table} set ${change} where ${column}::text = $1`,
+        [running.id],
+      );
+
+      await expect(createImported(db, running)).resolves.toEqual({
+        data: { outcome },
+      });
+      await expect(countsOf(db, running.world.A)).resolves.toEqual(
+        peopleCount(0),
+      );
+    });
+
     it("refuses a staged value the CRM has no place for", async () => {
       const running = await runningImport(db, 1);
       const [row] = running.rows;
@@ -591,16 +837,11 @@ describe.skipIf(!ADMIN_URL)("#620 one command creates a person", () => {
         { field: "tag", value: "Friend" },
       ];
 
-      await db.query("set local session_replication_role = replica");
-      await db.query(
-        "alter table public.imports_migration_staged_rows disable trigger user",
-      );
-      await db.query(
-        `update public.imports_migration_staged_rows
-            set content = jsonb_set(content, '{effects}', $2::jsonb) where import_id = $1`,
+      await changeStored(
+        db,
+        `update ${STAGED} set content = jsonb_set(content, '{effects}', $2::jsonb) where import_id = $1`,
         [running.id, JSON.stringify(values)],
       );
-      await db.query("set local session_replication_role = origin");
 
       await expect(createImported(db, running, { values })).resolves.toEqual(
         refused("value_not_accepted"),
@@ -774,6 +1015,8 @@ describe.skipIf(!ADMIN_URL)("#620 one command creates a person", () => {
       valueOf(
         db,
         `select jsonb_build_array(private.crm_name_text(E' Ana\u200B  Reyes '), private.crm_name_text(' '), private.crm_name_text(null),
+                private.crm_name_text(E'\u200D\u200C'), private.crm_name_text(E'a \u200D b'), private.crm_name_text(E'a\u200D-b\u200C5'),
+                private.crm_name_text(E'a\u200D\u200Db'), private.crm_name_text(E'\uFDD0a\uFDD1b'), private.crm_name_text(E'a\u200B\u200Cb'),
                 private.crm_phone_text(E' +66 2\t123 '), private.crm_phone_text(''),
                 private.crm_email_key(E' ANA@Example.org\u200B'), private.crm_email_key(' ')) as value`,
       ),
@@ -781,6 +1024,12 @@ describe.skipIf(!ADMIN_URL)("#620 one command creates a person", () => {
       "Ana Reyes",
       null,
       null,
+      null,
+      "a b",
+      "a-b5",
+      "ab",
+      "ab",
+      "a\u200Cb",
       "+66 2 123",
       null,
       "ana@example.org",
@@ -903,6 +1152,22 @@ describe.skipIf(!ADMIN_URL)("#620 one command creates a person", () => {
       ]);
     });
 
+    it("keeps the command while the import entry stands on it", async () => {
+      const [refusal = ""] =
+        /DO \$\$[\s\S]*?\n\$\$;/.exec(
+          readFileSync(
+            "supabase/migrations/rollback_20270357401000_al620_create_person.sql",
+            "utf-8",
+          ),
+        ) ?? [];
+
+      await expect(refusalOfSql(refusal)).resolves.toBe("55000");
+      await db.query(
+        "drop function public.create_imported_person(uuid, uuid, integer, uuid, jsonb, uuid[])",
+      );
+      await expect(refusalOfSql(refusal)).resolves.toBe("");
+    });
+
     it("answers authority_lost while no assignment holds imports.run", async () => {
       const running = await runningImport(db, 1);
       await takeImportsRun(db);
@@ -1018,5 +1283,27 @@ describe.skipIf(!ADMIN_URL)("#620 two callers at once", () => {
     );
     await other.query("commit");
     await expect(countsOf(db, tenant)).resolves.toEqual(peopleCount(start + 1));
+  });
+
+  it("a member whose assignment ends first adds nobody", async () => {
+    const member = await addMember(db, tenant, { admin: true });
+    users.push(member.user);
+    const before = await countsOf(db, tenant);
+    const isBlocked = await blocked(other);
+
+    await db.query("begin");
+    await other.query("begin");
+    await db.query(
+      "update authz.memberships set revoked_at = now(), is_active = false where id = $1",
+      [member.assignment],
+    );
+
+    const waiting = createAsStaff(other, member, ANA);
+
+    await expect.poll(isBlocked, { timeout: 10_000 }).toBe(true);
+    await db.query("commit");
+    await expect(waiting).resolves.toMatchObject({ code: "42501" });
+    await other.query("commit");
+    await expect(countsOf(db, tenant)).resolves.toEqual(before);
   });
 });

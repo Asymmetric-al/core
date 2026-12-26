@@ -9,6 +9,11 @@ LOCK TABLE public.crm_person_receipts, public.crm_audit_events IN ACCESS EXCLUSI
 
 DO $$
 BEGIN
+  IF pg_catalog.to_regprocedure(
+       'public.create_imported_person(uuid, uuid, integer, uuid, jsonb, uuid[])') IS NOT NULL THEN
+    RAISE EXCEPTION 'al620: roll back 20270357401001 first' USING ERRCODE = '55000';
+  END IF;
+
   IF EXISTS (SELECT FROM public.crm_person_receipts) OR EXISTS (SELECT FROM public.crm_audit_events) THEN
     RAISE EXCEPTION 'al620: the command has made people; repair forward' USING ERRCODE = '55000';
   END IF;

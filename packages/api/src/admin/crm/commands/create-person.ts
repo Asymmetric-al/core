@@ -4,6 +4,7 @@ import { z } from "zod";
 
 import { assertCrmTenantAccess } from "../../../crm/auth/access";
 import type { ActorContext } from "../../../crm/types";
+import { staffRefusalError } from "../../../identity/staff-refusal";
 import { ApiHttpError } from "../../../shared/api-http-error";
 
 const text = z.string().optional();
@@ -43,7 +44,14 @@ export const PERSON_FIELDS = [
 export type PersonField = (typeof PERSON_FIELDS)[number];
 
 const importedValuesSchema = z.array(
-  z.strictObject({ field: z.enum(PERSON_FIELDS), value: z.string() }),
+  z.union([
+    z.strictObject({ field: z.enum(PERSON_FIELDS), value: z.string() }),
+    z.strictObject({
+      field: z.literal("phone"),
+      value: z.string(),
+      country: z.string().regex(/^[A-Z]{2}$/),
+    }),
+  ]),
 );
 
 export type ImportedPersonValue = z.input<typeof importedValuesSchema>[number];
@@ -168,9 +176,9 @@ export async function createCrmPerson({
   );
 
   if (error?.code === "42501") {
-    throw new ApiHttpError(
-      403,
-      "Forbidden: this assignment cannot create people.",
+    throw (
+      staffRefusalError(error) ??
+      new ApiHttpError(403, "Forbidden: this assignment cannot create people.")
     );
   }
 

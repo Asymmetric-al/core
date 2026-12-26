@@ -5,7 +5,7 @@ import type { Client } from "pg";
 import { z } from "zod";
 
 import { asServiceWithin } from "../issue-2547/database-world";
-import { turnOn } from "../issue-2557/harness";
+import { PEOPLE_FIELDS, stage, toReview, turnOn } from "../issue-2557/harness";
 import { confirmedImport, peopleFile } from "../issue-2557/job-scenarios";
 import { callAs, realWorld } from "../issue-2557/real-world";
 import type { Member } from "../issue-2557/real-world";
@@ -16,6 +16,8 @@ export const DONORS = "public.donors";
 export const PARTIES = "public.parties";
 export const OUTCOMES = "public.imports_migration_row_outcomes";
 export const IMPORTS = "public.imports_migration_imports";
+export const STAGED = "public.imports_migration_staged_rows";
+export const REQUESTS = "public.workflow_dispatch_requests";
 
 type Values = JsonObject[];
 
@@ -148,8 +150,9 @@ export const createAsStaff = async (
 
 export async function stagedValues(db: Client, importId: string) {
   const { rows } = await db.query(
-    `select s.row_number as row, s.content -> 'effects' as values
-       from public.imports_migration_staged_rows s
+    `select s.row_number as row, (select jsonb_agg(e.value - 'column' order by e.place)
+              from jsonb_array_elements(s.content -> 'effects') with ordinality as e (value, place)) as values
+       from ${STAGED} s
        join ${IMPORTS} i
          on i.id = s.import_id and i.tenant_id = s.tenant_id and i.plan_revision = s.plan_revision
       where s.import_id = $1 and s.planned = 'new' order by s.row_number`,
@@ -160,7 +163,9 @@ export async function stagedValues(db: Client, importId: string) {
     .array(
       z.object({
         row: z.number(),
-        values: z.array(z.object({ field: z.string(), value: z.string() })),
+        values: z.array(
+          z.object({ field: z.string(), value: z.string() }).catchall(z.json()),
+        ),
       }),
     )
     .parse(rows);
@@ -173,6 +178,68 @@ export async function runningImport(db: Client, count: number) {
   const { id } = await confirmedImport(world, peopleFile(count), 1);
 
   return { world, id, rows: await stagedValues(db, id) };
+}
+
+const PHONE_FILE = [
+  "First name,Last name,Phone",
+  "Ana,Reyes,(555) 123-4567",
+  "Ben,Okoro,+44 20 7946 0018",
+].join("\n");
+
+export async function runningImportWithPhones(db: Client) {
+  const world = await realWorld(db);
+  await grantImportsRun(db);
+  await turnOn(world);
+
+  const staged = stage(world);
+
+  staged.offer([
+    ...PEOPLE_FIELDS,
+    {
+      key: "phone",
+      label: "Phone",
+      cardinality: "single",
+      kind: "phone",
+      required: false,
+    },
+  ]);
+
+  const { id } = await toReview(staged, PHONE_FILE, 1, [
+    { column: 1, field: "first_name" },
+    { column: 2, field: "last_name" },
+    { column: 3, field: "phone", rules: { country: "US" } },
+  ]);
+
+  const confirmed = await staged.commands.confirm(staged.caller(), {
+    operationId: randomUUID(),
+    importId: id,
+    planRevision: 1,
+  });
+
+  if (confirmed.outcome === "refused") {
+    throw new Error(confirmed.code);
+  }
+
+  return { world, id, rows: await stagedValues(db, id) };
+}
+
+export async function changeStored(
+  db: Client,
+  sql: string,
+  values: readonly unknown[],
+) {
+  await db.query("set local session_replication_role = replica");
+
+  for (const table of [STAGED, IMPORTS, REQUESTS]) {
+    await db.query(`alter table ${table} disable trigger user`);
+  }
+
+  const { rowCount } = await db.query(sql, [...values]);
+  await db.query("set local session_replication_role = origin");
+
+  if (rowCount !== 1) {
+    throw new Error(`${rowCount} rows changed`);
+  }
 }
 
 export type Running = Awaited<ReturnType<typeof runningImport>>;

@@ -11,7 +11,9 @@
 -- 3. tenant_guard.create_person is the core. Its entry here is create_crm_person, for staff with
 --    admin.crm.manage in their own session. The entry for a People import is in the next file,
 --    20270357401001_al620_create_imported_person.sql.
--- 4. A field the CRM has no place for is refused (value_not_accepted) and never dropped.
+-- 4. A field the CRM has no place for is refused (value_not_accepted) and never dropped. A phone
+--    number may name its country. The number is stored as it was typed, and the country stands in
+--    the audit event as phone_country.
 -- 5. The unique index on the e-mail of a donor decides a race. Its error, and no other, becomes
 --    email_taken. That answer says nothing about the other person.
 --
@@ -20,7 +22,8 @@
 --
 -- No page, route or job calls the entry yet.
 --
--- Lock order: the organization, the assignment, the receipt's key, the Party, the donor.
+-- Lock order: the organization, the assignment, the receipt's key, the key of the e-mail address
+-- (donor_email_writer, as settlement takes it), the Party, the donor.
 --
 -- Locks of this file: the foreign keys of the new tables take SHARE ROW EXCLUSIVE on
 -- public.tenants and public.parties until COMMIT. Each lock waits at most five seconds. The new
@@ -187,6 +190,10 @@ GRANT INSERT (email) ON TABLE public.donors TO tenant_guard;
 -- How the CRM stores a name and a phone number, and how it compares an e-mail address: without
 -- invisible characters and extra spaces, and NULL when nothing is left. The check of an import
 -- before Confirm uses the same three functions.
+--
+-- A name keeps U+200C and U+200D between two letters or marks, because Sinhala, Persian and other
+-- scripts need them there. While the name is cleaned, two noncharacters stand in for them. The
+-- collation makes the character classes the same in every database.
 CREATE FUNCTION private.crm_name_text(p_value text)
 RETURNS text
 LANGUAGE sql
@@ -195,7 +202,16 @@ PARALLEL SAFE
 SECURITY INVOKER
 SET search_path = ''
 AS $$
-  SELECT private.normalize_safety_text(p_value);
+  SELECT pg_catalog.translate(
+    private.normalize_safety_text(
+      pg_catalog.regexp_replace(
+        private.normalize_safety_text(
+          pg_catalog.translate(p_value, E'\u200C\u200D\uFDD0\uFDD1', E'\uFDD0\uFDD1')
+        ) COLLATE pg_catalog.pg_c_utf8,
+        '(?<![^[:space:][:punct:][:digit:][:cntrl:]\u0660-\u0669\u06F0-\u06F9\uFDD0\uFDD1])[\uFDD0\uFDD1]'
+        '|[\uFDD0\uFDD1](?![^[:space:][:punct:][:digit:][:cntrl:]\u0660-\u0669\u06F0-\u06F9\uFDD0\uFDD1])',
+        '', 'g')),
+    E'\uFDD0\uFDD1', E'\u200C\u200D');
 $$;
 
 CREATE FUNCTION private.crm_phone_text(p_value text)
@@ -271,7 +287,9 @@ REVOKE ALL ON FUNCTION private.crm_person_state(uuid, uuid)
 GRANT EXECUTE ON FUNCTION private.crm_person_state(uuid, uuid) TO tenant_guard;
 
 -- The cleaned values of a list of {field, value}, or NULL when one of them cannot be accepted.
--- An empty text is a value that was not given.
+-- An empty text is a value that was not given. An address is kept in the form NFKC, because mail
+-- cannot go to a full-width at sign. Its domain may hold letters of any script, but of ASCII only
+-- letters, digits and hyphens.
 CREATE FUNCTION tenant_guard.person_values(p_values jsonb)
 RETURNS jsonb
 LANGUAGE plpgsql
@@ -296,7 +314,9 @@ BEGIN
       RETURN NULL;
     END IF;
 
-    IF v_item - ARRAY['field', 'value'] <> '{}'::jsonb
+    IF v_item - ARRAY['field', 'value', 'country'] <> '{}'::jsonb
+       OR (v_item ? 'country' AND v_item ->> 'field' IS DISTINCT FROM 'phone')
+       OR (v_item ? 'country' AND (v_item ->> 'country' ~ '^[A-Z]{2}$') IS NOT TRUE)
        OR pg_catalog.jsonb_typeof(v_item -> 'field') IS DISTINCT FROM 'string'
        OR pg_catalog.jsonb_typeof(v_item -> 'value') IS DISTINCT FROM 'string' THEN
       RETURN NULL;
@@ -324,6 +344,7 @@ BEGIN
     v_text := CASE
       WHEN v_field IN ('first_name', 'last_name') THEN private.crm_name_text(v_item ->> 'value')
       WHEN v_field = 'phone' THEN private.crm_phone_text(v_item ->> 'value')
+      WHEN v_field = 'email' THEN pg_catalog.normalize(private.normalize_safety_text(v_item ->> 'value'), 'NFKC')
       ELSE private.normalize_safety_text(v_item ->> 'value')
     END;
 
@@ -333,13 +354,17 @@ BEGIN
 
     IF v_text IS NOT NULL THEN
       v_person := v_person || pg_catalog.jsonb_build_object(v_field, v_text);
+
+      IF v_item ? 'country' THEN
+        v_person := v_person || pg_catalog.jsonb_build_object('phone_country', v_item -> 'country');
+      END IF;
     END IF;
   END LOOP;
 
   IF NOT (v_person ? 'first_name' OR v_person ? 'last_name')
      OR (v_person ? 'email'
          AND (private.crm_email_key(v_person ->> 'email')
-              ~ '^[^[:space:]@<>,;:"()\[\]\\]+@[^[:space:]@<>,;:"()\[\]\\]+\.[^[:space:]@<>,;:"()\[\]\\.]+$') IS NOT TRUE) THEN
+              ~ '^[^[:space:]@<>,;:"()\[\]\\]+@([a-z0-9-]|[^\u0001-\u007F])+(\.([a-z0-9-]|[^\u0001-\u007F])+)+$') IS NOT TRUE) THEN
     RETURN NULL;
   END IF;
 
@@ -425,9 +450,17 @@ BEGIN
   END IF;
 
   -- Somebody who matches now (#2569): the matching rule is asked here, under this transaction's
-  -- locks, with the values and without the people in p_separate_from. A match adds nobody and
-  -- answers refused / changed_since_check. Until that function exists the unique index below is
-  -- the only check, and p_separate_from changes nothing.
+  -- locks, with the values and without the people in p_separate_from. A match adds nobody. The
+  -- import then answers refused / changed_since_check. The staff entry does not know that answer
+  -- and needs one of its own. Until that function exists the unique index below is the only check,
+  -- and p_separate_from changes nothing.
+
+  -- Settlement takes the same lock before it looks for the person of an address.
+  IF p_person ? 'email' THEN
+    PERFORM pg_catalog.pg_advisory_xact_lock(
+      pg_catalog.hashtext('donor_email_writer'),
+      pg_catalog.hashtext(p_tenant_id::text || ':' || private.crm_email_key(p_person ->> 'email')));
+  END IF;
 
   BEGIN
     v_party := public.donor_party_for_insert(p_tenant_id, NULL, v_name, NULL);
