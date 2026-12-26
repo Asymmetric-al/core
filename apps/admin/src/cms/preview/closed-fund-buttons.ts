@@ -63,9 +63,9 @@ export async function hideClosedFundButtons(
   layout: PreviewLayout,
   req: PayloadRequest,
 ): Promise<PreviewButtons> {
-  const addresses = buttonAddresses(layout).filter(
-    (href) => inspectCoreAddressCandidate(href).fundIds.length > 0,
-  );
+  const addresses = buttonAddresses(layout)
+    .map((href) => ({ href, candidate: inspectCoreAddressCandidate(href) }))
+    .filter(({ candidate }) => candidate.fundIds.length > 0);
 
   if (addresses.length === 0) {
     return { layout, fundsChecked: true };
@@ -78,10 +78,14 @@ export async function hideClosedFundButtons(
       return { layout, fundsChecked: false };
     }
 
-    const ownHosts = await readPublishHosts(session);
+    const ownHosts = addresses.some(({ candidate }) => candidate.host !== null)
+      ? await readPublishHosts(session)
+      : new Set<string>();
 
     const fundIds = new Set(
-      addresses.flatMap((href) => readCoreLinkTargets(href, ownHosts).fundIds),
+      addresses.flatMap(
+        ({ href }) => readCoreLinkTargets(href, ownHosts).fundIds,
+      ),
     );
 
     const funds = await Promise.all(

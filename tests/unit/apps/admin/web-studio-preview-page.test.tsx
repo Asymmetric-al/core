@@ -74,6 +74,9 @@ vi.mock("next/server", async (original) => ({
   connection: async () => undefined,
 }));
 
+let hostReads = 0;
+let hostsAvailable = true;
+
 async function installSession() {
   vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://studio.example.test");
   vi.stubEnv("NEXT_PUBLIC_SUPABASE_ANON_KEY", "test-anon-key");
@@ -91,6 +94,8 @@ async function installSession() {
   userReads = 0;
   openFunds = new Set();
   fundReads = [];
+  hostReads = 0;
+  hostsAvailable = true;
   headRead = () => Response.json([]);
   standingRead = () => Response.json([]);
   const unexpected: string[] = [];
@@ -176,6 +181,12 @@ async function installSession() {
           call ===
           "POST https://studio.example.test/rest/v1/rpc/web_studio_publish_hosts"
         ) {
+          hostReads += 1;
+
+          if (!hostsAvailable) {
+            return Response.json({ message: "down" }, { status: 500 });
+          }
+
           return Response.json([{ host: "give.alpha.example" }]);
         }
 
@@ -450,6 +461,8 @@ describe("Web Studio private preview page", () => {
     expect(more.getAttribute("aria-disabled")).toBe("true");
     expect(screen.getByText("Links to /give")).toBeTruthy();
     expect(screen.getByText("Links to https://example.org/about")).toBeTruthy();
+    expect(hostReads).toBe(0);
+    expect(fundReads).toEqual([]);
     expect(screen.queryByRole("link", { name: "Give now" })).toBeNull();
     expect(give.tabIndex).toBe(0);
     expect(more.tabIndex).toBe(0);
@@ -493,7 +506,30 @@ describe("Web Studio private preview page", () => {
       ).toBeTruthy();
       expect(screen.getByText("Links to /give")).toBeTruthy();
       expect(screen.queryByText(note)).toBeNull();
+      expect(hostReads).toBe(0);
       expect(fundReads).toEqual([FUND]);
+    });
+
+    it("checks a single relative fund link with just the fund RPC", async () => {
+      await show(["Give", "/give"]);
+
+      expect(hostReads).toBe(0);
+      expect(fundReads).toEqual([FUND]);
+      expect(screen.queryByRole("button", { name: "Give" })).toBeNull();
+      expect(screen.queryByText(note)).toBeNull();
+    });
+
+    it("checks only owned funds when every link is absolute", async () => {
+      await show(
+        ["Closed", `https://give.alpha.example/checkout?fund_id=${FUND}`],
+        ["Partner", `https://partner.example/checkout?fund_id=${OTHER_FUND}`],
+      );
+
+      expect(hostReads).toBe(1);
+      expect(fundReads).toEqual([FUND]);
+      expect(screen.queryByRole("button", { name: "Closed" })).toBeNull();
+      expect(screen.getByRole("button", { name: "Partner" })).toBeTruthy();
+      expect(screen.queryByText(note)).toBeNull();
     });
 
     it("hides every button to a closed fund, however it is written, and keeps the block and the other buttons", async () => {
@@ -514,13 +550,41 @@ describe("Web Studio private preview page", () => {
       expect(screen.getByText("About Give")).toBeTruthy();
       expect(screen.getByText("About Closed")).toBeTruthy();
       expect(screen.queryByText(note)).toBeNull();
+      expect(hostReads).toBe(1);
       expect([...fundReads].sort()).toEqual([FUND, OTHER_FUND].sort());
+    });
+
+    it("still hides a closed relative fund during a host outage when the absolute link has no fund", async () => {
+      hostsAvailable = false;
+      await show(["Give", "/give"], ["Read", "https://partner.example/about"]);
+
+      expect(hostReads).toBe(0);
+      expect(fundReads).toEqual([FUND]);
+      expect(screen.queryByRole("button", { name: "Give" })).toBeNull();
+      expect(screen.getByRole("button", { name: "Read" })).toBeTruthy();
+      expect(screen.queryByText(note)).toBeNull();
+    });
+
+    it("keeps all buttons and warns when a mixed preview cannot read hosts", async () => {
+      hostsAvailable = false;
+      await show(
+        ["Give", "/give"],
+        ["Other", `https://give.alpha.example/checkout?fund_id=${OTHER_FUND}`],
+      );
+
+      expect(hostReads).toBe(1);
+      expect(fundReads).toEqual([]);
+      expect(screen.getByRole("button", { name: "Give" })).toBeTruthy();
+      expect(screen.getByRole("button", { name: "Other" })).toBeTruthy();
+      expect(screen.getByText(note)).toBeTruthy();
     });
 
     it("keeps the button and says so when the fund could not be checked", async () => {
       openFunds = null;
       await show(["Give", "/give"]);
 
+      expect(hostReads).toBe(0);
+      expect(fundReads).toEqual([FUND]);
       expect(screen.getByRole("button", { name: "Give" })).toBeTruthy();
       expect(screen.getByText(note)).toBeTruthy();
     });
