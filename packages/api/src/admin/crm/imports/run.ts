@@ -1,4 +1,8 @@
-import { IMPORT_ACTIVE_PHASES, IMPORT_MAX_CHUNK_BYTES } from "./contract";
+import {
+  IMPORT_ACTIVE_PHASES,
+  IMPORT_MAX_CHUNK_BYTES,
+  IMPORT_MAX_CHUNK_ROWS,
+} from "./contract";
 import type {
   Claim,
   ImportStore,
@@ -12,11 +16,101 @@ const WRITE_BUDGET_MS = 2000;
 export const IMPORT_READ_TIMEOUT_MS = 10_000;
 export const IMPORT_REMOVE_TIMEOUT_MS = 5000;
 
+interface ValidationTail {
+  batchId: string;
+  objectKey: string;
+  nextAttempt: number;
+  cursor: number;
+  offset: number;
+  bytes: Uint8Array;
+  eof: boolean;
+}
+
+function matchesClaim(tail: ValidationTail, claim: Claim) {
+  return (
+    claim.phase === "validate" &&
+    claim.batch_id === tail.batchId &&
+    claim.object_key === tail.objectKey &&
+    claim.attempt === tail.nextAttempt &&
+    claim.cursor === tail.cursor &&
+    claim.byte_offset === tail.offset &&
+    Number.isSafeInteger(claim.byte_offset + IMPORT_MAX_CHUNK_BYTES)
+  );
+}
+
+function hasFullChunk(bytes: Uint8Array) {
+  let start = 0;
+
+  for (let row = 0; row < IMPORT_MAX_CHUNK_ROWS; row++) {
+    const lf = bytes.indexOf(10, start);
+
+    if (lf === -1) {
+      return false;
+    }
+
+    start = lf + 1;
+  }
+
+  return true;
+}
+
+async function stageValidation(
+  db: WorkerImports,
+  store: ImportStore,
+  claim: Claim,
+  tail: ValidationTail | null,
+): Promise<ValidationTail | null> {
+  const input = tail ?? (await store.read(claim, IMPORT_MAX_CHUNK_BYTES));
+
+  if ("problem" in input) {
+    await db.stage_import_chunk({
+      p_batch_id: claim.batch_id,
+      p_attempt: claim.attempt,
+      p_offset: claim.byte_offset,
+      p_next: claim.byte_offset,
+      p_rows: [input],
+      p_eof: true,
+    });
+
+    return null;
+  }
+
+  const stage = parseImportChunk(claim, input);
+  const tick = await db.stage_import_chunk(stage);
+
+  if (
+    stage.p_eof ||
+    !claim.object_key ||
+    tick.state !== "validating" ||
+    tick.problem !== null ||
+    tick.cursor !== claim.cursor + stage.p_rows.length
+  ) {
+    return null;
+  }
+
+  const bytes = input.bytes.subarray(stage.p_next - stage.p_offset);
+
+  if (!input.eof && !hasFullChunk(bytes)) {
+    return null;
+  }
+
+  return {
+    batchId: claim.batch_id,
+    objectKey: claim.object_key,
+    nextAttempt: claim.attempt + 1,
+    cursor: tick.cursor,
+    offset: stage.p_next,
+    bytes,
+    eof: input.eof,
+  };
+}
+
 async function runClaim(
   db: WorkerImports,
   store: ImportStore,
   claim: Claim,
   latestReadStart: number,
+  tail: ValidationTail | null,
 ) {
   const args = { p_batch_id: claim.batch_id, p_attempt: claim.attempt };
 
@@ -30,28 +124,20 @@ async function runClaim(
         p_eof: false,
       });
 
-      return false;
+      return { completed: false, tail: null };
     }
 
-    const input = await store.read(claim, IMPORT_MAX_CHUNK_BYTES);
-    await db.stage_import_chunk(
-      "problem" in input
-        ? {
-            ...args,
-            p_offset: claim.byte_offset,
-            p_next: claim.byte_offset,
-            p_rows: [input],
-            p_eof: true,
-          }
-        : parseImportChunk(claim, input),
-    );
-  } else if (claim.phase === "apply") {
-    await db.apply_import_chunk(args);
-  } else {
-    await db.reverse_import_chunk(args);
+    return {
+      completed: true,
+      tail: await stageValidation(db, store, claim, tail),
+    };
   }
 
-  return true;
+  await (claim.phase === "apply"
+    ? db.apply_import_chunk(args)
+    : db.reverse_import_chunk(args));
+
+  return { completed: true, tail: null };
 }
 
 export async function runImports(db: WorkerImports, store: ImportStore) {
@@ -61,6 +147,7 @@ export async function runImports(db: WorkerImports, store: ImportStore) {
   let chunks = 0;
   let failed = 0;
   let idle = 0;
+  let tail: ValidationTail | null = null;
 
   try {
     while (
@@ -90,13 +177,21 @@ export async function runImports(db: WorkerImports, store: ImportStore) {
       }
 
       try {
-        if (!(await runClaim(db, store, claim, latestReadStart))) {
+        if (tail && !matchesClaim(tail, claim)) {
+          tail = null;
+        }
+
+        const result = await runClaim(db, store, claim, latestReadStart, tail);
+        tail = result.tail;
+
+        if (!result.completed) {
           idle++;
           continue;
         }
 
         chunks++;
       } catch {
+        tail = null;
         failed++;
       }
 

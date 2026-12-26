@@ -157,12 +157,262 @@ function ports() {
   return { db, store };
 }
 
+const firstChunk = line.repeat(25);
+
+const nextClaim: Claim = {
+  ...claim,
+  attempt: claim.attempt + 1,
+  cursor: claim.cursor + 25,
+  byte_offset: claim.byte_offset + Buffer.byteLength(firstChunk),
+};
+
+function validationQueue(...claims: Claim[]) {
+  const { db, store } = ports();
+
+  vi.mocked(db.claim_import_chunk).mockImplementation(async ({ p_phase }) =>
+    p_phase === "validate" ? (claims.shift() ?? null) : null,
+  );
+
+  const stage = vi.mocked(db.stage_import_chunk);
+  const read = vi.mocked(store.read);
+
+  stage.mockImplementation(async ({ p_eof, p_rows }) => {
+    const last = p_rows.at(-1);
+
+    return {
+      state: p_eof ? "ready" : "validating",
+      cursor: last && "row_no" in last ? last.row_no : 0,
+      problem: null,
+    };
+  });
+
+  return { db, store, stage, read };
+}
+
+const giftLine = `${JSON.stringify(gift)}\r\n`;
+const withTail = { bytes: Buffer.from(firstChunk + giftLine), eof: true };
+
 describe("import schedule", () => {
   beforeEach(() => {
     vi.useFakeTimers();
   });
   afterEach(() => {
     vi.useRealTimers();
+  });
+
+  it.each([
+    {
+      name: "25 complete CRLF lines before a partial row",
+      rest: line.replace("\n", "\r\n").repeat(25) + "x".repeat(262_144),
+      reads: 1,
+    },
+    {
+      name: "24 lines with a partial 25th row",
+      rest: line.padStart(10_700).repeat(24) + line.padStart(4000),
+      reads: 2,
+    },
+    {
+      name: "an unterminated oversized row",
+      rest: "x".repeat(262_145),
+      reads: 2,
+    },
+    {
+      name: "an invalid, an oversized and a truncated row at EOF",
+      rest: `{\n${"x".repeat(16_385)}\n${line.trim()}`,
+      reads: 1,
+    },
+  ])(
+    "matches fresh staging for $name with $reads read(s)",
+    async ({ rest, reads }) => {
+      const { db, store, stage, read } = validationQueue(claim, nextClaim);
+      const data = Buffer.from(firstChunk + rest);
+
+      const range = (start: number) => ({
+        bytes: data.subarray(start, start + 262_144),
+        eof: start + 262_144 >= data.length,
+      });
+
+      read.mockImplementation(async ({ byte_offset }) =>
+        range(byte_offset - claim.byte_offset),
+      );
+
+      await expect(runImports(db, store)).resolves.toEqual({
+        chunks: 2,
+        failed: 0,
+      });
+      expect(stage.mock.calls).toEqual([
+        [parseImportChunk(claim, range(0))],
+        [parseImportChunk(nextClaim, range(Buffer.byteLength(firstChunk)))],
+      ]);
+      expect(read).toHaveBeenCalledTimes(reads);
+      expect(read).toHaveBeenCalledWith(claim, 262_144);
+    },
+  );
+
+  it("resumes with a slow read, then stages the last gift under its own claim", async () => {
+    const first = giftLine.repeat(5);
+
+    const last = {
+      ...nextClaim,
+      cursor: claim.cursor + 5,
+      byte_offset: claim.byte_offset + Buffer.byteLength(first),
+    };
+
+    const { db, store, stage, read } = validationQueue(claim, last);
+    const file = { bytes: Buffer.from(first + giftLine), eof: true };
+
+    read.mockImplementation(async () => {
+      vi.advanceTimersByTime(7500);
+
+      return file;
+    });
+
+    await expect(runImports(db, store)).resolves.toEqual({
+      chunks: 2,
+      failed: 0,
+    });
+    expect(stage.mock.calls).toEqual([
+      [parseImportChunk(claim, file)],
+      [parseImportChunk(last, { bytes: Buffer.from(giftLine), eof: true })],
+    ]);
+    expect(read).toHaveBeenCalledExactlyOnceWith(claim, 262_144);
+  });
+
+  it.each([
+    ["batch", { batch_id: randomUUID() }],
+    ["object", { object_key: `${randomUUID()}/${batch}/input.ndjson` }],
+    ["cursor", { cursor: nextClaim.cursor + 1 }],
+    ["byte offset", { byte_offset: nextClaim.byte_offset + 1 }],
+    ["old attempt", { attempt: claim.attempt }],
+    ["skipped attempt", { attempt: nextClaim.attempt + 1 }],
+  ] as const)("reads again after a mismatched %s", async (_, change) => {
+    const resumed = { ...nextClaim, ...change };
+    const { db, store, stage, read } = validationQueue(claim, resumed);
+    read.mockResolvedValueOnce(withTail);
+
+    await expect(runImports(db, store)).resolves.toEqual({
+      chunks: 2,
+      failed: 0,
+    });
+    expect(read.mock.calls).toEqual([
+      [claim, 262_144],
+      [resumed, 262_144],
+    ]);
+    expect(stage).toHaveBeenLastCalledWith(
+      parseImportChunk(resumed, { bytes: Buffer.from(line), eof: true }),
+    );
+  });
+
+  it.each([
+    { state: "paused", cursor: claim.cursor, problem: "authority_revoked" },
+    { state: "validating", cursor: claim.cursor, problem: null },
+    { state: "validating", cursor: nextClaim.cursor, problem: "stopped" },
+    { state: "ready", cursor: nextClaim.cursor, problem: null },
+  ] as const)(
+    "discards the tail after a $state response with cursor $cursor and problem $problem",
+    async (tick) => {
+      const { db, store, stage, read } = validationQueue(claim, nextClaim);
+      read.mockResolvedValueOnce(withTail);
+      stage.mockResolvedValueOnce(tick);
+      await runImports(db, store);
+      expect(read).toHaveBeenLastCalledWith(nextClaim, 262_144);
+    },
+  );
+
+  it("recovers on the next tick after a lost stage response and a dropped read", async () => {
+    const { db, store, stage, read } = validationQueue(claim, nextClaim);
+    read
+      .mockResolvedValueOnce(withTail)
+      .mockRejectedValueOnce(new Error("dropped"));
+    stage.mockRejectedValueOnce(new Error("response lost"));
+
+    await expect(runImports(db, store)).resolves.toEqual({
+      chunks: 0,
+      failed: 2,
+    });
+    expect(stage).toHaveBeenCalledExactlyOnceWith(
+      parseImportChunk(claim, withTail),
+    );
+    const retry = { ...nextClaim, attempt: nextClaim.attempt + 1 };
+    vi.mocked(db.claim_import_chunk).mockResolvedValueOnce(retry);
+
+    await expect(runImports(db, store)).resolves.toEqual({
+      chunks: 1,
+      failed: 0,
+    });
+    expect(read).toHaveBeenLastCalledWith(retry, 262_144);
+    expect(stage).toHaveBeenLastCalledWith(
+      parseImportChunk(retry, { bytes: Buffer.from(line), eof: true }),
+    );
+  });
+
+  it("discards the first tenant's tail even when the second tenant's read fails", async () => {
+    const otherBatch = randomUUID();
+
+    const other = {
+      ...nextClaim,
+      batch_id: otherBatch,
+      object_key: `${randomUUID()}/${otherBatch}/input.ndjson`,
+    };
+
+    const { db, store, stage, read } = validationQueue(claim, other, nextClaim);
+    read
+      .mockResolvedValueOnce(withTail)
+      .mockRejectedValueOnce(new Error("dropped"));
+
+    await expect(runImports(db, store)).resolves.toEqual({
+      chunks: 2,
+      failed: 1,
+    });
+    expect(read.mock.calls).toEqual([
+      [claim, 262_144],
+      [other, 262_144],
+      [nextClaim, 262_144],
+    ]);
+    expect(stage.mock.calls).toEqual([
+      [parseImportChunk(claim, withTail)],
+      [parseImportChunk(nextClaim, { bytes: Buffer.from(line), eof: true })],
+    ]);
+  });
+
+  it("yields a late claim even when the rest of the file is already in memory", async () => {
+    const { db, store, stage, read } = validationQueue();
+    read.mockResolvedValueOnce(withTail);
+    vi.mocked(db.claim_import_chunk)
+      .mockResolvedValueOnce(claim)
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce(null)
+      .mockImplementationOnce(async () => {
+        vi.advanceTimersByTime(8001);
+
+        return nextClaim;
+      });
+
+    await expect(runImports(db, store)).resolves.toEqual({
+      chunks: 1,
+      failed: 0,
+    });
+    expect(read).toHaveBeenCalledOnce();
+    expect(stage).toHaveBeenLastCalledWith({
+      p_batch_id: batch,
+      p_attempt: nextClaim.attempt,
+      p_offset: nextClaim.byte_offset,
+      p_next: nextClaim.byte_offset,
+      p_rows: [],
+      p_eof: false,
+    });
+  });
+
+  it("never carries an unread tail over to the next invocation", async () => {
+    const { db, store, read } = validationQueue(claim);
+    read.mockResolvedValueOnce(withTail);
+    await runImports(db, store);
+    vi.mocked(db.claim_import_chunk).mockResolvedValueOnce(nextClaim);
+    await runImports(db, store);
+    expect(read.mock.calls).toEqual([
+      [claim, 262_144],
+      [nextClaim, 262_144],
+    ]);
   });
 
   it("rotates validate, apply and reverse for at most twenty chunks without returning input", async () => {
