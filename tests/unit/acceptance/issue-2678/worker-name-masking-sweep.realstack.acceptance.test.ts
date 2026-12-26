@@ -756,6 +756,27 @@ const READERS = {
           )(org, x),
       ),
   },
+  "tenant_guard.read_field_support_sources(uuid,uuid,text,uuid,text,text,uuid)":
+    {
+      audience: "public",
+      calls: asStaff(
+        (o) =>
+          `select public.read_field_support_sources(${t(o)}, '${ids[o].entity}', 'all', null, null, null, null) as r`,
+        { capability: "field_accounts.view_assignments" },
+        (o) => [...unmasked(o, (n) => [n.staff]), ...maskedPublic(o)],
+      ),
+      cross: (org, x) =>
+        [
+          `${t(x)}, '${ids[x].entity}'`,
+          `${t(org)}, '${ids[x].entity}'`,
+        ].flatMap((args) =>
+          crossAs(
+            { kind: "staff", role: "finance" },
+            () =>
+              `select public.read_field_support_sources(${args}, 'all', null, null, null, null) as r`,
+          )(org, x),
+        ),
+    },
 } satisfies Record<string, Reader>;
 
 const NOT_CALLED = {
@@ -838,6 +859,10 @@ const SERVES_NO_WORKER_NAME = {
     "donors' names",
   "public.crm_donors_list(uuid)": "donors' names",
   "public.search_crm_donors(uuid,text)": "donors' names",
+  "public.search_donor_ids(uuid,text,integer)":
+    "the ids of the donors it matched; no name of anyone",
+  "public.search_support_tickets(uuid,text,text[],text,text,uuid,integer)":
+    "support tickets, with the contact's name as it was given",
   "public.staff_contribution_list(uuid[],uuid[],text[],uuid[],text[],text[],text[],text[],date,date,numeric,numeric,boolean,text,uuid[],text,boolean,text,uuid,integer)":
     "the givers' names; a gift's worker is an id",
   "public.staff_gift_list(uuid[],uuid[],text[],uuid[],text[],text[],text[],text[],date,date,numeric,numeric,boolean,text,uuid[],text,boolean,text,uuid,integer)":
@@ -941,6 +966,8 @@ const SERVES_NO_WORKER_NAME = {
     "the names finance staff gave support assignments, for finance staff and administrators only, and legal entities' names",
   "tenant_guard.create_field_support_assignment(uuid,uuid,text,text,bigint,boolean,uuid,uuid)":
     "ids and a currency, never the name it was given",
+  "tenant_guard.set_field_support_source(uuid,uuid,uuid,jsonb,uuid,uuid)":
+    "ids and a number",
   "tenant_guard.read_accounting_donor_terms(uuid,uuid)":
     "organization funds' names and words, and the login name of the staff member who decided; it leaves out the name, words and reason of a missionary's fund, which issue-3702/donor-terms.realstack covers",
   "tenant_guard.read_accounting_policy(uuid,uuid,text,integer,jsonb)":

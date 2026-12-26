@@ -195,6 +195,38 @@ describe("#2568 migration and CI", () => {
       `CREATE (?:OR REPLACE )?(FUNCTION ${name.replace(".", "\\.")}\\([\\s\\S]*?\\n\\$\\$;)`,
     ).exec(text)?.[1] ?? "";
 
+  const withAccentSearch = (reader: string) => {
+    const search = readMigration(
+      "20270357366401_al2671_search_without_accents.sql",
+    );
+
+    const patch =
+      search
+        .split("('tenant_guard.read_import_review_rows(")[1]
+        ?.split(") AS e (target, before, after)")[0] ?? "";
+
+    const removed = [...patch.matchAll(/\$before\$([\s\S]*?)\$before\$/gu)];
+    const added = [...patch.matchAll(/\$after\$([\s\S]*?)\$after\$/gu)];
+    expect(removed).toHaveLength(2);
+    expect(added).toHaveLength(2);
+
+    let text = reader;
+
+    for (const [step, [, before]] of removed.entries()) {
+      const after = added[step]?.[1];
+
+      if (!before || !after || !text.includes(before)) {
+        throw new Error(
+          "The import search patch no longer matches the review plan",
+        );
+      }
+
+      text = text.replace(before, after);
+    }
+
+    return text;
+  };
+
   it("names its rollback, which restores each function the migration replaced", () => {
     const sql = readMigration(NAME);
     const rollback = readMigration(`rollback_${NAME}`);
@@ -221,7 +253,13 @@ describe("#2568 migration and CI", () => {
     expect(new Set(replaced)).toEqual(new Set(earlier.keys()));
 
     for (const [name, file] of earlier) {
-      const before = functionIn(readMigration(file), name);
+      const original = functionIn(readMigration(file), name);
+
+      const before =
+        name === "tenant_guard.read_import_review_rows"
+          ? withAccentSearch(original)
+          : original;
+
       expect(before, name).not.toBe("");
       expect(functionIn(rollback, name), name).toBe(before);
       expect(functionIn(sql, name), name).not.toBe(before);
