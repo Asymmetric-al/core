@@ -136,6 +136,7 @@ describe.skipIf(!ADMIN_URL)(
                 fundName: "Clean water",
                 fundState: "open",
                 termsKey: terms.key,
+                towardMissionaries: false,
                 words: "Clean water\nWells in the north",
                 wordsState: "shown",
                 waiting: [{ currency: "usd", gifts: 1, amount: 2550 }],

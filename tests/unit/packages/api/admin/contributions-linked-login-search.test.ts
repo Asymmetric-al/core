@@ -215,6 +215,20 @@ describe("admin contributions search: donors linked to a matching login, read th
     ).resolves.toEqual(["donor-z-local"]);
   });
 
+  it("finds a login's name without its accents (FR-76)", async () => {
+    const mock = client([
+      person("tenant-1", "a", "Ana Quiñones"),
+      person("tenant-1", "b", "Ana Quintero"),
+      person("tenant-2", "c", "Eva Quiñones"),
+    ]);
+
+    for (const term of ["quinones", "Quiñones"]) {
+      await expect(
+        donorIdsLinkedToMatchingLogins(mock.session, "tenant-1", term),
+      ).resolves.toEqual(["donor-a"]);
+    }
+  });
+
   it("pages the organization's links past one response and asks the directory 150 ids at a time", async () => {
     const mock = client([
       ...Array.from({ length: 1200 }, (_, i) =>

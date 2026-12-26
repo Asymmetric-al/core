@@ -8,13 +8,15 @@ import SignStudioPage from "../../../../apps/admin/app/(app)/sign/page-client";
 afterEach(cleanup);
 
 describe("Revealed admin accessibility findings", () => {
-  it("says Sign Studio is not set up instead of showing sample documents", () => {
+  it("directs staff to their existing signing process while Sign Studio is not set up", () => {
     const view = render(<SignStudioPage />);
     expect(view.getByText("Sign Studio is not set up yet")).toBeTruthy();
     // No invented counts or links to pages that do not exist.
     expect(view.queryByRole("textbox")).toBeNull();
+    expect(view.queryByRole("link")).toBeNull();
+    expect(view.queryByText(/CRM/i)).toBeNull();
     expect(
-      view.getAllByRole("link").map((link) => link.getAttribute("href")),
-    ).toEqual(["/crm"]);
+      view.getByText(/keep signed copies in your existing signing process/i),
+    ).toBeTruthy();
   });
 });

@@ -383,6 +383,7 @@ function recordDetail(id: string): CrmDonorDetailResponse {
     giftHistory: [],
     giftHistoryTruncated: false,
     timelineActivityTruncated: false,
+    timelineCommunicationTruncated: false,
     timeline: [],
     duplicateWarnings: [],
     support: {
@@ -644,7 +645,7 @@ describe("CRM records workspace", () => {
     await waitFor(() => expect(toolbar.textContent).toContain("60 records"));
   });
 
-  it("counts loaded records while more remain to load", async () => {
+  it("says that more records match while more remain to load (FR-76)", async () => {
     seed(gridState({ hasMore: true }));
     renderWorkspace();
     const region = await screen.findByRole("region", { name: "CRM records" });
@@ -655,7 +656,7 @@ describe("CRM records workspace", () => {
 
     assert.isNotNull(toolbar);
 
-    await waitFor(() => expect(toolbar.textContent).toContain("60 loaded"));
+    await waitFor(() => expect(toolbar.textContent).toContain("60+ records"));
   });
 
   it("says the count once when every record is loaded", async () => {
@@ -2418,7 +2419,7 @@ describe("CRM records workspace", () => {
     renderWorkspace();
     const board = await screen.findByRole("region", { name: "CRM board" });
     // The table's short count, so the actions fit beside the filters.
-    const count = await within(board).findByText("60 loaded");
+    const count = await within(board).findByText("60+ records");
     const actions = requiredParent(count);
     expect(actions.className.split(" ")).toContain("ms-auto");
 
@@ -2636,6 +2637,146 @@ describe("CRM records workspace", () => {
     await expect(
       screen.findByRole("region", { name: "Active, 2 loaded records" }),
     ).resolves.toBeTruthy();
+  });
+
+  it.each(["table", "board"])(
+    "says the records are updating on the %s while new filters settle over the previous rows (ISM-05)",
+    async (view) => {
+      route.search = `view=${view}`;
+      seed(gridState({ hasMore: true }));
+      renderWorkspace();
+      expect(
+        (await screen.findAllByText("60+ records")).length,
+      ).toBeGreaterThan(0);
+      await waitFor(() =>
+        expect(
+          screen.getAllByRole("button", {
+            name: /^Record person \d+/,
+            hidden: true,
+          }),
+        ).toHaveLength(60),
+      );
+
+      const held = Promise.withResolvers<undefined>();
+      onTestFinished(() => held.resolve(undefined));
+      vi.stubGlobal("fetch", async (path: string) => {
+        if (
+          path.startsWith("/api/admin/crm/records?") &&
+          !path.includes("after=")
+        ) {
+          recordRequests(path);
+          await held.promise;
+
+          return Response.json({ rows: [], hasMore: false, nextCursor: null });
+        }
+
+        if (
+          path === "/api/admin/crm/table-preferences?tableId=crm.giftHistory"
+        ) {
+          return Response.json({
+            tableId: "crm.giftHistory",
+            schemaVersion: 1,
+            user: null,
+            tenantDefault: null,
+          });
+        }
+
+        if (
+          path ===
+          "/api/admin/crm/table-preferences/views?tableId=crm.giftHistory"
+        ) {
+          return Response.json({ tableId: "crm.giftHistory", views: [] });
+        }
+
+        throw new Error(`Unexpected CRM request: ${path}`);
+      });
+
+      const searchBox = screen.getByRole("searchbox", {
+        name: "Search CRM records",
+      });
+
+      fireEvent.change(searchBox, { target: { value: "zzz" } });
+      await screen.findByText("Updating records…");
+
+      const statuses = screen.getAllByText("Updating records…");
+
+      expect(statuses.length).toBeGreaterThan(0);
+      expect(statuses[0]?.getAttribute("role")).toBe("status");
+      expect(screen.queryAllByText(/^(60 loaded|60\+ records)$/)).toHaveLength(
+        0,
+      );
+
+      const refreshButtons = screen.getAllByRole("button", {
+        name: /Refresh$/,
+      });
+
+      for (const button of refreshButtons) {
+        expect(button.hasAttribute("disabled")).toBe(true);
+      }
+    },
+  );
+
+  it("does not say there are no records while clearing a search that found none (ISM-05)", async () => {
+    seed(
+      gridState({
+        rows: [],
+        columnFilters: [{ id: "displayName", value: "zzz" }],
+      }),
+    );
+    renderWorkspace();
+    await screen.findByText("No matching records");
+
+    const searchBox = screen.getByRole("searchbox", {
+      name: "Search CRM records",
+    });
+
+    const held = Promise.withResolvers<undefined>();
+    onTestFinished(() => held.resolve(undefined));
+    vi.stubGlobal("fetch", async (path: string) => {
+      if (path.startsWith("/api/admin/crm/records?")) {
+        recordRequests(path);
+        await held.promise;
+
+        return Response.json({
+          rows: SIXTY_ROWS,
+          hasMore: false,
+          nextCursor: null,
+        });
+      }
+
+      if (path === "/api/admin/crm/table-preferences?tableId=crm.giftHistory") {
+        return Response.json({
+          tableId: "crm.giftHistory",
+          schemaVersion: 1,
+          user: null,
+          tenantDefault: null,
+        });
+      }
+
+      if (
+        path ===
+        "/api/admin/crm/table-preferences/views?tableId=crm.giftHistory"
+      ) {
+        return Response.json({ tableId: "crm.giftHistory", views: [] });
+      }
+
+      throw new Error(`Unexpected CRM request: ${path}`);
+    });
+
+    client.removeQueries({
+      queryKey: ["admin", "crm", "records", "infinite"],
+    });
+    fireEvent.change(searchBox, { target: { value: "" } });
+
+    await waitFor(() =>
+      expect(screen.queryByText("No matching records")).toBeNull(),
+    );
+    expect(screen.queryByText("No CRM records")).toBeNull();
+    expect(
+      screen.queryByText(
+        "Donors appear here after their first gift or import.",
+      ),
+    ).toBeNull();
   });
 
   it("starts at the first record and can load more after a sort returns the same rows mid-load", async () => {

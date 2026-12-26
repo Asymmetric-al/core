@@ -175,6 +175,36 @@ function normalizeSearchIds(ids: Iterable<string>) {
 
 const DONOR_MATCH_CAP = 200;
 
+async function readMatchingDonors(
+  sessionClient: SessionReader,
+  tenantId: string,
+  search: string,
+) {
+  const matching = await sessionClient
+    .rpc("search_donor_ids", {
+      p_tenant_id: tenantId,
+      p_term: search,
+      p_limit: DONOR_MATCH_CAP + 1,
+    })
+    .order("id", { ascending: true });
+
+  if (matching.error?.code !== "PGRST202") {
+    return matching;
+  }
+
+  const pattern = searchPattern(search);
+
+  return await sessionClient
+    .from("donors")
+    .select("id")
+    .eq("tenant_id", tenantId)
+    .or(
+      `name.ilike.${pattern},email.ilike.${pattern},organization.ilike.${pattern}`,
+    )
+    .order("id", { ascending: true })
+    .limit(DONOR_MATCH_CAP + 1);
+}
+
 async function resolveMatchingDonorIds(
   sessionClient: SessionReader,
   tenantId: string,
@@ -184,18 +214,8 @@ async function resolveMatchingDonorIds(
     return { donorIds: [], truncated: false };
   }
 
-  const pattern = searchPattern(search);
-
   const [donorsResult, linkedDonorIds] = await Promise.all([
-    sessionClient
-      .from("donors")
-      .select("id")
-      .eq("tenant_id", tenantId)
-      .or(
-        `name.ilike.${pattern},email.ilike.${pattern},organization.ilike.${pattern}`,
-      )
-      .order("id", { ascending: true })
-      .limit(DONOR_MATCH_CAP + 1),
+    readMatchingDonors(sessionClient, tenantId, search),
     donorIdsLinkedToMatchingLogins(
       sessionClient,
       tenantId,

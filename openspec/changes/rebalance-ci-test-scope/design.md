@@ -81,25 +81,20 @@ change it no longer runs acceptance tests; adding an acceptance stage there
 belongs to the pre-push workstream (#2710), which owns
 `scripts/verify/ci-preflight.mjs`.
 
-### 2. Every unit test on every event, in three shards
+### 2. Every unit file once across six shards (AL-3450)
 
-§9 and §10 changed three things below: which events run `test-unit` and
-`acceptance-tests`, `fail-fast` in the merge queue, and the shards' wait.
-`docs/ci.md` describes the current workflow.
-
-`test-unit` runs every file `test:unit` selects (everything Vitest's
-configuration includes except `tests/unit/acceptance/`) on every event,
-whatever a pull request changes. It is a matrix job of three shards: shard
-`i` runs `bun run test:unit --no-coverage --shard=<i>/${{ strategy.job-total }}`,
-and `strategy.job-total` is 3 because the matrix has one dimension, `shard`, with
-the values 1 to 3. Bun passes `--shard=<i>/3` to the runner, and the runner's
-acceptance rule (§1) reads it as an option, not a filter.
+On every event that runs the long tests (§9 and §10), `test-unit` runs
+everything Vitest selects outside `tests/unit/acceptance/`. The matrix has
+one dimension, `shard`, with values 1 through 6. Each job runs
+`bun run test:unit --no-coverage --shard=<i>/${{ strategy.job-total }}`.
+GitHub supplies the denominator from the matrix size. The runner treats
+`--shard` as an option, so the acceptance exclusion still applies (§1).
 
 How Vitest shards (5.0.5, read in `node_modules/vitest`): the pool sorts the
 selected files by the SHA-1 of their root-relative path, written with forward
 slashes on every platform, and gives each shard an equal count
 (`BaseSequencer.shard` and `calculateShardRange`). The split is therefore the
-same locally and on GitHub; today it is 478, 478 and 477 files. `vitest list
+same locally and on GitHub for the same file set. `vitest list
 --filesOnly` does not apply `--shard`, so the tests ask Vitest for each shard
 through `getRelevantTestSpecifications` and the configured sequencer's
 `shard`, the calls the pool makes
@@ -113,22 +108,41 @@ unsharded `test:unit` list, each file once and none of the acceptance
 directory, and that `test:unit` plus the acceptance job run exactly what
 Vitest's configuration includes. A runner that dropped `--shard` fails it.
 
-Gate: `ci-gate` needs `test-unit` and passes
-`"unit": "${{ needs.test-unit.result }}"` to `validateCiGate`, which accepts
-only `success`. GitHub reports a matrix job's result as `success` only when
-every shard succeeded. `fail-fast: false` keeps one red shard from cancelling
-the others, so every failure in a run is reported. The job id, `if`, `runs-on`
-and `timeout-minutes` are unchanged; GitHub lists the shards as
-`test-unit (1)` to `test-unit (3)`. None of them is a required check: `develop`
-requires `ci-gate`, `e2e-smoke-gate`, `migrate` and `smoke`, so no required
-check name changes. The required-checks guard of `retire-acceptance-byte-pins`
-passes on the sharded workflow.
+The shards wait for `lint` and `typecheck`. Only a `merge_group` failure
+cancels sibling shards. The required `ci-gate` reads `needs.test-unit.result`
+and requires all shards to succeed whenever the job runs. No required check
+name changes.
 
 Coverage: the shards collect none. Until AL-3537 each uploaded a report of its
 own files, which nothing in CI or the repository read. Vitest's blob reporter
 and `--merge-reports` are the way to build one report if it is ever needed.
 
-Choosing three shards. Per-file test times come from the `test-unit` logs of
+#### Why six shards (26 December 2026)
+
+Six successful merge groups (51898266967, 51898264916, 51898263496,
+51895740415, 51895735469 and 51894678735) each ran 2,362 to 2,364 unit
+files. Replaying Vitest's assignment matched all 18 recorded shard lists.
+For each shard, divide the test step's elapsed time using Vitest's reported
+test percentage. Allocate that part in proportion to logged file times and
+the rest evenly per file. Regroup the files and add that run's mean time
+outside the test step to each new job.
+
+| Shards      | Median slowest job | Median total runner time per group |
+| ----------- | ------------------ | ---------------------------------- |
+| 3 observed  | 742.5 s            | 1,936 s                            |
+| 6 projected | 415.8 s            | 2,101 s                            |
+| 8 projected | 338.6 s            | 2,211 s                            |
+
+Six shards cut the projected slowest job by 44% for 8.5% more runner time.
+Across three simultaneous groups, six shards need up to 18 of 60 shared
+runner slots, versus 24 for eight. Other jobs also need those slots and
+can finish later. These projections exclude runner wait and do not predict
+end-to-end queue time. If contention outweighs the gain, revert the matrix
+and its test to three shards.
+
+#### Original split (November 2026)
+
+The original choice was three shards. Per-file test times come from the `test-unit` logs of
 three develop pushes (runs 44258470352, 44245610411 and 44240784778, whose
 jobs took 795, 1,169 and 1,222 s; the last five develop pushes took 795 to
 1,222 s, median 1,047). The model gives each file its logged test time plus
@@ -571,7 +585,51 @@ longest runs after 18:00 UTC on 24 December.
 - **Rejected: a third part.** The longest job would then be `a`, so the queue
   would gain about nothing for three more jobs in its three groups.
 
+#### Five independent mail jobs (AL-3450, 26 December 2026)
+
+After the first split, the last 14 passing Local Supabase merge groups through
+05:00 UTC (runs 51889041956 to 51898266842) took median job times of 17:40
+for `a`, 19:14 for `b-1` and 19:51 for `b-2`. Split all three. Each new job
+starts its own stack and app servers. The required `a` still runs the seeded
+CMS journey in strict mode. The required `b` reads all four results and fails
+if any part fails, is cancelled or is skipped when tests should run.
+
+The 23 specs in the table above still match the configuration. These are the
+new assignments and sums of the historical per-spec minutes, before setup.
+
+| Job   | Specs (omit the `auth-` prefix)                                                        | Typical | Slow |
+| ----- | -------------------------------------------------------------------------------------- | ------- | ---- |
+| `a`   | Original `a` except request-scope-reads, add-partner and operator-area                 | 8.2     | 8.9  |
+| `b-1` | session-cookie                                                                         | 8.1     | 10.5 |
+| `b-2` | Original `b-2` except member-care, sealed-care, password-recovery and sites-settings   | 7.4     | 9.9  |
+| `b-3` | accounting-doorway, field-accounts-doorway, bank-evidence, member-care and sealed-care | 7.0     | 9.2  |
+| `b-4` | request-scope-reads, add-partner, operator-area, password-recovery and sites-settings  | 8.7     | 9.7  |
+
+Keep the three pairs that compile the same pages together. Moving
+`sites-settings` to `b-4` lowers the estimated median by 27 seconds. A sixth
+job would repeat setup while leaving the longest single spec intact.
+
+For each sampled run, reserve one minute of each mail step for starting the
+servers. Divide the rest of that step among its original specs in proportion
+to their typical minutes above. Sum those seconds for each new group and add
+the minute back. Keep each job's measured time outside the mail step and use
+that run's median of the three overheads for each added job. Keep the proof
+and gate durations. Compare the longest of the proof, `a` and the slowest
+`b` part plus its gate, assuming simultaneous starts.
+
+The median path falls from 20:17 to a forecast 14:28 (29%). Allowing 30 to
+90 seconds for server startup gives 14:18 to 14:38. Multiplying the medians
+by the 721 successful merge groups in the preceding 30 days gives 244 to
+174 cumulative hours on this path. Summing job durations per run first gives
+822 to 912 runner-hours over the same volume. Standard hosted runners are
+free here. These estimates exclude new page compilation costs and runner
+waits. Actual median elapsed time from workflow creation was 22:07. Two more
+jobs per group can increase contention, and other required workflows can
+still finish later. Compare both wait and execution time after merge.
+
 ### 12. The slow program database jobs are split into four shards (AL-3450)
+
+#### First split, 25 December 2026
 
 After #3802 split `local-supabase-auth-mail-b` (bringing all three mail jobs to
 18.8 to 20.1 minutes at the median across 15 passing merge-queue runs, max 21.8),
@@ -607,6 +665,47 @@ setup, seed and Vitest import overhead average about 3.4 minutes per shard):
   13.7 test minutes (roughly 17.1 minutes total with setup and imports), which
   saves little or nothing on wall time while the mail jobs take 19 to 20
   minutes.
+
+#### Six isolated databases, 26 December 2026
+
+The 14 latest successful CI Integration merge groups created by 05:00 UTC
+([first](https://github.com/Asymmetric-al/core/actions/runs/51889041834),
+[last](https://github.com/Asymmetric-al/core/actions/runs/51898266807)) ran four
+program jobs. The slowest job per group took a median 20:24, including setup
+and cleanup, excluding runner wait. The gate finished a median 24:38 after
+workflow creation.
+
+Replay each group's Vitest file times with the [new assignments](../../../docs/ci.md#parallel-database-jobs).
+Divide the rest of that group's Vitest time evenly among its timed files and
+charge each job the group's mean time outside Vitest (2:36 overall). This
+preserves measured test work while accounting for repeated setup. All 56 logs
+together cover 512 timed files. The opt-in bulk receipt resend benchmark
+stays assigned even though it has no CI timing. Bash expands both layouts to
+the same 513 files at the time of measurement, each exactly once.
+
+| Program jobs     | Median slowest job | Mean total runner time per group | Program slots for three groups |
+| ---------------- | -----------------: | -------------------------------: | -----------------------------: |
+| Four, measured   |              20:24 |                            70:57 |                             12 |
+| Six, projected   |              13:08 |                            76:08 |                             18 |
+| Eight, projected |              11:28 |                            81:20 |                             24 |
+
+The model uses 74, 119, 91, 85, 83 and 61 files, with projected mean
+durations of 12:47, 12:41, 12:38, 12:54, 12:35 and 12:33. The split keeps
+whole directories together except for issue 2681. Its last filename character
+before `.realstack` spreads the many `wp8` files across jobs. Each job still
+seeds a separate database and runs files serially. The gate checks every
+result in order and fails on anything other than success.
+
+The imports list suite from #3924 brought shard 3 to 92 files. The create
+person suite from #3930 brought shard 1 to 75. Both layouts cover the same
+515 program files. The projections above use the original timing sample.
+
+Eight would save another 1:40 on program jobs but take six more of the 60
+shared slots across three groups. The last other smoke-gate prerequisite
+already finished a median 20:49 after workflow creation, including runner
+wait. The separate mail checks also take about 19 to 20 minutes. Six leaves
+more capacity for those jobs. Runner contention and new file timings can
+change the result. Check the gate and runner wait after rollout.
 
 ### 13. Web Studio's browser tests before the queue (AL-3618)
 

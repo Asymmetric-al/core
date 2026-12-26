@@ -1825,7 +1825,9 @@ describe("while a write's outcome is unknown the screen never shows the old stat
       screen.queryByRole("button", { name: "Disable release (no emergency)" }),
     ).toBeNull();
 
-    fireEvent.click(screen.getByRole("button", { name: "Read again" }));
+    fireEvent.click(
+      screen.getByRole("button", { name: "Reload launch readiness" }),
+    );
 
     await waitFor(() =>
       expect(
@@ -2214,6 +2216,30 @@ describe("a write counts as made only on its own method's receipt, never on anot
     const title = screen.getByRole("textbox", { name: "Title" });
     assert.instanceOf(title, HTMLInputElement);
     expect(title.value).toBe("Release notes");
+  });
+
+  it("Eve memory keeps saying its write is unconfirmed when the read fails and offers Reload Eve memory", async () => {
+    const calls = serving(MEMORY, {
+      GET: [
+        { body: memoryView(false) },
+        { status: 503, body: { error: "Memory is unavailable." } },
+        { body: storedMemory },
+      ],
+      POST: [{ raw: '{"entries":' }],
+    });
+
+    show(EveAdminMemoryPanel);
+    await addStoredMemory();
+
+    await expect(screen.findByText(READ_FAILED_TOO)).resolves.toBeTruthy();
+    expect(
+      screen.getAllByText(UNKNOWN_CHANGE, { exact: false }),
+    ).not.toHaveLength(0);
+
+    fireEvent.click(screen.getByRole("button", { name: "Reload Eve memory" }));
+
+    await waitFor(() => expect(screen.queryByText(READ_FAILED_TOO)).toBeNull());
+    expect(calls.filter((call) => call === "GET")).toHaveLength(3);
   });
 
   describe("after an unknown memory edit, the open editor compares its version with the read's (item 27)", () => {

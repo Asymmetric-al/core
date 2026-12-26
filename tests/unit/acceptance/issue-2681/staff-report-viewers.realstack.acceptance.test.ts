@@ -25,6 +25,7 @@ import {
   staff,
 } from "./wp8a-rest1-harness";
 import type { Side, Staff } from "./wp8a-rest1-harness";
+import { withAccents } from "../shared/with-accents";
 
 const REPORT =
   "public.staff_giving_report_snapshot(text,date,date,jsonb,integer)";
@@ -286,20 +287,27 @@ describe.skipIf(!ADMIN_URL)(
           const { development, finance } = await viewers(A);
           await givers(A, finance);
 
-          const request = { slice: "donors", search: "hidden posted" } as const;
+          for (const search of [
+            "hidden posted",
+            withAccents("hidden posted"),
+          ]) {
+            const request = { slice: "donors", search } as const;
 
-          expect((await readReport(db, finance, request)).rows).toHaveLength(1);
-          await expect(
-            readReport(db, development, request),
-          ).resolves.toMatchObject({
-            rows: [],
-            totals: {
-              gift_count: 0,
-              donor_count: 0,
-              row_count: 0,
-              amounts: [],
-            },
-          });
+            expect((await readReport(db, finance, request)).rows).toHaveLength(
+              1,
+            );
+            await expect(
+              readReport(db, development, request),
+            ).resolves.toMatchObject({
+              rows: [],
+              totals: {
+                gift_count: 0,
+                donor_count: 0,
+                row_count: 0,
+                amounts: [],
+              },
+            });
+          }
         }));
 
       it("treats a holder of the contribution settings who is neither finance nor an administrator as any other staff", () =>
@@ -517,14 +525,16 @@ describe.skipIf(!ADMIN_URL)(
               expect(JSON.stringify(report)).not.toContain("Secret");
             }
 
-            const found = await readReport(db, who, {
-              slice: "missionaries",
-              search: "secret",
-            });
+            for (const search of ["secret", withAccents("secret")]) {
+              const found = await readReport(db, who, {
+                slice: "missionaries",
+                search,
+              });
 
-            expect(found.rows, "a search cannot test a hidden name").toEqual(
-              [],
-            );
+              expect(found.rows, "a search cannot test a hidden name").toEqual(
+                [],
+              );
+            }
           }
         }));
 

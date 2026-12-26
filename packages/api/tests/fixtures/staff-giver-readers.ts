@@ -71,6 +71,12 @@ export function staffGiverRows(
         );
     }
 
+    case "staff_person_communications": {
+      const { p_limit: limit } = activityArgs.parse(given);
+
+      return (tables.staff_person_communications ?? []).slice(0, limit);
+    }
+
     default: {
       return undefined;
     }

@@ -42,6 +42,11 @@ const DOMAIN = "packages/api/src/admin/imports-migration/";
 
 const WITH_A_REASON = [
   {
+    file: "apps/admin/app/(app)/accounting/opening-file.ts",
+    rules: "a date or an identifier",
+    why: "The file of opening balances is a form of Accounting. Its one date, the end of a restriction, is written as the page gives it out or as a spreadsheet for US books saves it, and it accepts nothing else.",
+  },
+  {
     file: "packages/api/src/admin/accounting/bank-reading.ts",
     rules: "a date or an identifier, leading zeros, months or date formats",
     why: "A bank statement is read by the rules of the money modules: it takes two-digit years, mixed separators and the beginning of a month's name, which #2559 refuses for people.",
