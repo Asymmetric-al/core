@@ -605,7 +605,8 @@ describe.skipIf(!ADMIN_URL)(
                 kill_switch_state = kill_switch_state || jsonb_build_object(
                   'all_automation', $1::text = 'all_automation',
                   'production_writes', $1::text = 'production_writes',
-                  'force_approval', $1::text = 'force_approval'
+                  'force_approval', $1::text = 'force_approval',
+                  'active_runs', $1::text = 'active_runs'
                 )
           WHERE id = 'global'`,
         [closed],
@@ -847,6 +848,7 @@ describe.skipIf(!ADMIN_URL)(
           "all_automation",
           "production_writes",
           "force_approval",
+          "active_runs",
         ]) {
           await govern(closed);
           await expect(autoSave(adminA, "preference"), closed).resolves.toBe(
@@ -926,6 +928,93 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(repeated).toMatchObject({ ok: false, code: "23505" });
+      }));
+
+    it("blocks automatic memory saves when Active runs is stopped while still allowing manual saves and service-role auto saves when Active runs is false", () =>
+      inTx(db, async () => {
+        const A = await eveOrg(db, "Wave2B Memory active runs");
+        const adminA = await verifiedOperator(db, A);
+
+        const run = (who: Caller, command: string, params: unknown[]) =>
+          asCaller(db, who, `SELECT public.${command} AS result`, [
+            A,
+            ...params,
+            randomUUID(),
+          ]);
+
+        const manualSave = (title: string) =>
+          run(
+            adminA,
+            "create_eve_admin_memory_entry($1::uuid, 'admin_private', 'preference', $2, 'Prefer brief summaries', 'manual', $3::uuid)",
+            [title],
+          );
+
+        const guardedAutoSave = async () => {
+          const answer = await run(
+            adminA,
+            "create_eve_admin_memory_entry($1::uuid, 'admin_private', 'preference', 'Active runs', 'Prefer brief summaries', 'auto_save', $2::uuid)",
+            [],
+          );
+
+          return answer.ok ? "saved" : answer.message;
+        };
+
+        await govern("active_runs");
+
+        const stoppedManual = await manualSave(
+          "Manual while active runs stopped",
+        );
+
+        expect(stoppedManual.ok, stoppedManual.message).toBe(true);
+        await expect(guardedAutoSave()).resolves.toBe(
+          "eve_admin_memory_auto_save_governance_blocked",
+        );
+
+        const tracerAutoSaveBlocked = await asRoleInTx(
+          db,
+          "service_role",
+          `SELECT public.create_eve_admin_memory(
+              'admin_private', 'preference', 'Tracer auto save', 'Prefer brief summaries',
+              'auto_save', $1::uuid, $2::text, $3::uuid, 'admin', $4::uuid,
+              'authenticated_admin', $2::text
+            ) AS result`,
+          [randomUUID(), adminA.user, adminA.user, A],
+        );
+
+        expect(tracerAutoSaveBlocked.ok).toBe(false);
+        expect(tracerAutoSaveBlocked.message).toBe(
+          "eve_admin_memory_auto_save_governance_blocked",
+        );
+
+        await govern("nothing");
+
+        const tracerManual = await asRoleInTx(
+          db,
+          "service_role",
+          `SELECT public.create_eve_admin_memory(
+              'admin_private', 'preference', 'Tracer manual', 'Prefer brief summaries',
+              'manual', $1::uuid, $2::text, $3::uuid, 'admin', $4::uuid,
+              'authenticated_admin', $2::text
+            ) AS result`,
+          [randomUUID(), adminA.user, adminA.user, A],
+        );
+
+        expect(tracerManual.ok, tracerManual.message).toBe(true);
+
+        const tracerAutoSaveAllowed = await asRoleInTx(
+          db,
+          "service_role",
+          `SELECT public.create_eve_admin_memory(
+              'admin_private', 'preference', 'Tracer auto save allowed', 'Prefer brief summaries',
+              'auto_save', $1::uuid, $2::text, $3::uuid, 'admin', $4::uuid,
+              'authenticated_admin', $2::text
+            ) AS result`,
+          [randomUUID(), adminA.user, adminA.user, A],
+        );
+
+        expect(tracerAutoSaveAllowed.ok, tracerAutoSaveAllowed.message).toBe(
+          true,
+        );
       }));
 
     it("separates platform operators (operator list + aal2) from tenant admins and refuses non-admin staff", () =>
