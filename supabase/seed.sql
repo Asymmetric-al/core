@@ -16,10 +16,21 @@ SET LOCAL timezone = 'UTC';
 -- 0) Reset public app tables in dependency order.
 -- ---------------------------------------------------------------------------
 -- An agent keeps its owner's membership and its organization (AL-2310); its
--- grants go with it. A schema migrated only up to an earlier release has no
--- table of agents.
+-- grants go with it. Its connections, their tokens and the counts of its
+-- requests keep the agent (AL-2898).
+-- A schema migrated only up to an earlier release has no such tables.
 DO $agents$
 BEGIN
+  IF to_regclass('private.agent_request_counts') IS NOT NULL THEN
+    DELETE FROM private.agent_request_counts;
+  END IF;
+  IF to_regclass('authz.agent_connections') IS NOT NULL THEN
+    DELETE FROM authz.agent_tokens;
+    DELETE FROM authz.agent_connections;
+  END IF;
+  IF to_regclass('authz.agent_authorization_requests') IS NOT NULL THEN
+    DELETE FROM authz.agent_authorization_requests;
+  END IF;
   IF to_regclass('authz.service_accounts') IS NOT NULL THEN
     DELETE FROM authz.service_accounts;
   END IF;

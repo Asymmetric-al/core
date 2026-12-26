@@ -33,17 +33,23 @@ import {
   accountOf,
   actAsAgent,
   agentAtWork,
+  agentProofBackward,
+  exchangesBackward,
+  agentProofForward,
+  exchangesForward,
   grantTo,
-  liveAgentBackward,
-  liveAgentForward,
   limitStopBackward,
   limitStopForward,
+  liveAgentBackward,
+  liveAgentForward,
   lockAgent,
   lockAgentOrThrow,
   memberOf,
   offerToAgents,
   one,
   organization,
+  queueAuditBackward,
+  queueAuditForward,
 } from "./nhi-harness";
 import type { AgentClaim } from "./nhi-harness";
 
@@ -471,6 +477,9 @@ describe.skipIf(!ADMIN_URL)(
         };
 
         await expect(present()).resolves.toEqual(all);
+        await db.query(exchangesBackward());
+        await db.query(agentProofBackward());
+        await db.query(queueAuditBackward());
         await db.query(limitStopBackward());
         await db.query(liveAgentBackward());
         await expect(present()).resolves.toEqual({
@@ -482,6 +491,9 @@ describe.skipIf(!ADMIN_URL)(
         });
         await db.query(liveAgentForward());
         await db.query(limitStopForward());
+        await db.query(queueAuditForward());
+        await db.query(agentProofForward());
+        await db.query(exchangesForward());
         await expect(present()).resolves.toEqual(all);
       }));
 

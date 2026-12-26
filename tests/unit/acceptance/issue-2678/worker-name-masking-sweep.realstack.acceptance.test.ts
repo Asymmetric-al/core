@@ -939,6 +939,10 @@ const SERVES_NO_WORKER_NAME = {
   "tenant_guard.read_accounting_report_lines(uuid,uuid,date,uuid,bigint,date,date,text[],uuid,uuid,text,text,uuid,integer)":
     "entry lines, accounts and the names of funds that have no worker (funds_missionary_kind_check); a worker's fund comes back without its name (AL-3702)",
   "tenant_guard.read_accounting_report_gaps(uuid,uuid,date)": "counts",
+  "tenant_guard.agent_read_accounting_report(uuid,bytea,text,date,date)":
+    "for an agent, what read_accounting_report answers its owner: no name of a fund that has a worker (agent-reads.realstack.acceptance.test.ts)",
+  "tenant_guard.agent_read_accounting_report_gaps(uuid,bytea,text,date)":
+    "for an agent, what read_accounting_report_gaps answers its owner: counts",
   "tenant_guard.create_accounting_release(uuid,uuid,uuid[],text,text,uuid,uuid)":
     "ids and a number",
   "tenant_guard.set_gift_line_deductibility(uuid,uuid,jsonb,text)":
@@ -1043,7 +1047,9 @@ const CENSUS_SQL = `
     select p.oid, n.nspname, p.proname, p.prorettype,
            pg_catalog.regexp_replace(p.prosrc, '--[^\\n]*', '', 'g') as src,
            pg_catalog.has_function_privilege('anon', p.oid, 'execute')
-             or pg_catalog.has_function_privilege('authenticated', p.oid, 'execute') as request,
+             or pg_catalog.has_function_privilege('authenticated', p.oid, 'execute')
+             or (p.prosrc ~ '\\mbegin_agent_command\\M'
+                 and pg_catalog.has_function_privilege('service_role', p.oid, 'execute')) as request,
            ty.typcategory not in ('B', 'N', 'D')
              and p.prorettype <> all (array['void', 'trigger', 'uuid', 'uuid[]']::regtype[]) as carries_text
       from pg_catalog.pg_proc p
@@ -1584,7 +1590,7 @@ describe.skipIf(!ADMIN_URL)(
       await expect(correctionProblems()).resolves.toEqual([]);
     });
 
-    it(`the census: every function that calls a worker-name projection, and every function or view that returns a name, label or designation column and reads workers, is swept or named, as is every function a signed-in or anonymous caller can run that returns text and reads a person's or a fund's name, itself or in a function it calls; not called for lack of a fixture: ${Object.keys(NOT_CALLED).join(", ")}`, async () => {
+    it(`the census: every function that calls a worker-name projection, and every function or view that returns a name, label or designation column and reads workers, is swept or named, as is every function a signed-in or anonymous caller or an agent can run that returns text and reads a person's or a fund's name, itself or in a function it calls; not called for lack of a fixture: ${Object.keys(NOT_CALLED).join(", ")}`, async () => {
       await db.query("savepoint sweep_census");
 
       try {

@@ -2007,7 +2007,7 @@
   "tests/unit/scripts/sync-agent-skills-exdev.test.ts": 2,
   "tests/unit/scripts/sync-next-docs.test.ts": 11,
   "tests/unit/scripts/taste-charts-adapter.test.ts": 1,
-  "tests/unit/scripts/tenant-rls-catalog.test.ts": 80,
+  "tests/unit/scripts/tenant-rls-catalog.test.ts": 77,
   "tests/unit/scripts/typescript-lint-programs.test.ts": 14,
   "tests/unit/scripts/typescript-programs.test.ts": 1,
   "tests/unit/scripts/unit-test-shards.test.ts": 3,

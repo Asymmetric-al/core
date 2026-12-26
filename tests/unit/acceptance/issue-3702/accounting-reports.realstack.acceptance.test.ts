@@ -1358,6 +1358,7 @@ describe.skipIf(!ADMIN_URL)(
           .replace(/^COMMIT;$/mu, "");
 
       const FILE = "20270357360000_al3702_reports.sql";
+      const SPLIT = "20270357366410_al2898_report_split.sql";
 
       await inTx(db, async () => {
         const functions = async () =>
@@ -1369,9 +1370,11 @@ describe.skipIf(!ADMIN_URL)(
 
         const before = await functions();
         expect(before).toHaveLength(11);
+        await db.query(read(`rollback_${SPLIT}`));
         await db.query(read(`rollback_${FILE}`));
         await expect(functions()).resolves.toEqual([]);
         await db.query(read(FILE));
+        await db.query(read(SPLIT));
         await expect(functions()).resolves.toEqual(before);
       });
     });

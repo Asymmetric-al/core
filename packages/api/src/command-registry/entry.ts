@@ -32,6 +32,13 @@ interface Read<
   readonly agents: PeopleOnly | OpenToAgents;
 }
 
+export interface OpenRead<
+  Input extends z.ZodObject = z.ZodObject,
+  Answer extends z.ZodType = z.ZodType,
+> extends Read<Input, Answer> {
+  readonly agents: OpenToAgents;
+}
+
 interface Command<
   Input extends z.ZodObject,
   Answer extends z.ZodType,
@@ -47,12 +54,15 @@ export type Entry<
 
 export type AnswerOf<Named extends Entry> = z.infer<Named["answer"]>;
 
-export const defineEntry = <
+export function defineEntry<
   Input extends z.ZodObject,
   Answer extends z.ZodType,
->(
-  entry: Entry<Input, Answer>,
-): Entry<Input, Answer> => {
+>(entry: OpenRead<Input, Answer>): OpenRead<Input, Answer>;
+export function defineEntry<
+  Input extends z.ZodObject,
+  Answer extends z.ZodType,
+>(entry: Entry<Input, Answer>): Entry<Input, Answer>;
+export function defineEntry(entry: Entry): Entry {
   const { agents, roleClasses, links, notSameAs, serverFills } = entry;
 
   for (const part of [
@@ -67,7 +77,7 @@ export const defineEntry = <
   }
 
   return Object.freeze(entry);
-};
+}
 
 export const accessOf = ({ capability, roleClasses }: Entry) => ({
   capability,
