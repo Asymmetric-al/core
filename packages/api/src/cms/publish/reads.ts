@@ -31,13 +31,6 @@ export type WebStudioReleaseHeadRead = {
   siteHost: string | null;
 };
 
-interface ReleaseHeadMetadata {
-  reach: "listed" | "link_only" | null;
-  sourceVersionId: string | null;
-  sourceUpdatedAt: string | null;
-  publishedAt: string | null;
-}
-
 type LiveReleaseChecks = Pick<
   NonNullable<WebStudioReleaseHeadRead["head"]>,
   | "visibility"
@@ -152,7 +145,7 @@ export async function readWebStudioReleaseHead(
     client
       .from("site_release_heads")
       .select(
-        "id, status, path, release_id, head_revision, withdrawal_cause, updated_at",
+        "id, status, path, release_id, head_revision, withdrawal_cause, updated_at, release:site_releases!site_release_heads_release_fkey(id, reach, doc_version_id, doc_updated_at, published_at)",
       )
       .eq("tenant_id", input.tenantId)
       .eq("site_id", input.siteId)
@@ -173,49 +166,12 @@ export async function readWebStudioReleaseHead(
   }
 
   const rawHead = headRes.data;
-  let checks: LiveReleaseChecks = { hasUnavailableFund: false };
+  const release = rawHead?.release;
 
-  let releaseInfo: ReleaseHeadMetadata = {
-    reach: null,
-    sourceVersionId: null,
-    sourceUpdatedAt: null,
-    publishedAt: null,
-  };
-
-  if (rawHead?.release_id) {
-    const [relRes, liveChecks] = await Promise.all([
-      client
-        .from("site_releases")
-        .select("id, reach, doc_version_id, doc_updated_at, published_at")
-        .eq("tenant_id", input.tenantId)
-        .eq("id", rawHead.release_id)
-        .maybeSingle(),
-      rawHead.status === "live"
-        ? readLiveReleaseChecks(client, input, rawHead.release_id)
-        : checks,
-    ]);
-
-    checks = liveChecks;
-
-    if (relRes.error) {
-      return { ok: false };
-    }
-
-    const rel = relRes.data;
-
-    if (rel) {
-      releaseInfo = {
-        reach:
-          rel.reach === "listed" || rel.reach === "link_only"
-            ? rel.reach
-            : null,
-        sourceVersionId:
-          rel.doc_version_id === null ? null : rel.doc_version_id.toLowerCase(),
-        sourceUpdatedAt: rel.doc_updated_at ?? null,
-        publishedAt: rel.published_at ?? null,
-      };
-    }
-  }
+  const checks =
+    rawHead?.status === "live" && rawHead.release_id
+      ? await readLiveReleaseChecks(client, input, rawHead.release_id)
+      : { hasUnavailableFund: false };
 
   const rawDefault = defaultRes.data;
 
@@ -241,11 +197,14 @@ export async function readWebStudioReleaseHead(
                 ? null
                 : rawHead.release_id.toLowerCase(),
             headRevision: rawHead.head_revision,
-            reach: releaseInfo.reach,
-            sourceVersionId: releaseInfo.sourceVersionId,
-            sourceUpdatedAt: releaseInfo.sourceUpdatedAt,
+            reach:
+              release?.reach === "listed" || release?.reach === "link_only"
+                ? release.reach
+                : null,
+            sourceVersionId: release?.doc_version_id?.toLowerCase() ?? null,
+            sourceUpdatedAt: release?.doc_updated_at ?? null,
             withdrawalCause: parseWithdrawalCause(rawHead.withdrawal_cause),
-            publishedAt: releaseInfo.publishedAt,
+            publishedAt: release?.published_at ?? null,
             updatedAt: rawHead.updated_at ?? null,
           }
         : null,

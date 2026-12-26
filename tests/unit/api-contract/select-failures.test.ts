@@ -278,31 +278,25 @@ describe("verifySessionSelects", () => {
     expect(run).toMatchObject({ failures: [], stale: [], ambiguous: [] });
   });
 
-  it("R4: sweeps Web Studio publish head, release, and default-reach selects through packages/api/src and SESSION_READ_SELECTS", () => {
-    const sites = apiSelects().filter(
-      (s) => s.file === "packages/api/src/cms/publish/reads.ts",
+  it("R4: sweeps the editor's embedded release, its reach default and the list's separate release read on the caller's session", () => {
+    const editor = "packages/api/src/cms/publish/reads.ts";
+    const lists = "packages/api/src/cms/publish/page-publication.ts";
+    const reads = apiSelects().filter((site) => site.file === editor);
+
+    expect(reads).toHaveLength(2);
+    expect(reads).toContainEqual(
+      expect.objectContaining({ table: "publication_reach_defaults" }),
     );
-
-    const tables = sites
-      .map((s) => s.table)
-      .sort((left, right) => {
-        if (String(left) === String(right)) {
-          return 0;
-        }
-
-        return String(left) < String(right) ? -1 : 1;
-      });
-
-    expect(tables).toEqual([
-      "publication_reach_defaults",
-      "site_release_heads",
-      "site_releases",
-    ]);
-
-    const registered = SESSION_READ_SELECTS.filter(
-      (candidate) => candidate.file === "packages/api/src/cms/publish/reads.ts",
+    expect(
+      reads.find((site) => site.table === "site_release_heads")?.select,
+    ).toContain("release:site_releases!site_release_heads_release_fkey(");
+    expect(
+      SESSION_READ_SELECTS.filter((site) => site.file === editor)
+        .map((site) => site.table)
+        .toSorted(),
+    ).toEqual(["publication_reach_defaults", "site_release_heads"]);
+    expect(SESSION_READ_SELECTS).toContainEqual(
+      expect.objectContaining({ file: lists, table: "site_releases" }),
     );
-
-    expect(registered).toHaveLength(3);
   });
 });
