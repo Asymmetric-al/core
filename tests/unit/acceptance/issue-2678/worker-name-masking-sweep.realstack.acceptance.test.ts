@@ -964,6 +964,8 @@ const SERVES_NO_WORKER_NAME = {
     "the worker's id, and the login names of the care staff on the case and of the authors of its notes, as every care note names its author",
   "tenant_guard.sealed_care_case_log(uuid,uuid,timestamp with time zone,uuid)":
     "the login names of the care staff who opened or changed the case",
+  "tenant_guard.add_sealed_care_file(uuid,uuid,uuid,text)":
+    "an id; it stores the login name of who added the file",
   "tenant_guard.sealed_care_case_files(uuid,uuid,timestamp with time zone,uuid)":
     "the names of the files of a sealed case, as the care staff on it added them, and the login names of who added them",
   "tenant_guard.open_sealed_care_file(uuid,uuid)":
