@@ -547,7 +547,7 @@ describe("the Imports list page", () => {
     reply = ({ searchParams }) =>
       Response.json({
         ...LIST,
-        total: 45,
+        total: 145,
         page: Number(searchParams.get("page") ?? 1),
         pageSize: Number(searchParams.get("size") ?? 20),
       });
@@ -564,7 +564,7 @@ describe("the Imports list page", () => {
     await pass();
 
     expect(addresses.at(-1)).toBe("?size=50");
-    expect(screen.getByText("Page 1 of 1")).toBeTruthy();
+    expect(screen.getByText("Page 1 of 3")).toBeTruthy();
   });
 });
 
