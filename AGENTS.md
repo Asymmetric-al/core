@@ -127,6 +127,8 @@ Run the smallest relevant checks while iterating, then the local checks above. D
 
 Parallel worktrees: port and name variables (`PLAYWRIGHT_*`, `API_CONTRACT_*`, `AUTH_MAIL_*_PORT`, `CORE_DEV_<APP>_PORT`) are per worktree. When several agents test at once, cap workers with `bun run test:unit -- --maxWorkers=N` or `CORE_VITEST_MAX_WORKERS`. `docs/ai/rules/testing.md` (Parallel worktrees) lists them.
 
+Tip: Keep the session or job handle for a local command and continue independent work while it runs. Prefer a completion notification or a bounded wait that returns on exit over sleeping and scanning logs. If neither is available, poll job status with a deadline. A wait can time out while the job still runs. Check the original command’s exit status and output before reporting success.
+
 Avoid repeating passed checks unless new edits, failures, unresolved risk, or required workflow gates justify it. Do not bypass hooks or claim checks that were not run. Secrets stay out of source, docs, commands, and logs.
 
 Complete the requested outcome, including relevant verification and fixes for failures caused by the change, within the authorized scope. Continue routine, reversible local work without asking for approval at each step. Stop at the user's requested review or planning boundary, when further action needs new authorization, or when a genuine blocker requires user input.
