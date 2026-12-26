@@ -1,5 +1,6 @@
 import { loadSupportContacts } from "@asym/api/admin/support/loaders";
 import { TenantLink as Link } from "@asym/auth/tenant-navigation";
+import { foldForSearch } from "@asym/lib/search-text";
 import { Button, buttonVariants } from "@asym/ui/components/shadcn/button";
 import {
   Card,
@@ -49,11 +50,11 @@ async function ContactsContent({ searchParams }: Props) {
   const search =
     (Array.isArray(rawSearch) ? rawSearch[0] : rawSearch)?.trim() ?? "";
 
-  const query = search.toLocaleLowerCase();
+  const query = foldForSearch(search);
 
   const matches = contacts.filter((contact) =>
     [contact.name, contact.email, contact.organization].some((value) =>
-      value?.toLocaleLowerCase().includes(query),
+      foldForSearch(value ?? "").includes(query),
     ),
   );
 

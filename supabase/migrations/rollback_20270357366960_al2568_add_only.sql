@@ -722,6 +722,7 @@ BEGIN
         FROM (
           SELECT s.*
             FROM public.imports_migration_staged_rows AS s
+           CROSS JOIN (SELECT t.plain, t.pattern FROM authz.search_term(p_search) AS t OFFSET 0) AS term
            WHERE s.tenant_id = v_import.tenant_id
              AND s.environment = v_import.environment
              AND s.import_id = v_import.id
@@ -736,8 +737,7 @@ BEGIN
                SELECT FROM pg_catalog.jsonb_array_elements(coalesce(
                         CASE s.planned WHEN 'needs_fixing' THEN s.content -> 'cells'
                                        ELSE s.content -> 'effects' END, '[]'::jsonb)) AS c (cell)
-                WHERE pg_catalog.strpos(
-                        pg_catalog.lower(c.cell ->> 'value'), pg_catalog.lower(p_search)) > 0))
+                WHERE authz.search_matches(c.cell ->> 'value', term.plain, term.pattern)))
              AND (p_outcome IS NULL OR EXISTS (
                SELECT FROM public.imports_migration_row_outcomes AS o
                 WHERE o.tenant_id = s.tenant_id
