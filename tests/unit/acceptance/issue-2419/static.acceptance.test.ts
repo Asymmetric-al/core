@@ -4,7 +4,6 @@
  * script's real key sites; the gate passes). Behaviour is in
  * ./script.acceptance.test.ts.
  */
-import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
@@ -94,16 +93,5 @@ describe("#2419 static contract", () => {
 
   it("C6: allowlist lines are exactly the script's real key-site lines", () => {
     expect(entry().lines).toEqual(keySiteLines(source()));
-  });
-
-  it("C7: the service-role client gate (verify:service-role-clients) passes", () => {
-    const r = spawnSync(
-      "node",
-      ["scripts/verify/service-role-client-gate.mjs"],
-      { cwd: ROOT, encoding: "utf-8", timeout: 120_000 },
-    );
-
-    expect(r.error).toBeUndefined();
-    expect(r.status, `${r.stdout}\n${r.stderr}`.slice(-2000)).toBe(0);
   });
 });

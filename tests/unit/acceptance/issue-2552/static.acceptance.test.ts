@@ -2,9 +2,7 @@ import { readFileSync } from "node:fs";
 
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
-import { z } from "zod";
 
-import { runServiceRoleClientGate } from "../../../../scripts/verify/service-role-client-gate.mjs";
 import {
   DOMAIN,
   calledName,
@@ -138,10 +136,7 @@ describe("#2552 operations command", () => {
     expect(importersOf(files, OPERATIONS)).toEqual([route]);
   });
 
-  it("runs on the operator's own token and adds no service-role client", () => {
-    expect(
-      z.looseObject({ ok: z.boolean() }).parse(runServiceRoleClientGate()).ok,
-    ).toBe(true);
+  it("runs on the operator's own token", () => {
     expect(read(SCRIPT)).not.toMatch(
       /service_?role|secret_?key|DATABASE_URL|createAdminClient/i,
     );

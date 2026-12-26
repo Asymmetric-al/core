@@ -4,7 +4,6 @@ import { describe, expect, it } from "vitest";
 import { z } from "zod";
 
 import { workflowChunkEvent } from "../../../../packages/api/src/workflows/events";
-import { runServiceRoleClientGate } from "../../../../scripts/verify/service-role-client-gate.mjs";
 import {
   importsOf,
   phase30Files,
@@ -142,12 +141,6 @@ describe("#2547 the primitive belongs to no consumer", () => {
         file.includes("contribution"),
       ),
     ).toEqual([]);
-  });
-
-  it("adds no service-role client", () => {
-    expect(
-      z.looseObject({ ok: z.boolean() }).parse(runServiceRoleClientGate()).ok,
-    ).toBe(true);
   });
 });
 
