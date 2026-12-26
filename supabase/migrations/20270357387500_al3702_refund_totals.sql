@@ -1,3 +1,4 @@
+-- EXPAND-EXCEPTION: The revoke removes only the temporary schema CREATE grant made in this transaction to replace a function as its owner. Runtime privileges are unchanged.
 -- AL-3702. A refund total without a list of refunds ends by itself.
 --
 -- The payment provider sends "charge.refunded" with the total paid back, but no longer with
@@ -287,6 +288,7 @@ GRANT EXECUTE ON FUNCTION private.finish_refund_totals(uuid,uuid,uuid) TO tenant
 CREATE TRIGGER follow_refund_totals AFTER INSERT OR UPDATE OF state,last_event_id,signed_success_event_id,earliest_failure_event_id ON private.gift_refunds
  FOR EACH ROW EXECUTE FUNCTION private.follow_refund_totals();
 
+GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
 DO $patch$
 DECLARE change record; definition text; first integer; last integer;
 BEGIN
@@ -382,9 +384,13 @@ $new$),
    IF length(definition)-length(replace(definition,change.old_text,''))<>length(change.old_text) THEN
      RAISE EXCEPTION 'Unexpected % text',change.target;
    END IF;
+   -- Only its owner may replace a function, and those of tenant_guard have their own.
+   IF starts_with(change.target,'tenant_guard.') THEN SET LOCAL ROLE tenant_guard; END IF;
    EXECUTE replace(definition,change.old_text,change.new_text);
+   RESET ROLE;
  END LOOP;
 END $patch$;
+REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
 
 COMMENT ON FUNCTION private.refund_total_known(uuid,uuid,uuid) IS
   'The refunds Core holds that may belong to a refund total of the payment provider, with what was known by its second (AL-3702).';

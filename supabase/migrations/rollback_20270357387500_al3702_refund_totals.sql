@@ -6,6 +6,7 @@ SET LOCAL search_path = '';
 
 DROP TRIGGER IF EXISTS follow_refund_totals ON private.gift_refunds;
 
+GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
 DO $patch$
 DECLARE change record; definition text;
 BEGIN
@@ -105,9 +106,13 @@ $new$),
    IF length(definition)-length(replace(definition,change.old_text,''))<>length(change.old_text) THEN
      RAISE EXCEPTION 'Unexpected % text',change.target;
    END IF;
+   -- Only its owner may replace a function, and those of tenant_guard have their own.
+   IF starts_with(change.target,'tenant_guard.') THEN SET LOCAL ROLE tenant_guard; END IF;
    EXECUTE replace(definition,change.old_text,change.new_text);
+   RESET ROLE;
  END LOOP;
 END $patch$;
+REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
 
 DROP FUNCTION private.follow_refund_totals();
 DROP FUNCTION private.finish_refund_totals(uuid,uuid,uuid);
