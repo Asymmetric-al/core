@@ -282,7 +282,7 @@ describe("useWorkerFeedPageView initial loads", () => {
   );
 
   it("stops asking for pages after the page is left", async () => {
-    const firstPage = pendingResponse();
+    const firstPage = Promise.withResolvers<Response>();
 
     fetchMock.mockImplementation(async (url) => {
       if (url.startsWith("/api/follower-requests?")) {

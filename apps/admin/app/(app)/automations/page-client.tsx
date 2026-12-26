@@ -30,7 +30,7 @@ import {
 import { AutomationRulesGrid } from "./rules-grid";
 import { formatQueryErrorMessage, runDetached } from "../_lib/route-guards";
 
-const formatCount = new Intl.NumberFormat("en-US").format;
+const countFormatter = new Intl.NumberFormat("en-US");
 
 const ACTIVITY_LOG_WINDOW = "Last 24 hours, from the automation activity log";
 
@@ -68,7 +68,7 @@ function FailedRunsDetail({
   const showLabel =
     failingRules.length === 1
       ? "Show the failing rule"
-      : `Show the ${formatCount(failingRules.length)} failing rules`;
+      : `Show the ${countFormatter.format(failingRules.length)} failing rules`;
 
   return (
     <>
@@ -111,17 +111,17 @@ function AutomationStatsRow({
     <MetricGrid label="Automation summary">
       <MetricCard
         label="Active rules"
-        value={formatCount(summary.activeRules)}
-        detail={`Of ${formatCount(summary.totalRules)} rules`}
+        value={countFormatter.format(summary.activeRules)}
+        detail={`Of ${countFormatter.format(summary.totalRules)} rules`}
       />
       <MetricCard
         label="Rule runs"
-        value={formatCount(summary.executions24h)}
+        value={countFormatter.format(summary.executions24h)}
         detail={ACTIVITY_LOG_WINDOW}
       />
       <MetricCard
         label="Failed rule runs"
-        value={formatCount(summary.failedRuns24h)}
+        value={countFormatter.format(summary.failedRuns24h)}
         tone={summary.failedRuns24h > 0 ? "critical" : "default"}
         detail={
           <FailedRunsDetail
@@ -134,7 +134,7 @@ function AutomationStatsRow({
       />
       <MetricCard
         label="Rules needing repair"
-        value={formatCount(summary.invalidRules)}
+        value={countFormatter.format(summary.invalidRules)}
         tone={summary.invalidRules > 0 ? "attention" : "default"}
         detail={
           summary.invalidRules > 0

@@ -190,6 +190,11 @@ export type DonorPortalPatch = {
 
 const DONOR_PORTAL_QUERY_KEY = ["donor", "portal"] as const;
 
+const DONOR_PORTAL_HEADERS = {
+  Accept: "application/json",
+  "x-asym-pledge-methods": "1",
+};
+
 const giftMissionarySchema: z.ZodType<DonorPortalGiftMissionary> =
   z.looseObject({
     id: z.string(),
@@ -524,9 +529,7 @@ export async function fetchDonorPortalSnapshot(
 ): Promise<DonorPortalSnapshot> {
   const init: RequestInit = {
     credentials: "same-origin",
-    headers: {
-      Accept: "application/json",
-    },
+    headers: DONOR_PORTAL_HEADERS,
     method: "GET",
   };
 
@@ -579,7 +582,7 @@ export function useUpdateDonorPortal() {
         body: JSON.stringify(patch),
         credentials: "same-origin",
         headers: {
-          Accept: "application/json",
+          ...DONOR_PORTAL_HEADERS,
           "Content-Type": "application/json",
         },
         method: "PATCH",

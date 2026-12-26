@@ -33,7 +33,7 @@ const transport = vi.fn<typeof fetch>();
 const T = "aaaaaaaa-0000-4000-8000-00000000000a";
 const U = "dddddddd-0000-4000-8000-00000000000d";
 
-async function patch(body: Row) {
+async function patch(body: Row, headers: Record<string, string> = {}) {
   transport.mockImplementation(
     profileTransport({
       userId: U,
@@ -95,6 +95,7 @@ async function patch(body: Row) {
         "content-type": "application/json",
         authorization: "Bearer test-token",
         "x-asym-role-class": "donor",
+        ...headers,
       },
       body: JSON.stringify(body),
     }),
@@ -162,6 +163,37 @@ describe("saving donor email preferences when the history refresh fails (AL-2681
         organizationWebsiteHost: "giving.example.test",
       },
       saved: true,
+    });
+  });
+
+  it("keeps the saved snapshot readable by tabs that predate pledge methods", async () => {
+    const snapshot = getDemoDonorPortalSnapshot(T);
+
+    const offline = {
+      id: "pledge:Card",
+      label: "Card",
+      source: "pledge" as const,
+      stripeManaged: false,
+      recurringGiftIds: ["offline-1"],
+    };
+
+    const paymentMethods = [...snapshot.paymentMethods, offline];
+    m.refresh.mockResolvedValue({ ...snapshot, paymentMethods });
+
+    const older = await patch({ newsOptOut: false });
+    expect(older.body).toMatchObject({
+      saved: true,
+      portal: { paymentMethods: snapshot.paymentMethods },
+    });
+
+    const current = await patch(
+      { newsOptOut: false },
+      { "x-asym-pledge-methods": "1" },
+    );
+
+    expect(current.body).toMatchObject({
+      saved: true,
+      portal: { paymentMethods },
     });
   });
 

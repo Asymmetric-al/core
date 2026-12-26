@@ -66,7 +66,7 @@ import {
 import { UnconfirmedWriteAlert } from "@/features/mission-control/unconfirmed-write-alert";
 import { useRereadAfterUnknown } from "@/features/mission-control/use-reread-after-unknown";
 
-const formatNumber = new Intl.NumberFormat().format;
+const NUMBER_FORMATTER = new Intl.NumberFormat();
 
 const USD_FORMATTER = new Intl.NumberFormat("en-US", {
   style: "currency",
@@ -442,8 +442,10 @@ function BudgetRow({
               : "outline"
           }
         >
-          {formatNumber(budget.usedRequests)} /{" "}
-          {formatNumber(budget.maxRequests + budget.additionalRequests)}{" "}
+          {NUMBER_FORMATTER.format(budget.usedRequests)} /{" "}
+          {NUMBER_FORMATTER.format(
+            budget.maxRequests + budget.additionalRequests,
+          )}{" "}
           requests
         </Badge>
       </div>
@@ -452,10 +454,14 @@ function BudgetRow({
         {USD_FORMATTER.format(
           (budget.maxUsdMicros + budget.additionalUsdMicros) / 1_000_000,
         )}{" "}
-        · input tokens {formatNumber(budget.usedInputTokens)} /{" "}
-        {formatNumber(budget.maxInputTokens + budget.additionalInputTokens)} ·
-        output tokens {formatNumber(budget.usedOutputTokens)} /{" "}
-        {formatNumber(budget.maxOutputTokens + budget.additionalOutputTokens)}
+        · input tokens {NUMBER_FORMATTER.format(budget.usedInputTokens)} /{" "}
+        {NUMBER_FORMATTER.format(
+          budget.maxInputTokens + budget.additionalInputTokens,
+        )}{" "}
+        · output tokens {NUMBER_FORMATTER.format(budget.usedOutputTokens)} /{" "}
+        {NUMBER_FORMATTER.format(
+          budget.maxOutputTokens + budget.additionalOutputTokens,
+        )}
       </p>
       {earlier ? (
         <Alert>
