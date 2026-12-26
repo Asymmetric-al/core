@@ -1,0 +1,1343 @@
+import { createHash, randomBytes, randomUUID } from "node:crypto";
+
+import type { Json, JsonObject } from "@asym/database/types";
+import { prepareEmail, sendPreparedEmail } from "@asym/email";
+import { Client, DatabaseError } from "pg";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  test,
+  vi,
+} from "vitest";
+
+import { z } from "zod";
+
+import { evaluateEmailConsentRecord } from "../../../../packages/api/src/email/consent";
+import { encryptResendApiKey } from "../../../../packages/api/src/email/crypto";
+import {
+  deliverFrozenMail,
+  freezeMail,
+} from "../../../../packages/api/src/email/frozen-mail";
+import type {
+  FreezeMailInput,
+  FrozenMail,
+  FrozenMailSender,
+} from "../../../../packages/api/src/email/frozen-mail";
+import {
+  createFakeSupabaseClient,
+  postgrestRequestUrl,
+} from "../../../../packages/api/tests/fixtures/fake-supabase-client";
+import {
+  readRow,
+  readRowId,
+  readRows,
+  readText,
+} from "../../../fixtures/pg-results";
+import { migrationBody } from "../issue-2674/harness";
+import { removeTenantsAndLogins } from "./money-proofs-lane-harness";
+import {
+  ADMIN_URL,
+  holdMailPart,
+  IN_MIGRATE_JOB,
+  MAIL_PART_WAIT_MS,
+  mailSide,
+  receiptClient,
+  releaseMailPart,
+  serviceClient,
+} from "./wp8b-3-p3-harness";
+import type { MailSide } from "./wp8b-3-p3-harness";
+
+const FORWARD = "supabase/migrations/20270357424010_al2113_frozen_mail.sql";
+
+const ROLLBACK =
+  "supabase/migrations/rollback_20270357424010_al2113_frozen_mail.sql";
+
+const PURPOSE = "newsletter_test";
+const SOURCE = `private.mail_source_${PURPOSE}(uuid, uuid, uuid)`;
+
+const FIXTURE = `
+CREATE OR REPLACE FUNCTION private.mail_source_${PURPOSE}(p_tenant_id uuid, p_source_id uuid, p_recipient_id uuid)
+RETURNS TABLE(withhold text, recipient_ref text, profile_ref text, email text, group_id uuid)
+LANGUAGE sql VOLATILE PARALLEL UNSAFE SECURITY DEFINER SET search_path = ''
+AS $fixture$
+  SELECT NULLIF(g.name, 'ready'), 'donor_' || pg_catalog.md5(d.email), 'name_' || pg_catalog.md5(d.name),
+         d.email, NULL::uuid
+    FROM public.email_suppression_groups AS g
+    JOIN public.donors AS d ON d.tenant_id = g.tenant_id AND d.id = p_recipient_id
+   WHERE g.tenant_id = p_tenant_id AND g.id = p_source_id
+     FOR SHARE;
+$fixture$;`;
+
+const API_KEY = "re_fixture_not_a_key";
+
+const KEPT =
+  "recipient_ref, profile_ref, request_sha256, calls, answered, unanswered, last_answer";
+
+type Side = MailSide & { source: string };
+
+type Step = Response | Error;
+
+const md5 = (value: string) => createHash("md5").update(value).digest("hex");
+
+const accepted = (id = `msg_${randomUUID()}`) => Response.json({ id });
+
+const problem = (statusCode: number, name: string) =>
+  Response.json(
+    { statusCode, name, message: "The provider said no." },
+    { status: statusCode },
+  );
+
+const noAnswer = () => new Error("socket hang up");
+
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires the migrated database", () =>
+  expect(ADMIN_URL).toBeTruthy(),
+);
+
+describe.skipIf(!ADMIN_URL)(
+  "AL-2113 one frozen message leaves in counted calls",
+  { timeout: 120_000 },
+  () => {
+    const db = new Client({ connectionString: ADMIN_URL });
+    const sides: Side[] = [];
+    const users: string[] = [];
+    const steps: Step[] = [];
+    const calls: { key: string | null; body: string }[] = [];
+    const audits: JsonObject[] = [];
+    let earlierSource: string | null = null;
+    let a: Side;
+
+    const provider = async (_url: RequestInfo | URL, init?: RequestInit) => {
+      calls.push({
+        key: new Headers(init?.headers).get("idempotency-key"),
+        body: await new Response(init?.body).text(),
+      });
+      const step = steps.shift() ?? accepted();
+
+      if (step instanceof Error) {
+        throw step;
+      }
+
+      return step;
+    };
+
+    async function rowOf(sql: string, args: unknown[] = [], on = db) {
+      return readRow((await on.query(sql, args)).rows[0]);
+    }
+
+    async function newSide(label: string): Promise<Side> {
+      const side = await mailSide(db, label);
+
+      const source = readRowId(
+        await rowOf(
+          "INSERT INTO public.email_suppression_groups (tenant_id, name) VALUES ($1, 'ready') RETURNING id",
+          [side.tenant],
+        ),
+      );
+
+      await db.query(
+        `INSERT INTO public.tenant_email_settings
+           (tenant_id, is_connected, default_from_email, default_from_name, resend_api_key_encrypted)
+         VALUES ($1, true, 'news@example.test', 'Hope Mission', $2)`,
+        [side.tenant, encryptResendApiKey(API_KEY)],
+      );
+      const made = { ...side, source };
+      sides.push(made);
+
+      return made;
+    }
+
+    async function readSender(tenantId: string): Promise<FrozenMailSender> {
+      const row = await rowOf(
+        `SELECT id, is_connected, default_from_email, default_from_name, reply_to_email, resend_api_key_encrypted
+           FROM public.tenant_email_settings WHERE tenant_id = $1`,
+        [tenantId],
+      );
+
+      const text = (value: unknown) =>
+        value === null ? null : readText(value);
+
+      return {
+        id: readText(row.id),
+        is_connected: row.is_connected === true,
+        default_from_email: text(row.default_from_email),
+        default_from_name: text(row.default_from_name),
+        reply_to_email: text(row.reply_to_email),
+        resend_api_key_encrypted: text(row.resend_api_key_encrypted),
+      };
+    }
+
+    async function freeze(
+      side: Side,
+      change: Partial<FreezeMailInput> & { text?: string } = {},
+    ) {
+      const { text = "Hello from the field", ...rest } = change;
+
+      return freezeMail({
+        tenantId: side.tenant,
+        purpose: PURPOSE,
+        sourceId: side.source,
+        recipientId: side.donor,
+        recipientRef: `donor_${md5(side.email)}`,
+        profileRef: `name_${md5(
+          readText(
+            (
+              await rowOf("SELECT name FROM public.donors WHERE id = $1", [
+                side.donor,
+              ])
+            ).name,
+          ),
+        )}`,
+        submissionKey: `${PURPOSE}/${randomUUID()}`,
+        sender: await readSender(side.tenant),
+        email: prepareEmail({
+          from: { email: "news@example.test", name: "Hope Mission" },
+          to: { email: side.email },
+          subject: "News from the field",
+          html: `<p>${text}</p>`,
+          text,
+          tags: [{ name: "asym_record", value: "1" }],
+        }),
+        artifactVersion: "update@2",
+        rendererVersion: "message@1",
+        ...rest,
+      });
+    }
+
+    async function openOn(on: Client, tenant: string, mail: FrozenMail) {
+      await on.query("BEGIN");
+
+      try {
+        await on.query(
+          "SELECT pg_catalog.set_config('app.current_tenant_id', $1, true)",
+          [tenant],
+        );
+        await on.query("SET LOCAL ROLE tenant_guard");
+
+        const { answer } = await rowOf(
+          "SELECT private.mail_open_frozen($1, $2, $3) AS answer",
+          [tenant, JSON.stringify(mail.request), JSON.stringify(mail.frozen)],
+          on,
+        );
+
+        await on.query("COMMIT");
+
+        return readRow(answer);
+      } catch (error) {
+        await on.query("ROLLBACK");
+        throw error;
+      }
+    }
+
+    const open = (tenant: string, mail: FrozenMail) => openOn(db, tenant, mail);
+
+    async function opened(side: Side, change?: Parameters<typeof freeze>[1]) {
+      const answer = await open(side.tenant, await freeze(side, change));
+
+      expect(answer).toMatchObject({ created: true, status: "pending" });
+
+      return readRowId(answer);
+    }
+
+    const mailClient = createFakeSupabaseClient(async (input, init) => {
+      const { pathname } = postgrestRequestUrl(input);
+      const name = /\/rpc\/(mail_frozen_(?:claim|settle))$/.exec(pathname)?.[1];
+
+      const { data, error } = await serviceClient(ADMIN_URL).rpc(
+        readText(name),
+        readRow(await new Response(init?.body).json()),
+      );
+
+      return error
+        ? Response.json(error, { status: 400 })
+        : Response.json(data);
+    });
+
+    const deliver = (side: Side, recordId: string) =>
+      deliverFrozenMail(
+        mailClient,
+        { tenantId: side.tenant, recordId, purpose: PURPOSE },
+        {
+          isEnabled: () => true,
+          readSender,
+          sendPreparedEmail,
+          audit: async ({ details }) => {
+            audits.push(details);
+          },
+        },
+      );
+
+    const command = (name: string, params: Record<string, Json>) =>
+      serviceClient(ADMIN_URL).rpc(name, params);
+
+    const claim = async (side: Side, id: string) =>
+      readRow(
+        (
+          await command("mail_frozen_claim", {
+            p_expected_tenant_id: side.tenant,
+            p_id: id,
+          })
+        ).data,
+      );
+
+    const settle = (
+      side: Side,
+      id: string,
+      call: number,
+      answer: string,
+      code: string | null,
+      messageId: string | null = null,
+    ) =>
+      command("mail_frozen_settle", {
+        p_expected_tenant_id: side.tenant,
+        p_id: id,
+        p_call: call,
+        p_answer: answer,
+        p_code: code,
+        p_message_id: messageId,
+        p_message: null,
+      });
+
+    const frozenOf = (id: string) =>
+      rowOf(
+        `SELECT ${KEPT}, sealed IS NOT NULL AS live, purged_at IS NOT NULL AS purged
+           FROM private.mail_frozen_messages WHERE send_log_id = $1`,
+        [id],
+      );
+
+    const logOf = (id: string) =>
+      rowOf(
+        `SELECT status, error_code, resend_message_id, retry_count, consent
+           FROM public.email_send_logs WHERE id = $1`,
+        [id],
+      );
+
+    const takeUpAgain = (id: string) =>
+      db.query(
+        "UPDATE public.email_send_logs SET claimed_at = claimed_at - INTERVAL '11 minutes' WHERE id = $1",
+        [id],
+      );
+
+    const pastDeadline = (id: string) =>
+      db.query(
+        `UPDATE private.mail_frozen_messages
+            SET created_at = created_at - INTERVAL '24 hours', expires_at = expires_at - INTERVAL '24 hours'
+          WHERE send_log_id = $1`,
+        [id],
+      );
+
+    beforeAll(async () => {
+      vi.stubEnv(
+        "RESEND_ENCRYPTION_KEY",
+        randomBytes(32).toString("base64url"),
+      );
+      vi.stubEnv("RESEND_ENCRYPTION_KEY_PREVIOUS", "");
+      await db.connect();
+      await holdMailPart(db);
+
+      const { definition } = await rowOf(
+        "SELECT pg_catalog.pg_get_functiondef(pg_catalog.to_regprocedure($1)) AS definition",
+        [SOURCE],
+      );
+
+      earlierSource = definition === null ? null : readText(definition);
+      await db.query(FIXTURE);
+
+      if (earlierSource === null) {
+        await db.query(
+          `REVOKE ALL ON FUNCTION ${SOURCE} FROM PUBLIC, anon, authenticated, service_role`,
+        );
+        await db.query(`GRANT EXECUTE ON FUNCTION ${SOURCE} TO tenant_guard`);
+      }
+    }, MAIL_PART_WAIT_MS);
+
+    beforeEach(async () => {
+      vi.stubGlobal("fetch", provider);
+      steps.length = 0;
+      calls.length = 0;
+      audits.length = 0;
+      a = await newSide("FrozenA");
+    });
+
+    afterEach(() => {
+      vi.unstubAllGlobals();
+    });
+
+    afterAll(async () => {
+      vi.unstubAllEnvs();
+
+      try {
+        await db.query(earlierSource ?? `DROP FUNCTION IF EXISTS ${SOURCE}`);
+        await removeTenantsAndLogins(db, {
+          tenants: sides.map(({ tenant }) => tenant),
+          users,
+        });
+      } finally {
+        await releaseMailPart(db);
+        await db.end();
+      }
+    }, 300_000);
+
+    describe("opening", () => {
+      it("keeps the finished message sealed beside its mail record", async () => {
+        const id = await opened(a);
+
+        const { text } = await rowOf(
+          `SELECT pg_catalog.concat(pg_catalog.to_jsonb(f), pg_catalog.to_jsonb(l)) AS text
+             FROM private.mail_frozen_messages AS f
+             JOIN public.email_send_logs AS l ON l.id = f.send_log_id
+            WHERE l.id = $1`,
+          [id],
+        );
+
+        for (const secret of [
+          a.email,
+          "news@example.test",
+          "News from the field",
+          "Hello from the field",
+          API_KEY,
+        ]) {
+          expect(readText(text)).not.toContain(secret);
+        }
+
+        await expect(frozenOf(id)).resolves.toMatchObject({
+          calls: 0,
+          live: true,
+          purged: false,
+        });
+      });
+
+      it("answers a repeated request with the first record", async () => {
+        const mail = await freeze(a);
+        const first = await open(a.tenant, mail);
+        const again = await open(a.tenant, mail);
+
+        const sealedAgain = await open(
+          a.tenant,
+          await freeze(a, {
+            submissionKey: readText(mail.request.submission_key),
+          }),
+        );
+
+        for (const answer of [again, sealedAgain]) {
+          expect(answer).toMatchObject({
+            id: first.id,
+            created: false,
+            status: "pending",
+          });
+        }
+
+        await expect(
+          rowOf(
+            "SELECT count(*)::int AS n FROM private.mail_frozen_messages WHERE tenant_id = $1",
+            [a.tenant],
+          ),
+        ).resolves.toStrictEqual({ n: 1 });
+      });
+
+      it("refuses another message under a used key", async () => {
+        const mail = await freeze(a);
+        await open(a.tenant, mail);
+        const submissionKey = readText(mail.request.submission_key);
+
+        const otherText = await freeze(a, { submissionKey, text: "Changed" });
+
+        await expect(open(a.tenant, otherText)).rejects.toMatchObject({
+          code: "23505",
+          message: "mail_request_conflict",
+        });
+
+        await expect(
+          open(a.tenant, {
+            ...mail,
+            request: { ...mail.request, recipient_id: randomUUID() },
+          }),
+        ).rejects.toMatchObject({ code: "23505" });
+      });
+
+      it("makes one record from two requests at once", async () => {
+        const mail = await freeze(a);
+        const second = new Client({ connectionString: ADMIN_URL });
+        await second.connect();
+
+        try {
+          const answers = await Promise.all([
+            openOn(db, a.tenant, mail),
+            openOn(second, a.tenant, mail),
+          ]);
+
+          expect(answers[0].id).toBe(answers[1].id);
+          expect(
+            answers.filter(({ created }) => created === true),
+          ).toHaveLength(1);
+        } finally {
+          await second.end();
+        }
+      });
+
+      it.each([
+        [
+          "the recipient",
+          "UPDATE public.donors SET email = 'moved-' || email WHERE tenant_id = $1",
+          "source",
+        ],
+        [
+          "the shown name",
+          "UPDATE public.donors SET name = 'New name' WHERE tenant_id = $1",
+          "source",
+        ],
+        [
+          "the sender",
+          "UPDATE public.tenant_email_settings SET default_from_name = 'Other' WHERE tenant_id = $1",
+          "sender",
+        ],
+      ])(
+        "refuses a message made before %s changed",
+        async (_name, change, detail) => {
+          const mail = await freeze(a);
+          await db.query(change, [a.tenant]);
+
+          await expect(open(a.tenant, mail)).rejects.toMatchObject({
+            code: "40001",
+            message: "mail_request_stale",
+            detail,
+          });
+        },
+      );
+
+      it("stores nothing for a source that says no", async () => {
+        const mail = await freeze(a);
+        await db.query(
+          "UPDATE public.email_suppression_groups SET name = 'withdrawn' WHERE id = $1",
+          [a.source],
+        );
+
+        await expect(open(a.tenant, mail)).rejects.toMatchObject({
+          code: "55000",
+          message: "mail_source_withheld",
+          detail: "withdrawn",
+        });
+
+        await expect(
+          rowOf(
+            "SELECT count(*)::int AS n FROM public.email_send_logs WHERE tenant_id = $1",
+            [a.tenant],
+          ),
+        ).resolves.toStrictEqual({ n: 0 });
+      });
+
+      it("knows no source for a class that has none yet", async () => {
+        const mail = await freeze(a);
+
+        for (const purpose of [
+          "receipt",
+          "newsletter_reply_check",
+          "x; SELECT 1",
+        ]) {
+          await expect(
+            open(a.tenant, { ...mail, request: { ...mail.request, purpose } }),
+          ).rejects.toMatchObject({
+            code: "55000",
+            detail: "source_unsupported",
+          });
+        }
+      });
+
+      it("keeps organizations apart", async () => {
+        const b = await newSide("FrozenB");
+        const mail = await freeze(a);
+
+        await expect(open(b.tenant, mail)).rejects.toMatchObject({
+          code: "55000",
+          detail: "source_missing",
+        });
+
+        await db.query("BEGIN");
+        await db.query(
+          "SELECT pg_catalog.set_config('app.current_tenant_id', $1, true)",
+          [b.tenant],
+        );
+        await db.query("SET LOCAL ROLE tenant_guard");
+
+        await expect(
+          db.query("SELECT private.mail_open_frozen($1, $2, $3)", [
+            a.tenant,
+            JSON.stringify(mail.request),
+            JSON.stringify(mail.frozen),
+          ]),
+        ).rejects.toMatchObject({ code: "42501" });
+        await db.query("ROLLBACK");
+      });
+
+      it("records a restricted recipient and keeps no text", async () => {
+        const mail = await freeze(a);
+        await db.query(
+          "UPDATE public.donors SET do_not_contact = true WHERE id = $1",
+          [a.donor],
+        );
+        const answer = await open(a.tenant, mail);
+
+        expect(answer).toMatchObject({ created: true, status: "suppressed" });
+        await expect(
+          rowOf(
+            "SELECT count(*)::int AS n FROM private.mail_frozen_messages WHERE tenant_id = $1",
+            [a.tenant],
+          ),
+        ).resolves.toStrictEqual({ n: 0 });
+
+        await expect(deliver(a, readRowId(answer))).resolves.toMatchObject({
+          status: "suppressed",
+          called: false,
+        });
+        expect(calls).toStrictEqual([]);
+      });
+    });
+
+    describe("calling the provider", () => {
+      it("sends the stored message once and clears it", async () => {
+        const id = await opened(a);
+
+        await expect(deliver(a, id)).resolves.toMatchObject({
+          status: "sent",
+          called: true,
+        });
+        await expect(deliver(a, id)).resolves.toMatchObject({
+          status: "sent",
+          called: false,
+        });
+
+        expect(calls).toHaveLength(1);
+        expect(JSON.parse(calls[0]?.body ?? "")).toMatchObject({
+          to: a.email,
+          subject: "News from the field",
+          text: "Hello from the field",
+        });
+        await expect(frozenOf(id)).resolves.toMatchObject({
+          calls: 1,
+          answered: 1,
+          unanswered: 0,
+          last_answer: "accepted",
+          live: false,
+          purged: true,
+        });
+      });
+
+      it("lets one of two workers call", async () => {
+        const id = await opened(a);
+        const outcomes = await Promise.all([deliver(a, id), deliver(a, id)]);
+
+        expect(
+          outcomes.filter((outcome) => outcome?.called === true),
+        ).toHaveLength(1);
+        expect(calls).toHaveLength(1);
+        await expect(logOf(id)).resolves.toMatchObject({ status: "sent" });
+      });
+
+      it("never calls again after a worker that vanished", async () => {
+        const id = await opened(a);
+        await expect(claim(a, id)).resolves.toMatchObject({
+          claimed: true,
+          call: 1,
+        });
+
+        await expect(deliver(a, id)).resolves.toMatchObject({
+          status: "submitting",
+          called: false,
+        });
+        await takeUpAgain(id);
+        await expect(deliver(a, id)).resolves.toMatchObject({
+          status: "unknown",
+          errorCode: "outcome_unknown",
+          called: false,
+        });
+
+        expect(calls).toStrictEqual([]);
+        await expect(frozenOf(id)).resolves.toMatchObject({ live: false });
+      });
+
+      it("repeats a call without an answer twice, with the same bytes and key", async () => {
+        const id = await opened(a);
+        steps.push(
+          noAnswer(),
+          problem(500, "internal_server_error"),
+          problem(409, "concurrent_idempotent_requests"),
+        );
+
+        await deliver(a, id);
+        await expect(logOf(id)).resolves.toMatchObject({
+          status: "submitting",
+          error_code: "network_or_timeout",
+        });
+        await takeUpAgain(id);
+        await deliver(a, id);
+        await takeUpAgain(id);
+
+        await expect(deliver(a, id)).resolves.toMatchObject({
+          status: "unknown",
+          called: true,
+        });
+        await takeUpAgain(id);
+        await deliver(a, id);
+
+        expect(calls).toHaveLength(3);
+        expect(new Set(calls.map(({ key }) => key)).size).toBe(1);
+        expect(new Set(calls.map(({ body }) => body)).size).toBe(1);
+
+        await expect(
+          settle(a, id, 1, "accepted", null, "msg_late"),
+        ).resolves.toMatchObject({
+          data: { status: "sent", message_id: "msg_late" },
+        });
+      });
+
+      it("does not count a rate limit, and believes a later refusal", async () => {
+        const id = await opened(a);
+
+        for (let turn = 0; turn < 4; turn += 1) {
+          steps.push(problem(429, "rate_limit_exceeded"));
+          await deliver(a, id);
+          await takeUpAgain(id);
+        }
+
+        await expect(frozenOf(id)).resolves.toMatchObject({
+          calls: 4,
+          answered: 4,
+          unanswered: 0,
+          live: true,
+        });
+        steps.push(problem(422, "validation_error"));
+        await expect(deliver(a, id)).resolves.toMatchObject({
+          status: "failed",
+          errorCode: "validation_error",
+        });
+        expect(calls).toHaveLength(5);
+      });
+
+      it("does not believe a refusal after a call without an answer", async () => {
+        const id = await opened(a);
+        steps.push(noAnswer(), problem(422, "validation_error"));
+        await deliver(a, id);
+        await takeUpAgain(id);
+
+        await expect(deliver(a, id)).resolves.toMatchObject({
+          status: "unknown",
+          errorCode: "refused_after_unanswered",
+        });
+        await expect(frozenOf(id)).resolves.toMatchObject({
+          last_answer: "validation_error",
+          live: false,
+        });
+      });
+
+      it("ends as unknown on an answer nobody can read", async () => {
+        const id = await opened(a);
+        steps.push(problem(409, "invalid_idempotent_request"));
+
+        await expect(deliver(a, id)).resolves.toMatchObject({
+          status: "unknown",
+        });
+        await expect(deliver(a, id)).resolves.toMatchObject({ called: false });
+        expect(calls).toHaveLength(1);
+      });
+
+      it("counts an answer once and only for the open call", async () => {
+        const id = await opened(a);
+        await claim(a, id);
+
+        for (const [call, answer, code, message] of [
+          [0, "no_answer", "network_or_timeout", null],
+          [2, "no_answer", "network_or_timeout", null],
+        ] as const) {
+          await expect(
+            settle(a, id, call, answer, code, message),
+          ).resolves.toMatchObject({ error: { code: "42501" } });
+        }
+
+        for (const [answer, code, message] of [
+          ["accepted", null, null],
+          ["accepted", "code", "msg_1"],
+          ["refused", null, null],
+          ["lost", "code", null],
+        ] as const) {
+          await expect(
+            settle(a, id, 1, answer, code, message),
+          ).resolves.toMatchObject({ error: { code: "22023" } });
+        }
+
+        await settle(a, id, 1, "no_answer", "network_or_timeout");
+        await settle(a, id, 1, "no_answer", "network_or_timeout");
+        await settle(a, id, 1, "refused", "validation_error");
+        await expect(frozenOf(id)).resolves.toMatchObject({
+          answered: 1,
+          unanswered: 1,
+          last_answer: "network_or_timeout",
+        });
+        await expect(logOf(id)).resolves.toMatchObject({
+          status: "submitting",
+        });
+      });
+    });
+
+    describe("a change before the call", () => {
+      const changes: [string, string, string, string][] = [
+        [
+          "the source is withdrawn",
+          "UPDATE public.email_suppression_groups SET name = 'withdrawn' WHERE tenant_id = $1",
+          "not_sent",
+          "withdrawn",
+        ],
+        [
+          "the recipient moved",
+          "UPDATE public.donors SET email = 'moved-' || email WHERE tenant_id = $1",
+          "not_sent",
+          "recipient_changed",
+        ],
+        [
+          "the shown name changed",
+          "UPDATE public.donors SET name = 'New name' WHERE tenant_id = $1",
+          "not_sent",
+          "profile_changed",
+        ],
+        [
+          "the recipient asked for no contact",
+          "UPDATE public.donors SET do_not_contact = true WHERE tenant_id = $1",
+          "suppressed",
+          "do_not_contact",
+        ],
+        [
+          "the address bounced",
+          `INSERT INTO public.email_suppressions (tenant_id, email, suppression_type)
+           SELECT d.tenant_id, public.mail_suppression_key(d.email), 'bounce' FROM public.donors AS d WHERE d.tenant_id = $1`,
+          "suppressed",
+          "suppressed",
+        ],
+        [
+          "the sender changed its address",
+          "UPDATE public.tenant_email_settings SET default_from_email = 'other@example.test' WHERE tenant_id = $1",
+          "not_sent",
+          "sender_changed",
+        ],
+        [
+          "the sender was disconnected",
+          "UPDATE public.tenant_email_settings SET is_connected = false WHERE tenant_id = $1",
+          "not_sent",
+          "sender_changed",
+        ],
+        [
+          "the provider key was replaced",
+          "UPDATE public.tenant_email_settings SET resend_api_key_encrypted = 'v2:other' WHERE tenant_id = $1",
+          "not_sent",
+          "sender_changed",
+        ],
+      ];
+
+      it.each(changes)(
+        "stops the message when %s",
+        async (_name, change, status, code) => {
+          const id = await opened(a);
+          await db.query(change, [a.tenant]);
+
+          await expect(deliver(a, id)).resolves.toMatchObject({
+            status,
+            errorCode: code,
+            called: false,
+          });
+          expect(calls).toStrictEqual([]);
+          expect(audits).toHaveLength(status === "suppressed" ? 1 : 0);
+          await expect(frozenOf(id)).resolves.toMatchObject({
+            calls: 0,
+            live: false,
+          });
+        },
+      );
+
+      it.each(changes)(
+        "does not claim it was never sent after an open call when %s",
+        async (_name, change) => {
+          const id = await opened(a);
+          steps.push(noAnswer());
+          await deliver(a, id);
+          await takeUpAgain(id);
+          await db.query(change, [a.tenant]);
+
+          await expect(deliver(a, id)).resolves.toMatchObject({
+            status: "unknown",
+            called: false,
+          });
+          expect(calls).toHaveLength(1);
+        },
+      );
+
+      it("says not sent when the provider only ever held it back", async () => {
+        const id = await opened(a);
+        steps.push(problem(429, "rate_limit_exceeded"));
+        await deliver(a, id);
+        await takeUpAgain(id);
+        await db.query(
+          "UPDATE public.email_suppression_groups SET name = 'withdrawn' WHERE id = $1",
+          [a.source],
+        );
+
+        await expect(deliver(a, id)).resolves.toMatchObject({
+          status: "not_sent",
+          errorCode: "withdrawn",
+        });
+      });
+    });
+
+    describe("the deadline", () => {
+      it("is never later than 23 hours, and may be earlier", async () => {
+        const later = await opened(a, {
+          expiresAt: new Date(Date.now() + 40 * 3_600_000),
+        });
+
+        const sooner = await opened(a, {
+          expiresAt: new Date(Date.now() + 3_600_000),
+        });
+
+        const minutes = async (id: string) =>
+          (
+            await rowOf(
+              `SELECT round(extract(epoch FROM expires_at - created_at) / 60)::int AS n
+                 FROM private.mail_frozen_messages WHERE send_log_id = $1`,
+              [id],
+            )
+          ).n;
+
+        await expect(minutes(later)).resolves.toBe(23 * 60);
+        await expect(minutes(sooner)).resolves.toBe(60);
+      });
+
+      it("ends a message at its claim", async () => {
+        const id = await opened(a);
+        await pastDeadline(id);
+
+        await expect(deliver(a, id)).resolves.toMatchObject({
+          status: "failed",
+          errorCode: "deadline_passed",
+          called: false,
+        });
+
+        const begun = await opened(a);
+        steps.push(noAnswer());
+        await deliver(a, begun);
+        await takeUpAgain(begun);
+        await pastDeadline(begun);
+
+        await expect(deliver(a, begun)).resolves.toMatchObject({
+          status: "unknown",
+          errorCode: "outcome_unknown",
+          called: false,
+        });
+        expect(calls).toHaveLength(1);
+      });
+
+      it("ends a message nobody picked up, in the sweep", async () => {
+        const waiting = await opened(a);
+        const late = await opened(a);
+        const begun = await opened(a);
+        await claim(a, begun);
+        await pastDeadline(late);
+        await pastDeadline(begun);
+
+        await db.query("BEGIN");
+        await db.query("SET LOCAL ROLE service_role");
+        await db.query(
+          "SELECT public.mail_delivery_sweep(0, 'newsletter', 'newsletter_recipient')",
+        );
+        await db.query("RESET ROLE");
+
+        const [first, second, third] = [
+          await logOf(waiting),
+          await logOf(late),
+          await logOf(begun),
+        ];
+
+        const live = (await frozenOf(late)).live;
+        await db.query("ROLLBACK");
+
+        expect(first).toMatchObject({ status: "pending" });
+        expect(second).toMatchObject({
+          status: "failed",
+          error_code: "deadline_passed",
+        });
+        expect(third).toMatchObject({
+          status: "unknown",
+          error_code: "outcome_unknown",
+        });
+        expect(live).toBe(false);
+      });
+    });
+
+    describe("who may reach it", () => {
+      it("answers a stored message only to the claim of its organization", async () => {
+        const b = await newSide("FrozenB");
+        const id = await opened(a);
+
+        for (const answer of [
+          await command("mail_frozen_claim", {
+            p_expected_tenant_id: b.tenant,
+            p_id: id,
+          }),
+          await settle(b, id, 1, "accepted", null, "msg_1"),
+        ]) {
+          expect(answer).toMatchObject({
+            data: null,
+            error: { code: "42501", message: "mail_anchor_not_found" },
+          });
+        }
+
+        await db.query("BEGIN");
+        await db.query(
+          "SELECT pg_catalog.set_config('app.current_tenant_id', $1, true)",
+          [b.tenant],
+        );
+        await db.query("SET LOCAL ROLE tenant_guard");
+
+        const { rows } = await db.query(
+          "SELECT id FROM private.mail_frozen_messages",
+        );
+
+        await db.query("ROLLBACK");
+
+        expect(readRows(rows)).toStrictEqual([]);
+        await expect(logOf(id)).resolves.toMatchObject({ status: "pending" });
+      });
+
+      it.each([
+        ["anon", "SELECT public.mail_frozen_claim($1, $2)"],
+        ["authenticated", "SELECT public.mail_frozen_claim($1, $2)"],
+        [
+          "authenticated",
+          "SELECT public.mail_frozen_settle($1, $2, 1, 'accepted', NULL, 'msg_1', NULL)",
+        ],
+        [
+          "service_role",
+          "SELECT sealed FROM private.mail_frozen_messages WHERE tenant_id = $1 AND send_log_id = $2",
+        ],
+        [
+          "service_role",
+          "SELECT private.mail_open_frozen($1, NULL, $2::jsonb)",
+        ],
+        [
+          "service_role",
+          "SELECT private.mail_restriction($1, $2::text, false, NULL)",
+        ],
+        [
+          "tenant_guard",
+          "UPDATE private.mail_frozen_messages SET sealed = 'x' WHERE tenant_id = $1 AND send_log_id = $2",
+        ],
+        [
+          "tenant_guard",
+          "UPDATE private.mail_frozen_messages SET request_sha256 = 'x' WHERE tenant_id = $1 AND send_log_id = $2",
+        ],
+        [
+          "tenant_guard",
+          "DELETE FROM private.mail_frozen_messages WHERE tenant_id = $1 AND send_log_id = $2",
+        ],
+      ])("refuses %s: %s", async (role, sql) => {
+        const id = await opened(a);
+        await db.query("BEGIN");
+        await db.query(`SET LOCAL ROLE ${role}`);
+
+        await expect(db.query(sql, [a.tenant, id])).rejects.toMatchObject({
+          code: "42501",
+        });
+        await db.query("ROLLBACK");
+      });
+
+      it("binds each new purpose to its own source and recipient kinds", async () => {
+        const id = await opened(a);
+        await db.query("BEGIN");
+
+        const admits = async (kinds: string[]) => {
+          await db.query("SAVEPOINT kinds");
+
+          try {
+            await db.query(
+              "UPDATE public.email_send_logs SET purpose = $2, source_kind = $3, recipient_kind = $4 WHERE id = $1",
+              [id, ...kinds],
+            );
+
+            return true;
+          } catch (error) {
+            if (!(error instanceof DatabaseError) || error.code !== "23514") {
+              throw error;
+            }
+
+            return false;
+          } finally {
+            await db.query("ROLLBACK TO SAVEPOINT kinds");
+          }
+        };
+
+        const pairs = [
+          ["newsletter", "newsletter_recipient", "membership"],
+          ["newsletter_test", "newsletter_test", "login"],
+          ["newsletter_confirmation", "newsletter_signup", "signup"],
+          ["newsletter_reply_check", "newsletter_reply_check", "typed"],
+          ["support_reply", "support_reply", "conversation"],
+        ];
+
+        const admitted: string[][] = [];
+
+        for (const [purpose = ""] of pairs) {
+          for (const [, source = "", recipient = ""] of pairs) {
+            const kinds = [purpose, source, recipient];
+
+            if (await admits(kinds)) {
+              admitted.push(kinds);
+            }
+          }
+        }
+
+        await expect(
+          admits(["receipt", "newsletter_recipient", "membership"]),
+        ).resolves.toBe(false);
+        await db.query("ROLLBACK");
+
+        expect(admitted).toStrictEqual(pairs);
+      });
+    });
+
+    describe("restrictions", () => {
+      const client = receiptClient(serviceClient(ADMIN_URL), "consent");
+
+      async function giver(email: string, flag: string | null) {
+        const party = randomUUID();
+
+        await db.query(
+          "INSERT INTO public.parties (id, tenant_id, display_name) VALUES ($1, $2, 'Giver')",
+          [party, a.tenant],
+        );
+
+        await db.query(
+          `INSERT INTO public.donors (tenant_id, party_id, name, email, do_not_email, do_not_contact)
+           VALUES ($1, $2, 'Giver', $3, $4, $5)`,
+          [
+            a.tenant,
+            party,
+            email,
+            flag === "do_not_email",
+            flag === "do_not_contact",
+          ],
+        );
+
+        return party;
+      }
+
+      async function linkLogin(email: string, party: string) {
+        const user = randomUUID();
+        users.push(user);
+        await db.query("INSERT INTO auth.users (id, email) VALUES ($1, $2)", [
+          user,
+          email,
+        ]);
+
+        await db.query(
+          `INSERT INTO public.account_links (tenant_id, user_id, party_id, linked_via)
+           VALUES ($1, $2, $3, 'account_claim')`,
+          [a.tenant, user, party],
+        );
+      }
+
+      async function group(name: string) {
+        return readRowId(
+          await rowOf(
+            "INSERT INTO public.email_suppression_groups (tenant_id, name) VALUES ($1, $2) RETURNING id",
+            [a.tenant, name],
+          ),
+        );
+      }
+
+      const ruleSchema = z.looseObject({
+        suppressions: z
+          .array(z.looseObject({ id: z.string() }))
+          .transform((rows) =>
+            rows.toSorted((one, other) => one.id.localeCompare(other.id)),
+          ),
+      });
+
+      async function restriction(
+        email: string,
+        marketing: boolean,
+        groupId: string | null,
+      ) {
+        await db.query("BEGIN");
+
+        try {
+          await db.query(
+            "SELECT pg_catalog.set_config('app.current_tenant_id', $1, true)",
+            [a.tenant],
+          );
+
+          const { rule } = await rowOf(
+            "SELECT private.mail_restriction($1, $2, $3, $4) AS rule",
+            [a.tenant, email, marketing, groupId],
+          );
+
+          return ruleSchema.parse(rule);
+        } finally {
+          await db.query("ROLLBACK");
+        }
+      }
+
+      type List = "news" | "events" | null;
+
+      it.each<
+        [
+          string,
+          {
+            flag?: string;
+            linked?: string;
+            rows?: [string, List][];
+          },
+        ]
+      >([
+        ["nothing", {}],
+        ["no email", { flag: "do_not_email" }],
+        ["no contact", { flag: "do_not_contact" }],
+        [
+          "no contact, asked by another giver at the address",
+          { linked: "do_not_contact" },
+        ],
+        ["this list left", { rows: [["unsubscribe", "news"]] }],
+        ["another list left", { rows: [["unsubscribe", "events"]] }],
+        ["every list left", { rows: [["unsubscribe", null]] }],
+        ["a bounce", { rows: [["bounce", null]] }],
+        ["a complaint about another list", { rows: [["spam", "events"]] }],
+        [
+          "a block by staff after leaving this list",
+          {
+            rows: [
+              ["unsubscribe", "news"],
+              ["manual", null],
+            ],
+          },
+        ],
+        [
+          "no email and this list left",
+          { flag: "do_not_email", rows: [["unsubscribe", "news"]] },
+        ],
+      ])(
+        "follow the application's rule: %s",
+        async (_name, { flag = null, linked, rows = [] }) => {
+          const mark = randomUUID().slice(0, 8);
+          const email = `Restricted-${mark}@Example.test`;
+          await giver(email, flag);
+
+          if (linked) {
+            await linkLogin(
+              email,
+              await giver(`other-${mark}@example.test`, linked),
+            );
+          }
+
+          const lists = {
+            news: await group("News"),
+            events: await group("Events"),
+          };
+
+          for (const [type, list] of rows) {
+            await db.query(
+              `INSERT INTO public.email_suppressions (tenant_id, email, suppression_type, group_id)
+               VALUES ($1, public.mail_suppression_key($2), $3, $4)`,
+              [a.tenant, email, type, list && lists[list]],
+            );
+          }
+
+          for (const [messageType, groupId] of [
+            ["transactional", null],
+            ["marketing", lists.news],
+            ["marketing", null],
+          ] as const) {
+            const expected = await evaluateEmailConsentRecord({
+              supabaseAdmin: client,
+              tenantId: a.tenant,
+              email,
+              everyDonorAtAddress: true,
+              messageType,
+              suppressionGroupId: groupId,
+            });
+
+            await expect(
+              restriction(email, messageType === "marketing", groupId),
+            ).resolves.toStrictEqual(ruleSchema.parse(expected));
+          }
+        },
+      );
+
+      it("answers only for the organization of the transaction", async () => {
+        await expect(
+          rowOf("SELECT private.mail_restriction($1, $2, false, NULL)", [
+            a.tenant,
+            a.email,
+          ]),
+        ).rejects.toMatchObject({ code: "42501" });
+      });
+    });
+
+    describe("taking the migration back", () => {
+      const mailFunctions = async () =>
+        readRows(
+          (
+            await db.query(
+              `SELECT p.pronamespace::regnamespace || '.' || p.proname AS name, p.prosrc, p.proowner::regrole::text AS owner, p.proacl::text AS acl
+                 FROM pg_catalog.pg_proc AS p
+                WHERE p.oid IN (
+                  'private.record_mail_communication()'::regprocedure,
+                  'public.mail_delivery_sweep(integer,text,text)'::regprocedure)
+                   OR p.proname ~ '^(mail_frozen|mail_open_frozen|frozen_mail|expire_frozen|purge_frozen|mail_restriction|mail_sender_refs)'
+                ORDER BY 1`,
+            )
+          ).rows,
+        );
+
+      it("waits for live messages, then goes down and up again", async () => {
+        const id = await opened(a);
+        await db.query("BEGIN");
+
+        try {
+          await db.query("SAVEPOINT live");
+          await expect(db.query(migrationBody(ROLLBACK))).rejects.toMatchObject(
+            {
+              code: "55000",
+              message: "frozen_mail_still_live",
+            },
+          );
+          await db.query("ROLLBACK TO SAVEPOINT live");
+
+          await db.query(
+            "UPDATE public.email_send_logs SET status = 'not_sent' WHERE status IN ('pending', 'submitting') AND purpose = $1",
+            [PURPOSE],
+          );
+          const before = await mailFunctions();
+          await db.query(migrationBody(ROLLBACK));
+          const down = await mailFunctions();
+
+          expect(down.map(({ name }) => name)).toStrictEqual([
+            "private.record_mail_communication",
+            "public.mail_delivery_sweep",
+          ]);
+          expect(
+            down.some(({ prosrc }) =>
+              /frozen|newsletter/.test(readText(prosrc)),
+            ),
+          ).toBe(false);
+          await expect(logOf(id)).resolves.toMatchObject({
+            status: "not_sent",
+          });
+
+          await db.query(migrationBody(FORWARD));
+          await expect(mailFunctions()).resolves.toStrictEqual(before);
+        } finally {
+          await db.query("ROLLBACK");
+        }
+      });
+    });
+  },
+);

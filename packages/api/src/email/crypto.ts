@@ -49,28 +49,39 @@ function heldKeys(): [HeldKey, ...HeldKey[]] {
   return keys;
 }
 
-export function encryptResendApiKey(plainApiKey: string): string {
-  const [current] = heldKeys();
+function encryptWith(
+  held: HeldKey,
+  plain: string,
+  associatedData?: string,
+): string {
   const iv = randomBytes(IV_BYTES);
 
-  const cipher = createCipheriv(ENCRYPTION_ALGORITHM, current.key, iv, {
+  const cipher = createCipheriv(ENCRYPTION_ALGORITHM, held.key, iv, {
     authTagLength: AUTH_TAG_BYTES,
   });
 
+  if (associatedData !== undefined) {
+    cipher.setAAD(Buffer.from(associatedData, "utf-8"));
+  }
+
   const encrypted = Buffer.concat([
-    cipher.update(plainApiKey, "utf-8"),
+    cipher.update(plain, "utf-8"),
     cipher.final(),
   ]);
 
-  const authTag = cipher.getAuthTag();
-
   return [
     "v2",
-    current.id,
+    held.id,
     iv.toString("base64url"),
-    authTag.toString("base64url"),
+    cipher.getAuthTag().toString("base64url"),
     encrypted.toString("base64url"),
   ].join(":");
+}
+
+export function encryptResendApiKey(plainApiKey: string): string {
+  const [current] = heldKeys();
+
+  return encryptWith(current, plainApiKey);
 }
 
 interface StoredParts {
@@ -137,10 +148,18 @@ function storedParts(encryptedApiKey: string): StoredParts {
   throw formatInvalid();
 }
 
-function decryptWith(key: Buffer, parts: StoredParts): string | null {
+function decryptWith(
+  key: Buffer,
+  parts: StoredParts,
+  associatedData?: string,
+): string | null {
   const decipher = createDecipheriv(ENCRYPTION_ALGORITHM, key, parts.iv, {
     authTagLength: AUTH_TAG_BYTES,
   });
+
+  if (associatedData !== undefined) {
+    decipher.setAAD(Buffer.from(associatedData, "utf-8"));
+  }
 
   decipher.setAuthTag(parts.authTag);
 
@@ -186,4 +205,38 @@ export function isUnderCurrentResendKey(encryptedApiKey: string): boolean {
   const parts = encryptedApiKey.split(":");
 
   return parts[0] === "v2" && parts.length === 5 && parts[1] === current.id;
+}
+
+export interface SealedMail {
+  keyId: string;
+  sealed: string;
+}
+
+export function sealMail(
+  plain: string,
+  associatedDataFor: (keyId: string) => string,
+): SealedMail {
+  const [current] = heldKeys();
+
+  return {
+    keyId: current.id,
+    sealed: encryptWith(current, plain, associatedDataFor(current.id)),
+  };
+}
+
+export function openSealedMail(
+  mail: SealedMail,
+  associatedDataFor: (keyId: string) => string,
+): string | null {
+  const held = heldKeys().find((key) => key.id === mail.keyId);
+
+  if (!held) {
+    return null;
+  }
+
+  const parts = storedParts(mail.sealed);
+
+  return parts.keyId === held.id
+    ? decryptWith(held.key, parts, associatedDataFor(held.id))
+    : null;
 }

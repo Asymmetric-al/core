@@ -288,6 +288,28 @@ delivery work must use explicit chunking/batching before calling Resend; batch
 sends are limited to 100 email objects and do not support attachments or
 scheduling.
 
+### Mail whose text a person wrote
+
+A newsletter copy or a Support reply cannot be made again from a template. It is
+rendered once with `prepareEmail`, sealed with `freezeMail` and stored in
+`private.mail_frozen_messages` in the same transaction as its mail record
+(`20270357424010`). `deliverFrozenMail`
+([`frozen-mail.ts`](../../../packages/api/src/email/frozen-mail.ts)) is the only
+code that sends it.
+
+- `mail_frozen_claim` checks the source, the recipient, the restrictions and the
+  sender again and counts the call before it answers the sealed message. Anything
+  that changed since the message was stored stops it.
+- A call without an answer may be repeated twice, with the same bytes and the same
+  key, ten minutes apart. A rate limit is not counted. A worker that vanished, a
+  refusal after a call without an answer, and an answer nobody can read all end as
+  `unknown`, and are never sent again.
+- A message lives at most 23 hours. Its sealed text is cleared when its record
+  ends; digests, versions and call counts stay.
+- A class of message can be stored only when the database has its function
+  `private.mail_source_<purpose>`. Today no class has one, and no application
+  calls these commands.
+
 ## Consent & Suppression Enforcement (Outbound)
 
 Resend does **not** manage a suppression list for transactional email, so the
@@ -936,7 +958,10 @@ the step before. Call the value in use `old` and the new one `new`.
    with `--write --project-ref <ref>` again until it reports `changed`,
    `conflicted` and `unreadable` all 0. A write conflict exits 1. Keep both keys configured and repeat the write
    to rotate the concurrently saved value. An unreadable row also exits 1;
-   investigate it before step 4.
+   investigate it before step 4. A sealed message that waits to be sent names the
+   stored key it was sealed for, so each organization's waiting messages end as
+   `sender_changed` when its key is rewritten: run this step when none wait
+   (`SELECT count(*) FROM private.mail_frozen_messages WHERE sealed IS NOT NULL`).
 4. **Remove.** Remove every deployment built before step 2, which writes with
    `old`, in every scope that reads the database, previews included. Promoting
    a newer deployment does not stop an older one: it keeps answering at its

@@ -1,0 +1,390 @@
+import { createHash, randomUUID } from "node:crypto";
+
+import type { JsonObject } from "@asym/database/types";
+import { preparedEmailSchema } from "@asym/email";
+import type {
+  PreparedEmail,
+  PreparedSendAnswer,
+  sendPreparedEmail,
+} from "@asym/email";
+import { z } from "zod";
+
+import { withoutAddress } from "./address";
+import { decryptResendApiKey, openSealedMail, sealMail } from "./crypto";
+import { callMailCommand } from "./gateway-core";
+import type { MailClient, MailRecordStatus } from "./gateway-core";
+import type { TenantSenderRow } from "./sender-secrets";
+
+export type FrozenMailPurpose =
+  | "newsletter"
+  | "newsletter_test"
+  | "newsletter_confirmation"
+  | "newsletter_reply_check"
+  | "support_reply";
+
+const PURPOSES = [
+  "newsletter",
+  "newsletter_test",
+  "newsletter_confirmation",
+  "newsletter_reply_check",
+  "support_reply",
+] as const satisfies readonly FrozenMailPurpose[];
+
+const ENVELOPE_VERSION = "sealed_request@1";
+
+export type FrozenMailSender = Pick<
+  TenantSenderRow,
+  | "id"
+  | "is_connected"
+  | "default_from_email"
+  | "default_from_name"
+  | "reply_to_email"
+  | "resend_api_key_encrypted"
+>;
+
+export interface FreezeMailInput {
+  tenantId: string;
+  purpose: FrozenMailPurpose;
+  sourceId: string;
+  recipientId: string;
+  recipientRef: string;
+  profileRef: string;
+  submissionKey: string;
+  sender: FrozenMailSender;
+  email: PreparedEmail;
+  artifactVersion: string;
+  rendererVersion: string;
+  metadata?: JsonObject;
+  expiresAt?: Date;
+}
+
+export interface FrozenMail {
+  request: JsonObject;
+  frozen: JsonObject;
+}
+
+const sha256 = (value: string) =>
+  createHash("sha256").update(value, "utf-8").digest("hex");
+
+const deploymentEnvironment = () => process.env.VERCEL_ENV ?? "local";
+
+function senderRefs(sender: FrozenMailSender) {
+  const {
+    default_from_email: fromEmail,
+    default_from_name: fromName,
+    resend_api_key_encrypted: storedKey,
+  } = sender;
+
+  if (!sender.is_connected || !fromEmail || !fromName || !storedKey) {
+    return null;
+  }
+
+  return {
+    storedKey,
+    connection_sha256: sha256(
+      [sender.id, fromEmail, fromName, sender.reply_to_email ?? ""].join(
+        "\u001F",
+      ),
+    ),
+    credential_sha256: sha256(storedKey),
+  };
+}
+
+interface Binding {
+  id: string;
+  envelope_version: string;
+  artifact_version: string;
+  renderer_version: string;
+  request_sha256: string;
+  recipient_ref: string;
+  profile_ref: string;
+  connection_sha256: string;
+  credential_sha256: string;
+}
+
+interface BoundTo {
+  tenantId: string;
+  purpose: string;
+  sourceId: string;
+  recipientId: string;
+}
+
+const associatedData =
+  (to: BoundTo, binding: Binding) =>
+  (keyId: string): string =>
+    JSON.stringify([
+      "provider_submission_envelope_aad@1",
+      "tenant",
+      to.tenantId,
+      deploymentEnvironment(),
+      binding.id,
+      binding.envelope_version,
+      binding.request_sha256,
+      keyId,
+      binding.connection_sha256,
+      binding.credential_sha256,
+      sha256(
+        JSON.stringify([
+          to.purpose,
+          to.sourceId,
+          to.recipientId,
+          binding.recipient_ref,
+          binding.profile_ref,
+          binding.artifact_version,
+          binding.renderer_version,
+        ]),
+      ),
+    ]);
+
+export function freezeMail(input: FreezeMailInput): FrozenMail {
+  const sender = senderRefs(input.sender);
+
+  if (!sender) {
+    throw new Error("A message can be frozen only for a connected sender.");
+  }
+
+  const plain = JSON.stringify(preparedEmailSchema.parse(input.email));
+
+  const binding: Binding = {
+    id: randomUUID(),
+    envelope_version: ENVELOPE_VERSION,
+    artifact_version: input.artifactVersion,
+    renderer_version: input.rendererVersion,
+    request_sha256: sha256(plain),
+    recipient_ref: input.recipientRef,
+    profile_ref: input.profileRef,
+    connection_sha256: sender.connection_sha256,
+    credential_sha256: sender.credential_sha256,
+  };
+
+  const { keyId, sealed } = sealMail(plain, associatedData(input, binding));
+
+  return {
+    request: {
+      purpose: input.purpose,
+      submission_key: input.submissionKey,
+      source_id: input.sourceId,
+      recipient_id: input.recipientId,
+      metadata: input.metadata ?? {},
+    },
+    frozen: {
+      ...binding,
+      environment: deploymentEnvironment(),
+      key_id: keyId,
+      sealed,
+      expires_at: input.expiresAt?.toISOString() ?? null,
+    },
+  };
+}
+
+const recordSchema = z.object({
+  id: z.string(),
+  status: z.enum([
+    "pending",
+    "submitting",
+    "sent",
+    "failed",
+    "unknown",
+    "suppressed",
+    "not_sent",
+    "bounced",
+    "complained",
+  ]),
+  error_code: z.string().nullable(),
+  message_id: z.string().nullish(),
+});
+
+const refusalSchema = z.object({
+  reason: z.string(),
+  suppression_type: z.string().nullable(),
+});
+
+const claimSchema = z.discriminatedUnion("claimed", [
+  recordSchema.extend({
+    claimed: z.literal(false),
+    refused: refusalSchema.nullish(),
+  }),
+  z.object({
+    claimed: z.literal(true),
+    id: z.string(),
+    call: z.int().positive(),
+    submission_key: z.string(),
+    purpose: z.enum(PURPOSES),
+    source_id: z.string(),
+    recipient_id: z.string(),
+    frozen: z.object({
+      id: z.string(),
+      envelope_version: z.string(),
+      artifact_version: z.string(),
+      renderer_version: z.string(),
+      request_sha256: z.string(),
+      recipient_ref: z.string(),
+      profile_ref: z.string(),
+      connection_sha256: z.string(),
+      credential_sha256: z.string(),
+      key_id: z.string(),
+      sealed: z.string(),
+    }),
+  }),
+]);
+
+type Claimed = Extract<z.infer<typeof claimSchema>, { claimed: true }>;
+
+export interface FrozenMailDependencies {
+  isEnabled: (purpose: FrozenMailPurpose) => boolean;
+  readSender: (tenantId: string) => Promise<FrozenMailSender | null>;
+  sendPreparedEmail: typeof sendPreparedEmail;
+  audit: (entry: { recordId: string; details: JsonObject }) => Promise<void>;
+}
+
+export interface FrozenMailOutcome {
+  recordId: string;
+  status: MailRecordStatus;
+  errorCode: string | null;
+  messageId: string | null;
+  called: boolean;
+}
+
+export interface FrozenMailRecord {
+  tenantId: string;
+  recordId: string;
+  purpose: FrozenMailPurpose;
+}
+
+function outcomeOf(
+  row: z.infer<typeof recordSchema>,
+  called: boolean,
+): FrozenMailOutcome {
+  return {
+    recordId: row.id,
+    status: row.status,
+    errorCode: row.error_code,
+    messageId: row.message_id ?? null,
+    called,
+  };
+}
+
+const unreadable: PreparedSendAnswer = {
+  answer: "refused",
+  code: "material_unreadable",
+  message: null,
+};
+
+function openClaimed(tenantId: string, claim: Claimed): PreparedEmail | null {
+  const { frozen } = claim;
+
+  const plain = openSealedMail(
+    { keyId: frozen.key_id, sealed: frozen.sealed },
+    associatedData(
+      {
+        tenantId,
+        purpose: claim.purpose,
+        sourceId: claim.source_id,
+        recipientId: claim.recipient_id,
+      },
+      frozen,
+    ),
+  );
+
+  if (plain === null || sha256(plain) !== frozen.request_sha256) {
+    return null;
+  }
+
+  const parsed = preparedEmailSchema.safeParse(JSON.parse(plain));
+
+  return parsed.success ? parsed.data : null;
+}
+
+async function submit(
+  tenantId: string,
+  claim: Claimed,
+  sender: FrozenMailSender | null,
+  send: FrozenMailDependencies["sendPreparedEmail"],
+): Promise<{ called: boolean; answer: PreparedSendAnswer }> {
+  let apiKey: string;
+  let email: PreparedEmail | null;
+
+  try {
+    const refs = sender && senderRefs(sender);
+
+    if (
+      refs?.connection_sha256 !== claim.frozen.connection_sha256 ||
+      refs.credential_sha256 !== claim.frozen.credential_sha256
+    ) {
+      return {
+        called: false,
+        answer: { answer: "refused", code: "sender_changed", message: null },
+      };
+    }
+
+    apiKey = decryptResendApiKey(refs.storedKey);
+    email = openClaimed(tenantId, claim);
+  } catch {
+    return { called: false, answer: unreadable };
+  }
+
+  return email
+    ? { called: true, answer: await send(apiKey, email, claim.submission_key) }
+    : { called: false, answer: unreadable };
+}
+
+export async function deliverFrozenMail(
+  client: MailClient,
+  record: FrozenMailRecord,
+  deps: FrozenMailDependencies,
+): Promise<FrozenMailOutcome | null> {
+  if (!deps.isEnabled(record.purpose)) {
+    return null;
+  }
+
+  const { recordId, tenantId } = record;
+  const sender = await deps.readSender(tenantId);
+
+  const claim = claimSchema.parse(
+    await callMailCommand(client, {
+      fn: "mail_frozen_claim",
+      args: { p_expected_tenant_id: tenantId, p_id: recordId },
+    }),
+  );
+
+  if (!claim.claimed) {
+    if (claim.refused) {
+      await deps.audit({
+        recordId,
+        details: {
+          source: record.purpose,
+          channel: "email",
+          reason: claim.refused.reason,
+          suppressionType: claim.refused.suppression_type,
+          recordId,
+        },
+      });
+    }
+
+    return outcomeOf(claim, false);
+  }
+
+  const { answer, called } = await submit(
+    tenantId,
+    claim,
+    sender,
+    deps.sendPreparedEmail,
+  );
+
+  const accepted = answer.answer === "accepted";
+
+  const settled = await callMailCommand(client, {
+    fn: "mail_frozen_settle",
+    args: {
+      p_expected_tenant_id: tenantId,
+      p_id: recordId,
+      p_call: claim.call,
+      p_answer: answer.answer,
+      p_code: accepted ? null : answer.code,
+      p_message_id: accepted ? answer.messageId : null,
+      p_message: accepted ? null : withoutAddress(answer.message),
+    },
+  });
+
+  return outcomeOf(recordSchema.parse(settled), called);
+}
