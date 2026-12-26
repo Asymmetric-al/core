@@ -12197,6 +12197,24 @@
     "database": "generated"
   },
   {
+    "file": "tests/unit/acceptance/issue-2682/banquet-seat.realstack.acceptance.test.ts",
+    "scope": "test",
+    "line": 35,
+    "column": 18,
+    "kind": "call",
+    "name": "receiptWorker",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-2682/busy-neighbour.realstack.acceptance.test.ts",
+    "scope": "test",
+    "line": 31,
+    "column": 20,
+    "kind": "call",
+    "name": "receiptWorker",
+    "database": "generated"
+  },
+  {
     "file": "tests/unit/acceptance/issue-2682/card-replaced.realstack.acceptance.test.ts",
     "scope": "test",
     "line": 201,
@@ -12215,12 +12233,66 @@
     "database": "generated"
   },
   {
+    "file": "tests/unit/acceptance/issue-2682/import-office.ts",
+    "scope": "test",
+    "line": 27,
+    "column": 5,
+    "kind": "call",
+    "name": "supabaseOver",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-2682/import-office.ts",
+    "scope": "test",
+    "line": 42,
+    "column": 7,
+    "kind": "call",
+    "name": "supabaseOver",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-2682/lost-refund.realstack.acceptance.test.ts",
+    "scope": "test",
+    "line": 47,
+    "column": 20,
+    "kind": "call",
+    "name": "receiptWorker",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-2682/old-export-twice.realstack.acceptance.test.ts",
+    "scope": "test",
+    "line": 72,
+    "column": 20,
+    "kind": "call",
+    "name": "receiptWorker",
+    "database": "generated"
+  },
+  {
     "file": "tests/unit/acceptance/issue-2682/receipt-worker.ts",
     "scope": "test",
-    "line": 20,
-    "column": 10,
+    "line": 52,
+    "column": 1,
+    "kind": "wrapper",
+    "name": "receiptWorker",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-2682/receipt-worker.ts",
+    "scope": "test",
+    "line": 59,
+    "column": 18,
     "kind": "call",
-    "name": "createFakeSupabaseClient",
+    "name": "supabaseOver",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-2682/renewal-twice.realstack.acceptance.test.ts",
+    "scope": "test",
+    "line": 27,
+    "column": 20,
+    "kind": "call",
+    "name": "receiptWorker",
     "database": "generated"
   },
   {
@@ -12235,7 +12307,7 @@
   {
     "file": "tests/unit/acceptance/issue-2682/supabase-client.ts",
     "scope": "test",
-    "line": 58,
+    "line": 124,
     "column": 1,
     "kind": "wrapper",
     "name": "supabaseOver",
@@ -12244,10 +12316,19 @@
   {
     "file": "tests/unit/acceptance/issue-2682/supabase-client.ts",
     "scope": "test",
-    "line": 68,
+    "line": 134,
     "column": 10,
     "kind": "call",
     "name": "createFakeSupabaseClient",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-2682/two-messages.realstack.acceptance.test.ts",
+    "scope": "test",
+    "line": 37,
+    "column": 20,
+    "kind": "call",
+    "name": "receiptWorker",
     "database": "generated"
   },
   {
