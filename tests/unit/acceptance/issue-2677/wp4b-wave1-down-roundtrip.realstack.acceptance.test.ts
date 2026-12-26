@@ -60,7 +60,7 @@ function extractDownSql(filePath: string) {
     .join("\n");
 }
 
-function extractUpBodySql(filePath: string) {
+function extractTransactionBody(filePath: string) {
   const raw = readFileSync(filePath, "utf-8");
   const lines = raw.split(/\r?\n/);
   const beginIndex = lines.findIndex((line) => /^\s*BEGIN\s*;\s*$/i.test(line));
@@ -74,6 +74,24 @@ function extractUpBodySql(filePath: string) {
   }
 
   return lines.slice(beginIndex + 1, commitIndex).join("\n");
+}
+
+const LATER_SUPPORT_MIGRATIONS = [
+  "20270357366464_al3339_support_move_source.sql",
+];
+
+async function rollBackLaterSupport(db: Client) {
+  for (const file of LATER_SUPPORT_MIGRATIONS.toReversed()) {
+    await db.query(
+      extractTransactionBody(`supabase/migrations/rollback_${file}`),
+    );
+  }
+}
+
+async function reapplyLaterSupport(db: Client) {
+  for (const file of LATER_SUPPORT_MIGRATIONS) {
+    await db.query(extractTransactionBody(`supabase/migrations/${file}`));
+  }
 }
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires the migrate database", () =>
@@ -272,8 +290,9 @@ describe.skipIf(!ADMIN_URL)(
 
     it("executes 20270135010000 (#3129) Down cleanly under SET LOCAL ROLE tenant_guard and re-applies cleanly", async () => {
       const downSql = extractDownSql(PR2_MIGRATION);
-      const upSql = extractUpBodySql(PR2_MIGRATION);
+      const upSql = extractTransactionBody(PR2_MIGRATION);
 
+      await rollBackLaterSupport(db);
       await db.query(extractDownSql(WAVE3_MIGRATION));
       await expect(wave3PolicyName(db)).resolves.toEqual([
         "member_invitation_dispatch_insert",
@@ -327,7 +346,8 @@ describe.skipIf(!ADMIN_URL)(
         reader_restored: true,
       });
 
-      await db.query(extractUpBodySql(WAVE3_MIGRATION));
+      await db.query(extractTransactionBody(WAVE3_MIGRATION));
+      await reapplyLaterSupport(db);
       await expect(wave3PolicyName(db)).resolves.toEqual([
         "tenant_guard_dispatch_insert_allowlist",
       ]);
@@ -335,7 +355,7 @@ describe.skipIf(!ADMIN_URL)(
 
     it("executes 20270134010000 (#3128) Down cleanly under SET LOCAL ROLE tenant_guard and re-applies cleanly", async () => {
       const downSql = extractDownSql(PR1_MIGRATION);
-      const upSql = extractUpBodySql(PR1_MIGRATION);
+      const upSql = extractTransactionBody(PR1_MIGRATION);
 
       await db.query(downSql);
 
@@ -467,7 +487,7 @@ describe.skipIf(!ADMIN_URL)(
       await expect(direct(afterDownTitle)).resolves.toBeNull();
       await expect(notes("title", afterDownTitle)).resolves.toEqual(written);
 
-      await db.query(extractUpBodySql(PR1_MIGRATION));
+      await db.query(extractTransactionBody(PR1_MIGRATION));
       const afterUpKey = randomUUID();
       await expect(command(afterUpKey)).resolves.toBeNull();
       await expect(notes("idempotency_key", afterUpKey)).resolves.toEqual(
@@ -479,12 +499,14 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     it("executes stacked Wave 3 Down -> #3129 Down -> #3128 Down -> #3128 Up -> #3129 Up -> Wave 3 Up round-trip cleanly inside one rolled-back transaction", async () => {
+      await rollBackLaterSupport(db);
       await db.query(extractDownSql(WAVE3_MIGRATION));
       await db.query(extractDownSql(PR2_MIGRATION));
       await db.query(extractDownSql(PR1_MIGRATION));
-      await db.query(extractUpBodySql(PR1_MIGRATION));
-      await db.query(extractUpBodySql(PR2_MIGRATION));
-      await db.query(extractUpBodySql(WAVE3_MIGRATION));
+      await db.query(extractTransactionBody(PR1_MIGRATION));
+      await db.query(extractTransactionBody(PR2_MIGRATION));
+      await db.query(extractTransactionBody(WAVE3_MIGRATION));
+      await reapplyLaterSupport(db);
       await expect(wave3PolicyName(db)).resolves.toEqual([
         "tenant_guard_dispatch_insert_allowlist",
       ]);
@@ -493,13 +515,17 @@ describe.skipIf(!ADMIN_URL)(
         `SELECT
            pg_catalog.to_regprocedure('public.current_tenant_shell()') IS NOT NULL AS pr1_ok,
            pg_catalog.to_regprocedure('tenant_guard.support_send_reply(uuid,text,text,jsonb,text,text,jsonb)') IS NOT NULL AS pr2_ok,
-           pg_catalog.to_regprocedure('tenant_guard.inbound_email_route_to_support_hub(uuid,uuid,text,text,text,text[],text[],text[],text,text,text,text[],text,text,timestamptz)') IS NOT NULL AS pr2_worker_ok`,
+           pg_catalog.to_regprocedure('tenant_guard.inbound_email_route_to_support_hub(uuid,uuid,text,text,text,text[],text[],text[],text,text,text,text[],text,text,timestamptz)') IS NOT NULL AS pr2_worker_ok,
+           pg_catalog.to_regprocedure('tenant_guard.support_move_conversation(uuid,text,text,text,boolean,text)') IS NOT NULL AS move_guard_ok,
+           pg_catalog.to_regprocedure('public.support_move_conversation(uuid,text,text,text,boolean,text)') IS NOT NULL AS move_api_ok`,
       );
 
       expect(check.rows[0]).toEqual({
         pr1_ok: true,
         pr2_ok: true,
         pr2_worker_ok: true,
+        move_guard_ok: true,
+        move_api_ok: true,
       });
     });
   },
