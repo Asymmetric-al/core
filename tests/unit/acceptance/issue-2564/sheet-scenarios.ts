@@ -458,15 +458,13 @@ export function describeSheets(
           { hidden: false },
         );
 
-        expect(rows).toMatchObject({
-          rows: [
-            {
-              cells: expect.arrayContaining([
-                expect.objectContaining({ column: 4, value: "North" }),
-              ]),
-            },
-          ],
-        });
+        expect(rows).toHaveProperty("rows.length", 1);
+        expect(rows).toHaveProperty(
+          "rows.0.cells",
+          expect.arrayContaining([
+            expect.objectContaining({ column: 4, value: "North" }),
+          ]),
+        );
 
         return {
           rows,
@@ -572,6 +570,8 @@ export function describeSheets(
 
       const named = saved(await nameSheetRow(s, await readImport(s, id), 1, 1));
 
+      const proposed = await s.queries.readImport(s.caller(), id);
+
       const confirmed = saved(
         await s.commands.confirmColumns(s.caller(), {
           ...target(named),
@@ -590,32 +590,35 @@ export function describeSheets(
 
       expect(s.matched.map(({ row: number }) => number)).toEqual([22]);
       expect(record.plan).toMatchObject({ needsFixing: 1, new: 1, updates: 0 });
-      expect(view).toMatchObject({
-        prepared: {
-          idReport: [
+
+      const nextStep =
+        "Format the column as text in Excel and put the zeros back before saving the file.";
+
+      const report = [
+        {
+          column: 4,
+          problems: [
             {
-              column: 4,
-              problems: [
-                {
-                  happened: expect.stringMatching(/Row 17.*leading zero/u),
-                  nextStep: expect.stringContaining("text"),
-                },
-              ],
-            },
-            {
-              column: 5,
-              problems: [
-                {
-                  happened: expect.stringMatching(
-                    /Row 22.*postal code.*leading zero/u,
-                  ),
-                  nextStep: expect.stringContaining("text"),
-                },
-              ],
+              happened:
+                "Row 17 has an ID with leading zeros that Excel shows but did not save.",
+              nextStep,
             },
           ],
         },
-      });
+        {
+          column: 5,
+          problems: [
+            {
+              happened:
+                "Row 22 has a postal code with leading zeros that Excel shows but did not save.",
+              nextStep,
+            },
+          ],
+        },
+      ];
+
+      expect(proposed).toMatchObject({ prepared: { idReport: report } });
+      expect(view).toMatchObject({ prepared: { idReport: report } });
     });
 
     it("keeps four-byte letters whole at the preview limit and stages the full text", async () => {
@@ -670,11 +673,14 @@ export function describeSheets(
         { hidden: false },
       );
 
-      expect(rows).toMatchObject({
-        rows: values.map((value) => ({
-          cells: expect.arrayContaining([expect.objectContaining({ value })]),
-        })),
-      });
+      expect(rows).toHaveProperty("rows.length", values.length);
+
+      for (const [index, value] of values.entries()) {
+        expect(rows).toHaveProperty(
+          `rows.${index}.cells`,
+          expect.arrayContaining([expect.objectContaining({ value })]),
+        );
+      }
     });
 
     it("counts the cells with a formula, and imports their text and never a result", async () => {

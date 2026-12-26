@@ -497,8 +497,14 @@ export function createImportCommands({
       const labels = new Map<string, string>();
       const digests = new Map<string, string>();
 
-      for (const { label, key } of fields.toReversed()) {
-        labels.set(plainHeading(label), key);
+      for (const { label, key } of fields) {
+        const name = plainHeading(label);
+
+        if (labels.has(name)) {
+          continue;
+        }
+
+        labels.set(name, key);
 
         if (sheet !== undefined && isNameless) {
           digests.set(digestHeading(file.stored.id, label), key);
