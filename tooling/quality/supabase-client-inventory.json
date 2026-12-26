@@ -893,6 +893,15 @@
     "database": "generated"
   },
   {
+    "file": "packages/api/src/admin/support-hub/transfer.ts",
+    "scope": "production",
+    "line": 69,
+    "column": 18,
+    "kind": "call",
+    "name": "getSupportHubRequestSessionClient",
+    "database": "generated"
+  },
+  {
     "file": "packages/api/src/admin/support/loaders.ts",
     "scope": "production",
     "line": 55,
@@ -12195,6 +12204,16 @@
     "kind": "call",
     "name": "receiptClient",
     "database": "generated"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-2682/support-to-sealed-care.postgrest.acceptance.test.ts",
+    "scope": "test",
+    "line": 206,
+    "column": 22,
+    "kind": "factory",
+    "name": "createClient",
+    "database": "generated",
+    "generic": "Database"
   },
   {
     "file": "tests/unit/acceptance/issue-2683/second-copy.localstack.test.ts",

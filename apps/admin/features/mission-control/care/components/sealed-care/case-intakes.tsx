@@ -30,7 +30,7 @@ export function CaseIntakes({ caseId }: { caseId: string }) {
   return items.length === 0 ? null : (
     <CaseCard
       title="Conversations from Support"
-      description="Support handed these over. Only the people on this case can open them."
+      description="Support handed these over. Only the people on this case can open them, unless somebody uses emergency access."
     >
       <ul className="flex flex-col gap-2">
         {items.map((intake) => (
