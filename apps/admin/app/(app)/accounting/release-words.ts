@@ -58,7 +58,7 @@ const LEFT_OUT: Record<LeftOutReason, LeftOutWords> = {
   },
   gift_toward_missionary: {
     title: "Gifts toward a missionary",
-    who: LATER,
+    who: NEWER_RULES,
   },
   gift_outside_online_processor: {
     title: "Checks, cash and other offline gifts",
@@ -75,7 +75,7 @@ const LEFT_OUT: Record<LeftOutReason, LeftOutWords> = {
   },
   gift_with_undecided_terms: {
     title: "Donor terms not decided",
-    who: "Your team settles this under “Donor terms” on this page.",
+    who: "Your team settles this under “Donor terms” on this page. It also counts the gifts nobody can decide there yet.",
   },
   conditional_gift: { title: "Gifts with a condition", who: NEWER_RULES },
   gift_held_as_agent: {
@@ -84,6 +84,10 @@ const LEFT_OUT: Record<LeftOutReason, LeftOutWords> = {
   },
   agent_choice_not_decided: {
     title: "Gifts held for someone else, with a rule still to decide",
+    who: "Your team decides this under “How your books record gifts”.",
+  },
+  preference_choice_not_decided: {
+    title: "Gifts toward a missionary, with a rule still to decide",
     who: "Your team decides this under “How your books record gifts”.",
   },
   gift_dated_before_the_books: {
@@ -107,7 +111,7 @@ const LEFT_OUT: Record<LeftOutReason, LeftOutWords> = {
     who: LATER,
   },
   fund_not_settled: {
-    title: "Fund not settled",
+    title: "No open fund chosen for the missionary",
     who: "Your team settles this under “Funds for your missionaries”.",
   },
 };
