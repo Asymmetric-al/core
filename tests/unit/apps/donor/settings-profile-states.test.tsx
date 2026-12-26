@@ -51,18 +51,22 @@ const transport = {
   credentials: z.literal("same-origin"),
 };
 
+const portalHeaders = z.strictObject({
+  accept: z.literal("application/json"),
+  "x-asym-pledge-methods": z.literal("1"),
+});
+
 const portalRequest = z.discriminatedUnion("method", [
   z.strictObject({
     ...transport,
     method: z.literal("GET"),
-    headers: z.strictObject({ accept: z.literal("application/json") }),
+    headers: portalHeaders,
     signal: z.instanceof(AbortSignal).refine((signal) => !signal.aborted),
   }),
   z.strictObject({
     ...transport,
     method: z.literal("PATCH"),
-    headers: z.strictObject({
-      accept: z.literal("application/json"),
+    headers: portalHeaders.extend({
       "content-type": z.literal("application/json"),
     }),
     body: z.string(),
