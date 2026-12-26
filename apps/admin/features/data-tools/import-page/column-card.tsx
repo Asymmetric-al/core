@@ -165,8 +165,8 @@ function Examples({ id, texts }: { id: string; texts: readonly string[] }) {
     <div id={id} className="text-sm text-muted-foreground">
       <p id={`${id}-label`}>{COLUMN_WORDS.examples}</p>
       <ul aria-labelledby={`${id}-label`} className="list-disc pl-5">
-        {texts.map((text) => (
-          <li key={text} className="wrap-anywhere">
+        {texts.map((text, place) => (
+          <li key={`${place}/${text}`} className="wrap-anywhere">
             {text}
           </li>
         ))}

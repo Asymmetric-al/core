@@ -116,17 +116,27 @@ const groupCount = (page: Page, name: string) =>
     .getByRole("listitem")
     .filter({ has: page.getByText(name, { exact: true }) });
 
-async function tabTo(page: Page, target: Locator, steps = 90) {
-  await expect(target).toBeVisible();
-
+async function pressUntil(
+  page: Page,
+  key: string,
+  arrived: () => Promise<boolean>,
+  steps: number,
+) {
   for (let pressed = 0; pressed < steps; pressed += 1) {
-    if (await target.evaluate((node) => node === document.activeElement)) {
+    if (await arrived()) {
       return;
     }
 
-    await page.keyboard.press("Tab");
+    await page.keyboard.press(key);
   }
+}
 
+const hasFocus = async (target: Locator) =>
+  await target.evaluate((node) => node === document.activeElement);
+
+async function tabTo(page: Page, target: Locator, steps = 90) {
+  await expect(target).toBeVisible();
+  await pressUntil(page, "Tab", async () => await hasFocus(target), steps);
   await expect(target).toBeFocused();
 }
 
@@ -239,17 +249,25 @@ const column = (page: Page, name: string) =>
 
 const REASON = "No field in Asym fits";
 
+async function pressRadio(page: Page, radio: Locator) {
+  const focused = page
+    .getByRole("radiogroup")
+    .filter({ has: radio })
+    .locator(":focus");
+
+  await expect(radio).toBeVisible();
+  await pressUntil(page, "Tab", async () => (await focused.count()) > 0, 90);
+  await pressUntil(page, "ArrowDown", async () => await hasFocus(radio), 9);
+  await expect(radio).toBeFocused();
+  await page.keyboard.press("Space");
+  await expect(radio).toBeChecked();
+}
+
 async function leaveOutWithKeyboard(page: Page, name: string) {
   const card = column(page, name);
 
-  await press(page, card.getByRole("radio", { name: "Leave out" }), "Space");
-  await press(
-    page,
-    card.getByRole("radio", { name: "We don't need it in Asym" }),
-    "Space",
-  );
-  await page.keyboard.press("ArrowDown");
-  await expect(card.getByRole("radio", { name: REASON })).toBeChecked();
+  await pressRadio(page, card.getByRole("radio", { name: "Leave out" }));
+  await pressRadio(page, card.getByRole("radio", { name: REASON }));
 }
 
 async function leaveOutTheRest(page: Page) {
@@ -1333,7 +1351,7 @@ const SUGGESTED = "Suggested — review required";
 async function pickField(page: Page, name: string, field: string) {
   const card = column(page, name);
 
-  await press(page, card.getByRole("radio", { name: /^Choose / }), "Space");
+  await pressRadio(page, card.getByRole("radio", { name: /^Choose / }));
   await press(page, card.getByRole("combobox", { name: /^Field in Asym/ }));
   await page.keyboard.type(field);
   await page.keyboard.press("ArrowDown");
@@ -1406,7 +1424,7 @@ for (const { width, look } of [
       );
     }
 
-    await press(page, several.getByRole("radio", { name: REASON }), "Space");
+    await pressRadio(page, several.getByRole("radio", { name: REASON }));
 
     await look(page, "2560-several");
 

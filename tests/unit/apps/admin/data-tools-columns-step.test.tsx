@@ -265,6 +265,23 @@ describe("#2560 a column on the Columns step", () => {
     expect(screen.queryByRole("group", { name: "Fax" })).toBeNull();
   });
 
+  it("shows each of its examples, also when two of them are the same", async () => {
+    const warned = vi.spyOn(console, "error").mockReturnValue();
+
+    const employer = column(1, "Employer", {
+      examples: ["Northside", "Northside", "Harbour"],
+    });
+
+    await open(importWith({}, [employer]));
+
+    expect(
+      within(card("Employer"))
+        .getAllByRole("listitem")
+        .map(({ textContent }) => textContent),
+    ).toEqual(["Northside", "Northside", "Harbour"]);
+    expect(warned).not.toHaveBeenCalled();
+  });
+
   it("has nothing chosen for the person, also when the name is the same", async () => {
     await open();
 
