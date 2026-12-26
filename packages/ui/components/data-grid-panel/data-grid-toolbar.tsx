@@ -109,12 +109,6 @@ export function DataGridToolbarSpacer() {
   return <div aria-hidden="true" className="hidden grow sm:block" />;
 }
 
-/**
- * Column visibility menu with Core's standard "View" trigger. It steps aside
- * whenever the enclosing panel shows cards (a chosen card view, columns that
- * would not fit, or a phone), where columns change nothing; below md it is
- * also hidden by CSS so a phone never flashes it before layout is known.
- */
 export function DataGridViewOptions<TData extends object>({
   table,
 }: {
@@ -133,7 +127,7 @@ export function DataGridViewOptions<TData extends object>({
         trigger={
           <Button variant="outline" size="sm">
             <Settings2 />
-            View
+            Columns
           </Button>
         }
       />

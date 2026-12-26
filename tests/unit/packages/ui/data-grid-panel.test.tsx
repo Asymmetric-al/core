@@ -1147,7 +1147,8 @@ describe("DataGridViewOptions", () => {
     }
 
     render(<Harness />);
-    const trigger = screen.getByRole("button", { name: "View" });
+    const trigger = screen.getByRole("button", { name: "Columns" });
+    expect(trigger.textContent).toBe("Columns");
     const wrapper = trigger.closest("[data-slot='data-grid-view-options']");
     expect(wrapper).not.toBeNull();
     assert.isNotNull(wrapper);
@@ -1182,9 +1183,9 @@ describe("DataGridViewOptions in card mode", () => {
     }
 
     const { rerender } = render(<Harness view="table" />);
-    expect(screen.getByRole("button", { name: "View" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Columns" })).toBeTruthy();
     rerender(<Harness view="list" />);
-    expect(screen.queryByRole("button", { name: "View" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Columns" })).toBeNull();
   });
 });
 
