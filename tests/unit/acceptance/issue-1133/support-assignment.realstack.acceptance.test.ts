@@ -26,6 +26,7 @@ import {
   oneEntityTenant,
 } from "../issue-1041/accounting-doorway-harness";
 import { caller as signedUp } from "../issue-2681/eve-human-commands-harness";
+import { removeTenantsAndLogins } from "../issue-2681/money-proofs-lane-harness";
 import { readRow, readRowId } from "../issue-2681/postgres-result";
 import {
   ADMIN_URL,
@@ -982,6 +983,32 @@ describe.skipIf(!ADMIN_URL)(
         await s2.query("COMMIT");
         await expect(effectsOf(db, [org.tenant])).resolves.toEqual(ONE);
       });
+    });
+
+    it("answers a legal entity outside the person's scope without waiting for its lock", async () => {
+      const users: string[] = [];
+      await withTwoSessions(db, async ({ org, s1, s2 }) => {
+        const second = await addEntity(db, org.tenant);
+        const elsewhere = await staff(db, org, "finance");
+        users.push(elsewhere.user);
+        await grantAllEntities(db, elsewhere);
+
+        const ask = (session: Client, who: FieldAccountCaller) =>
+          callFieldAccounts(session, who, "create_field_support_assignment", {
+            ...creationArguments(org),
+            p_legal_entity_id: second,
+          });
+
+        await expect(ask(s1, elsewhere)).resolves.toMatchObject({
+          data: { outcome: "applied" },
+        });
+        await s2.query("SET LOCAL lock_timeout = '2s'");
+        await expect(ask(s2, org.finance)).resolves.toMatchObject({
+          data: { outcome: "not_found" },
+          error: null,
+        });
+      });
+      await removeTenantsAndLogins(db, { tenants: [], users });
     });
 
     it.each([
