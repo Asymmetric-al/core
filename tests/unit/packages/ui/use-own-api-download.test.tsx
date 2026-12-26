@@ -9,6 +9,7 @@ import {
   waitFor,
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { waitForStaffProofWith } from "../../../../packages/database/own-api";
 import { Button } from "../../../../packages/ui/components/shadcn/button";
 import { useOwnApiDownload } from "../../../../packages/ui/hooks/use-own-api-download";
 
@@ -20,7 +21,47 @@ import { useOwnApiDownload } from "../../../../packages/ui/hooks/use-own-api-dow
  */
 const send = vi.fn<typeof fetch>();
 const toastId: unknown = expect.any(Number);
+const ASSIGNMENT_REFUSAL = "Your active assignment can’t open this file.";
 let beforeDownload: number;
+let forgetIdentityDialog: (() => void) | undefined;
+
+function identityRequest() {
+  return Response.json(
+    {
+      code: "FRESH_PROOF_REQUIRED",
+      error: "Confirm your identity to continue.",
+    },
+    { status: 403, headers: { "x-asym-fresh-proof": "required" } },
+  );
+}
+
+function identityDialog(answer: () => Promise<boolean> | null) {
+  const asked = vi.fn(answer);
+  forgetIdentityDialog = waitForStaffProofWith(asked);
+
+  return asked;
+}
+
+function captureFileHandOff() {
+  const clicked = vi.fn<(href: string, filename: string) => void>();
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  vi.stubGlobal(
+    "URL",
+    class extends URL {
+      static override createObjectURL() {
+        return "blob:download";
+      }
+      static override revokeObjectURL = vi.fn();
+    },
+  );
+  vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(
+    function captureDownload(this: HTMLAnchorElement) {
+      clicked(this.href, this.download);
+    },
+  );
+
+  return clicked;
+}
 
 function downloadErrors() {
   return toast
@@ -29,14 +70,20 @@ function downloadErrors() {
     .filter((item) => "type" in item && item.type === "error");
 }
 
-function StatementButton({ downloads }: { downloads: Promise<void>[] }) {
+function StatementButton({
+  downloads,
+  failures,
+}: {
+  downloads: Promise<void>[];
+  failures?: Readonly<Record<number, string>>;
+}) {
   const { download, buttonProps } = useOwnApiDownload();
 
   return (
     <Button
       {...buttonProps}
       onClick={() => {
-        downloads.push(download("/api/donor/statements/2026"));
+        downloads.push(download("/api/donor/statements/2026", { failures }));
       }}
     >
       2026 giving statement
@@ -51,6 +98,8 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  forgetIdentityDialog?.();
+  forgetIdentityDialog = undefined;
 
   if (vi.isFakeTimers()) {
     vi.advanceTimersByTime(60_000);
@@ -61,13 +110,18 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function expectStatementRequest() {
-  expect(send).toHaveBeenCalledExactlyOnceWith("/api/donor/statements/2026", {
+const STATEMENT_REQUEST = [
+  "/api/donor/statements/2026",
+  {
     credentials: "same-origin",
     cache: "no-store",
     headers: new Headers(),
     signal: undefined,
-  });
+  },
+] as const;
+
+function expectStatementRequest() {
+  expect(send).toHaveBeenCalledExactlyOnceWith(...STATEMENT_REQUEST);
 }
 
 describe("useOwnApiDownload", () => {
@@ -79,22 +133,7 @@ describe("useOwnApiDownload", () => {
           finish = resolve;
         }),
     );
-    const clicked = vi.fn<(href: string, filename: string) => void>();
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-    vi.stubGlobal(
-      "URL",
-      class extends URL {
-        static override createObjectURL() {
-          return "blob:download";
-        }
-        static override revokeObjectURL = vi.fn();
-      },
-    );
-    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(
-      function captureDownload(this: HTMLAnchorElement) {
-        clicked(this.href, this.download);
-      },
-    );
+    const clicked = captureFileHandOff();
     const downloads: Promise<void>[] = [];
     render(<StatementButton downloads={downloads} />);
 
@@ -187,5 +226,126 @@ describe("useOwnApiDownload", () => {
       title: "The file didn't download.",
       description: "Check your connection and try again.",
     });
+  });
+
+  it("shows only the identity dialog while it is open, then downloads once the person has confirmed", async () => {
+    send
+      .mockResolvedValueOnce(identityRequest())
+      .mockResolvedValueOnce(new Response("file"));
+    let confirm!: (confirmed: boolean) => void;
+
+    const asked = identityDialog(
+      () =>
+        new Promise<boolean>((resolve) => {
+          confirm = resolve;
+        }),
+    );
+
+    const downloads: Promise<void>[] = [];
+    render(<StatementButton downloads={downloads} />);
+
+    const button = screen.getByRole("button", {
+      name: "2026 giving statement",
+    });
+
+    button.focus();
+    fireEvent.click(button);
+    await waitFor(() => expect(asked).toHaveBeenCalledOnce());
+
+    expectStatementRequest();
+    expect(downloadErrors()).toHaveLength(0);
+    expect(button.getAttribute("aria-busy")).toBe("true");
+    expect(document.activeElement).toBe(button);
+
+    const clicked = captureFileHandOff();
+
+    await act(async () => {
+      confirm(true);
+      await Promise.all(downloads);
+    });
+
+    expect(send.mock.calls).toEqual([STATEMENT_REQUEST, STATEMENT_REQUEST]);
+    expect(clicked).toHaveBeenCalledExactlyOnceWith(
+      "blob:download",
+      "download",
+    );
+    expect(downloadErrors()).toHaveLength(0);
+    expect(button.getAttribute("aria-busy")).toBeNull();
+    expect(document.activeElement).toBe(button);
+  });
+
+  it.each([
+    [
+      "the person closes the identity dialog",
+      () => identityDialog(() => Promise.resolve(false)),
+    ],
+    ["no identity dialog is open", () => identityDialog(() => null)],
+    ["the page has no identity dialog", () => undefined],
+  ])(
+    "says that identity must be confirmed, not that the file is unavailable, when %s",
+    async (_case, arrange) => {
+      send.mockResolvedValueOnce(identityRequest());
+      arrange();
+      const clicked = captureFileHandOff();
+      const downloads: Promise<void>[] = [];
+      render(
+        <StatementButton
+          downloads={downloads}
+          failures={{ 403: ASSIGNMENT_REFUSAL }}
+        />,
+      );
+
+      fireEvent.click(
+        screen.getByRole("button", { name: "2026 giving statement" }),
+      );
+
+      await act(async () => {
+        await Promise.all(downloads);
+      });
+      expectStatementRequest();
+      expect(clicked).not.toHaveBeenCalled();
+      expect(downloadErrors()).toEqual([
+        {
+          type: "error",
+          id: toastId,
+          dismissible: true,
+          title: "The file didn't download.",
+          description: "Confirm your identity to download this file.",
+        },
+      ]);
+    },
+  );
+
+  it("keeps the page's own words for a refusal that is not about identity", async () => {
+    send.mockResolvedValueOnce(
+      Response.json({ error: "Forbidden" }, { status: 403 }),
+    );
+    const asked = identityDialog(() => Promise.resolve(true));
+    const downloads: Promise<void>[] = [];
+    render(
+      <StatementButton
+        downloads={downloads}
+        failures={{ 403: ASSIGNMENT_REFUSAL }}
+      />,
+    );
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "2026 giving statement" }),
+    );
+
+    await act(async () => {
+      await Promise.all(downloads);
+    });
+    expectStatementRequest();
+    expect(asked).not.toHaveBeenCalled();
+    expect(downloadErrors()).toEqual([
+      {
+        type: "error",
+        id: toastId,
+        dismissible: true,
+        title: "The file didn't download.",
+        description: ASSIGNMENT_REFUSAL,
+      },
+    ]);
   });
 });
