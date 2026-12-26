@@ -1,4 +1,4 @@
-## AL-2113 a finished message, stored sealed and sent in counted calls
+## AL-2113 frozen mail: a finished message, stored sealed and sent in counted calls
 
 | Function                                                                       | Security | EXECUTE grantees (exact)               |
 | ------------------------------------------------------------------------------ | -------- | -------------------------------------- |
