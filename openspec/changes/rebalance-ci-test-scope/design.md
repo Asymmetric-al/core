@@ -573,6 +573,8 @@ longest runs after 18:00 UTC on 24 December.
 
 ### 12. The slow program database jobs are split into four shards (AL-3450)
 
+#### First split, 25 December 2026
+
 After #3802 split `local-supabase-auth-mail-b` (bringing all three mail jobs to
 18.8 to 20.1 minutes at the median across 15 passing merge-queue runs, max 21.8),
 the database program shards became the slowest required work in the merge queue.
@@ -607,6 +609,47 @@ setup, seed and Vitest import overhead average about 3.4 minutes per shard):
   13.7 test minutes (roughly 17.1 minutes total with setup and imports), which
   saves little or nothing on wall time while the mail jobs take 19 to 20
   minutes.
+
+#### Six isolated databases, 26 December 2026
+
+The 14 latest successful CI Integration merge groups created by 05:00 UTC
+([first](https://github.com/Asymmetric-al/core/actions/runs/51889041834),
+[last](https://github.com/Asymmetric-al/core/actions/runs/51898266807)) ran four
+program jobs. The slowest job per group took a median 20:24, including setup
+and cleanup, excluding runner wait. The gate finished a median 24:38 after
+workflow creation.
+
+Replay each group's Vitest file times with the [new assignments](../../../docs/ci.md#parallel-database-jobs).
+Divide the rest of that group's Vitest time evenly among its timed files and
+charge each job the group's mean time outside Vitest (2:36 overall). This
+preserves measured test work while accounting for repeated setup. All 56 logs
+together cover 512 timed files. The opt-in bulk receipt resend benchmark
+stays assigned even though it has no CI timing. Bash expands both layouts to
+the same 513 files at the time of measurement, each exactly once.
+
+| Program jobs     | Median slowest job | Mean total runner time per group | Program slots for three groups |
+| ---------------- | -----------------: | -------------------------------: | -----------------------------: |
+| Four, measured   |              20:24 |                            70:57 |                             12 |
+| Six, projected   |              13:08 |                            76:08 |                             18 |
+| Eight, projected |              11:28 |                            81:20 |                             24 |
+
+The model uses 74, 119, 91, 85, 83 and 61 files, with projected mean
+durations of 12:47, 12:41, 12:38, 12:54, 12:35 and 12:33. The split keeps
+whole directories together except for issue 2681. Its last filename character
+before `.realstack` spreads the many `wp8` files across jobs. Each job still
+seeds a separate database and runs files serially. The gate checks every
+result in order and fails on anything other than success.
+
+The imports list suite from #3924 brought shard 3 to 92 files. The create
+person suite from #3930 brought shard 1 to 75. Both layouts cover the same
+515 program files. The projections above use the original timing sample.
+
+Eight would save another 1:40 on program jobs but take six more of the 60
+shared slots across three groups. The last other smoke-gate prerequisite
+already finished a median 20:49 after workflow creation, including runner
+wait. The separate mail checks also take about 19 to 20 minutes. Six leaves
+more capacity for those jobs. Runner contention and new file timings can
+change the result. Check the gate and runner wait after rollout.
 
 ### 13. Web Studio's browser tests before the queue (AL-3618)
 

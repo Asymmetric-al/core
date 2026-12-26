@@ -123,9 +123,15 @@ jobs:
   migrate-program-4:
     steps:
       - run: bun run test
+  migrate-program-5:
+    steps:
+      - run: bun run test
+  migrate-program-6:
+    steps:
+      - run: bun run test
   e2e-smoke-gate:
     if: ${QUEUE_GATE_IF}
-    needs: [migrate, migrate-release, migrate-program-1, migrate-program-2, migrate-program-3, migrate-program-4, smoke, test-e2e-smoke]
+    needs: [migrate, migrate-release, migrate-program-1, migrate-program-2, migrate-program-3, migrate-program-4, migrate-program-5, migrate-program-6, smoke, test-e2e-smoke]
     steps:
       - run: |
           [ "\${{ needs.migrate.result }}" = success ] || exit 1
@@ -134,6 +140,8 @@ jobs:
           [ "\${{ needs['migrate-program-2'].result }}" = success ] || exit 1
           [ "\${{ needs['migrate-program-3'].result }}" = success ] || exit 1
           [ "\${{ needs['migrate-program-4'].result }}" = success ] || exit 1
+          [ "\${{ needs['migrate-program-5'].result }}" = success ] || exit 1
+          [ "\${{ needs['migrate-program-6'].result }}" = success ] || exit 1
           [ "\${{ needs.smoke.result }}" = success ] || exit 1
           [ "\${{ needs['test-e2e-smoke'].result }}" = success ] || exit 1
 `;
