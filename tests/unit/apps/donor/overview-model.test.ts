@@ -393,6 +393,7 @@ describe("donor overview", () => {
       startsOn: string | null = "2026-11-01",
       status: "active" | "pending" = "active",
       atProvider: Pick<RecurringPause, "provider_paused"> = {},
+      invoiceStatus: "payment_failed" | null = null,
     ) =>
       DonorCommitment.parse({
         group_id: "8d0f6c1e-9c1f-4a57-9a3c-0c6a3f1d2b4e",
@@ -416,7 +417,7 @@ describe("donor overview", () => {
           resumes_on: null,
           ...atProvider,
         },
-        invoice_status: null,
+        invoice_status: invoiceStatus,
       });
 
     const paused = "Your recurring gifts are paused.";
@@ -455,6 +456,38 @@ describe("donor overview", () => {
         value: "None scheduled",
         note,
       });
+    });
+
+    it.each([
+      ["a paused gift", [monthly("paused")]],
+      ["a gift changed at the provider", [monthly("changed")]],
+      ["an active gift without a date", [monthly(null)]],
+    ])("names a failed first payment beside %s", (_, others) => {
+      const failed = monthly(null, null, "pending", {}, "payment_failed");
+
+      expect(
+        noNextGiftNote(snapshot({ recurringGifts: [] }), [...others, failed]),
+      ).toBe("The first payment of one of your monthly gifts failed.");
+    });
+
+    it("names a failed first payment beside an older active gift", () => {
+      const older = snapshot({
+        recurringGifts: [recurring({ nextChargeAt: null })],
+      });
+
+      const failed = monthly(null, null, "pending", {}, "payment_failed");
+
+      expect(noNextGiftNote(older, [failed])).toBe(
+        "The first payment of one of your monthly gifts failed.",
+      );
+    });
+
+    it("names the failed first payment of an only monthly gift", () => {
+      const failed = monthly(null, null, "pending", {}, "payment_failed");
+
+      expect(noNextGiftNote(snapshot({ recurringGifts: [] }), [failed])).toBe(
+        "The first payment of your monthly gift failed.",
+      );
     });
 
     it("does not call every gift paused while an older one is active", () => {
