@@ -21,6 +21,18 @@ function directory() {
   });
 }
 
+function previousDirectory() {
+  return Response.json({
+    services: [[["org"], ["https://previous.fixture/"]]],
+  });
+}
+
+function delay(ms: number) {
+  return new Promise<void>((resolve) => {
+    setTimeout(resolve, ms);
+  });
+}
+
 function record(domain: string, expiration = expiresAt) {
   return Response.json({
     objectClassName: "domain",
@@ -140,6 +152,83 @@ test.each([
     ).toBe(true);
   },
 );
+
+test.each([
+  ["first record", "valid"],
+  ["last record", "valid"],
+  ["last directory", "valid"],
+  ["first record", "mismatched"],
+  ["last record", "mismatched"],
+  ["last directory", "mismatched"],
+])(
+  "stops reusing conflicting .org mappings for the page (previous registry returns %s, %s name)",
+  async (order, name) => {
+    vi.useFakeTimers();
+    const hosts = Array.from({ length: 20 }, (_, i) => `site${i}.org`);
+
+    const read = vi
+      .fn(async (url: string, init: RequestInit) => {
+        if (url.startsWith("https://previous.fixture/")) {
+          const domain = new URL(url).pathname.split("/").at(-1) ?? "";
+
+          if (domain !== "site0.org") {
+            return record(domain, observedAt);
+          }
+
+          if (order === "last record") {
+            await delay(10);
+          }
+
+          return record(name === "valid" ? domain : "other.org");
+        }
+
+        if (order === "first record" && url !== bootstrapUrl) {
+          await delay(10);
+        }
+
+        return await readRdap(url, init);
+      })
+      .mockImplementationOnce(async () => {
+        if (order === "last directory") {
+          await delay(10);
+        }
+
+        return previousDirectory();
+      });
+
+    const work = recheck(hosts, read);
+    await vi.runAllTimersAsync();
+    const saved = await work;
+
+    expect(saved.map((row) => [row.p_registration, row.p_expires_at])).toEqual(
+      hosts.map((host) =>
+        host === "site0.org" && name === "mismatched"
+          ? ["unknown", null]
+          : ["ok", expiresAt],
+      ),
+    );
+    expect(
+      read.mock.calls.filter(([url]) => url === bootstrapUrl),
+    ).toHaveLength(20);
+    expect(read).toHaveBeenCalledTimes(40);
+  },
+);
+
+test("a registry conflict leaves other TLDs and the next page eligible", async () => {
+  const hosts = Array.from({ length: 40 }, (_, i) =>
+    i % 2 === 0 ? `site${i}.org` : `site${i}.co.uk`,
+  );
+
+  const read = vi.fn(readRdap).mockResolvedValueOnce(previousDirectory());
+  const saved = await recheck(hosts, read);
+
+  expect(saved).toHaveLength(40);
+  expect(saved.every((row) => row.p_expires_at === expiresAt)).toBe(true);
+  expect(read.mock.calls.filter(([url]) => url === bootstrapUrl)).toHaveLength(
+    16,
+  );
+  expect(read).toHaveBeenCalledTimes(56);
+});
 
 test("does not reuse a directory entry for a different TLD", async () => {
   const tlds =
@@ -327,7 +416,7 @@ test.each([
       }),
   ],
 ] as const)(
-  "does not reuse an endpoint after a domain response with %s",
+  "an endpoint with %s stays unproven and conflicts with a later mapping",
   async (_reason, failure) => {
     const read = vi
       .fn(readRdap)
@@ -357,12 +446,13 @@ test.each([
       "https://unproven.fixture/domain/first.org",
       bootstrapUrl,
       "https://org.fixture/rdap/domain/second.org",
+      bootstrapUrl,
       "https://org.fixture/rdap/domain/third.org",
     ]);
   },
 );
 
-test("a pending domain record cannot seed another lookup", async () => {
+test("a conflicting URL disables reuse while its domain record is pending", async () => {
   vi.useFakeTimers();
   const stalled = Promise.withResolvers<Response>();
   const now = Date.parse(observedAt);
@@ -378,6 +468,7 @@ test("a pending domain record cannot seed another lookup", async () => {
   const pending = lookup("first.org", now);
   await vi.advanceTimersByTimeAsync(0);
   const result = await lookup("second.org", now);
+  const whilePending = await lookup("third.org", now);
   stalled.resolve(record("other.org"));
 
   await expect(pending).resolves.toEqual({
@@ -385,19 +476,16 @@ test("a pending domain record cannot seed another lookup", async () => {
     expiresAt: null,
   });
   expect(result).toEqual({ status: "ok", expiresAt });
+  expect(whilePending).toEqual({ status: "ok", expiresAt });
   expect(read.mock.calls.map(([url]) => url)).toEqual([
     bootstrapUrl,
     "https://pending.fixture/domain/first.org",
     bootstrapUrl,
     "https://org.fixture/rdap/domain/second.org",
+    bootstrapUrl,
+    "https://org.fixture/rdap/domain/third.org",
   ]);
 });
-
-function delay(ms: number) {
-  return new Promise<void>((resolve) => {
-    setTimeout(resolve, ms);
-  });
-}
 
 test("starts all four cold reads together and reuses a successful base in the next batch", async () => {
   vi.useFakeTimers();

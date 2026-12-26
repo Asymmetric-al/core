@@ -23,6 +23,8 @@ const domainRecord = z.object({
 
 type Reader = (url: string, options: RequestInit) => Promise<Response>;
 
+type PageServices = Map<string, { base: string; proven: boolean } | null>;
+
 const lookupTimeoutMs = 8000;
 const unknownExpiry = { status: "unknown", expiresAt: null } as const;
 
@@ -116,7 +118,18 @@ function expiryStatus(days: number): "critical" | "warning" | "ok" {
   return "ok";
 }
 
-async function findService(tld: string, read: Reader, signal: AbortSignal) {
+async function findService(
+  tld: string,
+  read: Reader,
+  signal: AbortSignal,
+  services?: PageServices,
+) {
+  const cached = services?.get(tld);
+
+  if (cached?.proven) {
+    return cached;
+  }
+
   const response = readJson(
     "https://data.iana.org/rdap/dns.json",
     read,
@@ -126,16 +139,31 @@ async function findService(tld: string, read: Reader, signal: AbortSignal) {
 
   const bootstrap = await beforeAbort(response, signal);
 
-  return bootstrap.services
+  const base = bootstrap.services
     .find(([names]) => names.includes(tld))?.[1]
     .find(isServiceUrl);
+
+  if (!base) {
+    return null;
+  }
+
+  const observed = services?.get(tld);
+
+  if (observed?.base === base) {
+    return observed;
+  }
+
+  const service = { base, proven: false };
+  services?.set(tld, observed === undefined ? service : null);
+
+  return service;
 }
 
 async function lookupExpiry(
   host: string,
   now: number,
   read: Reader,
-  provenServices?: Map<string, string>,
+  services?: PageServices,
 ) {
   const domain = getDomain(host);
   const tld = domain?.split(".").at(-1);
@@ -147,15 +175,14 @@ async function lookupExpiry(
   const signal = AbortSignal.timeout(lookupTimeoutMs);
 
   try {
-    const base =
-      provenServices?.get(tld) ?? (await findService(tld, read, signal));
+    const service = await findService(tld, read, signal, services);
 
-    if (!base) {
+    if (!service) {
       return unknownExpiry;
     }
 
     const response = readJson(
-      new URL(`domain/${domain}`, base.replace(/\/?$/, "/")).href,
+      new URL(`domain/${domain}`, service.base.replace(/\/?$/, "/")).href,
       read,
       signal,
       domainRecord,
@@ -179,7 +206,7 @@ async function lookupExpiry(
     const expiry = Math.min(...dates);
     const days = (expiry - now) / 86_400_000;
     const status = expiryStatus(days);
-    provenServices?.set(tld, base);
+    service.proven = true;
 
     return { status, expiresAt: new Date(expiry).toISOString() };
   } catch {
@@ -188,10 +215,10 @@ async function lookupExpiry(
 }
 
 export function createPageRegistrationExpiry(read: Reader = fetch) {
-  const provenServices = new Map<string, string>();
+  const services: PageServices = new Map();
 
   return (host: string, now = Date.now()) =>
-    lookupExpiry(host, now, read, provenServices);
+    lookupExpiry(host, now, read, services);
 }
 
 export function registrationExpiry(

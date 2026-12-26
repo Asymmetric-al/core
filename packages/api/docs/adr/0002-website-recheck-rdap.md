@@ -3,8 +3,8 @@
 [AL-3954](https://github.com/Asymmetric-al/core/issues/3954) reduces repeated
 downloads of IANA's public RDAP directory. Each call to
 [`recheckPage`](../../src/workflows/functions/website-recheck.ts) creates a
-[lookup](../../src/domains/registration-expiry.ts) with an empty map from
-top-level domain to HTTPS service URL. The next page, a retried step and
+[lookup](../../src/domains/registration-expiry.ts) that tracks the HTTPS
+service observed for each top-level domain. The next page, a retried step and
 each direct `registrationExpiry` call start fresh.
 
 ## When a URL becomes reusable
@@ -21,9 +21,17 @@ lookup says nothing about the directory's `.org` entry. Each generation
 still gets a separate domain request and observation, including when
 multiple hosts share a registrable domain.
 
+If two directory reads select different URLs for the same top-level
+domain, the worker disables reuse for that suffix for the rest of the
+page. This can happen during a registry handover. The conflict takes
+effect as soon as the second URL is observed, even if its domain record
+later fails validation. A late success cannot reinstate a disputed URL.
+Each later lookup for that suffix reads the directory independently.
+Other suffixes remain eligible.
+
 For a page of 20 hosts whose top-level domains all succeed in the first
-batch, the worker reads the directory four times. With 20 distinct
-top-level domains, it reads the directory 20 times.
+batch with consistent mappings, the worker reads the directory four times.
+With 20 distinct top-level domains, it reads the directory 20 times.
 
 ## When a request fails
 
