@@ -150,6 +150,11 @@ except `rows`, and adds `requiredFields` and `rowCount`. The caller stores the
 rows apart, because a large file has more rows than one plan can hold.
 `excludedRows` is always empty until rows can be left out (#2567).
 
+The rows can come from this reader or from the [XLSX reader](xlsx-reader.md) (#2564).
+`parserVersion` names the one that read them. For a workbook the review also names the
+`sheet`, by place and name. It is part of the inputs, so the plan is out of date when
+another sheet is chosen.
+
 `planInParts` takes a function that starts a reading, and calls it twice: first
 to count the rows and to find the longest value of each column, then to plan the
 rows. The plan is known after the first reading. `rows()` makes the second one
@@ -257,7 +262,9 @@ and a row that needs fixing shows none of them. The other cells of such a file f
 these rules:
 
 - A row has exactly as many cells as the header row, blank cells included. Any other row
-  is `shifted_row` and shows no cell.
+  is `shifted_row` and shows no cell. A row of a workbook ends at its own last cell, so
+  one that ends early is first filled with empty cells up to the header row. A row with
+  more cells is still `shifted_row`.
 - A number that stands in a field for words (`text`, `email`, `yes_no`) means that the
   cells moved: `number_for_word`, and the row shows no cell. A People import reads its
   address, tag, list and Person 2 fields as `text` (`READ_AS` in `column-use.ts`).

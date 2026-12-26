@@ -9,8 +9,10 @@ network connections guard this; the static check does not find a name that is pu
 while the code runs. How it was chosen and proved is in the
 [qualification record](parser-qualification.md).
 
-Nothing in the product calls it yet. The page is #2564. `checkImportFile` still
-answers `format_not_readable` for an XLSX file.
+The People import calls it for an Excel file (#2564), in the job that reads the file
+and in the job that checks the rows. Both reach it through one dynamic `import()` in
+`packages/api/src/admin/imports-migration/import-workbook.ts`, so a CSV, TSV or text file
+never loads it. No request opens an Excel file.
 
 ## Functions
 
@@ -188,7 +190,8 @@ that is not a positive whole number, the reader throws a `TypeError`.
 The shared strings are one table in memory. When it does not fit in `maxHeldBytes`,
 the file is refused. It is never cut and never goes to disk.
 
-No profile has these workbook limits yet. #2564 registers them for `staff-import`.
+Version 3 of [`staff-import`](import-profiles.md) has these limits, with the reason for
+each.
 
 ## Refusals
 
@@ -260,10 +263,20 @@ it by leaving the `for await` loop. A source that fails passes its own error on.
 
 ## Left to the caller
 
-- Custody and the File safety check, before the reader.
-- The words for each code, and telling the person about ignored content, hidden sheets,
-  formulas, dates that could not be read or are partial, and cells with the mark `digits`
-  or `precision`.
-- A plan. `planInParts` takes only a text reading today. The precision warnings of the
-  text import, such as `4.15555E+09` or `94105.0`, are made there, not in this reader.
-- An `AbortSignal`, and running outside a request (R13-b).
+What the People import does with it (#2564):
+
+- It gives the reader the bytes only after a clean verdict of the File safety check, and
+  only when their size and digest are the recorded ones. See
+  [file custody](import-file-custody.md).
+- It lists the sheets first. When there is more than one, or when the only one is hidden,
+  it asks which one to read, and reads no cell before the answer.
+- It has the words for each code, and says how many cells hold a formula.
+- It fills a row that ends early with empty cells up to the width of the header row,
+  before the shared rules see it. So a missing last cell is no shift in a protected
+  column. A row with more cells than the header row is still refused there. A row of a text
+  file is never filled.
+- The plan takes the rows of either reader. `parserVersion` names which one read them.
+
+Not shown to the person yet: ignored content, and the marks `digits` and `precision`.
+
+There is no `AbortSignal`. A caller stops the reader by leaving its loop.

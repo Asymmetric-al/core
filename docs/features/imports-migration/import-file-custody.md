@@ -35,6 +35,14 @@ that ministry.
 - It reads nothing before a clean verdict on exactly the sealed size, digest and
   generation. It asks for the verdict again before every later read, and compares
   the digest while it reads.
+- It proves an Excel file before it opens it, because the reader has to look at the end
+  of the file first. It reads the whole file into memory, up to 50 MB, stops at the
+  recorded size, and compares the digest. Only then does it give the bytes to the
+  [XLSX reader](xlsx-reader.md). What the reader holds beside the file is limited by
+  `workbook.maxHeldBytes`, 268 MB. The read job as a whole took at most 280 MB
+  in our [measurement](parser-qualification.md#the-read-job-of-a-people-import).
+- It renews its lease about every second while it reads, also when no row comes out for
+  a while.
 
 ## Not here yet
 
