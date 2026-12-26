@@ -16,7 +16,7 @@ import {
   openSealedMail,
   sealMail,
 } from "./crypto";
-import { callMailCommand } from "./gateway-core";
+import { callMailCommand, MAIL_RECORD_MARK } from "./gateway-core";
 import type { MailClient, MailRecordStatus } from "./gateway-core";
 import type { TenantSenderRow } from "./sender-secrets";
 
@@ -96,6 +96,14 @@ function senderRefs(sender: FrozenMailSender) {
   };
 }
 
+const marked = (email: PreparedEmail): PreparedEmail => ({
+  ...email,
+  tags: [
+    { ...MAIL_RECORD_MARK },
+    ...email.tags.filter(({ name }) => name !== MAIL_RECORD_MARK.name),
+  ],
+});
+
 const isSameMailbox = (one: string, other: string | null) => {
   const mailbox = extractEmailAddress(one);
 
@@ -159,7 +167,7 @@ export function freezeMail(input: FreezeMailInput): FrozenMail {
     throw new Error("A message leaves only from its sender's own address.");
   }
 
-  const plain = JSON.stringify(preparedEmailSchema.parse(input.email));
+  const plain = JSON.stringify(preparedEmailSchema.parse(marked(input.email)));
 
   const binding: Binding = {
     id: randomUUID(),

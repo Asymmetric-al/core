@@ -293,7 +293,8 @@ scheduling.
 A newsletter copy or a Support reply cannot be made again from a template. It is
 rendered once with `prepareEmail`, sealed with `freezeMail` and stored in
 `private.mail_frozen_messages` in the same transaction as its mail record
-(`20270357424010`). `deliverFrozenMail`
+(`20270357424010`). `freezeMail` adds the `asym_record` tag, by which the webhook
+knows that an event has a mail record. `deliverFrozenMail`
 ([`frozen-mail.ts`](../../../packages/api/src/email/frozen-mail.ts)) is the only
 code that sends it.
 

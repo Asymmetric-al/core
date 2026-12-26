@@ -171,6 +171,38 @@ describe("freezing a finished message", () => {
   });
 
   it.each([
+    ["without tags", []],
+    ["with its own tag", [{ name: "campaign", value: "march" }]],
+    ["with a wrong mark", [{ name: "asym_record", value: "0" }]],
+  ])(
+    "marks a message %s, so that the provider's events find its record",
+    async (_name, tags) => {
+      const from = sender();
+
+      const { deliver, deps } = world(
+        claimed(freeze(from, { email: { ...email, tags } })),
+        from,
+      );
+
+      await deliver();
+
+      expect(deps.sendPreparedEmail.mock.calls).toStrictEqual([
+        [
+          API_KEY,
+          {
+            ...email,
+            tags: [
+              { name: "asym_record", value: "1" },
+              ...tags.filter(({ name }) => name !== "asym_record"),
+            ],
+          },
+          KEY,
+        ],
+      ]);
+    },
+  );
+
+  it.each([
     ["not connected", { is_connected: false }],
     ["without an address", { default_from_email: null }],
     ["without a name", { default_from_name: "" }],
