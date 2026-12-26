@@ -482,6 +482,10 @@ async function projectOwnRecord(
   };
 }
 
+type PortalSnapshotResponse = Omit<MissionaryPortalSnapshot, "tasks"> & {
+  tasks?: MissionaryPortalSnapshot["tasks"];
+};
+
 export function getMissionaryPortalSnapshot(
   input: PortalOwner & { omitTaskCards?: false },
 ): Promise<MissionaryPortalSnapshot>;
@@ -490,7 +494,7 @@ export function getMissionaryPortalSnapshot(
 ): Promise<Omit<MissionaryPortalSnapshot, "tasks">>;
 export async function getMissionaryPortalSnapshot(
   input: PortalOwner & { omitTaskCards?: boolean },
-) {
+): Promise<PortalSnapshotResponse> {
   const { profile, missionary } = await resolveMissionaryPortalContext(input);
 
   const [giving, openTasks, posts, monthlySupport, ownRecord] =
