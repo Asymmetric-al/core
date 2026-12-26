@@ -60,8 +60,8 @@
 -- SELECT pg_catalog.to_regprocedure('private.date_adopted_gift_from_success(uuid,uuid)') IS NOT NULL AS committed;
 -- Check ends
 -- Then follow docs/ops/release-job.md, "If the migration committed but its
--- ledger row is missing", with this check and version 20270357366100.
--- Down: rollback_20270357366100_al2671_adopted_gift_late_success.sql
+-- ledger row is missing", with this check and version 20270357366406.
+-- Down: rollback_20270357366406_al2671_adopted_gift_late_success.sql
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 SET LOCAL search_path = '';

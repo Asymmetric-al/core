@@ -64,7 +64,7 @@ const AMOUNT = 10_300;
 
 const AUDIT_ACTION = "adopted_gift_payment_time_recorded";
 
-const MIGRATION = "20270357366100_al2671_adopted_gift_late_success.sql";
+const MIGRATION = "20270357366406_al2671_adopted_gift_late_success.sql";
 
 const BINDER = "private.date_adopted_gift_from_success(uuid,uuid)";
 

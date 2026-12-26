@@ -1,4 +1,4 @@
--- Down for 20270357366100_al2671_adopted_gift_late_success.sql. Restores the
+-- Down for 20270357366406_al2671_adopted_gift_late_success.sql. Restores the
 -- previous text of the payment reducer and of the staff decision on parked work,
 -- with the same owners and grants, and drops
 -- private.date_adopted_gift_from_success and

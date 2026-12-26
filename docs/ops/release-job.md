@@ -3700,7 +3700,7 @@ then post with its intake date, and posting or reissuing a receipt can omit
 the issuer zone even for a dated gift. Such writes cannot be fixed by
 restoring the triggers later.
 
-With writers stopped, roll back `20270357366100` first if it is installed.
+With writers stopped, roll back `20270357366406` first if it is installed.
 Then run `rollback_20270257020000_al2671_gift_date_at_payment.sql` followed by
 `rollback_20270257010000_al2671_issuer_tax_time_zone.sql` as role `postgres`. The added columns and every value already resolved stay,
 including each `paid_at` the migration recorded and each intake row's date it
@@ -3711,7 +3711,7 @@ posting and reissuing a dated gift preserve both its date and issuer zone.
 
 ### A signed payment success after adoption (AL-2671 FR-121)
 
-After `20270357366100_al2671_adopted_gift_late_success.sql`, an adopted gift
+After `20270357366406_al2671_adopted_gift_late_success.sql`, an adopted gift
 without a payment time can take it from its own later signed
 `payment_intent.succeeded`. When the reducer accepts the matching success, it
 records the event and its creation time on the gift. The gift gets its date
@@ -3766,7 +3766,7 @@ SELECT g.tenant_id, g.id AS staged_gift_id, g.status, o.event_id,
    AND g.stripe_event_id IS NULL AND g.paid_at IS NULL AND g.gift_date IS NULL;
 ```
 
-The paired `rollback_20270357366100_al2671_adopted_gift_late_success.sql`
+The paired `rollback_20270357366406_al2671_adopted_gift_late_success.sql`
 restores the earlier reducer and the earlier staff decision command. It
 preserves recorded dates and audit entries. After a reinstall, a success
 processed during the rollback counts as one from before the migration.
