@@ -71,6 +71,14 @@ describe("test 13: the CMS override inventory gate (plan 6.3, WP6 part 2b)", () 
     expect(failures[0]?.message).toMatch(/listed 1, found 2/);
   });
 
+  it("allows the qualification lock and rejects a fifth direct database site", () => {
+    const file = "scripts/cms/lib/payload-qualification-body.mjs";
+    const source = readFileSync(path.resolve(file), "utf-8");
+    expect(judge(file, source)).toEqual([]);
+    const extra = judge(file, `${source}\npayload.db.find({});`);
+    expect(extra[0]?.message).toMatch(/listed 4, found 5/);
+  });
+
   it("fails an unlisted CMS script that overrides access instead of using the service port", () => {
     const failures = judge(
       "scripts/cms/planted.mjs",
