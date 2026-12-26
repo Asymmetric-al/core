@@ -10,6 +10,8 @@ For the replay harness, use [brief-tools](profiles/brief-tools.json) as the comp
 
 The short descriptions tell an agent that local search covers a snapshot, an editor or service can reference other paths, and omitting a path searches the whole snapshot. Retain the ordinary read tool. Test equivalent wording in any real integration where the same boundary exists. These descriptions apply to the replay tools. The benchmark does not change the built-in tools of someone's Codex installation.
 
+The rollout made `brief-tools` the offline runner default and set medium reasoning effort for the project. It also moved the portable advice about search scope and reusing evidence into the root instructions. The scores below predate those last two paragraphs. To reconstruct the confirmation inputs, use the root instructions from the first implementation commit, before adding the paragraphs beginning “Use the tool for the requested machine” and “Reuse a result only when”.
+
 ## Confirmation across 75 cases
 
 Each setup ran three fresh attempts per case. These include the original tasks, later challenges, recent diagnostic cases, the repair case and the ten previously reserved controls. The [independent comparison](#independent-controls) below is the test on unseen examples. The full comparison reuses those cases.

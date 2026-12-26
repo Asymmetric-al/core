@@ -4,6 +4,8 @@ This local experiment tests changes to Core's coding environment. Start with the
 
 The runner defaults to [brief-tools](profiles/brief-tools.json) and the main suite. It validates offline unless you pass `--live`. Use `--profile candidate` to reproduce the earlier candidate runs. When resuming a report, specify the profile that created it.
 
+In ordinary work, [Core's Codex configuration](../../.codex/config.toml) sets medium reasoning effort and leaves the standard base instructions in place. Individual roles retain their own settings. [AGENTS.md](../../AGENTS.md) carries the guidance on workspace boundaries, checking evidence and completing independent work. The file tool descriptions, simulated services and shell restrictions stay inside the replay.
+
 Compare `baseline` with `guidance` to measure changes in the checkout. Compare `guidance` with [recommended](profiles/recommended.json) to test the additional prompt, tool and context together. The recommended profile keeps Codex's standard base instructions and medium effort. Its developer message describes the isolated workspace. Do not install that message as personal instructions.
 
 For a narrower diagnosis, compare `guidance` with [context](profiles/context.json) to expose the four project rulebooks. Compare `context` with [equipped](profiles/equipped.json) to add just the guide tool. Compare `equipped` with `recommended` to change only the developer prompt.

@@ -21,7 +21,11 @@ The local tool contracts can reproduce decision errors without reproducing a ser
 
 ## Rollback
 
-Remove the opt-in runner and revert any guidance adjustments. Personal settings, remote services and product data require no restoration.
+Remove the opt-in runner and revert the guidance and project reasoning default. Personal settings, remote services and product data require no restoration.
+
+## Adoption
+
+Default the runner to `brief-tools` while keeping live execution opt-in and previous profiles selectable. Use medium reasoning effort for ordinary Codex project work without replacing base instructions or the settings of named roles. Keep the portable advice about workspace boundaries, independent work and evidence reuse in the root instructions. Only the disposable project gets simulated tools and restrictions on shell access.
 
 ## Follow-up experiments
 

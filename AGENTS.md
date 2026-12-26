@@ -51,6 +51,8 @@ For intent conflicts, follow the owning contract and explicit supersession, not 
 
 Prefer verifiable local evidence over remembered APIs. When runtime state matters and a relevant tool is actually registered and available, inspect it rather than guessing. Optional helpers such as Nia (`docs/ai/nia.md`) and Exa (`docs/ai/exa.md`) are never required for basic repository correctness; use them conditionally alongside local source and installed docs.
 
+Use the tool for the requested machine, service or editor. A local search covers only this checkout and can miss remote files or unsaved edits. For an unfamiliar path, search from a known directory and open the returned path. Check current state and tool limits before acting.
+
 ## Scoped instructions
 
 Open the closest file for the path being changed:
@@ -117,6 +119,8 @@ Open the path listed by the client. If only a name is visible, search installed 
 ## Commands and verification
 
 Use Bun and the scripts declared in the current root `package.json`.
+
+Reuse a result only when it covers the current revision, working tree and requested scope. Check that a retry covered every earlier failure. Once the required evidence is complete, stop exploring unrelated paths.
 
 If a machine or service is offline, report which check could not run and continue independent checks on available machines. Respect explicit prerequisites. Distinguish an attempted check from one that completed.
 

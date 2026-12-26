@@ -20,3 +20,8 @@
 - [x] 4.1 Exercise the same guide matcher in a disposable tool and in the checkout, including different versions and a missing topic.
 - [x] 4.2 Reproduce the stale repair status with pinned dependencies, verify a single invocation and check staged and unfixable inputs.
 - [x] 4.3 Recheck the affected tests, targeted code quality and specification gates.
+
+## 5. Adopt the measured settings
+
+- [x] 5.1 Default offline replay to the short tool descriptions and preserve explicit profile selection.
+- [x] 5.2 Apply medium reasoning effort and portable guidance to the checkout while preserving named roles and the standard base prompt.
