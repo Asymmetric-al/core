@@ -211,6 +211,40 @@ export async function issueAccountClaimLink(link: {
   return { host, expiresAt, email };
 }
 
+export async function issueRecurringProofLink(link: {
+  tenantId: string;
+  userId: string;
+  groupId: string;
+  selector: string;
+  verifierDigest: Buffer;
+  sealedCredential: Buffer;
+  tokenSha256: Buffer;
+}): Promise<{ host: string; expiresAt: string; email: string } | null> {
+  const answer = await answerOf("issue_recurring_proof_link", {
+    p_group_id: link.groupId,
+    p_user_id: link.userId,
+    p_selector: link.selector,
+    p_verifier_digest: bytea(link.verifierDigest),
+    p_sealed_credential: bytea(link.sealedCredential),
+    p_token_sha256: bytea(link.tokenSha256),
+    p_expected_tenant_id: link.tenantId,
+  });
+
+  if (answer.issued !== true) {
+    return null;
+  }
+
+  const host = text(answer.host);
+  const expiresAt = text(answer.expires_at);
+  const email = text(answer.email);
+
+  if (!host || !expiresAt || !email) {
+    throw new ProtectedLinksUnavailableError();
+  }
+
+  return { host, expiresAt, email };
+}
+
 export async function endUnsentProtectedLink(
   selector: string,
   verifierDigest: Buffer,

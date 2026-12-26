@@ -952,4 +952,22 @@ export const MESSAGE_CENSUS_ROWS: readonly CensusRow[] = [
     disposition: "not_a_message",
     closure: { state: "open", action: "Keep them. They send nothing." },
   },
+  {
+    id: "RUN-040",
+    place:
+      "Monthly-gift mailbox proof link that Core sends so a donor can verify an email-matched recurring gift.",
+    anchors: [
+      {
+        file: "packages/api/src/donor-portal/recurring-proof.ts",
+        symbol: "liveDependencies",
+      },
+    ],
+    owner: "Donor Portal",
+    disposition: "target_live_candidate",
+    closure: {
+      state: "open",
+      action:
+        "Keep it on the mail gateway under auth_monthly_gift_proof and assign a stable catalog key in the second part of #874.",
+    },
+  },
 ];

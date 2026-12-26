@@ -4,6 +4,7 @@ import {
 } from "./address-change";
 import { accountClaimProducer } from "./doorway-account-claim";
 import { invitationProducer } from "./doorway-invitation";
+import { monthlyGiftProofProducer } from "./doorway-monthly-gift-proof";
 import { recoveryProducer } from "./doorway-recovery";
 import { registrationProducer } from "./doorway-registration";
 
@@ -16,6 +17,7 @@ const PRODUCERS: ReadonlyMap<string, DoorwayProducer> = new Map([
   [addressChangeCurrentProducer.kind, addressChangeCurrentProducer],
   [addressChangeNewProducer.kind, addressChangeNewProducer],
   [accountClaimProducer.kind, accountClaimProducer],
+  [monthlyGiftProofProducer.kind, monthlyGiftProofProducer],
 ]);
 
 export function doorwayProducer(kind: string): DoorwayProducer | undefined {
