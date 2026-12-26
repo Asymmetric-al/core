@@ -9,8 +9,13 @@ import type {
 } from "@asym/email";
 import { z } from "zod";
 
-import { withoutAddress } from "./address";
-import { decryptResendApiKey, openSealedMail, sealMail } from "./crypto";
+import { extractEmailAddress, withoutAddress } from "./address";
+import {
+  decryptResendApiKey,
+  heldMailKeyIds,
+  openSealedMail,
+  sealMail,
+} from "./crypto";
 import { callMailCommand } from "./gateway-core";
 import type { MailClient, MailRecordStatus } from "./gateway-core";
 import type { TenantSenderRow } from "./sender-secrets";
@@ -31,6 +36,7 @@ const PURPOSES = [
 ] as const satisfies readonly FrozenMailPurpose[];
 
 const ENVELOPE_VERSION = "sealed_request@1";
+const SEALED_LIMIT = 600_000;
 
 export type FrozenMailSender = Pick<
   TenantSenderRow,
@@ -90,6 +96,12 @@ function senderRefs(sender: FrozenMailSender) {
   };
 }
 
+const isSameMailbox = (one: string, other: string | null) => {
+  const mailbox = extractEmailAddress(one);
+
+  return mailbox !== null && mailbox === extractEmailAddress(other);
+};
+
 interface Binding {
   id: string;
   envelope_version: string;
@@ -143,6 +155,10 @@ export function freezeMail(input: FreezeMailInput): FrozenMail {
     throw new Error("A message can be frozen only for a connected sender.");
   }
 
+  if (!isSameMailbox(input.email.from, input.sender.default_from_email)) {
+    throw new Error("A message leaves only from its sender's own address.");
+  }
+
   const plain = JSON.stringify(preparedEmailSchema.parse(input.email));
 
   const binding: Binding = {
@@ -158,6 +174,10 @@ export function freezeMail(input: FreezeMailInput): FrozenMail {
   };
 
   const { keyId, sealed } = sealMail(plain, associatedData(input, binding));
+
+  if (sealed.length > SEALED_LIMIT) {
+    throw new Error("The finished message is too large to store.");
+  }
 
   return {
     request: {
@@ -212,6 +232,7 @@ const claimSchema = z.discriminatedUnion("claimed", [
     purpose: z.enum(PURPOSES),
     source_id: z.string(),
     recipient_id: z.string(),
+    recipient_email: z.string(),
     frozen: z.object({
       id: z.string(),
       envelope_version: z.string(),
@@ -264,11 +285,33 @@ function outcomeOf(
   };
 }
 
-const unreadable: PreparedSendAnswer = {
+const refused = (code: string): PreparedSendAnswer => ({
   answer: "refused",
-  code: "material_unreadable",
+  code,
   message: null,
-};
+});
+
+interface ProviderAccess {
+  apiKey: string;
+  credentialSha256: string;
+}
+
+function accessOf(sender: FrozenMailSender | null): ProviderAccess | null {
+  const refs = sender && senderRefs(sender);
+
+  if (!refs) {
+    return null;
+  }
+
+  try {
+    return {
+      apiKey: decryptResendApiKey(refs.storedKey),
+      credentialSha256: refs.credential_sha256,
+    };
+  } catch {
+    return null;
+  }
+}
 
 function openClaimed(tenantId: string, claim: Claimed): PreparedEmail | null {
   const { frozen } = claim;
@@ -295,37 +338,34 @@ function openClaimed(tenantId: string, claim: Claimed): PreparedEmail | null {
   return parsed.success ? parsed.data : null;
 }
 
+function readClaimed(tenantId: string, claim: Claimed): PreparedEmail | null {
+  try {
+    return openClaimed(tenantId, claim);
+  } catch {
+    return null;
+  }
+}
+
 async function submit(
   tenantId: string,
   claim: Claimed,
-  sender: FrozenMailSender | null,
+  access: ProviderAccess | null,
   send: FrozenMailDependencies["sendPreparedEmail"],
 ): Promise<{ called: boolean; answer: PreparedSendAnswer }> {
-  let apiKey: string;
-  let email: PreparedEmail | null;
+  const email = readClaimed(tenantId, claim);
 
-  try {
-    const refs = sender && senderRefs(sender);
-
-    if (
-      refs?.connection_sha256 !== claim.frozen.connection_sha256 ||
-      refs.credential_sha256 !== claim.frozen.credential_sha256
-    ) {
-      return {
-        called: false,
-        answer: { answer: "refused", code: "sender_changed", message: null },
-      };
-    }
-
-    apiKey = decryptResendApiKey(refs.storedKey);
-    email = openClaimed(tenantId, claim);
-  } catch {
-    return { called: false, answer: unreadable };
+  if (!access || !email) {
+    return { called: false, answer: refused("material_unreadable") };
   }
 
-  return email
-    ? { called: true, answer: await send(apiKey, email, claim.submission_key) }
-    : { called: false, answer: unreadable };
+  if (!isSameMailbox(email.to, claim.recipient_email)) {
+    return { called: false, answer: refused("recipient_changed") };
+  }
+
+  return {
+    called: true,
+    answer: await send(access.apiKey, email, claim.submission_key),
+  };
 }
 
 export async function deliverFrozenMail(
@@ -338,12 +378,19 @@ export async function deliverFrozenMail(
   }
 
   const { recordId, tenantId } = record;
-  const sender = await deps.readSender(tenantId);
+  const keyIds = heldMailKeyIds();
+  const access = accessOf(await deps.readSender(tenantId));
 
   const claim = claimSchema.parse(
     await callMailCommand(client, {
       fn: "mail_frozen_claim",
-      args: { p_expected_tenant_id: tenantId, p_id: recordId },
+      args: {
+        p_expected_tenant_id: tenantId,
+        p_id: recordId,
+        p_environment: deploymentEnvironment(),
+        p_key_ids: keyIds,
+        p_credential_sha256: access?.credentialSha256 ?? null,
+      },
     }),
   );
 
@@ -367,7 +414,7 @@ export async function deliverFrozenMail(
   const { answer, called } = await submit(
     tenantId,
     claim,
-    sender,
+    access,
     deps.sendPreparedEmail,
   );
 

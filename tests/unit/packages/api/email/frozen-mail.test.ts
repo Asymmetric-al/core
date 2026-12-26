@@ -78,6 +78,7 @@ const claimed = (
   purpose: request.purpose ?? null,
   source_id: request.source_id ?? null,
   recipient_id: request.recipient_id ?? null,
+  recipient_email: "Ana@Example.test",
   frozen: { ...frozen, ...frozenChange },
   ...change,
 });
@@ -183,6 +184,20 @@ describe("freezing a finished message", () => {
       freeze(sender(), { email: { ...email, subject: "Two\nlines" } }),
     ).toThrow("one line");
   });
+
+  it("refuses an address that is not the sender's own", () => {
+    expect(() =>
+      freeze(sender(), {
+        email: { ...email, from: "Hope Mission <other@example.test>" },
+      }),
+    ).toThrow("own address");
+  });
+
+  it("refuses a message larger than the store takes", () => {
+    expect(() =>
+      freeze(sender(), { email: { ...email, html: "x".repeat(450_000) } }),
+    ).toThrow("too large");
+  });
 });
 
 describe("delivering a frozen message", () => {
@@ -210,6 +225,15 @@ describe("delivering a frozen message", () => {
       "mail_frozen_claim",
       "mail_frozen_settle",
     ]);
+    const { credential_sha256, key_id } = freeze(from).frozen;
+
+    expect(commands[0]?.args).toStrictEqual({
+      p_expected_tenant_id: TENANT,
+      p_id: RECORD,
+      p_environment: "preview",
+      p_key_ids: [key_id],
+      p_credential_sha256: credential_sha256,
+    });
     expect(settled()).toStrictEqual({
       p_expected_tenant_id: TENANT,
       p_id: RECORD,
@@ -403,37 +427,53 @@ describe("a stored message that does not belong here", () => {
     expect(settled()).toStrictEqual(refusal("material_unreadable"));
   });
 
-  it.each<[string, Partial<FrozenMailSender> | null]>([
-    ["address", { default_from_email: "other@example.test" }],
-    ["name", { default_from_name: "Other Mission" }],
-    ["reply address", { reply_to_email: "replies@example.test" }],
-    ["connection", { id: other }],
-    ["connected state", { is_connected: false }],
-    ["row", null],
-  ])("does not leave through a changed sender %s", async (_name, change) => {
+  it("does not leave for an address other than the checked one", async () => {
     const from = sender();
 
     const { deliver, deps, settled } = world(
-      claimed(freeze(from)),
-      change && { ...from, ...change },
+      claimed(freeze(from), { recipient_email: "moved@example.test" }),
+      from,
     );
 
-    await deliver();
+    await expect(deliver()).resolves.toMatchObject({ called: false });
     expect(deps.sendPreparedEmail).not.toHaveBeenCalled();
-    expect(settled()).toStrictEqual(refusal("sender_changed"));
+    expect(settled()).toStrictEqual(refusal("recipient_changed"));
+  });
+});
+
+describe("a worker that cannot send", () => {
+  const held = {
+    id: RECORD,
+    claimed: false,
+    status: "pending",
+    error_code: "key_not_held",
+    message_id: null,
+  };
+
+  it.each<[string, Partial<FrozenMailSender> | null]>([
+    ["there is no sender", null],
+    ["the sender is not connected", { is_connected: false }],
+    ["the stored key is damaged", { resend_api_key_encrypted: "v2:other" }],
+  ])("says so in its claim when %s", async (_name, change) => {
+    const { commands, deliver, deps } = world(held, change && sender(change));
+
+    await expect(deliver()).resolves.toMatchObject({
+      status: "pending",
+      errorCode: "key_not_held",
+      called: false,
+    });
+    expect(commands.map(({ args }) => args)).toStrictEqual([
+      expect.objectContaining({ p_credential_sha256: null }),
+    ]);
+    expect(deps.sendPreparedEmail).not.toHaveBeenCalled();
   });
 
-  it("does not leave through a replaced provider key", async () => {
-    const from = sender();
+  it("claims nothing without an encryption key", async () => {
+    const { commands, deliver } = world(held, sender());
+    vi.stubEnv("RESEND_ENCRYPTION_KEY", "");
 
-    const { deliver, deps, settled } = world(claimed(freeze(from)), {
-      ...from,
-      resend_api_key_encrypted: encryptResendApiKey(API_KEY),
-    });
-
-    await deliver();
-    expect(deps.sendPreparedEmail).not.toHaveBeenCalled();
-    expect(settled()).toStrictEqual(refusal("sender_changed"));
+    await expect(deliver()).rejects.toThrow("RESEND_ENCRYPTION_KEY");
+    expect(commands).toStrictEqual([]);
   });
 });
 

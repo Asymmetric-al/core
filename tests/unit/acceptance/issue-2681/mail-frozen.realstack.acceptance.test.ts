@@ -208,25 +208,29 @@ describe.skipIf(!ADMIN_URL)(
       });
     }
 
-    async function openOn(on: Client, tenant: string, mail: FrozenMail) {
+    async function beginOpen(on: Client, tenant: string, mail: FrozenMail) {
       await on.query("BEGIN");
+      await on.query(
+        "SELECT pg_catalog.set_config('app.current_tenant_id', $1, true)",
+        [tenant],
+      );
+      await on.query("SET LOCAL ROLE tenant_guard");
 
+      const { answer } = await rowOf(
+        "SELECT private.mail_open_frozen($1, $2, $3) AS answer",
+        [tenant, JSON.stringify(mail.request), JSON.stringify(mail.frozen)],
+        on,
+      );
+
+      return readRow(answer);
+    }
+
+    async function openOn(on: Client, tenant: string, mail: FrozenMail) {
       try {
-        await on.query(
-          "SELECT pg_catalog.set_config('app.current_tenant_id', $1, true)",
-          [tenant],
-        );
-        await on.query("SET LOCAL ROLE tenant_guard");
-
-        const { answer } = await rowOf(
-          "SELECT private.mail_open_frozen($1, $2, $3) AS answer",
-          [tenant, JSON.stringify(mail.request), JSON.stringify(mail.frozen)],
-          on,
-        );
-
+        const answer = await beginOpen(on, tenant, mail);
         await on.query("COMMIT");
 
-        return readRow(answer);
+        return answer;
       } catch (error) {
         await on.query("ROLLBACK");
         throw error;
@@ -241,6 +245,37 @@ describe.skipIf(!ADMIN_URL)(
       expect(answer).toMatchObject({ created: true, status: "pending" });
 
       return readRowId(answer);
+    }
+
+    async function withTwo<T>(
+      work: (
+        first: Client,
+        second: Client,
+        waiting: () => Promise<void>,
+      ) => Promise<T>,
+    ) {
+      const first = new Client({ connectionString: ADMIN_URL });
+      const second = new Client({ connectionString: ADMIN_URL });
+      await Promise.all([first.connect(), second.connect()]);
+      const { pid } = await rowOf("SELECT pg_backend_pid() AS pid", [], second);
+
+      try {
+        return await work(first, second, () =>
+          expect
+            .poll(
+              async () =>
+                (
+                  await rowOf("SELECT cardinality(pg_blocking_pids($1)) AS n", [
+                    pid,
+                  ])
+                ).n,
+              { timeout: 20_000 },
+            )
+            .toBe(1),
+        );
+      } finally {
+        await Promise.all([first.end(), second.end()]);
+      }
     }
 
     const mailClient = createFakeSupabaseClient(async (input, init) => {
@@ -274,15 +309,53 @@ describe.skipIf(!ADMIN_URL)(
     const command = (name: string, params: Record<string, Json>) =>
       serviceClient(ADMIN_URL).rpc(name, params);
 
-    const claim = async (side: Side, id: string) =>
+    async function workerFor(id: string): Promise<Record<string, Json>> {
+      const row = await rowOf(
+        "SELECT environment, key_id, credential_sha256 FROM private.mail_frozen_messages WHERE send_log_id = $1",
+        [id],
+      );
+
+      return {
+        p_environment: readText(row.environment),
+        p_key_ids: [readText(row.key_id)],
+        p_credential_sha256: readText(row.credential_sha256),
+      };
+    }
+
+    const claim = async (
+      side: Side,
+      id: string,
+      change: Record<string, Json> = {},
+    ) =>
       readRow(
         (
           await command("mail_frozen_claim", {
             p_expected_tenant_id: side.tenant,
             p_id: id,
+            ...(await workerFor(id)),
+            ...change,
           })
         ).data,
       );
+
+    async function beginClaim(on: Client, side: Side, id: string) {
+      const worker = await workerFor(id);
+      await on.query("BEGIN");
+
+      const { answer } = await rowOf(
+        "SELECT public.mail_frozen_claim($1, $2, $3, $4, $5) AS answer",
+        [
+          side.tenant,
+          id,
+          worker.p_environment,
+          worker.p_key_ids,
+          worker.p_credential_sha256,
+        ],
+        on,
+      );
+
+      return readRow(answer);
+    }
 
     const settle = (
       side: Side,
@@ -457,26 +530,45 @@ describe.skipIf(!ADMIN_URL)(
             request: { ...mail.request, recipient_id: randomUUID() },
           }),
         ).rejects.toMatchObject({ code: "23505" });
+
+        for (const version of [
+          "envelope_version",
+          "artifact_version",
+          "renderer_version",
+        ]) {
+          await expect(
+            open(a.tenant, {
+              ...mail,
+              frozen: { ...mail.frozen, [version]: "other@9" },
+            }),
+          ).rejects.toMatchObject({ code: "23505" });
+        }
       });
 
       it("makes one record from two requests at once", async () => {
         const mail = await freeze(a);
-        const second = new Client({ connectionString: ADMIN_URL });
-        await second.connect();
 
-        try {
-          const answers = await Promise.all([
-            openOn(db, a.tenant, mail),
-            openOn(second, a.tenant, mail),
-          ]);
+        const other = await freeze(a, {
+          submissionKey: readText(mail.request.submission_key),
+          recipientId: randomUUID(),
+        });
 
-          expect(answers[0].id).toBe(answers[1].id);
-          expect(
-            answers.filter(({ created }) => created === true),
-          ).toHaveLength(1);
-        } finally {
-          await second.end();
-        }
+        await withTwo(async (first, second, waiting) => {
+          const created = await beginOpen(first, a.tenant, mail);
+          const repeated = openOn(second, a.tenant, mail);
+          await waiting();
+          await first.query("COMMIT");
+
+          expect(created).toMatchObject({ created: true });
+          await expect(repeated).resolves.toMatchObject({
+            id: created.id,
+            created: false,
+          });
+        });
+
+        await expect(open(a.tenant, other)).rejects.toMatchObject({
+          code: "23505",
+        });
       });
 
       it.each([
@@ -628,13 +720,89 @@ describe.skipIf(!ADMIN_URL)(
 
       it("lets one of two workers call", async () => {
         const id = await opened(a);
-        const outcomes = await Promise.all([deliver(a, id), deliver(a, id)]);
 
-        expect(
-          outcomes.filter((outcome) => outcome?.called === true),
-        ).toHaveLength(1);
-        expect(calls).toHaveLength(1);
-        await expect(logOf(id)).resolves.toMatchObject({ status: "sent" });
+        await withTwo(async (first, second, waiting) => {
+          const taken = await beginClaim(first, a, id);
+          const late = beginClaim(second, a, id);
+          await waiting();
+          await first.query("COMMIT");
+
+          expect(taken).toMatchObject({ claimed: true, call: 1 });
+          await expect(late).resolves.toMatchObject({
+            claimed: false,
+            status: "submitting",
+          });
+          await second.query("ROLLBACK");
+        });
+
+        await expect(frozenOf(id)).resolves.toMatchObject({ calls: 1 });
+      });
+
+      it("leaves the message to a worker that can send it", async () => {
+        const id = await opened(a);
+
+        for (const [change, code] of [
+          [{ p_environment: "production" }, "other_environment"],
+          [{ p_environment: null }, "other_environment"],
+          [{ p_key_ids: ["another"] }, "key_not_held"],
+          [{ p_key_ids: null }, "key_not_held"],
+          [{ p_credential_sha256: null }, "key_not_held"],
+        ] as const) {
+          await expect(claim(a, id, change)).resolves.toMatchObject({
+            claimed: false,
+            status: "pending",
+            error_code: code,
+          });
+        }
+
+        await expect(logOf(id)).resolves.toMatchObject({
+          status: "pending",
+          error_code: null,
+        });
+        await expect(frozenOf(id)).resolves.toMatchObject({
+          calls: 0,
+          live: true,
+        });
+        await expect(deliver(a, id)).resolves.toMatchObject({ called: true });
+      });
+
+      it("never sends to an address other than the one it checked", async () => {
+        const id = await opened(a, {
+          email: prepareEmail({
+            from: { email: "news@example.test" },
+            to: { email: "someone-else@example.test" },
+            subject: "News from the field",
+            html: "<p>Hello</p>",
+            text: "Hello",
+            tags: [],
+          }),
+        });
+
+        await expect(deliver(a, id)).resolves.toMatchObject({
+          status: "failed",
+          errorCode: "recipient_changed",
+          called: false,
+        });
+        expect(calls).toStrictEqual([]);
+        await expect(frozenOf(id)).resolves.toMatchObject({ live: false });
+      });
+
+      it("keeps the restrictions it was sent under beside those at the open", async () => {
+        const id = await opened(a);
+        await db.query(
+          "UPDATE public.donors SET do_not_email = true WHERE id = $1",
+          [a.donor],
+        );
+        await deliver(a, id);
+
+        const { consent, status } = await logOf(id);
+
+        expect(status).toBe("sent");
+        expect(consent).toMatchObject({
+          allowed: true,
+          flags: { do_not_email: true },
+          at_open: { allowed: true, flags: { do_not_email: false } },
+        });
       });
 
       it("never calls again after a worker that vanished", async () => {
@@ -694,11 +862,16 @@ describe.skipIf(!ADMIN_URL)(
         });
       });
 
-      it("does not count a rate limit, and believes a later refusal", async () => {
+      it("does not count what the provider held back, and believes a later refusal", async () => {
         const id = await opened(a);
 
-        for (let turn = 0; turn < 4; turn += 1) {
-          steps.push(problem(429, "rate_limit_exceeded"));
+        for (const reason of [
+          "rate_limit_exceeded",
+          "daily_quota_exceeded",
+          "monthly_quota_exceeded",
+          "rate_limit_exceeded",
+        ]) {
+          steps.push(problem(429, reason));
           await deliver(a, id);
           await takeUpAgain(id);
         }
@@ -974,39 +1147,16 @@ describe.skipIf(!ADMIN_URL)(
 
       it("does not call it unsent when a call begins while the sweep waits", async () => {
         const id = await opened(a);
-        const worker = new Client({ connectionString: ADMIN_URL });
-        const sweep = new Client({ connectionString: ADMIN_URL });
-        await Promise.all([worker.connect(), sweep.connect()]);
 
-        try {
-          await worker.query("BEGIN");
-          await worker.query("SELECT public.mail_frozen_claim($1, $2)", [
-            a.tenant,
-            id,
-          ]);
+        await withTwo(async (worker, sweep, waiting) => {
+          await beginClaim(worker, a, id);
           await sweep.query("BEGIN");
-
-          const { pid } = await rowOf(
-            "SELECT pg_backend_pid() AS pid",
-            [],
-            sweep,
-          );
 
           const swept = sweep.query(
             "SELECT private.expire_frozen_mail(clock_timestamp() + INTERVAL '24 hours')",
           );
 
-          await expect
-            .poll(
-              async () =>
-                (
-                  await rowOf("SELECT cardinality(pg_blocking_pids($1)) AS n", [
-                    pid,
-                  ])
-                ).n,
-              { timeout: 20_000 },
-            )
-            .toBe(1);
+          await waiting();
           await worker.query("COMMIT");
           await swept;
 
@@ -1020,9 +1170,7 @@ describe.skipIf(!ADMIN_URL)(
             status: "unknown",
             error_code: "outcome_unknown",
           });
-        } finally {
-          await Promise.all([worker.end(), sweep.end()]);
-        }
+        });
       });
     });
 
@@ -1035,6 +1183,7 @@ describe.skipIf(!ADMIN_URL)(
           await command("mail_frozen_claim", {
             p_expected_tenant_id: b.tenant,
             p_id: id,
+            ...(await workerFor(id)),
           }),
           await settle(b, id, 1, "accepted", null, "msg_1"),
         ]) {
@@ -1062,8 +1211,11 @@ describe.skipIf(!ADMIN_URL)(
       });
 
       it.each([
-        ["anon", "SELECT public.mail_frozen_claim($1, $2)"],
-        ["authenticated", "SELECT public.mail_frozen_claim($1, $2)"],
+        ["anon", "SELECT public.mail_frozen_claim($1, $2, NULL, NULL, NULL)"],
+        [
+          "authenticated",
+          "SELECT public.mail_frozen_claim($1, $2, NULL, NULL, NULL)",
+        ],
         [
           "authenticated",
           "SELECT public.mail_frozen_settle($1, $2, 1, 'accepted', NULL, 'msg_1', NULL)",
@@ -1248,10 +1400,15 @@ describe.skipIf(!ADMIN_URL)(
             flag?: string;
             linked?: string;
             rows?: [string, List][];
+            around?: string;
           },
         ]
       >([
         ["nothing", {}],
+        [
+          "no contact, for an address with hidden white space around it",
+          { flag: "do_not_contact", around: "\uFEFF" },
+        ],
         ["no email", { flag: "do_not_email" }],
         ["no contact", { flag: "do_not_contact" }],
         [
@@ -1278,10 +1435,11 @@ describe.skipIf(!ADMIN_URL)(
         ],
       ])(
         "follow the application's rule: %s",
-        async (_name, { flag = null, linked, rows = [] }) => {
+        async (_name, { flag = null, linked, rows = [], around = "" }) => {
           const mark = randomUUID().slice(0, 8);
-          const email = `Restricted-${mark}@Example.test`;
-          await giver(email, flag);
+          const bare = `Restricted-${mark}@Example.test`;
+          const email = `${around}${bare}${around}`;
+          await giver(bare, flag);
 
           if (linked) {
             await linkLogin(

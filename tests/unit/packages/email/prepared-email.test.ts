@@ -73,6 +73,10 @@ describe("a finished provider request", () => {
       { headers: { References: "<a@example.test>\nBcc: x@example.test" } },
     ],
     ["an address that holds two mailboxes", { to: "a@example.test, b@x.test" }],
+    [
+      "a name that holds another mailbox",
+      { to: "a@example.test, Foo <b@example.test>" },
+    ],
     ["a header outside the four", { headers: { "X-Other": "1" } }],
     ["a field it does not know", { cc: "x@example.test" }],
   ])("refuses %s", (_name, change) => {
@@ -133,9 +137,9 @@ describe("one counted call", () => {
       "unclear",
       "idempotency_payload_conflict",
     ],
-    [429, "rate_limit_exceeded", "rate_limited", "rate_limited"],
-    [429, "daily_quota_exceeded", "refused", "daily_quota_exceeded"],
-    [429, "monthly_quota_exceeded", "refused", "monthly_quota_exceeded"],
+    [429, "rate_limit_exceeded", "held_back", "rate_limited"],
+    [429, "daily_quota_exceeded", "held_back", "daily_quota_exceeded"],
+    [429, "monthly_quota_exceeded", "held_back", "monthly_quota_exceeded"],
     [422, "validation_error", "refused", "validation_error"],
     [403, "invalid_api_key", "refused", "invalid_api_key"],
     [403, "invalid_from_address", "refused", "invalid_from_address"],

@@ -12,7 +12,7 @@
 -- with the new purposes may exist; every other record passes them as before.
 --
 -- Locks, until COMMIT: ACCESS EXCLUSIVE on public.email_send_logs, then on
--- private.mail_frozen_messages. Nothing large is scanned. Each wait ends after five seconds
+-- private.mail_frozen_messages and public.tenants, whose key goes. Nothing large is scanned. Each wait ends after five seconds
 -- (55P03) and changes nothing: run the file again.
 --
 -- 20270357424010 can run again after this file. It adds the two wider checks again as NOT
@@ -32,12 +32,12 @@ BEGIN
   END IF;
 END $check$;
 
-DROP FUNCTION public.mail_frozen_claim(uuid, uuid);
+DROP FUNCTION public.mail_frozen_claim(uuid, uuid, text, text[], text);
 DROP FUNCTION public.mail_frozen_settle(uuid, uuid, integer, text, text, text, text);
 
 GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
 SET LOCAL ROLE tenant_guard;
-DROP FUNCTION tenant_guard.mail_frozen_claim(uuid, uuid);
+DROP FUNCTION tenant_guard.mail_frozen_claim(uuid, uuid, text, text[], text);
 DROP FUNCTION tenant_guard.mail_frozen_settle(uuid, uuid, integer, text, text, text, text);
 RESET ROLE;
 REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;

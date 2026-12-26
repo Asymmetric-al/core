@@ -464,7 +464,13 @@ type MailRpcCall =
     }
   | {
       fn: "mail_frozen_claim";
-      args: { p_expected_tenant_id: string; p_id: string };
+      args: {
+        p_expected_tenant_id: string;
+        p_id: string;
+        p_environment: string;
+        p_key_ids: string[];
+        p_credential_sha256: string | null;
+      };
     }
   | {
       fn: "mail_frozen_settle";

@@ -299,11 +299,17 @@ code that sends it.
 
 - `mail_frozen_claim` checks the source, the recipient, the restrictions and the
   sender again and counts the call before it answers the sealed message. Anything
-  that changed since the message was stored stops it.
+  that changed since the message was stored stops it. The mail record keeps the
+  restrictions as they were at the open and at the last claim.
+- A worker of another `VERCEL_ENV`, or one that does not hold the encryption key or
+  cannot read the stored provider key, changes nothing. It gets the code
+  `other_environment` or `key_not_held`, and the message waits for a worker that
+  can send it.
 - A call without an answer may be repeated twice, with the same bytes and the same
-  key, ten minutes apart. A rate limit is not counted. A worker that vanished, a
-  refusal after a call without an answer, and an answer nobody can read all end as
-  `unknown`, and are never sent again.
+  key, ten minutes apart. A rate limit or a used-up quota means the provider did not
+  take the message: it is tried again until its deadline and not counted. A worker
+  that vanished, a refusal after a call without an answer, and an answer nobody can
+  read all end as `unknown`, and are never sent again.
 - A message lives at most 23 hours. Its sealed text is cleared when its record
   ends; digests, versions and call counts stay.
 - A class of message can be stored only when the database has its function

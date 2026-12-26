@@ -11,10 +11,15 @@ import type { ResendErrorDetails } from "./types";
 const CONTROL_CHARACTERS = /\p{Cc}/u;
 
 const ONE_MAILBOX =
-  /^(?:[^<>\p{Cc}]+ <[^\s<>,;"@]+@[^\s<>,;"@]+>|[^\s<>,;"@]+@[^\s<>,;"@]+)$/u;
+  /^(?:(?:"(?:[^"\\\p{Cc}]|\\.)*"|[^()<>[\]:;@\\,."\p{Cc}]+) <[^\s<>,;"@]+@[^\s<>,;"@]+>|[^\s<>,;"@]+@[^\s<>,;"@]+)$/u;
+
+const HELD_BACK: ReadonlyMap<string, string> = new Map([
+  ["daily_quota_exceeded", "daily_quota_exceeded"],
+  ["monthly_quota_exceeded", "monthly_quota_exceeded"],
+  ["rate_limit_exceeded", "rate_limited"],
+]);
 
 const REFUSALS: ReadonlySet<string> = new Set([
-  "daily_quota_exceeded",
   "invalid_access",
   "invalid_api_key",
   "invalid_attachment",
@@ -25,7 +30,6 @@ const REFUSALS: ReadonlySet<string> = new Set([
   "method_not_allowed",
   "missing_api_key",
   "missing_required_field",
-  "monthly_quota_exceeded",
   "not_found",
   "restricted_api_key",
   "security_error",
@@ -105,7 +109,7 @@ export function prepareEmail(input: PrepareEmailInput): PreparedEmail {
 export type PreparedSendAnswer =
   | { answer: "accepted"; messageId: string }
   | {
-      answer: "no_answer" | "rate_limited" | "refused" | "unclear";
+      answer: "held_back" | "no_answer" | "refused" | "unclear";
       code: string;
       message: string | null;
     };
@@ -142,11 +146,10 @@ function classify(details: ResendErrorDetails): PreparedSendAnswer {
     }
   }
 
-  if (
-    statusCode === HTTP_STATUS.TOO_MANY_REQUESTS &&
-    name === "rate_limit_exceeded"
-  ) {
-    return { answer: "rate_limited", code: "rate_limited", message };
+  const heldBack = HELD_BACK.get(name);
+
+  if (statusCode === HTTP_STATUS.TOO_MANY_REQUESTS && heldBack) {
+    return { answer: "held_back", code: heldBack, message };
   }
 
   const isRefusal =

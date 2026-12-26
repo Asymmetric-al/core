@@ -21925,7 +21925,13 @@ export type Database = {
         Returns: Json;
       };
       mail_frozen_claim: {
-        Args: { p_expected_tenant_id: string; p_id: string | null };
+        Args: {
+          p_credential_sha256: string | null;
+          p_environment: string | null;
+          p_expected_tenant_id: string;
+          p_id: string | null;
+          p_key_ids: string[] | null;
+        };
         Returns: Json;
       };
       mail_frozen_settle: {

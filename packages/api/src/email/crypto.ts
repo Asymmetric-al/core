@@ -207,6 +207,10 @@ export function isUnderCurrentResendKey(encryptedApiKey: string): boolean {
   return parts[0] === "v2" && parts.length === 5 && parts[1] === current.id;
 }
 
+export function heldMailKeyIds(): string[] {
+  return heldKeys().map(({ id }) => id);
+}
+
 export interface SealedMail {
   keyId: string;
   sealed: string;
