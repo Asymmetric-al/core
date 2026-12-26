@@ -1,0 +1,441 @@
+// @vitest-environment jsdom
+import type { Agent, AgentConnection } from "@asym/api/admin/agents/answers";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { z } from "zod";
+
+import { hasOwnWords } from "../../../../../apps/admin/app/(app)/settings/agents/agent-text";
+import AgentsPage from "../../../../../apps/admin/app/(app)/settings/agents/page-client";
+import {
+  QueryClient,
+  QueryClientProvider,
+} from "../../../../../apps/admin/node_modules/@tanstack/react-query/build/modern/index.js";
+
+import { AGENT_CAPABILITIES } from "@asym/auth/capabilities";
+import { createMCBootstrapState } from "@asym/lib/mission-control/bootstrap";
+import { MCProvider } from "@asym/lib/mission-control/context";
+
+const BOOKS: Agent = {
+  id: "62000000-0000-4000-8000-000000000001",
+  name: "Books",
+  isActive: true,
+  isOwn: true,
+  ownerName: "Anna",
+  rights: [
+    { capability: "accounting.view", isOffered: true, isHeldByOwner: true },
+  ],
+  expiresAt: "2099-03-26T00:00:00.000Z",
+  updatedAt: "2027-01-04T10:00:00.123456+00:00",
+  stoppedAt: null,
+  stopCause: null,
+};
+
+const BENS: Agent = {
+  ...BOOKS,
+  id: "62000000-0000-4000-8000-000000000002",
+  name: "Letters",
+  isOwn: false,
+  ownerName: "Ben",
+  rights: [
+    { capability: "accounting.view", isOffered: true, isHeldByOwner: false },
+  ],
+};
+
+const OLD: Agent = {
+  ...BOOKS,
+  id: "62000000-0000-4000-8000-000000000003",
+  name: "Old",
+  isActive: false,
+  stoppedAt: "2027-01-05T10:00:00+00:00",
+  stopCause: "owner_changed",
+};
+
+const PROGRAM: AgentConnection = {
+  id: "64000000-0000-4000-8000-000000000001",
+  clientId: "https://program.example/oauth/client.json",
+  programHost: "program.example",
+  programName: "Program",
+  legalEntityName: "North",
+  capabilities: ["accounting.view"],
+  allowedBy: "Anna",
+  connectedAt: "2027-01-04T10:00:00+00:00",
+  expiresAt: "2027-04-04T10:00:00+00:00",
+  refreshedAt: null,
+  endedAt: null,
+  endCause: null,
+};
+
+const made = z.looseObject({ agentId: z.uuid() });
+
+const sent = vi.fn<(path: string, body: unknown) => void>();
+
+const SAVED = () =>
+  Response.json({ agentId: BOOKS.id, changed: true, stopped: 2 });
+
+let reply: (path: string) => Response = SAVED;
+
+let agents: Agent[] = [];
+let connections: AgentConnection[] = [];
+let canConnect = true;
+let readable = true;
+
+function answer(url: string, init?: RequestInit) {
+  if (url === "/api/auth/session") {
+    return Response.json({
+      user: { id: "staff", email: "staff@example.test" },
+    });
+  }
+
+  const path = url.replace("/api/admin/agents", "");
+
+  if (init?.method === "POST") {
+    sent(path, JSON.parse(z.string().parse(init.body)));
+
+    return reply(path);
+  }
+
+  if (!readable) {
+    return new Response("", { status: 503 });
+  }
+
+  return path.startsWith("/connections")
+    ? Response.json({ connections })
+    : Response.json({
+        canConnect,
+        agents: path === "" ? agents : [OLD],
+        next: path === "" && agents.length === 50 ? "stopped~1~2" : null,
+      });
+}
+
+function show(capabilities = ["people.manage_members", "accounting.view"]) {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: string, init?: RequestInit) => answer(url, init)),
+  );
+
+  render(
+    <QueryClientProvider
+      client={
+        new QueryClient({ defaultOptions: { queries: { retry: false } } })
+      }
+    >
+      <MCProvider
+        initialState={createMCBootstrapState({
+          userId: "staff",
+          tenantId: "11111111-1111-4111-8111-111111111111",
+          email: "staff@example.test",
+          role: "admin",
+          capabilities,
+        })}
+      >
+        <AgentsPage />
+      </MCProvider>
+    </QueryClientProvider>,
+  );
+}
+
+const button = (name: string | RegExp) => screen.getByRole("button", { name });
+
+const type = (label: RegExp, value: string) =>
+  fireEvent.change(screen.getByLabelText(label), { target: { value } });
+
+beforeEach(() => {
+  agents = [BOOKS, BENS, OLD];
+  connections = [PROGRAM];
+  canConnect = true;
+  readable = true;
+  reply = SAVED;
+});
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  vi.resetAllMocks();
+});
+
+test("shows whose agent it is, what it can do, until when, and what is not usable now", async () => {
+  show();
+  const books = await screen.findByRole("listitem", { name: "Books" });
+  expect(books.textContent).toContain("Works for you.");
+  expect(books.textContent).toContain("Read accounting reports");
+  expect(books.textContent).toMatch(/Until the end of .*2099/);
+
+  const letters = screen.getByRole("listitem", { name: "Letters" });
+  expect(letters.textContent).toContain("Works for Ben.");
+  expect(letters.textContent).toContain(
+    "not usable now: Ben doesn’t have this right any more.",
+  );
+  expect(
+    within(letters).queryByRole("button", { name: /Change the rights/ }),
+  ).toBeNull();
+  expect(
+    within(letters).getByRole("button", { name: "Stop Letters" }),
+  ).toBeTruthy();
+
+  const old = screen.getByRole("listitem", { name: "Old" });
+  expect(old.textContent).toContain(
+    "Stopped because its owner’s role changed, ",
+  );
+  expect(within(old).queryByRole("button", { name: /Stop/ })).toBeNull();
+});
+
+test("makes an agent with the rights a person ticks, for 90 days unless they say otherwise", async () => {
+  agents = [];
+  show();
+  fireEvent.click(await screen.findByRole("button", { name: "New agent" }));
+  fireEvent.click(button("Make agent"));
+  expect(screen.getByText("Give the agent a name.")).toBeTruthy();
+  expect(sent).not.toHaveBeenCalled();
+
+  type(/^Name/, "Reports");
+  expect(
+    screen.getByText("Reports can’t do anything until you give it a right."),
+  ).toBeTruthy();
+  fireEvent.click(
+    screen.getByRole("checkbox", { name: "Read accounting reports" }),
+  );
+  expect(
+    screen.getByText(
+      /^Reports can read the accounting reports you can read, until the end of /,
+    ),
+  ).toBeTruthy();
+  type(/^Last day/, "2001-01-01");
+  fireEvent.click(button("Make agent"));
+  expect(screen.getByText(/^Choose today or a later day/)).toBeTruthy();
+  expect(sent).not.toHaveBeenCalled();
+  type(/^Last day/, "2099-03-25");
+  fireEvent.click(button("Make agent"));
+
+  await waitFor(() => expect(sent).toHaveBeenCalledOnce());
+
+  const [path, body] = sent.mock.calls[0] ?? [];
+  const { agentId, ...given } = made.parse(body);
+  expect(path).toBe("");
+  expect(agentId).not.toBe(BOOKS.id);
+  expect(given).toEqual({
+    name: "Reports",
+    capabilities: ["accounting.view"],
+    expiresAt: new Date(2099, 2, 26).toISOString(),
+  });
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+});
+
+test("keeps the same agent when a person has to confirm who they are first", async () => {
+  reply = () =>
+    Response.json(
+      { error: "Confirm your identity.", code: "FRESH_PROOF_REQUIRED" },
+      { status: 403 },
+    );
+  show();
+  fireEvent.click(await screen.findByRole("button", { name: "New agent" }));
+  type(/^Name/, "Reports");
+  fireEvent.click(button("Make agent"));
+  await expect(
+    screen.findByText("Confirm your identity."),
+  ).resolves.toBeTruthy();
+  reply = SAVED;
+  fireEvent.click(button("Make agent"));
+  await waitFor(() => expect(sent).toHaveBeenCalledTimes(2));
+  const [first, second] = sent.mock.calls;
+  expect(second).toEqual(first);
+});
+
+test("changes the rights of one's own agent against the version it showed", async () => {
+  show();
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Change the rights of Books" }),
+  );
+
+  const right = screen.getByRole("checkbox", {
+    name: "Read accounting reports",
+  });
+
+  expect(right.getAttribute("aria-checked")).toBe("true");
+  fireEvent.click(right);
+  type(/^Last day/, "");
+  fireEvent.click(button("Save rights"));
+  await waitFor(() => expect(sent).toHaveBeenCalledOnce());
+  expect(sent).toHaveBeenCalledWith("/rights", {
+    agentId: BOOKS.id,
+    capabilities: [],
+    expiresAt: null,
+    updatedAt: BOOKS.updatedAt,
+  });
+});
+
+test("offers no right the person doesn't have", async () => {
+  show(["people.manage_members"]);
+  fireEvent.click(await screen.findByRole("button", { name: "New agent" }));
+  expect(
+    screen.getByText("You don’t have a right that agents can have."),
+  ).toBeTruthy();
+  expect(screen.queryByRole("checkbox")).toBeNull();
+});
+
+test("stops one agent, or every one, only after the person confirmed", async () => {
+  show();
+  fireEvent.click(await screen.findByRole("button", { name: "Stop Books" }));
+  const one = screen.getByRole("alertdialog", { name: "Stop Books?" });
+  expect(sent).not.toHaveBeenCalled();
+  fireEvent.click(within(one).getByRole("button", { name: "Stop agent" }));
+  await waitFor(() =>
+    expect(sent).toHaveBeenCalledWith("/stop", {
+      agentId: BOOKS.id,
+      reason: null,
+    }),
+  );
+  await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+
+  fireEvent.click(button("Stop all agents"));
+  const all = screen.getByRole("alertdialog", { name: "Stop all 2 agents?" });
+  fireEvent.click(within(all).getByRole("button", { name: "Stop all agents" }));
+  await waitFor(() =>
+    expect(sent).toHaveBeenCalledWith("/stop-all", { reason: null }),
+  );
+});
+
+test("keeps the question open and says why when stopping fails", async () => {
+  reply = () =>
+    Response.json(
+      { error: "Something else is changing this right now. Try again." },
+      { status: 409 },
+    );
+  show();
+  fireEvent.click(await screen.findByRole("button", { name: "Stop Books" }));
+  fireEvent.click(button("Stop agent"));
+  await expect(
+    screen.findByText("Something else is changing this right now. Try again."),
+  ).resolves.toBeTruthy();
+  expect(screen.getByRole("alertdialog")).toBeTruthy();
+});
+
+test("shows an agent's programs by their host first, and disconnects one or all of a program", async () => {
+  connections = [
+    PROGRAM,
+    {
+      ...PROGRAM,
+      id: BENS.id,
+      endedAt: PROGRAM.connectedAt,
+      endCause: "reuse",
+    },
+  ];
+  reply = (path) =>
+    Response.json(
+      path === "/programs/end"
+        ? { connections: 2, codes: 0 }
+        : { changed: true, endedAt: null, endCause: "person" },
+    );
+  show();
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Programs of Books" }),
+  );
+
+  const programs = await screen.findByRole("list", {
+    name: "Programs of Books",
+  });
+
+  const [live, ended] = within(programs).getAllByRole("listitem");
+  expect(live?.textContent).toMatch(/^program\.examplecalls itself “Program”/);
+  expect(live?.textContent).toContain(PROGRAM.clientId);
+  expect(live?.querySelector("bdi")?.textContent).toBe("Program");
+  expect(ended?.textContent).toContain("which can mean it was stolen");
+  expect(ended?.querySelector("button")).toBeNull();
+
+  fireEvent.click(button("Disconnect program.example"));
+  fireEvent.click(
+    within(screen.getByRole("alertdialog")).getByRole("button", {
+      name: "Disconnect",
+    }),
+  );
+  await waitFor(() =>
+    expect(sent).toHaveBeenCalledWith("/connections/end", {
+      connectionId: PROGRAM.id,
+    }),
+  );
+  await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+  fireEvent.click(button("Disconnect program.example everywhere"));
+  fireEvent.click(
+    within(screen.getByRole("alertdialog")).getByRole("button", {
+      name: "Disconnect everywhere",
+    }),
+  );
+  await waitFor(() =>
+    expect(sent).toHaveBeenCalledWith("/programs/end", {
+      clientId: PROGRAM.clientId,
+    }),
+  );
+});
+
+test("while connecting is off it makes no agent, and still stops what is there", async () => {
+  canConnect = false;
+  show();
+  await expect(
+    screen.findByText("Connecting programs is switched off"),
+  ).resolves.toBeTruthy();
+  expect(screen.queryByRole("button", { name: "New agent" })).toBeNull();
+  expect(button("Stop Books")).toBeTruthy();
+  expect(button("Stop all agents")).toBeTruthy();
+});
+
+test("says that the organization has all the agents it can have", async () => {
+  agents = Array.from({ length: 50 }, (_, index) => ({
+    ...BOOKS,
+    id: `62000000-0000-4000-8000-0000000001${String(index).padStart(2, "0")}`,
+    name: `Agent ${index}`,
+  }));
+  show();
+  await expect(
+    screen.findByText("Your organization has 50 agents"),
+  ).resolves.toBeTruthy();
+  expect(screen.queryByRole("button", { name: "New agent" })).toBeNull();
+  fireEvent.click(button("Show more"));
+  await expect(
+    screen.findByRole("listitem", { name: "Old" }),
+  ).resolves.toBeTruthy();
+});
+
+test("tells apart none yet, none working, a failed read and somebody who may not see it", async () => {
+  agents = [];
+  show();
+  await expect(screen.findByText("No agents yet")).resolves.toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Stop all agents" })).toBeNull();
+  cleanup();
+
+  agents = [OLD];
+  show();
+  await expect(screen.findByText("No agent works now")).resolves.toBeTruthy();
+  cleanup();
+
+  readable = false;
+  show();
+  await expect(
+    screen.findByText("The agents didn’t load"),
+  ).resolves.toBeTruthy();
+  readable = true;
+  fireEvent.click(button("Try again"));
+  await expect(screen.findByText("No agent works now")).resolves.toBeTruthy();
+  cleanup();
+
+  show(["accounting.view"]);
+  expect(
+    screen.getByText("Only an administrator can manage agents"),
+  ).toBeTruthy();
+  expect(fetch).not.toHaveBeenCalledWith(
+    "/api/admin/agents",
+    expect.anything(),
+  );
+});
+
+test.each(AGENT_CAPABILITIES)(
+  "says in its own words what %s lets an agent do",
+  (capability) => {
+    expect(hasOwnWords(capability)).toBe(true);
+  },
+);
