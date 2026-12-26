@@ -154,6 +154,8 @@ export const LARGE_TABLES = Object.freeze({
     "one row per file row that is held for review in a checked import plan",
   "public.imports_migration_row_outcomes":
     "one row per file row an import has dealt with, kept as run evidence",
+  "public.sensitive_read_audit":
+    "one row per attempt to see a protected record, kept for the audit trail",
 });
 
 export const LOCK_KINDS = Object.freeze({

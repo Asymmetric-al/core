@@ -272,3 +272,34 @@ export function openImportReview(
 }
 
 export type ImportReview = ReturnType<typeof openImportReview>;
+
+export function openMatchSight(client?: RpcClient) {
+  return {
+    readSight: async (args: RpcArgs<"crm_match_sight">) => {
+      const database: RpcClient = client ?? requireAdminClient();
+
+      return await database.rpc(
+        "crm_match_sight",
+        rpcArgs("crm_match_sight", args),
+      );
+    },
+
+    readStaff: async (args: RpcArgs<"crm_staff_parties">) => {
+      const database: RpcClient = client ?? requireAdminClient();
+
+      return await database.rpc(
+        "crm_staff_parties",
+        rpcArgs("crm_staff_parties", args),
+      );
+    },
+
+    recordMatches: async (args: RpcArgs<"record_restricted_matches">) => {
+      const database: RpcClient = client ?? requireAdminClient();
+
+      return await database.rpc(
+        "record_restricted_matches",
+        rpcArgs("record_restricted_matches", args),
+      );
+    },
+  };
+}

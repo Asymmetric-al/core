@@ -373,7 +373,12 @@ export async function realWorld(
   };
 }
 
-const FIRST_IMPORTER = ["private.import_batches", "public.audit_logs"];
+const FIRST_IMPORTER = [
+  "private.import_batches",
+  "public.audit_logs",
+  "public.sensitive_read_audit",
+];
+
 const WORKFLOWS = [TABLE, LEDGER, "public.workflow_work_claims"];
 
 const GLOBAL_EVIDENCE = "public.imports_migration_global_gate_evidence";

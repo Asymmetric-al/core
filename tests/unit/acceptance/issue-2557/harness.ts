@@ -106,6 +106,9 @@ export interface World extends SwitchWorld {
   readonly heldRows: (importId: string) => Promise<readonly StoredHold[]>;
   readonly recorded: () => Promise<Json>;
   readonly startFirstImporter: (tenantId: string) => Promise<void>;
+  readonly liveOwners?: (
+    doubles: ReturnType<typeof ownerDoubles>,
+  ) => Partial<ImportOwners>;
 }
 
 export async function* bodyOf(content: string | Uint8Array) {
@@ -300,6 +303,7 @@ const EVERY_KEY: readonly DataToolsKey[] = [
 export function stage(world: World, held: readonly DataToolsKey[] = EVERY_KEY) {
   const module12 = dataToolsModule({ ownerGroups: {}, now: NOW });
   const doubles = ownerDoubles();
+  const owners = { ...doubles.owners, ...world.liveOwners?.(doubles) };
   const { A } = world;
 
   const subjectOf = (tenantId: string) => ({
@@ -308,7 +312,7 @@ export function stage(world: World, held: readonly DataToolsKey[] = EVERY_KEY) {
   });
 
   const ports: ImportCommandPorts = {
-    owners: doubles.owners,
+    owners,
     access: module12.ports,
     registry: REGISTRY,
     openReview: (person) => openImportReview(person, serviceClient(world.work)),
@@ -347,7 +351,7 @@ export function stage(world: World, held: readonly DataToolsKey[] = EVERY_KEY) {
   const box = outbox();
 
   const planJob = createImportPlanJob({
-    owners: doubles.owners,
+    owners,
     access: module12.ports,
     registry: REGISTRY,
   });
@@ -355,6 +359,7 @@ export function stage(world: World, held: readonly DataToolsKey[] = EVERY_KEY) {
   return {
     world,
     ...doubles,
+    owners,
     ports,
     planBox: box,
     planJob,

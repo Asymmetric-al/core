@@ -14866,6 +14866,48 @@ export type Database = {
           },
         ];
       };
+      sensitive_read_audit: {
+        Row: {
+          action: string;
+          actor_profile_id: string;
+          at: string;
+          id: string;
+          origin: string;
+          reason: string | null;
+          record_ref: string;
+          tenant_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          action: string;
+          actor_profile_id: string;
+          at?: string;
+          id: string;
+          origin: string;
+          reason?: string | null;
+          record_ref: string;
+          tenant_id: string;
+        };
+        Update: {
+          action?: string;
+          actor_profile_id?: string;
+          at?: string;
+          id?: string;
+          origin?: string;
+          reason?: string | null;
+          record_ref?: string;
+          tenant_id?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "sensitive_read_audit_tenant_id_fkey";
+            columns: ["tenant_id"];
+            isOneToOne: false;
+            referencedRelation: "tenants";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
       signed_in_repeat_checks: {
         Row: {
           actor_user_id: string;
@@ -20087,6 +20129,14 @@ export type Database = {
           updated_at: string;
         }[];
       };
+      crm_match_sight: {
+        Args: {
+          p_party_ids: string[] | null;
+          p_tenant_id: string;
+          p_viewer_profile_id: string | null;
+        };
+        Returns: Json;
+      };
       crm_missionary_labels: {
         Args: { p_ids: string[] | null; p_tenant_id: string };
         Returns: {
@@ -20120,6 +20170,10 @@ export type Database = {
           p_tenant_id: string;
         };
         Returns: Json;
+      };
+      crm_staff_parties: {
+        Args: { p_party_ids: string[] | null; p_tenant_id: string };
+        Returns: string[];
       };
       current_assignment_legal_entities: {
         Args: Record<PropertyKey, never>;
@@ -23531,6 +23585,16 @@ export type Database = {
           p_attempt: number | null;
           p_op: string | null;
           p_res: Json | null;
+        };
+        Returns: Json;
+      };
+      record_restricted_matches: {
+        Args: {
+          p_expected_profile_id: string | null;
+          p_expected_tenant_id: string;
+          p_identities: string[] | null;
+          p_import_id: string | null;
+          p_record_ids: string[] | null;
         };
         Returns: Json;
       };

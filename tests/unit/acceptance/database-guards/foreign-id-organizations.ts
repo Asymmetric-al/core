@@ -729,6 +729,10 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
       posted_gift_id: rows.get("adjusted gift")?.id,
       action: "amount_correction",
     }),
+    "public.sensitive_read_audit": () => ({
+      action: "view",
+      origin: "sweep",
+    }),
     "public.support_bulk_move_operations": ({ rows }) => ({
       reason: "Moved by the foreign ID sweep",
       items: JSON.stringify([
