@@ -670,6 +670,8 @@ export const RULE_WORDS = {
   otherToken: "Other text",
   addToken: "Add",
   tokenNotAdded: "Add this text or clear it.",
+  restrictionNotBlank: "This text sets a restriction. Clear it to continue.",
+  uncheckRestriction: "Uncheck the values that set a restriction.",
   somethingElse: "This is something else",
   reason: "Why it's something else",
   reasonNote: "Your name and the date are kept with this reason.",

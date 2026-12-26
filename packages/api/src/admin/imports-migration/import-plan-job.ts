@@ -11,6 +11,7 @@ import type { ActivationRegistry } from "./activation-registry";
 import {
   columnUseOf,
   hasAddress,
+  isYes,
   restrictionFor,
   restrictionKeys,
   unclearFlags,
@@ -413,6 +414,10 @@ async function stageFile(
 
     if (key !== undefined && (column.field !== key || !restrictions.has(key))) {
       return { stopped: "restriction_required" };
+    }
+
+    if (key !== undefined && column.rules?.blankTokens?.some(isYes)) {
+      return { stopped: "restriction_blank" };
     }
   }
 

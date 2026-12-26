@@ -12,3 +12,8 @@ export const LEFT_OUT_REASONS = [
 ] as const;
 
 export type LeftOutReason = (typeof LEFT_OUT_REASONS)[number];
+
+const YES = new Set(["yes", "y", "true", "1", "x"]);
+
+export const isYes = (value: string): boolean =>
+  YES.has(value.trim().toLowerCase());

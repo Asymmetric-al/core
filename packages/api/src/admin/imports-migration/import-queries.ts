@@ -1569,6 +1569,14 @@ export function createImportQueries({
         return filing;
       }
 
+      const prepared = prepares
+        ? {
+            ...(await preparedFor(subject, record, mapping)),
+            file: file?.file && fileView(file.file, file.reading),
+            sources,
+          }
+        : undefined;
+
       return {
         outcome: "found",
         id: record.id,
@@ -1612,17 +1620,11 @@ export function createImportQueries({
         overrides:
           mapping === null
             ? []
-            : overridesView(mapping, subject.personId, prepares),
+            : overridesView(mapping, subject.personId, prepared?.mapping),
         leftOut: mapping === null ? [] : leftOutView(mapping, prepares),
         notWritten: left.notWritten,
         cannotConfirm: left.cannotConfirm ?? start?.cannotConfirm,
-        prepared: prepares
-          ? {
-              ...(await preparedFor(subject, record, mapping)),
-              file: file?.file && fileView(file.file, file.reading),
-              sources,
-            }
-          : undefined,
+        prepared,
       };
     },
 
