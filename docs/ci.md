@@ -900,7 +900,7 @@ The last character **before** `.realstack.acceptance.test.ts` splits issue 2681 
 | `migrate-program-5` | 2679, 2686–2689                                                                                          | `s`                               |
 | `migrate-program-6` | 2682–2685                                                                                                | Everything else, including digits |
 
-Replaying 14 successful merge groups from 26 December 2026 projects a drop from 20:24 to 13:08 for the median slowest program job, excluding runner wait. The extra two databases cost about 5:12 of runner time per group. See [the comparison with eight shards](../openspec/changes/rebalance-ci-test-scope/design.md#12-balancing-the-program-database-jobs-al-3450). If one job starts taking much longer, measure per-file times again and move a whole pattern.
+Replaying 14 successful merge groups from 26 December 2026 projects a drop from 20:24 to 13:08 for the median slowest program job, excluding runner wait. The extra two databases cost about 5:12 of runner time per group. See [the comparison with eight shards](../openspec/changes/rebalance-ci-test-scope/design.md#six-isolated-databases-26-december-2026). If one job starts taking much longer, measure per-file times again and move a whole pattern.
 
 ### `smoke` (needs: `migrate`)
 
