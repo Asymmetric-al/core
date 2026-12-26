@@ -70,8 +70,8 @@ beforeEach(() => {
     }
 
     const reads = [
-      "/api/admin/users?limit=100&offset=0",
-      "/api/admin/users?limit=100&offset=100",
+      "/api/admin/users?limit=100&offset=0&directory=teams",
+      "/api/admin/users?limit=100&offset=100&directory=teams",
       "/api/admin/members/invitations",
     ];
 

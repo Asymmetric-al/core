@@ -133,6 +133,50 @@ describe("staff-directory", () => {
       loadStaffAccounts(new AbortController().signal),
     ).rejects.toThrow("Could not load members.");
   });
+
+  it("restarts a cancelled read and checks for another page after 100 rows even when one membership repeats", async () => {
+    const users = Array.from({ length: 99 }, (_, index) => ({
+      id: `user-${index}`,
+      user_id: `user-${index}`,
+      membership_id: `membership-${index}`,
+      tenant_id: "tenant-1",
+      display_name: "Alex",
+      email: null,
+      role: "staff",
+      staff_role: "finance",
+      is_tenant_admin: false,
+      updated_at: "2026-11-23T09:00:00.000Z",
+    }));
+
+    const fullPage = { users: [...users, users[0]] };
+    const controller = new AbortController();
+
+    const fetchMock = vi
+      .fn<(url: string, init?: RequestInit) => Promise<Response>>()
+      .mockResolvedValueOnce(Response.json(fullPage))
+      .mockImplementationOnce(async (_input, init) => {
+        controller.abort();
+        init?.signal?.throwIfAborted();
+
+        return Response.json({ users: [] });
+      })
+      .mockResolvedValueOnce(Response.json(fullPage))
+      .mockResolvedValueOnce(Response.json({ users: [] }));
+
+    vi.stubGlobal("fetch", fetchMock);
+    await expect(loadStaffAccounts(controller.signal)).rejects.toMatchObject({
+      name: "AbortError",
+    });
+    await expect(
+      loadStaffAccounts(new AbortController().signal),
+    ).resolves.toEqual(users);
+
+    const offsets = fetchMock.mock.calls.map(([url]) =>
+      new URL(url, "https://admin.example.test").searchParams.get("offset"),
+    );
+
+    expect(offsets).toEqual(["0", "100", "0", "100"]);
+  });
 });
 
 describe("the members routes' refusal envelope is read through one schema (CodeRabbit on pull request 3015, discussion r4812343470)", () => {

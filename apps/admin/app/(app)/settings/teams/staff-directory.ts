@@ -140,6 +140,7 @@ export async function loadStaffAccounts(
     const params = new URLSearchParams({
       limit: "100",
       offset: String(offset),
+      directory: "teams",
     });
 
     const response = await ownApiFetch(`/api/admin/users?${params}`, {
