@@ -5,15 +5,15 @@ import {
   useInfiniteQuery,
   useQueryClient,
 } from "@tanstack/react-query";
+import { useCallback, useMemo } from "react";
 import { z } from "zod";
 
 import { ownApiFetch } from "@asym/database/own-api";
 
 import { readKeptLoad, useListLoadOptions } from "../load-failure";
-import {
-  isWorkerRecordNotSetUpError,
-  readRouteRefusal,
-} from "../worker-record-state";
+import { readRouteRefusal } from "../worker-record-state";
+
+import type { FetchNextPageOptions } from "@tanstack/react-query";
 
 /**
  * Missionary "Partners" donor rows.
@@ -228,7 +228,11 @@ export function useMissionaryDonorRows(
   missionaryId: string | null | undefined,
 ) {
   const client = useQueryClient();
-  const queryKey = ["donors", "missionary", missionaryId ?? null, "redacted"];
+
+  const queryKey = useMemo(
+    () => ["donors", "missionary", missionaryId ?? null, "redacted"],
+    [missionaryId],
+  );
 
   const options = infiniteQueryOptions({
     ...useListLoadOptions(queryKey),
@@ -242,29 +246,39 @@ export function useMissionaryDonorRows(
 
   const query = useInfiniteQuery(options);
 
+  const resetAfterRefusal = useCallback(
+    () => client.resetQueries({ queryKey, exact: true }),
+    [client, queryKey],
+  );
+
   const refetchInBackground = () =>
     client.infiniteQuery({ ...options, staleTime: 0 });
 
   const kept = readKeptLoad(query);
 
-  const loaded = isWorkerRecordNotSetUpError(query.error)
-    ? query.data
-    : kept.data;
+  const data = useMemo(
+    () => kept.data?.pages.flatMap((page) => page.donors) ?? [],
+    [kept.data],
+  );
 
-  const data = loaded?.pages.flatMap((page) => page.donors) ?? [];
+  const { fetchNextPage, hasNextPage, isFetchingNextPage } = query;
 
-  async function loadMore() {
-    if (!query.hasNextPage || query.isFetchingNextPage) {
-      return;
-    }
+  const loadMore = useCallback(
+    async (fetchOptions?: FetchNextPageOptions) => {
+      if (!hasNextPage || isFetchingNextPage) {
+        return;
+      }
 
-    await query.fetchNextPage();
-  }
+      await fetchNextPage(fetchOptions);
+    },
+    [fetchNextPage, hasNextPage, isFetchingNextPage],
+  );
 
   return {
     data,
-    hasMore: query.hasNextPage,
-    isLoadingMore: query.isFetchingNextPage,
+    pageCount: kept.data?.pages.length ?? 0,
+    hasMore: hasNextPage,
+    isLoadingMore: isFetchingNextPage,
     loadMore,
     /**
      * Nothing has loaded and a load is running or waiting. Offline, a load
@@ -278,6 +292,7 @@ export function useMissionaryDonorRows(
     isFetching: query.isFetching,
     dataUpdatedAt: query.dataUpdatedAt,
     refetch: query.refetch,
+    resetAfterRefusal,
     refetchInBackground,
   };
 }

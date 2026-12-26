@@ -2,6 +2,7 @@
 
 import { isFinalAnswer } from "@asym/database/command-keys";
 import { useMissionaryDonorRows } from "@asym/database/hooks";
+import { readRefusalKind } from "@asym/database/load-failure";
 import { invalidateSupabaseTableQuery } from "@asym/database/query-keys";
 import { isWorkerRecordNotSetUpError } from "@asym/database/worker-record-state";
 import { useAuth } from "@asym/lib/hooks";
@@ -160,14 +161,45 @@ function useDonorsPageView(): DonorsPageViewModel {
   const [editDialogFor, setEditDialogFor] = React.useState<string | null>(null);
   const [isSavingNote, setIsSavingNote] = React.useState(false);
   const [refusedAt, setRefusedAt] = React.useState<number | null>(null);
-  const { refetch: refetchDonors } = donorsQuery;
+
+  const [roster, setRoster] = React.useState({
+    profileId: profile?.id,
+    rows: donorsQuery.data,
+    pages: donorsQuery.pageCount,
+  });
+
+  const { resetAfterRefusal, loadMore } = donorsQuery;
 
   const refusedNotSetUp = React.useCallback(() => {
     setRefusedAt(Date.now());
-    refetchDonors().catch(() => undefined);
-  }, [refetchDonors]);
+    resetAfterRefusal().catch(() => undefined);
+  }, [resetAfterRefusal]);
 
   const firstReadRefused = isWorkerRecordNotSetUpError(donorsQuery.error);
+
+  const nextPageToRestore =
+    refusedAt !== null &&
+    donorsQuery.dataUpdatedAt > refusedAt &&
+    roster.profileId === profile?.id &&
+    donorsQuery.pageCount < roster.pages &&
+    donorsQuery.hasMore
+      ? donorsQuery.pageCount + 1
+      : null;
+
+  React.useEffect(() => {
+    if (
+      nextPageToRestore !== null &&
+      !donorsQuery.isFetching &&
+      !donorsQuery.refreshError
+    ) {
+      loadMore({ cancelRefetch: false }).catch(() => undefined);
+    }
+  }, [
+    nextPageToRestore,
+    donorsQuery.isFetching,
+    donorsQuery.refreshError,
+    loadMore,
+  ]);
 
   if (
     firstReadRefused &&
@@ -176,6 +208,7 @@ function useDonorsPageView(): DonorsPageViewModel {
     setRefusedAt(donorsQuery.dataUpdatedAt);
   } else if (
     !firstReadRefused &&
+    nextPageToRestore === null &&
     refusedAt !== null &&
     refusedAt < donorsQuery.dataUpdatedAt
   ) {
@@ -183,15 +216,30 @@ function useDonorsPageView(): DonorsPageViewModel {
   }
 
   const notSetUp =
+    nextPageToRestore !== null ||
     (refusedAt !== null && donorsQuery.dataUpdatedAt <= refusedAt) ||
     firstReadRefused;
 
   useAskAgainWhile(notSetUp, donorsQuery.refetchInBackground);
 
-  const donors = React.useMemo(
-    () => (donorsQuery.data ?? []).map((row) => toPartnerSafeDonor(row)),
-    [donorsQuery.data],
-  );
+  const paused =
+    notSetUp &&
+    roster.profileId === profile?.id &&
+    readRefusalKind(donorsQuery.error) === null;
+
+  if (
+    !paused &&
+    (roster.profileId !== profile?.id || roster.rows !== donorsQuery.data)
+  ) {
+    setRoster({
+      profileId: profile?.id,
+      rows: donorsQuery.data,
+      pages: donorsQuery.pageCount,
+    });
+  }
+
+  const rows = paused ? roster.rows : donorsQuery.data;
+  const donors = React.useMemo(() => rows.map(toPartnerSafeDonor), [rows]);
 
   const error = donorsQuery.error ? donorsQuery.error.message : null;
   let outdatedAfter: DonorsPageViewModel["status"]["outdatedAfter"] = null;
@@ -402,7 +450,7 @@ function useDonorsPageView(): DonorsPageViewModel {
     setSearchTerm(defaultFilters.searchTerm);
   }, []);
 
-  const isLoading = authLoading || donorsQuery.isLoading;
+  const isLoading = authLoading || (!notSetUp && donorsQuery.isLoading);
 
   const hasActiveFilters = hasDonorsActiveFilters({
     searchTerm,

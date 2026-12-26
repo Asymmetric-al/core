@@ -361,6 +361,16 @@ describe("the fix round of pull request 2884 on Partners (F5, F6)", () => {
     await act(() => currentView().noteComposer.save());
     expect(currentView().status.notSetUp).toBe(true);
     await waitFor(() => expect(read).toHaveBeenCalledOnce());
+    expect(client.getQueryData(key)).toBeUndefined();
+    expect(currentView().noteComposer.noteInput).toBe("Called to thank");
+    act(() => {
+      client.setQueryData(
+        key,
+        { pages: [loaded()], pageParams: [0] },
+        { updatedAt: earlier },
+      );
+    });
+    await waitFor(() => expect(currentView().status.isLoading).toBe(false));
     expect(client.getQueryState(key)?.dataUpdatedAt).toBe(earlier);
     expect(currentView().status.notSetUp).toBe(true);
     expect(screen.getByTestId("worker-record-not-set-up")).toBeTruthy();

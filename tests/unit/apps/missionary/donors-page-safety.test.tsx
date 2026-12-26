@@ -794,6 +794,63 @@ describe("Partners already loaded when a later read fails (AL-3339, ISM-04)", ()
     },
   );
 
+  it.each(["roster", "action"])(
+    "does not show old partners after setup refusal during %s, a failed check and a remount",
+    async (source) => {
+      function VisibleRoster() {
+        const { status } = useDonorsPageViewFields();
+
+        return status.notSetUp ? (
+          <p>Setup required</p>
+        ) : (
+          <>
+            <button type="button" onClick={status.refusedNotSetUp}>
+              Refuse action
+            </button>
+            <DonorsPageRoster />
+          </>
+        );
+      }
+
+      const page = (
+        <QueryProvider>
+          <DonorsPageViewProvider>
+            <VisibleRoster />
+          </DonorsPageViewProvider>
+        </QueryProvider>
+      );
+
+      const view = await mount(page);
+      await screen.findByText("Partner 01");
+
+      if (source === "roster") {
+        readPartners = () => Response.json(NOT_SET_UP, { status: 409 });
+        await refresh();
+      } else {
+        readPartners = unavailable;
+        fireEvent.click(screen.getByRole("button", { name: "Refuse action" }));
+      }
+
+      await screen.findByText("Setup required");
+
+      readPartners = unavailable;
+      await refresh();
+      expect(screen.getByText("Setup required")).toBeTruthy();
+      view.unmount();
+      render(page);
+      await refresh();
+      expect(screen.queryByText("Partner 01")).toBeNull();
+      expect(screen.queryByText(/may be out of date/)).toBeNull();
+      expect(client.getQueryData(key)).toBeUndefined();
+
+      readPartners = null;
+      rows = [donor(2)];
+      await refresh();
+      await screen.findByText("Partner 02");
+      expect(screen.queryByText("Partner 01")).toBeNull();
+    },
+  );
+
   it("does not read an earlier setup refusal into a later 403", async () => {
     function SetupProbe() {
       const { status } = useDonorsPageViewFields();
@@ -834,53 +891,119 @@ describe("Partners already loaded when a later read fails (AL-3339, ISM-04)", ()
     expect(screen.getByTestId("set-up").textContent).toBe("yes");
   });
 
-  it("keeps the open partner and a typed note under the setup notice", async () => {
-    function NoteProbe() {
-      const { donors, noteComposer, status } = useDonorsPageViewFields();
+  function NoteProbe() {
+    const { donors, noteComposer, status } = useDonorsPageViewFields();
 
-      return (
-        <>
-          <button
-            type="button"
-            onClick={() => noteComposer.setNoteInput("Called today")}
-          >
-            Type note
-          </button>
-          <output data-testid="note">
-            {`${donors.selected?.id}: ${noteComposer.noteInput}`}
-          </output>
-          <output data-testid="set-up">{status.notSetUp ? "no" : "yes"}</output>
-        </>
-      );
-    }
+    return (
+      <>
+        <button type="button" onClick={status.refusedNotSetUp}>
+          Refuse action
+        </button>
+        <button
+          type="button"
+          onClick={() => noteComposer.setNoteInput("Called today")}
+        >
+          Type note
+        </button>
+        <output data-testid="note">
+          {`${donors.selected?.id ?? "none"}: ${noteComposer.noteInput}`}
+        </output>
+        <output data-testid="set-up">{status.notSetUp ? "no" : "yes"}</output>
+      </>
+    );
+  }
+
+  async function pauseDraft(page: number, source = "roster") {
+    const loaded = (offset: number) => {
+      const current = offset / 50 + 1;
+
+      return Response.json({
+        donors: [donor(current)],
+        hasMore: current < page,
+        nextOffset: current < page ? offset + 50 : null,
+      });
+    };
+
+    readPartners = loaded;
 
     await mount(
       <QueryProvider>
         <DonorsPageViewProvider>
-          <ActionsProbe />
           <NoteProbe />
+          <DonorsPageRoster />
         </DonorsPageViewProvider>
       </QueryProvider>,
     );
-    fireEvent.click(
-      screen.getByRole("button", { name: "Select first partner" }),
-    );
+
+    for (let next = 2; next <= page; next += 1) {
+      fireEvent.click(
+        await screen.findByRole("button", { name: "Load more partners" }),
+      );
+      await screen.findByText(`Partner 0${next}`);
+    }
+
+    fireEvent.click(await screen.findByText(`Partner 0${page}`));
     fireEvent.click(screen.getByRole("button", { name: "Type note" }));
+    const note = `donor-${page}: Called today`;
+    expect(screen.getByTestId("note").textContent).toBe(note);
 
-    readPartners = () => Response.json(NOT_SET_UP, { status: 409 });
-    await refresh();
+    if (source === "action") {
+      readPartners = unavailable;
+      fireEvent.click(screen.getByRole("button", { name: "Refuse action" }));
+    } else {
+      readPartners = () => Response.json(NOT_SET_UP, { status: 409 });
+      await refresh();
+    }
+
+    await waitFor(() => expect(client.isFetching({ queryKey: key })).toBe(0));
     expect(screen.getByTestId("set-up").textContent).toBe("no");
-    expect(screen.getByTestId("note").textContent).toBe(
-      "donor-1: Called today",
-    );
+    expect(screen.getByTestId("note").textContent).toBe(note);
+    expect(client.getQueryData(key)).toBeUndefined();
 
-    readPartners = null;
-    await refresh();
+    return { loaded, note };
+  }
+
+  it.each([
+    ["roster", 1],
+    ["roster", 2],
+    ["action", 2],
+    ["refresh", 2],
+    ["refresh", 3],
+  ] as const)(
+    "keeps the open partner and draft through setup recovery (%s, page %i)",
+    async (source, page) => {
+      const { loaded, note } = await pauseDraft(page, source);
+      readPartners = loaded;
+
+      if (source === "refresh") {
+        await refresh();
+      } else {
+        fireEvent.focus(window);
+      }
+
+      await waitFor(() =>
+        expect(screen.getByTestId("set-up").textContent).toBe("yes"),
+      );
+      expect(screen.getByTestId("note").textContent).toBe(note);
+    },
+  );
+
+  it("drops the draft if the repaired roster ends before the selected partner", async () => {
+    await pauseDraft(2);
+    readPartners = () => firstPage();
+    fireEvent.focus(window);
     await waitFor(() =>
       expect(screen.getByTestId("set-up").textContent).toBe("yes"),
     );
-    expect(screen.getByTestId("note").textContent).toBe(
-      "donor-1: Called today",
-    );
+    expect(screen.getByTestId("note").textContent).toBe("none: ");
+  });
+
+  it("drops the hidden draft if a setup check denies access", async () => {
+    await pauseDraft(2);
+    readPartners = refused;
+    await refresh();
+    expect(screen.queryByText("Partner 02")).toBeNull();
+    expect(screen.getByTestId("note").textContent).toBe("none: ");
+    expect(client.getQueryData(key)).toBeUndefined();
   });
 });
