@@ -211,7 +211,7 @@ test("makes an agent with the rights a person ticks, for 90 days unless they say
   ).toBeTruthy();
   type(/^Last day/, "2001-01-01");
   fireEvent.click(button("Make agent"));
-  expect(screen.getByText(/^Choose today or a later day/)).toBeTruthy();
+  expect(screen.getByText(/^Choose a complete date, today or/)).toBeTruthy();
   expect(sent).not.toHaveBeenCalled();
   type(/^Last day/, "2099-03-25");
   fireEvent.click(button("Make agent"));
@@ -251,6 +251,12 @@ test("keeps the same agent when a person has to confirm who they are first", asy
 });
 
 test("changes the rights of one's own agent against the version it showed", async () => {
+  reply = () => {
+    agents = [{ ...BOOKS, rights: [], expiresAt: null }];
+
+    return SAVED();
+  };
+
   show();
   fireEvent.click(
     await screen.findByRole("button", { name: "Change rights of Books" }),
@@ -271,6 +277,72 @@ test("changes the rights of one's own agent against the version it showed", asyn
     expiresAt: null,
     updatedAt: BOOKS.updatedAt,
   });
+  await expect(
+    screen.findByText("No rights. It can’t do anything."),
+  ).resolves.toBeTruthy();
+});
+
+test("reads the agents again when a change of rights is refused, and lets the person look before the next try", async () => {
+  const NEWER = "2027-01-04T11:00:00+00:00";
+
+  reply = () => {
+    agents = [{ ...BOOKS, rights: [], updatedAt: NEWER }];
+
+    return Response.json(
+      { error: "This agent was changed in the meantime. Look at it again." },
+      { status: 409 },
+    );
+  };
+
+  show();
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Change rights of Books" }),
+  );
+  fireEvent.click(button("Save rights"));
+  await expect(
+    screen.findByText(
+      "This agent was changed in the meantime. Look at it again.",
+    ),
+  ).resolves.toBeTruthy();
+  fireEvent.click(button("Cancel"));
+  await expect(
+    screen.findByText("No rights. It can’t do anything."),
+  ).resolves.toBeTruthy();
+
+  reply = SAVED;
+  fireEvent.click(button("Change rights of Books"));
+  expect(
+    screen
+      .getByRole("checkbox", { name: "Read accounting reports" })
+      .getAttribute("aria-checked"),
+  ).toBe("false");
+  fireEvent.click(button("Save rights"));
+  await waitFor(() => expect(sent).toHaveBeenCalledTimes(2));
+  expect(sent.mock.lastCall?.[1]).toMatchObject({ updatedAt: NEWER });
+});
+
+test("never takes half a date for no end", async () => {
+  show();
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Change rights of Books" }),
+  );
+
+  const lastDay = screen.getByLabelText<HTMLInputElement>(/^Last day/);
+  const half = vi.spyOn(lastDay.validity, "badInput", "get");
+  half.mockReturnValue(true);
+  type(/^Last day/, "");
+  expect(screen.getByText(/^Choose a complete date/)).toBeTruthy();
+  expect(screen.queryByText(/until you stop it/)).toBeNull();
+  fireEvent.click(button("Save rights"));
+  expect(document.activeElement).toBe(lastDay);
+  expect(sent).not.toHaveBeenCalled();
+
+  half.mockReturnValue(false);
+  fireEvent.blur(lastDay);
+  expect(screen.getByText(/, until you stop it\.$/)).toBeTruthy();
+  fireEvent.click(button("Save rights"));
+  await waitFor(() => expect(sent).toHaveBeenCalledOnce());
+  expect(sent.mock.lastCall?.[1]).toMatchObject({ expiresAt: null });
 });
 
 test("offers no right the person doesn't have", async () => {
@@ -284,6 +356,17 @@ test("offers no right the person doesn't have", async () => {
 });
 
 test("stops one agent, or every one, only after the person confirmed", async () => {
+  reply = (path) => {
+    const stops = path === "/stop" ? [BOOKS.id] : [BOOKS.id, BENS.id];
+
+    agents = [BOOKS, BENS, OLD].map((agent) => ({
+      ...agent,
+      isActive: agent.isActive && !stops.includes(agent.id),
+    }));
+
+    return SAVED();
+  };
+
   show();
   fireEvent.click(await screen.findByRole("button", { name: "Stop Books" }));
   const one = screen.getByRole("alertdialog", { name: "Stop Books?" });
@@ -298,11 +381,12 @@ test("stops one agent, or every one, only after the person confirmed", async () 
   await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
 
   fireEvent.click(button("Stop all agents"));
-  const all = screen.getByRole("alertdialog", { name: "Stop all 2 agents?" });
+  const all = screen.getByRole("alertdialog", { name: "Stop the one agent?" });
   fireEvent.click(within(all).getByRole("button", { name: "Stop all agents" }));
   await waitFor(() =>
     expect(sent).toHaveBeenCalledWith("/stop-all", { reason: null }),
   );
+  await expect(screen.findByText("No agent works now")).resolves.toBeTruthy();
 });
 
 test("keeps the question open and says why when stopping fails", async () => {
@@ -346,7 +430,7 @@ test("shows an agent's programs by their host first, and disconnects one or all 
   });
 
   const [live, ended] = within(programs).getAllByRole("listitem");
-  expect(live?.textContent).toMatch(/^program\.examplecalls itself “Program”/);
+  expect(live?.textContent).toMatch(/^program\.exampleCalls itselfProgram/);
   expect(live?.textContent).toContain(PROGRAM.clientId);
   expect(live?.querySelector("bdi")?.textContent).toBe("Program");
   expect(ended?.textContent).toContain("which can mean it was stolen");

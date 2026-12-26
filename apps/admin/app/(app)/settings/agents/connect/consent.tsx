@@ -114,18 +114,14 @@ function Program({ request }: { request: ConnectionRequest }) {
     <section className="flex flex-col gap-4" aria-label="The program">
       <div className="flex flex-col gap-1">
         <p className="text-2xl font-semibold wrap-anywhere">{program.host}</p>
-        <p className="text-sm text-muted-foreground">
-          {program.name === null ? (
-            "wants to connect."
-          ) : (
-            <>
-              <ProgramName name={program.name} /> and wants to connect. Core
-              can’t check that name.
-            </>
-          )}
-        </p>
+        <p className="text-sm text-muted-foreground">wants to connect.</p>
       </div>
       <dl className="flex flex-col gap-3">
+        {program.name === null ? null : (
+          <Fact term="The name it gives itself, which Core can’t check">
+            <ProgramName name={program.name} />
+          </Fact>
+        )}
         <Fact term="Its full address">{program.clientId}</Fact>
         <Fact term="Where the key goes">
           {goesTo.kind === "this_computer"
@@ -139,8 +135,6 @@ function Program({ request }: { request: ConnectionRequest }) {
     </section>
   );
 }
-
-type Asking = "new" | "rights" | null;
 
 export function Consent({
   request,
@@ -158,8 +152,9 @@ export function Consent({
   const dates = useAgentDates();
   const [agentId, setAgentId] = useState<string>();
   const [entityId, setEntityId] = useState<string>();
-  const [dialog, setDialog] = useState<Asking>(null);
-  const [latest] = useState(() => inDays(CONNECTION_DAYS + 1));
+  const [editing, setEditing] = useState<{ agent: Agent | null } | null>(null);
+
+  const [latest] = useState(() => inDays(CONNECTION_DAYS));
   const { legalEntities, capabilitiesAsked: asked } = request;
 
   const agent =
@@ -194,6 +189,7 @@ export function Consent({
   const refuse = useMutation({
     mutationFn: refuseConnection,
     onSuccess: ({ location }) => onDecided({ kind: "refused", location }),
+    onError: onReadAgain,
   });
 
   const isBusy = allow.isPending || refuse.isPending;
@@ -207,7 +203,7 @@ export function Consent({
           <p className="text-sm">
             A program works here as one of your agents, and you have none yet.
           </p>
-          <Button type="button" onClick={() => setDialog("new")}>
+          <Button type="button" onClick={() => setEditing({ agent: null })}>
             New agent
           </Button>
         </section>
@@ -264,7 +260,7 @@ export function Consent({
               <Button
                 type="button"
                 variant="outline"
-                onClick={() => setDialog("rights")}
+                onClick={() => setEditing({ agent })}
               >
                 Change its rights
               </Button>
@@ -316,15 +312,13 @@ export function Consent({
           See your agents
         </ButtonLink>
       </div>
-      {dialog ? (
+      {editing ? (
         <AgentRightsDialog
-          agent={dialog === "rights" ? (agent ?? null) : null}
+          agent={editing.agent}
           lendable={rightsToGive}
-          onClose={() => setDialog(null)}
-          onSaved={async (saved) => {
-            setAgentId(saved);
-            await onReadAgain();
-          }}
+          onClose={() => setEditing(null)}
+          onReadAgain={onReadAgain}
+          onSaved={setAgentId}
         />
       ) : null}
     </div>

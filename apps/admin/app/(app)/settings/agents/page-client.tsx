@@ -380,7 +380,7 @@ function AgentsScreen() {
           agent={editing.agent}
           lendable={rightsToGive}
           onClose={() => setEditing(null)}
-          onSaved={refresh}
+          onReadAgain={refresh}
         />
       ) : null}
     </Shell>

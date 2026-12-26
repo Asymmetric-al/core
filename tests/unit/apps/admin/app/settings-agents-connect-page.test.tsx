@@ -103,6 +103,12 @@ function show(
   query = `${ASKED}&core_request=${REQUEST}`,
   capabilities = ["people.manage_members", "accounting.view"],
 ) {
+  const queryClient = new QueryClient({
+    defaultOptions: {
+      queries: { staleTime: 60_000, refetchOnWindowFocus: false },
+    },
+  });
+
   vi.stubGlobal(
     "fetch",
     vi.fn(async (url: string, init?: RequestInit) => answer(url, init)),
@@ -110,7 +116,7 @@ function show(
 
   render(
     <SearchParamsContext value={new URLSearchParams(query)}>
-      <QueryClientProvider client={new QueryClient()}>
+      <QueryClientProvider client={queryClient}>
         <MCProvider
           initialState={createMCBootstrapState({
             userId: "staff",
@@ -158,8 +164,8 @@ test("says who asks, in the order a person can trust it, before anything is allo
 
   const places = [
     "program.example",
-    "calls itself “Program”",
-    "Core can’t check that name.",
+    "The name it gives itself, which Core can’t check",
+    "Program",
     CLIENT,
     "To program.example.",
     "Hope Missions, give.example",
@@ -228,7 +234,46 @@ test("refuses back to the program, or stays here when Core doesn't know where to
   show();
   fireEvent.click(await screen.findByRole("button", { name: "Refuse" }));
   await expect(screen.findByText("Refused")).resolves.toBeTruthy();
+  expect(document.activeElement?.textContent).toMatch(/^Refused/);
   expect(leave).not.toHaveBeenCalled();
+});
+
+test("reads the request again when refusing it fails", async () => {
+  decide = () => {
+    request = { ...OPEN, isOpen: false };
+
+    return new Response("", { status: 500 });
+  };
+
+  show();
+  fireEvent.click(await screen.findByRole("button", { name: "Refuse" }));
+  await expect(screen.findByText("This request is over")).resolves.toBeTruthy();
+  expect(document.activeElement?.textContent).toMatch(/^This request is over/);
+});
+
+test("says the last day of a connection that starts now", async () => {
+  vi.useFakeTimers({ toFake: ["Date"], now: new Date(2027, 0, 4, 12) });
+
+  try {
+    show();
+    await expect(
+      screen.findByText(/^Until April 4, 2027 at the latest/),
+    ).resolves.toBeTruthy();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("shows what the person changed in the other tab when they come back", async () => {
+  show();
+  await screen.findByRole("button", { name: "Allow" });
+  expect(screen.getAllByRole("radio")).toHaveLength(2);
+  agents = [BOOKS, LETTERS];
+  window.dispatchEvent(new Event("visibilitychange"));
+  await expect(
+    screen.findByRole("radio", { name: "Letters" }),
+  ).resolves.toBeTruthy();
+  expect(starts()).toHaveLength(1);
 });
 
 test("goes nowhere when the answer names something else than a web address", async () => {
@@ -295,6 +340,25 @@ test("allows nothing when the agent can use none of the rights asked for", async
   expect(button("Allow").disabled).toBe(true);
   fireEvent.click(button("Change its rights"));
   expect(screen.getByRole("dialog", { name: "Rights of Books" })).toBeTruthy();
+
+  decide = () => {
+    agents = [LETTERS];
+
+    return Response.json(
+      { error: "This isn't here any more. Load the page again." },
+      { status: 404 },
+    );
+  };
+
+  fireEvent.click(button("Save rights"));
+  await expect(
+    screen.findByText("This isn't here any more. Load the page again."),
+  ).resolves.toBeTruthy();
+  expect(screen.getByRole("dialog", { name: "Rights of Books" })).toBeTruthy();
+  fireEvent.click(button("Cancel"));
+  await expect(
+    screen.findByRole("radio", { name: "Letters" }),
+  ).resolves.toBeTruthy();
 });
 
 test("offers only the person's own agents that still work", async () => {

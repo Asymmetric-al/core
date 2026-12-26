@@ -43,7 +43,8 @@ const SUGGESTED_DAYS = 90;
 
 const NAME_PROBLEM = "Give the agent a name.";
 
-const END_PROBLEM = "Choose today or a later day, or leave this empty.";
+const END_PROBLEM =
+  "Choose a complete date, today or later, or leave this empty.";
 
 const MAKE_WORDS = {
   title: "New agent",
@@ -102,23 +103,28 @@ export function AgentRightsDialog({
   agent,
   lendable,
   onClose,
+  onReadAgain,
   onSaved,
 }: {
   agent: Agent | null;
   lendable: readonly string[];
   onClose: () => void;
-  onSaved: (agentId: string) => Promise<void> | void;
+  onReadAgain: () => Promise<void>;
+  onSaved?: (agentId: string) => void;
 }) {
   const id = useId();
   const dates = useAgentDates();
   const words = agent === null ? MAKE_WORDS : changeWords(agent.name);
   const [draft, setDraft] = useState(() => draftOf(agent, lendable));
   const [submitted, setSubmitted] = useState(false);
+  const [endIsPartial, setEndIsPartial] = useState(false);
   const nameRef = useRef<HTMLInputElement>(null);
   const endRef = useRef<HTMLInputElement>(null);
   const expiresAt = endOfDay(draft.lastDay);
   const nameMissing = draft.name.trim() === "";
-  const endWrong = draft.lastDay !== "" && isPast(expiresAt ?? "");
+
+  const endWrong =
+    endIsPartial || (draft.lastDay !== "" && isPast(expiresAt ?? ""));
 
   const save = useMutation({
     mutationFn: async () => {
@@ -134,9 +140,11 @@ export function AgentRightsDialog({
     },
     onSuccess: async ({ agentId }) => {
       toast.success(words.saved);
-      await onSaved(agentId);
+      onSaved?.(agentId);
+      await onReadAgain();
       onClose();
     },
+    onError: onReadAgain,
   });
 
   const edit = (change: Partial<Draft>) => {
@@ -151,11 +159,13 @@ export function AgentRightsDialog({
       return;
     }
 
+    const isPartial = endRef.current?.validity.badInput ?? false;
     setSubmitted(true);
+    setEndIsPartial(isPartial);
 
     if (nameMissing) {
       nameRef.current?.focus();
-    } else if (endWrong) {
+    } else if (endWrong || isPartial) {
       endRef.current?.focus();
     } else {
       save.mutate();
@@ -265,7 +275,13 @@ export function AgentRightsDialog({
                 aria-describedby={
                   endWrong ? `${id}-end-error ${id}-end-hint` : `${id}-end-hint`
                 }
-                onChange={(event) => edit({ lastDay: event.target.value })}
+                onBlur={(event) =>
+                  setEndIsPartial(event.target.validity.badInput)
+                }
+                onChange={(event) => {
+                  setEndIsPartial(event.target.validity.badInput);
+                  edit({ lastDay: event.target.value });
+                }}
               />
               {endWrong ? (
                 <FieldError id={`${id}-end-error`}>{END_PROBLEM}</FieldError>
@@ -276,13 +292,15 @@ export function AgentRightsDialog({
               </FieldDescription>
             </Field>
           </FieldGroup>
-          <p id={`${id}-result`} className="text-sm font-medium">
-            {rightsSentence(
-              draft.name,
-              draft.chosen,
-              expiresAt && dates.lastDay(expiresAt),
-            )}
-          </p>
+          {endWrong ? null : (
+            <p id={`${id}-result`} className="text-sm font-medium">
+              {rightsSentence(
+                draft.name,
+                draft.chosen,
+                expiresAt && dates.lastDay(expiresAt),
+              )}
+            </p>
+          )}
           {save.isError ? (
             <Problem title={words.failed} message={save.error.message} />
           ) : null}
@@ -298,7 +316,7 @@ export function AgentRightsDialog({
             <Button
               type="submit"
               disabled={save.isPending}
-              aria-describedby={`${id}-result`}
+              aria-describedby={endWrong ? undefined : `${id}-result`}
             >
               {save.isPending ? words.saving : words.save}
             </Button>

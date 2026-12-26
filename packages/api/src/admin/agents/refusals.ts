@@ -74,7 +74,7 @@ export const AGENT_REFUSALS = {
   },
   AGENT_END_NOT_LATER: {
     status: 400,
-    error: "Choose an end date later than today.",
+    error: "That last day is over already. Choose today or a later day.",
   },
   AGENT_RIGHT_NOT_OFFERED: {
     status: 403,

@@ -13,7 +13,7 @@ import { Button } from "@asym/ui/components/shadcn/button";
 import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
 import { useQuery } from "@tanstack/react-query";
 import { useSearchParams } from "next/navigation";
-import { useState } from "react";
+import { useId, useState } from "react";
 import type { ReactNode } from "react";
 import { z } from "zod";
 
@@ -35,11 +35,31 @@ function Shell({ children }: { children: ReactNode }) {
   );
 }
 
+const takeFocus = (note: HTMLDivElement | null) => note?.focus();
+
 function Note({ title, children }: { title: string; children: ReactNode }) {
   return (
     <Alert role="note">
       <AlertTitle>{title}</AlertTitle>
       <AlertDescription>{children}</AlertDescription>
+    </Alert>
+  );
+}
+
+function Outcome({ title, children }: { title: string; children: ReactNode }) {
+  const id = useId();
+
+  return (
+    <Alert
+      ref={takeFocus}
+      role="group"
+      tabIndex={-1}
+      aria-labelledby={`${id}-title`}
+      aria-describedby={`${id}-text`}
+      className="outline-none"
+    >
+      <AlertTitle id={`${id}-title`}>{title}</AlertTitle>
+      <AlertDescription id={`${id}-text`}>{children}</AlertDescription>
     </Alert>
   );
 }
@@ -74,7 +94,7 @@ function DecidedNote({
   leave: Leave;
 }) {
   return (
-    <Note title={kind === "allowed" ? "Allowed" : "Refused"}>
+    <Outcome title={kind === "allowed" ? "Allowed" : "Refused"}>
       <p>
         {kind === "allowed"
           ? "The program finishes the connection now. If this page stays open, go back to it yourself within a minute."
@@ -91,7 +111,7 @@ function DecidedNote({
           </Button>
         </div>
       )}
-    </Note>
+    </Outcome>
   );
 }
 
@@ -116,6 +136,7 @@ function Asked({
   const agents = useQuery({
     queryKey: [...AGENTS_QUERY_KEY, "own"],
     queryFn: ({ signal }) => loadAgents(null, signal),
+    refetchOnWindowFocus: "always",
   });
 
   const readAgain = async () => {
@@ -152,9 +173,9 @@ function Asked({
   if (!request.data.isOpen) {
     return (
       <Shell>
-        <Note title="This request is over">
+        <Outcome title="This request is over">
           It was answered already, or more than 15 minutes passed. {START_AGAIN}
-        </Note>
+        </Outcome>
       </Shell>
     );
   }

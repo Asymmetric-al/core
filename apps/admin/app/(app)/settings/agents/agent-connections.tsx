@@ -20,9 +20,9 @@ import { useAgentDates } from "./use-agent-dates";
 
 export function ProgramName({ name }: { name: string }) {
   return (
-    <span className="inline-flex max-w-full items-baseline">
-      calls itself “<bdi className="max-w-60 truncate">{name}</bdi>”
-    </span>
+    <bdi className="block overflow-hidden wrap-anywhere text-foreground">
+      {name}
+    </bdi>
   );
 }
 
@@ -73,6 +73,7 @@ function ConnectionRow({
       <div className="flex flex-col gap-1 text-sm">
         <p className="font-medium wrap-anywhere">{programHost}</p>
         <p className="text-muted-foreground">
+          Calls itself
           <ProgramName name={connection.programName} />
         </p>
         <p className="text-xs text-muted-foreground wrap-anywhere">
