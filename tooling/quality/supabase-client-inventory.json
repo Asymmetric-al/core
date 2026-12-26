@@ -19285,7 +19285,7 @@
   {
     "file": "tests/unit/packages/api/missionary-portal/home-read-failures.test.ts",
     "scope": "test",
-    "line": 113,
+    "line": 114,
     "column": 25,
     "kind": "call",
     "name": "createFakeSupabaseClient",
