@@ -4,10 +4,11 @@ import type { ImportProfile } from "@asym/lib/import/profiles";
 
 import {
   calledName,
+  DOMAIN,
   importsOf,
+  inPhase30Folder,
   parse,
-  phase30Files,
-  resolve,
+  resolutionCandidates,
 } from "../shared/phase-30-sources";
 import type { Sources } from "../shared/phase-30-sources";
 
@@ -60,6 +61,58 @@ const FILE_LIBRARY =
 
 const inFolder = (folder: string) => (file: string) => file.startsWith(folder);
 
+function bySource<T>(scan: (file: string, text: string) => T) {
+  const latest = new Map<string, { text: string; result: T }>();
+
+  return (file: string, text: string): T => {
+    const previous = latest.get(file);
+
+    if (previous?.text === text) {
+      return previous.result;
+    }
+
+    const result = scan(file, text);
+
+    latest.set(file, { text, result });
+
+    return result;
+  };
+}
+
+const readerScope = bySource((file, text) => ({
+  inPhase30: inPhase30Folder(file),
+  imports: importsOf(text)
+    .map((specifier) => resolutionCandidates(file, specifier))
+    .filter((paths) =>
+      paths.some((path) => path.startsWith(DOMAIN) || path.startsWith(SEAM)),
+    ),
+}));
+
+function readerFiles(sources: Sources, includeSeamCallers = false): string[] {
+  const files: string[] = [];
+
+  for (const [file, text] of sources) {
+    const { inPhase30, imports } = readerScope(file, text);
+
+    const matches =
+      inPhase30 ||
+      imports.some((paths) => {
+        const target = paths.find((path) => sources.has(path));
+
+        return (
+          target?.startsWith(DOMAIN) ||
+          (includeSeamCallers && target?.startsWith(SEAM))
+        );
+      });
+
+    if (matches) {
+      files.push(file);
+    }
+  }
+
+  return files;
+}
+
 function numberIn(node: ts.Node): number | undefined {
   if (ts.isParenthesizedExpression(node)) {
     return numberIn(node.expression);
@@ -89,7 +142,7 @@ function numberIn(node: ts.Node): number | undefined {
     : undefined;
 }
 
-function numbersIn(file: string, text: string): Set<number> {
+const numbersIn = bySource((file, text) => {
   const found = new Set<number>();
 
   const visit = (node: ts.Node) => {
@@ -105,7 +158,7 @@ function numbersIn(file: string, text: string): Set<number> {
   visit(parse(file, text));
 
   return found;
-}
+});
 
 export function limitProblems(
   sources: Sources,
@@ -128,7 +181,7 @@ export function limitProblems(
     ...READERS.flatMap((folder) =>
       [...sources.keys()].filter(inFolder(folder)),
     ),
-    ...phase30Files(sources).modules,
+    ...readerFiles(sources),
   ]);
 
   return [...files].flatMap((file) =>
@@ -141,7 +194,7 @@ export function limitProblems(
 export function libraryProblems(sources: Sources): string[] {
   const files = new Set([
     ...[...sources.keys()].filter(inFolder(PROFILES)),
-    ...phase30Files(sources).modules,
+    ...readerFiles(sources),
   ]);
 
   return [...files].flatMap((file) =>
@@ -229,7 +282,7 @@ function limitSet(node: ts.Node): string | undefined {
     : undefined;
 }
 
-function callerFileProblems(file: string, text: string): string[] {
+const callerFileProblems = bySource((file, text) => {
   const tree = parse(file, text);
 
   const readers = new Map(
@@ -298,19 +351,12 @@ function callerFileProblems(file: string, text: string): string[] {
   visit(tree);
 
   return [...problems].map((problem) => `${file}: ${problem}`);
-}
+});
 
 export function callerProblems(sources: Sources): string[] {
-  const { modules } = phase30Files(sources);
-
-  const usesSeam = (file: string, text: string) =>
-    importsOf(text).some((specifier) =>
-      resolve(sources, file, specifier)?.startsWith(SEAM),
-    );
-
-  return [...sources].flatMap(([file, text]) =>
-    !file.startsWith(SEAM) && (modules.has(file) || usesSeam(file, text))
-      ? callerFileProblems(file, text)
-      : [],
+  return readerFiles(sources, true).flatMap((file) =>
+    file.startsWith(SEAM)
+      ? []
+      : callerFileProblems(file, sources.get(file) ?? ""),
   );
 }
