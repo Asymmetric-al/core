@@ -1,5 +1,5 @@
 import { ChildProcess } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { globSync, readFileSync } from "node:fs";
 import { PassThrough } from "node:stream";
 
 import { assert, describe, expect, it } from "vitest";
@@ -1160,12 +1160,59 @@ describe("fast profile lint scoped to the change", () => {
     },
   );
 
+  const verificationRecords = [
+    "manual-tests.json",
+    "message-census.json",
+    "module-mock-inventory.json",
+    "program-inventory.json",
+    "supabase-client-inventory.json",
+  ];
+
+  it.each(verificationRecords)(
+    "keeps lint scoped and formats verification data in %s",
+    (name) => {
+      const record = `tooling/quality/${name}`;
+      const source = "apps/donor/app/page.tsx";
+      const stages = fastStages([record, source]);
+
+      expect(stage(stages, "lint")).toEqual(
+        stage(fastStages([source]), "lint"),
+      );
+      expect(stage(stages, "format").runs?.[0]?.args).toContain(`./${record}`);
+      expect(stage(fastStages([record]), "lint").runs).toEqual([]);
+      expect(
+        stage(fastStages([record, "oxlint.config.mts"]), "lint").script,
+      ).toBe("lint");
+    },
+  );
+
+  it("keeps scoped verification records out of the lint policy and launchers", () => {
+    const files = [
+      "oxlint.config.mts",
+      ...globSync("tooling/eslint-config/*.mjs"),
+      ...globSync("tooling/quality/*.{mjs,mts}", {
+        exclude: ["tooling/quality/typecheck.mts"],
+      }),
+    ];
+
+    for (const file of files) {
+      const source = readFileSync(file, "utf-8");
+
+      for (const name of verificationRecords) {
+        expect(source, file).not.toContain(name);
+      }
+    }
+  });
+
   it("lints the whole repository when lint configuration or shared tooling changes", () => {
     for (const file of [
       "oxlint.config.mts",
       "oxfmt.config.mts",
       "tooling/quality/eslint-residual.config.mjs",
       "tooling/quality/lint.mts",
+      "tooling/quality/parity-rules.json",
+      "tooling/quality/new-record.json",
+      "tooling/quality/nested/program-inventory.json",
       "tooling/eslint-config/suppressions.json",
       "package.json",
       "bun.lock",
