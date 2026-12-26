@@ -2,7 +2,6 @@
 
 import { TenantLink as Link } from "@asym/auth/tenant-navigation";
 import { useMC } from "@asym/lib/mission-control/context";
-import { MetricGrid } from "@asym/ui/components/primitives/metric-card";
 import { PageShell } from "@asym/ui/components/primitives/page-shell";
 import {
   Alert,
@@ -10,9 +9,9 @@ import {
   AlertTitle,
 } from "@asym/ui/components/shadcn/alert";
 import { Button, buttonVariants } from "@asym/ui/components/shadcn/button";
-import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
 import { AlertCircle, Users } from "lucide-react";
 
+import { CareOverviewPlaceholders } from "./overview-skeleton";
 import { runDetached } from "../_lib/route-guards";
 
 import { CareContactTrend } from "@/features/mission-control/care/components/care-contact-trend";
@@ -30,16 +29,9 @@ const OVERVIEW_DESCRIPTION =
 function CareOverviewSkeleton() {
   return (
     <div className="flex flex-col gap-6" aria-busy="true">
-      <MetricGrid>
-        {["staff", "follow-up", "check-ins", "urgent"].map((key) => (
-          <Skeleton key={key} className="h-24 rounded-xl" />
-        ))}
-      </MetricGrid>
-      <div className="grid gap-6 xl:grid-cols-3">
-        <Skeleton className="h-96 rounded-xl xl:col-span-2" />
-        <Skeleton className="h-96 rounded-xl" />
-      </div>
-      <CareContactTrend activities={[]} isLoading />
+      <CareOverviewPlaceholders
+        trend={<CareContactTrend activities={[]} isLoading />}
+      />
     </div>
   );
 }

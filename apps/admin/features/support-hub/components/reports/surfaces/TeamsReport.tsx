@@ -5,10 +5,12 @@ import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
 import { useSupportReport } from "../../../hooks/use-support-reports";
 import { useSupportReportRouteState } from "../../../lib/report-state";
 import { useReportStatus } from "../../../lib/report-status";
+import { ConversationWindowNotice } from "../../alerts/ConversationWindowNotice";
 import { ReportBarChart } from "../ReportBarChart";
 import { ReportExportMenu } from "../ReportExportMenu";
 import { ReportFilters } from "../ReportFilters";
 import { ReportLoadError } from "../ReportLoadError";
+import { ReportRefreshNotice } from "../ReportRefreshNotice";
 import { ReportTable } from "../ReportTable";
 
 import type { SupportReportSeries } from "../../../types";
@@ -81,6 +83,11 @@ export function TeamsReport() {
             items={[{ label: "Conversations per team", series }]}
           />
         }
+      />
+      <ReportRefreshNotice {...reportStatus} />
+      <ConversationWindowNotice
+        surface="report"
+        truncatedAt={report.truncatedAt}
       />
       <ReportBarChart
         series={series}

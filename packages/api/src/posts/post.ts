@@ -12,6 +12,7 @@ import {
   commandClient,
   isWorkerRecordNotSetUp,
   savedUpdate,
+  UPDATE_CHANGED,
   UPDATE_NOT_SAVED,
 } from "./command-client";
 import { normalizeStoredPostContent } from "./content";
@@ -93,13 +94,7 @@ const patchPost = withOperation<PostRouteContext>(
 
     if (commandError) {
       if (commandError.code === "40001") {
-        return NextResponse.json(
-          {
-            error:
-              "This update changed while you were editing. Reload it before saving again.",
-          },
-          { status: 409 },
-        );
+        return NextResponse.json({ error: UPDATE_CHANGED }, { status: 409 });
       }
 
       if (isWorkerRecordNotSetUp(commandError)) {

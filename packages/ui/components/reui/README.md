@@ -68,6 +68,26 @@ Everything else is Prettier and ESLint `--fix` import ordering.
    unmounts. `tests/unit/packages/ui/data-grid-column-filter.test.tsx` covers
    it.
 
+9. **One list after another.** Upstream remembers only the row count when it
+   asks for more, so a new sort or filter with as many rows never loaded its
+   next page, and the new list opened where the old one was scrolled to.
+   `DataGridTableVirtual` takes two optional props for this:
+   - `listKey` names the list whose rows are shown. While the old rows stay
+     up for a new sort or filter, keep the old key. When it changes, the table
+     scrolls to its first row. Do not use a React `key` for this: the clicked
+     column header would lose keyboard focus.
+   - `dataUpdatedAt` is the time of the last successful answer (TanStack
+     Query's field of that name).
+
+   `onFetchMore` is called once for each combination of the two, the row
+   count and the last row's id. So Refresh allows another try even when it
+   returns the same rows, and a failed page, which changes none of them, is
+   not asked for in a loop. The table also waits while the rendered rows are
+   still below the scroll position, as they are just after a jump to the top.
+   It reports that jump with a `scroll` event of its own. The browser's comes a
+   frame later, too late for a reader who scrolls straight back down.
+   `tests/unit/packages/ui/data-grid-panel.test.tsx` covers it.
+
 ### Lint exception
 
 The files keep upstream's class-heavy styling, inline CSS variables and

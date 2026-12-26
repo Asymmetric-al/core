@@ -16,11 +16,12 @@ import {
   taskCountsAnswer,
 } from "../apps/missionary/task-server";
 import { PENDING_FOLLOW_REQUESTS_QUERY_KEY } from "../../../packages/database/hooks/missionary-portal";
+import { metricsPath } from "../../fixtures/missionary-metrics";
 
 const transport = vi.fn(async (path: string, init: RequestInit) => {
   if (
     (init.method ?? "GET") === "GET" &&
-    path === "/api/missionaries/explicit-fixture/metrics?months=25"
+    path === metricsPath("explicit-fixture")
   ) {
     return Response.json({ currency: "USD", donations: [] });
   }

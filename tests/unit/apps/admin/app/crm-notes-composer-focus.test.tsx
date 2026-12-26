@@ -42,6 +42,8 @@ function NotesPage() {
     <Workspace
       grid={{
         hasIncompleteRows: false,
+        dataUpdatedAt: 0,
+        listKey: "list",
         totalCount: null,
         configured: notes.configured,
         createNote: notes.createNote,
@@ -50,6 +52,7 @@ function NotesPage() {
         hasMore: false,
         isFetchingMore: false,
         isLoading: false,
+        isUpdating: false,
         loadMore: vi.fn<() => void>(),
         missing: [],
         mode: "local",

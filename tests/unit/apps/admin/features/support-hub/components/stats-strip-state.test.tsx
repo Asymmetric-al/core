@@ -1,5 +1,13 @@
 // @vitest-environment jsdom
-import { act, cleanup, render, screen, within } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { afterEach, assert, expect, test } from "vitest";
 import { StatsStrip } from "../../../../../../../apps/admin/features/support-hub/components/stats/StatsStrip";
 
@@ -86,3 +94,67 @@ test("delegates loading and unavailable figures to shared MetricCard state", asy
     ),
   ).toBe(true);
 });
+
+test.each([
+  ["a 500", () => Response.json({ error: "Unavailable" }, { status: 500 })],
+  ["a dropped connection", () => Promise.reject(new TypeError("Failed"))],
+  ["an unreadable answer", () => new Response("<html></html>")],
+])(
+  "keeps the loaded totals beside Retry through %s, then drops them on a 403",
+  async (_, fail) => {
+    const { client, wrapper, fetchSupport } = supportQueries();
+
+    const loaded = () =>
+      Response.json({ conversations: [supportConversation] });
+
+    fetchSupport.mockResolvedValueOnce(loaded());
+    const { container } = render(<StatsStrip />, { wrapper });
+
+    const states = () =>
+      Array.from(
+        container.querySelectorAll('[data-slot="metric-card"]'),
+        (card) => card.getAttribute("data-state"),
+      );
+
+    const reload = async () =>
+      await act(async () => {
+        await client.invalidateQueries({ queryKey: keys.conversations });
+      });
+
+    await waitFor(() =>
+      expect(states()).toEqual(["ready", "ready", "ready", "ready"]),
+    );
+
+    const totals = screen.getByRole("region", {
+      name: "Inbox summary",
+    }).textContent;
+
+    fetchSupport.mockImplementationOnce(async () => await fail());
+    await reload();
+
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain("may be out of date");
+    expect(states()).toEqual(["ready", "ready", "ready", "ready"]);
+    expect(
+      screen.getByRole("region", { name: "Inbox summary" }).textContent,
+    ).toBe(totals);
+
+    fetchSupport.mockResolvedValueOnce(loaded());
+    fireEvent.click(within(alert).getByRole("button", { name: "Retry" }));
+    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+
+    fetchSupport.mockResolvedValueOnce(
+      Response.json({ error: "Denied" }, { status: 403 }),
+    );
+    await reload();
+    await waitFor(() =>
+      expect(states()).toEqual([
+        "unavailable",
+        "unavailable",
+        "unavailable",
+        "unavailable",
+      ]),
+    );
+    expect(screen.queryByRole("alert")).toBeNull();
+  },
+);

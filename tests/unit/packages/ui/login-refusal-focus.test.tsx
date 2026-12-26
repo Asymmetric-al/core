@@ -42,7 +42,10 @@ function answerNextSignIn(response: Response) {
 }
 
 function refusal() {
-  return Response.json({ ok: false, error: REFUSAL }, { status: 401 });
+  return Response.json(
+    { ok: false, code: "SIGN_IN_REFUSED", error: REFUSAL },
+    { status: 401 },
+  );
 }
 
 beforeEach(() => {

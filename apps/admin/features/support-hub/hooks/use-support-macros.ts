@@ -3,7 +3,8 @@
 import { supportMacrosAnswer } from "@asym/api/admin/support-hub/answers";
 import { useQuery } from "@tanstack/react-query";
 
-import { supportApiGet, supportApiQueryDefaults } from "../lib/api-client";
+import { readSupportLoad, useSupportReadOptions } from "./use-support-read";
+import { supportApiGet } from "../lib/api-client";
 import type { SupportReadOutcome } from "../lib/api-client";
 import { supportHubQueryKeys } from "../lib/query-keys";
 
@@ -14,6 +15,7 @@ interface UseSupportMacrosReturn {
   isLoading: boolean;
   isReady: boolean;
   isError: boolean;
+  isStale: boolean;
   /** Loads the data again, e.g. after a failed load. */
   refetch: () => Promise<SupportReadOutcome>;
 }
@@ -24,14 +26,10 @@ export function useSupportMacros(): UseSupportMacrosReturn {
     queryFn: async () =>
       (await supportApiGet("/api/admin/support/macros", supportMacrosAnswer))
         .macros,
-    ...supportApiQueryDefaults,
+    ...useSupportReadOptions(supportHubQueryKeys.macros),
   });
 
-  return {
-    data: query.data ?? [],
-    isLoading: query.isLoading,
-    isReady: query.isSuccess,
-    isError: query.isError,
-    refetch: query.refetch,
-  };
+  const load = readSupportLoad(query);
+
+  return { ...load, data: load.data ?? [] };
 }

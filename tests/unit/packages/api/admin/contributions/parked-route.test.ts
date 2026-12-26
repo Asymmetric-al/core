@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { NextRequest } from "next/server";
 import { beforeEach, describe, it, expect, vi } from "vitest";
 import {
@@ -176,7 +177,48 @@ describe("parked provider command routes", () => {
     },
   );
 
-  it("answers an adoption refused for a payment the provider reported canceled with its own 409, and any other 55000 with the generic one", async () => {
+  it("looks up a snapshot case's destinations with no event, and still requires an event for an operation", async () => {
+    stubCommands(administrator, ["parked_allocation_destinations"], rpc);
+    const fund = "00000000-0000-4000-8000-000000000003";
+    rpc.mockResolvedValue({ data: [fund], error: null });
+
+    const lookup = (query: Record<string, string>) =>
+      parkedGET(
+        new NextRequest(`${endpoint}?${new URLSearchParams(query)}`, {
+          headers: callerHeaders(administrator),
+        }),
+      );
+
+    const snapshot = {
+      kind: "event_case",
+      id: "00000000-0000-4000-8000-000000000001",
+      generation: "0",
+      target: "fund",
+      candidates: `${fund},00000000-0000-4000-8000-000000000004`,
+    };
+
+    const res = await lookup(snapshot);
+
+    expect(res.status).toBe(200);
+    await expect(res.json()).resolves.toEqual([fund]);
+    expect(rpc).toHaveBeenCalledExactlyOnceWith(
+      "parked_allocation_destinations",
+      {
+        p_kind: "event_case",
+        p_id: snapshot.id,
+        p_generation: 0,
+        p_event: null,
+        p_target: "fund",
+        p_candidates: [fund, "00000000-0000-4000-8000-000000000004"],
+      },
+    );
+
+    rpc.mockClear();
+    expect((await lookup({ ...snapshot, kind: "operation" })).status).toBe(400);
+    expect(rpc).not.toHaveBeenCalled();
+  });
+
+  it("answers each named adoption refusal with its own 409, marks the ones that wait for an invoice, and gives any other 55000 the generic answer", async () => {
     const adopt = () =>
       parkedPOST(
         new NextRequest(endpoint, {
@@ -202,10 +244,33 @@ describe("parked provider command routes", () => {
         }),
       );
 
-    for (const [hint, error] of [
+    const refusal = z.object({
+      error: z.string(),
+      code: z.string().optional(),
+    });
+
+    for (const [hint, error, code] of [
       [
         "PARKED_PAYMENT_CANCELED",
         "The provider reported this payment as canceled, so nothing was posted. Check it, then dismiss the case with a reason.",
+      ],
+      [
+        "PARKED_PAYMENT_AWAITS_INVOICE",
+        "This payment belongs to an invoice, so it cannot be recorded as a one-time gift. Core records the gift when it processes the paid invoice. If the invoice is already paid in Stripe and no gift appears, resend its invoice.paid event from Stripe.",
+        "PARKED_PAYMENT_AWAITS_INVOICE",
+      ],
+      [
+        "PARKED_PAYMENT_MONTHLY_CUSTOMER",
+        "This customer has a monthly gift, so this payment may belong to one of its invoices and cannot be recorded as a one-time gift. Check the payment in Stripe. If an invoice was paid and no gift appears, resend its invoice.paid event from Stripe.",
+        "PARKED_PAYMENT_AWAITS_INVOICE",
+      ],
+      [
+        "PARKED_OPERATION_OPEN",
+        "A payment operation that is still open may own this payment. Resolve that operation first, then record this payment.",
+      ],
+      [
+        "PARKED_INVOICE_UNKNOWN",
+        "Core does not know yet whether this payment belongs to an invoice. Try again after the next comparison with Stripe.",
       ],
       [
         null,
@@ -224,7 +289,7 @@ describe("parked provider command routes", () => {
       const res = await adopt();
 
       expect(res.status).toBe(409);
-      await expect(res.json()).resolves.toMatchObject({ error });
+      expect(refusal.parse(await res.json())).toEqual({ error, code });
     }
   });
 });

@@ -269,11 +269,6 @@ export function serializeAdminCrmReportCsv(
   };
 }
 
-/**
- * The details of an export's audit row. Every staff member of the tenant may
- * read them (the select policy on `audit_logs`), so they hold filter names,
- * never values, and no reference to a donor who chose anonymity.
- */
 export function crmExportAuditDetails(
   filters: CrmReportFilters,
   exported: Pick<

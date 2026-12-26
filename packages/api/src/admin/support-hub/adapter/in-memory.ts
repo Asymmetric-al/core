@@ -19,6 +19,7 @@ import {
   SUPPORT_HUB_DEMO_TENANT_ID,
 } from "./fixtures";
 import { getSupportHubRequestTenantId } from "../request-context";
+import { SUPPORT_CONVERSATION_WINDOW_LIMIT } from "./types";
 
 import type {
   AddPrivateNoteInput,
@@ -348,6 +349,14 @@ export const inMemorySupportHubAdapter: SupportHubAdapter = {
           matchesConversationFilter(conversation, filter),
         ),
       );
+    },
+    async listWindow(filter) {
+      return {
+        conversations:
+          await inMemorySupportHubAdapter.conversations.list(filter),
+        truncated: false,
+        limit: SUPPORT_CONVERSATION_WINDOW_LIMIT,
+      };
     },
     async get(id) {
       const row = findConversationInTenant(id);

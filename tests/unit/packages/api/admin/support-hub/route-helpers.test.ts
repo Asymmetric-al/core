@@ -230,6 +230,28 @@ describe("Support Hub mutation schemas", () => {
       }).success,
     ).toBe(false);
   });
+
+  it("accepts IANA business-hours timezones and trims them", () => {
+    expect(
+      saveBusinessHoursSchema.parse({
+        ...businessHoursInput,
+        timezone: " America/Chicago ",
+      }).timezone,
+    ).toBe("America/Chicago");
+    expect(
+      saveBusinessHoursSchema.parse({ ...businessHoursInput, timezone: "UTC" })
+        .timezone,
+    ).toBe("UTC");
+  });
+
+  it("rejects business-hours timezones that are not IANA zone names", () => {
+    for (const timezone of ["Central time", "Mars/Olympus", "+05:00", " "]) {
+      expect(
+        saveBusinessHoursSchema.safeParse({ ...businessHoursInput, timezone })
+          .success,
+      ).toBe(false);
+    }
+  });
 });
 
 describe("toApiErrorResponse", () => {
