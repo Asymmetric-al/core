@@ -331,7 +331,9 @@ describe("#2561 the routes of the review", () => {
       expect(texts.join("\n")).not.toContain(value);
     }
 
-    expect(texts.join("\n")).toContain("More than one person uses");
+    expect(texts.join("\n")).toContain(
+      "This email address is marked as shared",
+    );
     await expect(
       codeIn(await rows("planRevision=1&group=new", id, "Reyes")),
     ).resolves.toMatchObject([expect.any(Number), "search_hidden"]);

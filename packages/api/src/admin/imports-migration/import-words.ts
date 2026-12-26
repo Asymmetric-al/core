@@ -144,7 +144,7 @@ export const REASON_WORDS: Readonly<
     nextStep: "Decide if this is the same person.",
   },
   shared_mailbox: {
-    happened: "More than one person uses this email address.",
+    happened: "This email address is marked as shared.",
     nextStep: "Decide if this person is already in Asym.",
   },
   email_in_use: {
@@ -179,6 +179,10 @@ export const ADDITION_WORDS = {
 } as const;
 
 export const EMAIL_LEFT_OUT_WORDS = {
+  beforeChoice:
+    "If you add this person as new, the email address stays with the person who has it now.",
+  beforeBulkChoice:
+    "If you add someone as new, any email address already in Asym stays with its current holder.",
   beforeConfirm:
     "The email address stays with the person who has it now. This person is added without it.",
   inResults:

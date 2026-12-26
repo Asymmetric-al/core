@@ -80,7 +80,6 @@ import {
   isListed,
   readDuplicateSights,
   readGroupSight,
-  readSights,
   reviewPages,
   seesMatch,
 } from "./record-sight";
@@ -573,6 +572,14 @@ function reasonsOf(
           {
             code,
             ...REASON_WORDS[code],
+            ...(mayDecide &&
+              found.some(
+                (record) =>
+                  leavesEmailOut(record) &&
+                  choicesOf(record).includes("add_as_new"),
+              ) && {
+                nextStep: `${REASON_WORDS[code].nextStep} ${EMAIL_LEFT_OUT_WORDS.beforeBulkChoice}`,
+              }),
             rows: count(found),
             address:
               alsoAddress === 0 ? undefined : alsoFromService(alsoAddress),
@@ -591,8 +598,9 @@ function reasonsOf(
   });
 }
 
-const leavesEmailOut = ({ left_out_fields: leftOut }: ReviewRow) =>
-  leftOut?.includes("email") === true;
+const leavesEmailOut = ({
+  left_out_fields: leftOut,
+}: Pick<ReviewRow, "left_out_fields">) => leftOut?.includes("email") === true;
 
 function rowView(
   row: ReviewRow,
@@ -600,12 +608,11 @@ function rowView(
   { seesCells, mayDecide }: { seesCells: boolean; mayDecide: boolean },
   fields: KnownFields,
   protectedColumns: readonly ProtectedColumn[],
-  fitting: ReadonlyMap<number, number>,
 ): RowView {
   const { decision, decision_id: decisionId } = row;
   const reason = seesMatch(row, sights) ? row.reason_code : null;
   const offers = reason !== null && mayDecide;
-  const people = reason === null ? 0 : (fitting.get(row.row) ?? 0);
+  const people = reason === null ? 0 : (row.fitted_record_ids?.length ?? 0);
 
   const labelOf = (field: string | null, column: number) =>
     (field === null ? undefined : fields.get(field)?.label) ??
@@ -615,6 +622,12 @@ function rowView(
     ...(isRestricted(row, sights) ? [ADDITION_WORDS.doNotContact] : []),
     ...(COUNTED_IN_HOUSEHOLD.has(row.group) && isAlone(row, fields)
       ? [ADDITION_WORDS.householdAlone]
+      : []),
+    ...(offers &&
+    decision === null &&
+    leavesEmailOut(row) &&
+    choicesOf(row).includes("add_as_new")
+      ? [EMAIL_LEFT_OUT_WORDS.beforeChoice]
       : []),
     ...(reason !== null && decision === "add_as_new" && leavesEmailOut(row)
       ? [EMAIL_LEFT_OUT_WORDS.beforeConfirm]
@@ -826,53 +839,6 @@ export function createImportQueries({
     ).readDuplicates(id, []);
 
     return found.outcome === "refused" ? found : found.waiting;
-  };
-
-  const fittingIn = async (
-    { subject, assignment }: ReviewCaller,
-    { importId, planRevision }: Pick<RowsWanted, "importId" | "planRevision">,
-    listed: readonly { readonly row: ReviewRow }[],
-  ): Promise<ReadonlyMap<number, number> | Refused> => {
-    const rows = listed.flatMap(({ row: { row, reason_code: reason } }) =>
-      reason === null ? [] : [row],
-    );
-
-    if (rows.length === 0) {
-      return new Map();
-    }
-
-    const found = await createReviewRecords(
-      openReview(assignment),
-      subject.tenantId,
-    ).readDuplicates(importId, rows);
-
-    if (found.outcome === "refused") {
-      return found;
-    }
-
-    if (found.plan_revision !== planRevision) {
-      return refuse("changed_elsewhere");
-    }
-
-    const several = found.fitted.filter(
-      ({ record_ids: ids }) => ids.length > 1,
-    );
-
-    const sights = await readSights(
-      owners,
-      subject,
-      several.flatMap(({ record_ids: ids }) =>
-        ids.map((id) => ({ record_id: id })),
-      ),
-    );
-
-    return new Map(
-      several.flatMap(({ row, record_ids: ids }) =>
-        ids.every((id) => seesMatch({ record_id: id }, sights))
-          ? [[row, ids.length] as const]
-          : [],
-      ),
-    );
   };
 
   const duplicatesOf = async (
@@ -1259,12 +1225,6 @@ export function createImportQueries({
       const protectedColumns =
         mapping === null ? [] : protectedIn(mapping, hidden);
 
-      const fitting = await fittingIn(caller, request.data, found.listed);
-
-      if ("outcome" in fitting) {
-        return fitting;
-      }
-
       const fields = seesCells ? await fieldsFor(subject) : [];
       const known = new Map(fields.map((field) => [field.key, field]));
       const mayDecide = seesCells && !found.confirmed;
@@ -1278,7 +1238,6 @@ export function createImportQueries({
             { seesCells, mayDecide },
             known,
             protectedColumns,
-            fitting,
           ),
         ),
         nextAfterRow: found.nextAfterRow,

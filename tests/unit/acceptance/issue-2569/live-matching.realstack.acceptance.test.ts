@@ -737,13 +737,26 @@ describe.skipIf(!ADMIN_URL)("#2569 live matching on a real database", () => {
           ],
         });
         expect(holders).toMatchObject({
-          found: "one_person",
-          record: { id: holder },
+          found: "shared_mailbox",
+          records: [{ id: holder }, { id: sharer }],
         });
         expect(nobody).toMatchObject({
           found: "shared_mailbox",
           records: [{ firstName: "differs" }, { firstName: "differs" }],
         });
+      });
+
+      it("keeps a marker without a donor in review", async () => {
+        await db.query("delete from public.donors where party_id = $1", [
+          sharer,
+        ]);
+        await db.query(
+          "update public.donors set email = null where party_id = $1",
+          [holder],
+        );
+        await expect(find([john])).resolves.toEqual([
+          { found: "shared_mailbox", records: [] },
+        ]);
       });
 
       it("is found by whoever shares it when nobody holds it any more", async () => {
@@ -772,9 +785,94 @@ describe.skipIf(!ADMIN_URL)("#2569 live matching on a real database", () => {
         await mergeInto(db, live.tenant, last, holder);
 
         await expect(find([mary])).resolves.toMatchObject([
-          { found: "one_person", record: { id: holder } },
+          { found: "shared_mailbox", records: [{ id: holder }] },
         ]);
       });
+
+      it("still requires review when the sole sharer takes over the address", async () => {
+        await db.query(
+          "update public.donors set email = null where party_id = $1",
+          [holder],
+        );
+        await db.query(
+          "update public.donors set email = $2 where party_id = $1",
+          [sharer, email],
+        );
+        await expect(find([john])).resolves.toMatchObject([
+          { found: "shared_mailbox", records: [{ id: sharer }] },
+        ]);
+      });
+
+      it("never fills the holder from a different Mary on a marked mailbox", async () => {
+        const s = await ready();
+        const id = await begin(s, [`Mary,Jones,${email},555 0100`]);
+        await run(s);
+        await expect(planned(id)).resolves.toMatchObject([
+          {
+            planned: "needs_decision",
+            record_id: holder,
+            reason_code: "shared_mailbox",
+          },
+        ]);
+        expect(
+          (
+            await db.query(
+              "select phone from public.donors where party_id = $1",
+              [holder],
+            )
+          ).rows,
+        ).toEqual([{ phone: null }]);
+      });
+
+      it("holds the agreeing holder and audits a hidden sharer once", async () => {
+        const s = await ready();
+        s.answers.sight = (id) =>
+          id === sharer
+            ? { sight: "hidden" }
+            : { sight: "seen", label: "Mary", now: [] };
+        const audited: string[] = [];
+        s.answers.audit = (matches) => {
+          audited.push(...matches.map(({ recordId }) => recordId));
+        };
+
+        const id = await begin(s, [`Mary,Jones,${email},555 0100`]);
+        await run(s);
+        await expect(planned(id)).resolves.toMatchObject([
+          { planned: "held", record_id: null },
+        ]);
+        expect(audited).toEqual([sharer]);
+      });
+
+      it.each(["holder", "sharer", "released"] as const)(
+        "files the label proved by the pair at first filing with a %s",
+        async (kind) => {
+          const other =
+            kind === "sharer" ? await add({ name: "Jane" }) : holder;
+
+          if (kind === "sharer") {
+            await share(other, email);
+          }
+
+          const release = async () =>
+            await db.query(
+              "update public.donors set email = null where party_id = $1",
+              [holder],
+            );
+
+          if (kind === "released") {
+            await release();
+          }
+
+          const first = await fileOne(sharer, other);
+          expect(first).toMatchObject({
+            outcome: "filed",
+            kind: kind === "released" ? "possible_duplicate" : "likely_spouses",
+            otherId: other,
+          });
+          await release();
+          await expect(fileOne(sharer, other)).resolves.toEqual(first);
+        },
+      );
 
       it("is neither refused, kept nor filled in for a person who shares it", async () => {
         await expect(check(john, sharer)).resolves.toEqual({
@@ -1535,7 +1633,7 @@ describe.skipIf(!ADMIN_URL)("#2569 live matching on a real database", () => {
         readonly changes: unknown;
         readonly left_out_fields: unknown;
       }>(
-        `select planned, record_id, changes, left_out_fields
+        `select planned, record_id, reason_code, changes, left_out_fields
            from public.imports_migration_staged_rows
           where tenant_id = $1 and import_id = $2 order by row_number`,
         [live.tenant, importId],
@@ -1588,6 +1686,56 @@ describe.skipIf(!ADMIN_URL)("#2569 live matching on a real database", () => {
 
         await expect(planned(id)).resolves.toMatchObject([
           { planned: "no_change", record_id: mary },
+        ]);
+      },
+    );
+
+    it.each(["sharer", "marker on holder", "transfer", "new holder"] as const)(
+      "rechecks the email candidates after a %s appears between search and validation",
+      async (change) => {
+        const email = "move@example.org";
+
+        const mary =
+          change === "new holder"
+            ? undefined
+            : await add({ name: "Mary Smith", email });
+
+        const s = await ready();
+        let moved = false;
+        Object.assign(s.owners, {
+          findPeople: async (
+            question: Parameters<typeof live.owner.findPeople>[0],
+          ) => {
+            const found = await live.owner.findPeople(question);
+
+            if (!moved) {
+              moved = true;
+
+              if (change === "transfer" || change === "new holder") {
+                await db.query(
+                  "update public.donors set email = null where party_id = $1",
+                  [mary],
+                );
+                await add({ name: "John Smith", email });
+              } else {
+                await share(
+                  change === "sharer"
+                    ? await add({ name: "John Smith" })
+                    : (mary ?? ""),
+                  email,
+                );
+              }
+            }
+
+            return found;
+          },
+        });
+        const id = await begin(s, [`Mary,Smith,${email},555 0100`]);
+        await expect(run(s)).rejects.toThrow("unexpected_failure");
+        await recoverImport(live.world, s.planBox);
+        await run(s);
+        await expect(planned(id)).resolves.toMatchObject([
+          { planned: "needs_decision" },
         ]);
       },
     );

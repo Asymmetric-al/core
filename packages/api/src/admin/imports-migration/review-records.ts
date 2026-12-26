@@ -13,6 +13,8 @@ import type { Refused } from "./source-binding-ports";
 const matchSchema = z.object({
   reason_code: z.enum(MATCH_REASONS).catch("uncertain_match").nullable(),
   record_id: z.guid().nullable(),
+  fitted_record_ids: z.array(z.guid()).nullable(),
+  left_out_fields: z.tuple([z.literal("email")]).nullable(),
   refused_choice: z.enum(ROW_CHOICES).nullable(),
   address_from_service: z.boolean(),
 });
@@ -32,7 +34,6 @@ const reviewRowSchema = matchSchema.extend({
   match_planned: z.enum(["fill_in", "no_change", "kept"]).nullable(),
   changes: changesSchema.nullable(),
   refused_fields: z.array(z.string()).nullable(),
-  left_out_fields: z.array(z.string()).nullable(),
   decision: z.enum(ROW_CHOICES).nullable(),
   decision_id: z.int().positive().nullable(),
   decided_by_viewer: z.boolean().nullable(),

@@ -14199,6 +14199,16 @@
         "missionary": "---",
         "public": "---",
         "export": "---"
+      },
+      "separation_digest": {
+        "type": "bytea",
+        "nullable": true,
+        "category": "internal",
+        "mission_control": "---",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
       }
     },
     "imports_migration_held_rows": {

@@ -259,6 +259,12 @@ export type PersonFound =
     };
 
 export interface PersonToValidate {
+  readonly emailMatch?:
+    | {
+        readonly ids: readonly string[];
+        readonly marked: boolean;
+      }
+    | undefined;
   readonly row: number;
   readonly values: readonly PersonValue[];
   readonly record?: RecordVersion | undefined;

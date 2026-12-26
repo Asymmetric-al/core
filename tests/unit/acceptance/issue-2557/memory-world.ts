@@ -759,6 +759,7 @@ export function memoryWorld(
                   {
                     row: ordinal,
                     source_id: sourceId,
+                    fitted_record_ids: fitted,
                     separate_from:
                       decision === "add_as_new" && fitted !== null
                         ? [...fitted]
@@ -957,6 +958,10 @@ export function memoryWorld(
       ...NO_PLAN,
       ...NO_CHECK,
       mapping_version: mappings.length,
+      reviewed_plan_revision:
+        row.source_namespace_id === (args.p_confirmed === true ? source : null)
+          ? row.reviewed_plan_revision
+          : null,
       source_namespace_id: args.p_confirmed === true ? source : null,
     });
   };

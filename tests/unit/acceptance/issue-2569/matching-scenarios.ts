@@ -558,6 +558,7 @@ export function describeMatching(
         const found = opened();
         const { s, known } = found;
         const other = known.add("Ana", "ana@example.org");
+        known.share("ana@example.org");
         const bound = known.add("Somebody", "else@example.org");
         const { id } = await toSource(found);
         await boundTo(found, id, "D-1", bound);
@@ -753,9 +754,27 @@ export function describeMatching(
         const rows = await rowsIn(s, id, { group: "needs_decision" });
 
         expect(rows.map(({ row, fits }) => [row, fits])).toEqual([
-          [3, undefined],
           [4, undefined],
         ]);
+        await expect(
+          s.queries.readRows(s.caller(), {
+            importId: id,
+            planRevision: 1,
+            group: "needs_decision",
+          }),
+        ).resolves.toMatchObject({
+          reasons: [{ code: "first_name_differs", rows: 1 }],
+        });
+        await expect(
+          s.commands.decideRow(s.caller(), {
+            operationId: randomUUID(),
+            importId: id,
+            planRevision: 1,
+            row: 3,
+            seenDecision: null,
+            choice: "add_as_new",
+          }),
+        ).resolves.toMatchObject({ outcome: "refused" });
       });
 
       it("asks a member when the person who matches has another ID of the same system", async () => {
@@ -813,6 +832,40 @@ export function describeMatching(
         await expect(countsOf(s, checked)).resolves.toMatchObject({
           needs_decision: 1,
           no_change: 0,
+        });
+      });
+
+      it("requires a new choice when the predicted omission changes after a recheck", async () => {
+        const { s, known } = opened();
+        known.add("Ben", "ben@example.org");
+        known.share("ben@example.org");
+        const first = await review(s, THREE);
+        await decide(s, first.id, 3, "add_as_new");
+        s.answers.validate = () => ({ outcome: "accepted", changes: [] });
+        await checkRows(s, target(await readImport(s, first.id)));
+        await expect(countsOf(s, first.id)).resolves.toMatchObject({
+          needs_decision: 1,
+        });
+      });
+
+      it("requires a new decision when the same ID comes from a different source", async () => {
+        const { s, known } = opened();
+        known.add("Ben", "ben@example.org");
+        known.share("ben@example.org");
+        const first = await review(s, THREE);
+        await decide(s, first.id, 3, "add_as_new");
+
+        const changed = saved(
+          await s.commands.confirmColumns(s.caller(), {
+            ...target(await readImport(s, first.id)),
+            columns: COLUMNS,
+            source: { name: "Another system" },
+          }),
+        );
+
+        await checkRows(s, target(changed));
+        await expect(countsOf(s, first.id)).resolves.toMatchObject({
+          needs_decision: 1,
         });
       });
 
@@ -1328,7 +1381,27 @@ export function describeMatching(
         ]);
         await expect(
           rowsIn(s, id, { group: "needs_decision" }),
-        ).resolves.toMatchObject([{ row: 3, notice: undefined }]);
+        ).resolves.toMatchObject([
+          {
+            row: 3,
+            notice:
+              "If you add this person as new, the email address stays with the person who has it now.",
+          },
+        ]);
+        await expect(
+          s.queries.readRows(s.caller(), {
+            importId: id,
+            planRevision: 1,
+            group: "needs_decision",
+          }),
+        ).resolves.toMatchObject({
+          reasons: [
+            {
+              nextStep:
+                "Decide if this is the same person. If you add someone as new, any email address already in Asym stays with its current holder.",
+            },
+          ],
+        });
 
         await decide(s, id, 3, "leave_out");
         await expect(
@@ -1393,7 +1466,7 @@ export function describeMatching(
         ]);
         await expect(
           countsOf(s, (await review(s, fileOf("Mary,R,home@example.org,"))).id),
-        ).resolves.toMatchObject({ no_change: 1, needs_decision: 0 });
+        ).resolves.toMatchObject({ no_change: 0, needs_decision: 1 });
       });
 
       it("adds nobody when somebody else fits a decided row by now", async () => {
@@ -1461,6 +1534,41 @@ export function describeMatching(
             { row_number: 2, outcome: "added" },
             { row_number: 3, reason_code: "changed_since_check" },
             { row_number: 4, outcome: "added" },
+          ]);
+        },
+      );
+
+      it.each(guards)(
+        "does not fill or bind when another fitted person is now %s",
+        async (_, guard) => {
+          const found = opened();
+          const { s, known } = found;
+          known.add("Ben", "ben@example.org");
+          const other = known.add("Bennet", "ben@example.org");
+          known.share("ben@example.org");
+          s.answers.validate = ({ record }) =>
+            record === undefined
+              ? { outcome: "accepted", changes: [], leftOut: ["email"] }
+              : {
+                  outcome: "accepted",
+                  changes: [
+                    { field: "last_name", kept: false, result: "Okoro" },
+                  ],
+                };
+
+          const { id } = await review(
+            s,
+            fileOf("Ben,Okoro,ben@example.org,D-2"),
+          );
+
+          await decide(s, id, 2, "use_match");
+          guard(s, other);
+          const fill = vi.fn(s.owners.fillInPerson);
+          await runImport(found, id, { owners: { fillInPerson: fill } });
+          expect(fill).not.toHaveBeenCalled();
+          expect(bindingsIn(found)).toEqual([]);
+          await expect(world.outcomes(id)).resolves.toMatchObject([
+            { outcome: "not_filled_in", reason_code: "changed_since_check" },
           ]);
         },
       );
@@ -1860,9 +1968,16 @@ export function describeMatching(
 
         const rowsNow = async () => await results(s, id);
 
-        const plain = (await rowsNow()).map(
-          ({ duplicate: _, ...shown }) => shown,
-        );
+        const plain = [
+          { row: 2, happened: "Added", notes: [] },
+          {
+            row: 3,
+            happened: "Added",
+            notes: [
+              "Added without the email address, which belongs to somebody already in Asym.",
+            ],
+          },
+        ];
 
         hide(other);
         await expect(rowsNow()).resolves.toEqual(plain.slice(0, 1));

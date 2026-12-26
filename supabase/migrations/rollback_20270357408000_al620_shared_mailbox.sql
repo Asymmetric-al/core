@@ -4,6 +4,8 @@ BEGIN;
 SET LOCAL lock_timeout = '5s';
 SET LOCAL search_path = '';
 
+LOCK TABLE public.imports_migration_imports, public.crm_shared_mailboxes, public.crm_person_receipts IN ACCESS EXCLUSIVE MODE;
+
 DO $$
 BEGIN
   IF EXISTS (
@@ -14,9 +16,99 @@ BEGIN
     RAISE EXCEPTION 'AL-620 shared mailbox: roll 20270357408001 back first' USING ERRCODE = '55000';
   END IF;
 
-  IF EXISTS (SELECT FROM public.crm_shared_mailboxes) THEN
+  IF EXISTS (SELECT FROM public.crm_shared_mailboxes)
+     OR EXISTS (SELECT FROM public.crm_person_receipts WHERE separation_digest IS NOT NULL) THEN
     RAISE EXCEPTION 'AL-620 shared mailbox is in use: repair forward' USING ERRCODE = '55000';
   END IF;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION private.file_crm_duplicate(
+  p_tenant_id uuid,
+  p_import_id uuid,
+  p_identity text,
+  p_added_party_id uuid,
+  p_matched_party_id uuid,
+  p_reason text
+)
+RETURNS jsonb
+LANGUAGE plpgsql
+VOLATILE
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_filing private.crm_duplicate_filings%ROWTYPE;
+  v_added uuid;
+  v_matched uuid;
+  v_status text;
+BEGIN
+  PERFORM private.require_entered_crm(p_tenant_id);
+
+  PERFORM pg_catalog.pg_advisory_xact_lock(
+    pg_catalog.hashtext('crm_duplicate_filing'), pg_catalog.hashtext(p_tenant_id::text));
+
+  SELECT f.* INTO v_filing
+    FROM private.crm_duplicate_filings AS f
+   WHERE f.tenant_id = p_tenant_id
+     AND f.identity = p_identity;
+
+  IF NOT FOUND THEN
+    v_filing.tenant_id := p_tenant_id;
+    v_filing.identity := p_identity;
+    v_filing.import_id := p_import_id;
+    v_filing.filed_at := pg_catalog.clock_timestamp();
+
+    SELECT private.crm_surviving_donor(p_tenant_id, d.id) INTO v_added
+      FROM public.donors AS d
+     WHERE d.tenant_id = p_tenant_id
+       AND d.party_id = p_added_party_id;
+
+    SELECT private.crm_surviving_donor(p_tenant_id, d.id) INTO v_matched
+      FROM public.donors AS d
+     WHERE d.tenant_id = p_tenant_id
+       AND d.party_id = p_matched_party_id;
+
+    IF v_added <> v_matched THEN
+      PERFORM pg_catalog.pg_advisory_xact_lock(
+        pg_catalog.hashtext('donor_merge_candidate'),
+        pg_catalog.hashtext(
+          p_tenant_id::text || ':' || LEAST(v_added, v_matched)::text || ':' || GREATEST(v_added, v_matched)::text));
+
+      SELECT c.id, c.status INTO v_filing.candidate_id, v_status
+        FROM public.donor_merge_candidates AS c
+       WHERE c.tenant_id = p_tenant_id
+         AND ((c.existing_donor_id = v_matched AND c.incoming_donor_id = v_added)
+           OR (c.existing_donor_id = v_added AND c.incoming_donor_id = v_matched))
+       ORDER BY c.status = 'open', c.created_at DESC, c.id
+       LIMIT 1;
+
+      IF NOT FOUND THEN
+        INSERT INTO public.donor_merge_candidates
+          (tenant_id, existing_donor_id, incoming_donor_id, confidence, signals)
+        VALUES (p_tenant_id, v_matched, v_added, 'possible',
+                pg_catalog.jsonb_build_array('people_import', p_reason))
+        RETURNING id, status INTO v_filing.candidate_id, v_status;
+      END IF;
+
+      IF v_status = 'open' THEN
+        v_filing.duplicate_kind := 'possible_duplicate';
+        SELECT d.party_id INTO v_filing.other_party_id
+          FROM public.donors AS d
+         WHERE d.tenant_id = p_tenant_id
+           AND d.id = v_matched;
+      ELSE
+        v_filing.candidate_id := NULL;
+      END IF;
+    END IF;
+
+    INSERT INTO private.crm_duplicate_filings SELECT v_filing.*;
+  END IF;
+
+  RETURN pg_catalog.jsonb_build_object(
+    'duplicate_id', v_filing.candidate_id,
+    'duplicate_kind', v_filing.duplicate_kind,
+    'other_record_id', v_filing.other_party_id);
 END;
 $$;
 
@@ -508,6 +600,29 @@ DROP FUNCTION private.crm_people_at_email(uuid, text);
 DROP FUNCTION private.crm_typed_email(jsonb);
 DROP FUNCTION private.crm_person_values(jsonb);
 
+CREATE OR REPLACE FUNCTION private.guard_crm_person_receipt()
+RETURNS trigger
+LANGUAGE plpgsql
+VOLATILE
+SECURITY INVOKER
+SET search_path = ''
+AS $$
+BEGIN
+  IF TG_OP = 'UPDATE'
+     AND OLD.erased_at IS NULL
+     AND NEW.erased_at IS NOT NULL
+     AND (NEW.tenant_id, NEW.identity, NEW.created_at)
+         IS NOT DISTINCT FROM (OLD.tenant_id, OLD.identity, OLD.created_at) THEN
+    RETURN NEW;
+  END IF;
+
+  RAISE EXCEPTION 'crm_person_receipt_is_kept' USING ERRCODE = '23514';
+END;
+$$;
+
+DROP FUNCTION private.crm_separation_digest(uuid[]);
+DELETE FROM public.field_policies WHERE record_type = 'crm_person_receipts' AND field_key = 'separation_digest';
+ALTER TABLE public.crm_person_receipts DROP COLUMN separation_digest;
 DELETE FROM public.field_policies WHERE record_type = 'crm_shared_mailboxes';
 DROP TABLE public.crm_shared_mailboxes;
 

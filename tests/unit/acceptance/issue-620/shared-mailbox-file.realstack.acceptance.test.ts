@@ -277,7 +277,7 @@ describe.skipIf(!ADMIN_URL)(
       await expect(live.world.duplicates(first.id)).resolves.toMatchObject([
         {
           row_number: inFile(2),
-          duplicate_kind: "possible_duplicate",
+          duplicate_kind: "likely_spouses",
           other_record_id: mary,
         },
       ]);
@@ -296,7 +296,7 @@ describe.skipIf(!ADMIN_URL)(
       const second = await toReview(s, FILE, 1, COLUMNS);
 
       await expect(planned(second.id)).resolves.toEqual([
-        [1, "no_change", null, "Mary Smith"],
+        [1, "needs_decision", "shared_mailbox", "Mary Smith"],
         [2, "needs_decision", "shared_mailbox", "John Smith"],
         [3, "no_change", null, "Karl Berg"],
         [4, "needs_decision", "first_name_differs", "Karl Berg"],
@@ -356,6 +356,10 @@ describe.skipIf(!ADMIN_URL)(
     };
 
     it.each([
+      ...[[], ["email", "email"], ["unknown"], [{}], ["email", "name"]].map(
+        (fields) =>
+          ["an invalid list", 2, { left_out_fields: fields }] as const,
+      ),
       ["a new row", 5, { left_out_fields: ["email"] }],
       ["a matched row", 1, { left_out_fields: ["email"] }],
       ["something else than a list", 2, { left_out_fields: "email" }],

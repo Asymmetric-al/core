@@ -116,7 +116,7 @@ const validationAnswers = z.array(
           }),
         ]),
       ),
-      leftOut: z.array(z.string()).nonempty().optional(),
+      leftOut: z.tuple([z.literal("email")]).optional(),
     }),
     z.object({
       outcome: z.literal("refused"),
@@ -283,6 +283,11 @@ async function groupRows(
     ? sourceFields(await owners.peopleFields(question.actingPerson))
     : [];
 
+  const emailMatch = (match: MatchAnswer) => ({
+    ids: fittedBy(match),
+    marked: match.match === "uncertain" && match.reason === "shared_mailbox",
+  });
+
   const asNew = await validated(
     free.flatMap(({ staged, match }) =>
       isWrittenAsNew(match) && !hasBoundId(match)
@@ -291,6 +296,7 @@ async function groupRows(
               row: staged.row,
               values: valuesOf(staged),
               separateFrom: fittedBy(match),
+              emailMatch: emailMatch(match),
             },
           ]
         : [],
@@ -305,7 +311,16 @@ async function groupRows(
 
       return record === undefined
         ? []
-        : [{ row: staged.row, values: valuesOf(staged), record }];
+        : [
+            {
+              row: staged.row,
+              values: valuesOf(staged),
+              record,
+              ...(!("by" in match && match.by === "source_id") && {
+                emailMatch: emailMatch(match),
+              }),
+            },
+          ];
     }),
   );
 

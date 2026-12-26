@@ -195,21 +195,10 @@ export function directory(
       return { found: "nobody" };
     }
 
-    const agreeing = records.filter(({ firstName }) => firstName === "agrees");
-    const [agrees] = agreeing;
-    const holders = records.filter(({ id }) => !s.addedWithout.has(id));
-
     if (
-      holders.length < records.length &&
-      holders.length === 1 &&
-      agreeing.length === 1 &&
-      agrees !== undefined &&
-      holders.includes(agrees)
+      mailboxes.has(person.email) ||
+      records.some(({ id }) => s.addedWithout.has(id))
     ) {
-      return { found: "one_person", record: agrees };
-    }
-
-    if (mailboxes.has(person.email) || holders.length < records.length) {
       return { found: "shared_mailbox", records };
     }
 

@@ -105,7 +105,7 @@ describe("#2569 the live matching owner", () => {
     expect(rules).not.toContain(undefined);
     expect({
       [CRM_PEOPLE_RULES]: digestOf(rules.join("\n")),
-    }).toEqual({ "crm-people-rules-3": "62efff15e05835bc" });
+    }).toEqual({ "crm-people-rules-4": "653b3d783d3e6784" });
   });
 
   it("takes no answer of another organization, and none it does not know", async () => {
@@ -121,6 +121,16 @@ describe("#2569 the live matching owner", () => {
     await expect(
       ask({ outcome: "answered", tenant_id: TENANT, people: [] }),
     ).resolves.toEqual([{ found: "nobody" }]);
+  });
+
+  it("sends a marker without any surviving donor to review", async () => {
+    await expect(
+      ask({
+        outcome: "answered",
+        tenant_id: TENANT,
+        people: [{ row_number: 0, shares: true }],
+      }),
+    ).resolves.toEqual([{ found: "shared_mailbox", records: [] }]);
   });
 
   it("names several people when the database finds several, and chooses none", async () => {
@@ -168,12 +178,15 @@ describe("#2569 the live matching owner", () => {
     return found;
   };
 
-  it("matches the one holder of a shared address whose name agrees, like anybody else", async () => {
+  it("keeps every candidate for review even when only the holder agrees", async () => {
     await expect(
       mailbox([TENANT, false, "shares"], [PERSON, true, "holds"]),
     ).resolves.toEqual({
-      found: "one_person",
-      record: { id: PERSON, revision: "r", firstName: "agrees" },
+      found: "shared_mailbox",
+      records: [
+        { id: TENANT, revision: "r", firstName: "differs" },
+        { id: PERSON, revision: "r", firstName: "agrees" },
+      ],
     });
   });
 
