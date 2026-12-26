@@ -23,7 +23,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useRef, useState } from "react";
 import type { RefObject, SubmitEvent } from "react";
 
-import { Moment } from "../accounting/moment";
+import { Moment } from "../_lib/moment";
 import { useSingleFlight } from "../contributions/single-flight";
 import {
   FIELD_ACCOUNTS_QUERY_KEY,

@@ -42,7 +42,7 @@ Needs the accounting root (#1041).
       organization asks for two people, and prove the three rules that always hold.
 - [ ] 1.5 Add shadow books for practice, and prove that they never deliver, issue,
       feed a balance or count as a booking.
-- [ ] 1.6 Run the giving, receipt, Field Account, CRM and portal journeys with every
+- [x] 1.6 Run the giving, receipt, Field Account, CRM and portal journeys with every
       accounting permission removed, and prove that a planted dependency fails.
 - [ ] 1.7 Prove that payout evidence, bank statement import and Bank Match (#1080 to
       #1084, #1086, #1088 and #1089) work for an entity whose books are Not managed in
