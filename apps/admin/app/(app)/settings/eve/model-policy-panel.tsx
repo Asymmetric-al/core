@@ -10,6 +10,7 @@ import {
   eveModelPolicyReceiptSchema,
   eveModelPolicyVersionsAnswerSchema,
 } from "@asym/api/eve/model-policy/answer";
+import { readKeptLoad, useListLoadOptions } from "@asym/database/load-failure";
 import { ownApiFetch } from "@asym/database/own-api";
 import { useLocaleFormat } from "@asym/lib/hooks/use-locale-format";
 import {
@@ -1089,6 +1090,8 @@ function EveModelPolicyLoadedView({
   onOverrideUsdChange,
   onSubmitDraft,
   onSubmitOverride,
+  refreshErrorMessage,
+  onRefreshRetry,
   unconfirmed,
   unresolved,
 }: {
@@ -1117,6 +1120,8 @@ function EveModelPolicyLoadedView({
   onOverrideUsdChange: (value: string) => void;
   onSubmitDraft: () => void;
   onSubmitOverride: (resend: string | null) => boolean;
+  refreshErrorMessage?: string;
+  onRefreshRetry: () => void;
 }) {
   return (
     <div className="space-y-6">
@@ -1142,6 +1147,24 @@ function EveModelPolicyLoadedView({
         </CardHeader>
         <CardContent>
           {unconfirmed}
+          {refreshErrorMessage ? (
+            <Alert role="status" className="mb-4">
+              <AlertTitle>Model policy may be out of date</AlertTitle>
+              <AlertDescription>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span>{refreshErrorMessage}</span>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={onRefreshRetry}
+                  >
+                    Retry
+                  </Button>
+                </div>
+              </AlertDescription>
+            </Alert>
+          ) : null}
           {mutation.error || draftError ? (
             <Alert variant="destructive" className="mb-4">
               <AlertTriangle aria-hidden="true" className="size-4" />
@@ -1218,13 +1241,14 @@ export function EveModelPolicyPanel() {
   const [overrideReason, setOverrideReason] = useState("");
 
   const query = useQuery({
+    ...useListLoadOptions(MODEL_POLICY_QUERY_KEY, 0),
     queryKey: MODEL_POLICY_QUERY_KEY,
     queryFn: loadEveModelPolicy,
     staleTime: 15_000,
     refetchInterval: 15_000,
-    retry: false,
   });
 
+  const kept = readKeptLoad(query);
   const reread = useRereadAfterUnknown(MODEL_POLICY_QUERY_KEY, query);
   const unresolved = useUnresolvedGrants("model");
 
@@ -1270,7 +1294,7 @@ export function EveModelPolicyPanel() {
     ? allowanceOf(mutation.variables)?.overrideId
     : undefined;
 
-  useEveSectionReady(query.isSuccess, MODEL_POLICY_SECTIONS);
+  useEveSectionReady(kept.data !== undefined, MODEL_POLICY_SECTIONS);
 
   if (query.isLoading) {
     return (
@@ -1291,12 +1315,12 @@ export function EveModelPolicyPanel() {
     />
   );
 
-  if (query.isError || !query.data) {
+  if (!kept.data) {
     return (
       <div className="space-y-6">
         {unconfirmed()}
         <EveModelPolicyLoadError
-          message={query.error?.message}
+          message={kept.loadError?.message ?? query.error?.message}
           onRetry={reread.readAgain}
         />
         <EveUnavailableSections
@@ -1308,7 +1332,7 @@ export function EveModelPolicyPanel() {
     );
   }
 
-  const data = query.data;
+  const data = kept.data;
 
   const submitDraft = () => {
     try {
@@ -1367,6 +1391,8 @@ export function EveModelPolicyPanel() {
         mutate: mutation.mutate,
       }}
       unconfirmed={unconfirmed(reread.readAgain)}
+      refreshErrorMessage={kept.refreshError?.message}
+      onRefreshRetry={reread.readAgain}
       overrideMinutes={overrideMinutes}
       overrideReason={overrideReason}
       overrideRequests={overrideRequests}

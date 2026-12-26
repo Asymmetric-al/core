@@ -267,6 +267,41 @@ describe("AL-2678 r2b1: the workers' directory", () => {
     expect(screen.getByText(/Linked/)).toBeTruthy();
   });
 
+  it("shows Not linked instead of None for workers without a linked login in the table and mobile cards", async () => {
+    fetchMock.mockResolvedValue(
+      reply(200, {
+        workers: [worker(A, { hasLogin: true }), worker(B)],
+      }),
+    );
+    const wide = show();
+    const table = await screen.findByRole("table", { name: "Workers" });
+    const [linked, unlinked] = within(table).getAllByRole("row").slice(1);
+    assert.isDefined(linked);
+    assert.isDefined(unlinked);
+    expect(within(linked).getByText("Linked")).toBeTruthy();
+    expect(within(unlinked).getByText("Not linked")).toBeTruthy();
+    expect(within(table).queryByText("None")).toBeNull();
+    wide.unmount();
+    client.clear();
+
+    vi.stubGlobal("matchMedia", (media: string) => ({
+      media,
+      matches: media.includes("max-width"),
+      addEventListener() {},
+      removeEventListener() {},
+      addListener() {},
+      removeListener() {},
+    }));
+    show();
+    const card = await screen.findByRole("link", { name: "Worker bbbb" });
+    expect(screen.queryByRole("table")).toBeNull();
+    expect(card.textContent).toContain("Login: Not linked");
+    expect(document.body.textContent).not.toContain("Login: None");
+    expect(
+      screen.getByRole("link", { name: "Worker aaaa" }).textContent,
+    ).toContain("Login: Linked");
+  });
+
   it("says when there are no workers, shows nothing but a skeleton while loading, and on a failed read offers Try again", async () => {
     let finishRead: ((value: WorkerReply) => void) | undefined;
 
@@ -888,6 +923,9 @@ describe("AL-2678 r2b1: the workers' directory", () => {
 });
 
 describe("AL-2674: Add worker reads its route's answer through the routes' schema", () => {
+  const CHECK_LIST =
+    "Check the worker list before trying again to avoid a duplicate.";
+
   const UNKNOWN =
     "The change may have been saved. Reload this worker before trying again.";
 
@@ -901,7 +939,7 @@ describe("AL-2674: Add worker reads its route's answer through the routes' schem
       },
     ],
   ])(
-    "after %s, says the worker may have been added in title and body and holds Add worker until the list is read again",
+    "after %s, points to the worker list and holds Add worker until the list reloads",
     async (_case, answer) => {
       state.caps = ["safety.restrict_publication"];
       let posted = 0;
@@ -953,7 +991,8 @@ describe("AL-2674: Add worker reads its route's answer through the routes' schem
       expect(
         within(alert).getByText("Worker may have been added"),
       ).toBeTruthy();
-      expect(within(alert).getByText(UNKNOWN)).toBeTruthy();
+      expect(within(alert).getByText(CHECK_LIST)).toBeTruthy();
+      expect(within(alert).queryByText(/reload this worker/i)).toBeNull();
       await waitFor(() => expect(submit.disabled).toBe(true));
       release();
       await waitFor(() => expect(submit.disabled).toBe(false));
@@ -961,7 +1000,7 @@ describe("AL-2674: Add worker reads its route's answer through the routes' schem
     },
   );
 
-  it("after an unknown Add worker whose read of the list fails too, says in the dialog that the worker is still not confirmed and offers Read again, which releases Add worker once the list is read (red: Add worker held with no way to read again)", async () => {
+  it("keeps Add worker unavailable after an unknown outcome until the worker list reloads", async () => {
     state.caps = ["safety.restrict_publication"];
     let readable = true;
     let posted = 0;
@@ -1008,11 +1047,14 @@ describe("AL-2674: Add worker reads its route's answer through the routes' schem
     ).resolves.toBeTruthy();
     const alert = within(dialog).getByRole("alert");
     expect(within(alert).getByText("Worker may have been added")).toBeTruthy();
-    expect(within(alert).getByText(UNKNOWN)).toBeTruthy();
+    expect(within(alert).getByText(CHECK_LIST)).toBeTruthy();
+    expect(within(alert).queryByText(/reload this worker/i)).toBeNull();
     expect(submit.disabled).toBe(true);
 
     readable = true;
-    fireEvent.click(within(alert).getByRole("button", { name: "Read again" }));
+    fireEvent.click(
+      within(alert).getByRole("button", { name: "Reload worker list" }),
+    );
 
     await waitFor(() => expect(submit.disabled).toBe(false));
     expect(within(dialog).queryByText(READ_FAILED_TOO)).toBeNull();

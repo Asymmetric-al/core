@@ -38,6 +38,7 @@ const base = {
   } satisfies Input["missionary"] & { profile_id: string },
   donations: [],
   donors: [],
+  giftHistoryComplete: true,
   tasks: [],
 };
 
@@ -86,6 +87,42 @@ describe("WP7 2a: Home's picture of an update", () => {
     ).toEqual([
       ["a", `/api/media/${PHOTO}`],
       ["b", null],
+    ]);
+  });
+
+  it("carries review state and withheld status from post rows", () => {
+    const snapshot = buildMissionaryPortalSnapshot({
+      ...base,
+      monthlySupport: NO_MONTHLY_SUPPORT,
+      posts: [
+        post({
+          id: "approved",
+          review_state: "approved",
+          worker_withheld: false,
+        }),
+        post({
+          id: "submitted",
+          review_state: "submitted",
+          worker_withheld: false,
+        }),
+        post({
+          id: "withheld",
+          review_state: "approved",
+          worker_withheld: true,
+        }),
+      ],
+    });
+
+    expect(
+      snapshot.ministryUpdates?.map((update) => ({
+        id: update.id,
+        reviewState: update.reviewState,
+        workerWithheld: update.workerWithheld,
+      })),
+    ).toEqual([
+      { id: "approved", reviewState: "approved", workerWithheld: false },
+      { id: "submitted", reviewState: "submitted", workerWithheld: false },
+      { id: "withheld", reviewState: "approved", workerWithheld: true },
     ]);
   });
 });
