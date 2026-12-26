@@ -1395,7 +1395,7 @@ describe.skipIf(!ADMIN_URL)("AL-813 a donor pauses a monthly gift", () => {
                 'private.recurring_schedule_facts(uuid,uuid,date)'::regprocedure,
                 'tenant_guard.claim_recurring_op(uuid,uuid,integer)'::regprocedure
               ])
-              ORDER BY 1 COLLATE "C"`,
+              ORDER BY p.oid::regprocedure::text COLLATE "C"`,
           );
 
           return z.array(metadataRow).parse(result.rows);
