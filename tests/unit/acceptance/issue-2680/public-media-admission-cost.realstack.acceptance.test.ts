@@ -450,6 +450,29 @@ describe.skipIf(!ADMIN_URL)(
               )[0],
             ).scans;
 
+          await replica(async () => {
+            await db.query(
+              "delete from public.site_release_heads where tenant_id <> $1",
+              [id.TA],
+            );
+            await db.query(
+              "delete from public.site_releases where tenant_id <> $1",
+              [id.TA],
+            );
+          });
+
+          for (let index = 0; index < 200; index += 1) {
+            await insertRelease(db, id, {
+              tenant: id.TA,
+              site: id.sites.a,
+              path: `/other-${index}`,
+              kind: "page",
+            });
+          }
+
+          await db.query(
+            "analyze public.site_releases, public.site_release_heads",
+          );
           await db.query("set local enable_seqscan = off");
           const before = await scans();
           await rows(`select * from ${CURRENT}($1, $2)`, [id.hosts.a, asset]);
