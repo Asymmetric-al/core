@@ -1190,7 +1190,7 @@ test.describe("Donor portal keyboard and forms in the running app", () => {
       await expect(menu).toBeHidden();
       await expect(typeTrigger).toBeFocused();
       await expect(typeTrigger).toHaveAccessibleName("Type: Monthly gift");
-      await expect(typeTrigger).toHaveText("Monthly gift");
+      await expect(typeTrigger).toHaveText("Monthly");
 
       // The Status menu, opened with the arrow key.
       await page.keyboard.press("Tab");
@@ -2166,7 +2166,6 @@ test.describe("Missionary workspace keyboard and focus in the running app", () =
           donations: [
             {
               id: "gift-2",
-              donor_id: "partner-grace",
               created_at: date,
               amount: 271_607_226,
               currency: "USD",
@@ -2174,6 +2173,12 @@ test.describe("Missionary workspace keyboard and focus in the running app", () =
               donation_type: "one_time",
             },
           ],
+          lastYear: {
+            giftCount: 1,
+            medianGiftCents: 271_607_226,
+            priorPartners: 0,
+            retainedPartners: 0,
+          },
         }),
       );
       await open(page, MISSIONARY_APP, "/analytics");

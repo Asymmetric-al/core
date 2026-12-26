@@ -4,7 +4,7 @@ type OpenDefectWrite = DesignedWrite & { finding: string };
 
 type GhostDifference = {
   argument: string;
-  answer: string;
+  answer: string | string[];
   reason: string;
 };
 
@@ -115,14 +115,6 @@ const takenDecisionId = takenRowId(
 );
 
 export const GHOST_DIFF_ALLOWLIST = new Map<string, GhostDifference[]>([
-  ...inBothSchemas("append_eve_audit_event_for_session", [
-    {
-      argument: "p_event",
-      answer: 'answered 1 {"id": "<new>", "action": "sweep.checked"',
-      reason:
-        "FR-127: stores another organization's run ID in the caller's own audit row, and a foreign key refuses an ID that no run has",
-    },
-  ]),
   ...inBothSchemas("apply_eve_budget_emergency_override", [
     {
       argument: "p_override_id",
@@ -152,10 +144,12 @@ export const GHOST_DIFF_ALLOWLIST = new Map<string, GhostDifference[]>([
   ...inBothSchemas("record_eve_governance_decision_for_session", [
     {
       argument: "p_record",
-      answer:
+      answer: [
+        "refused 42501 eve_run_summary_identity_reused",
         'refused 42501 new row violates row-level security policy (using expression) for table "eve_run_summaries"',
+      ],
       reason:
-        "FR-126: only row security stops a run ID that another organization uses",
+        "The ID sent for a new run is already in use: Postgres 17.11 lets the command itself say that, 17.12 lets row security say it first, and neither says anything else about the row",
     },
   ]),
   ...inBothSchemas("request_eve_policy_approval_for_session", [takenAuditId]),
@@ -228,11 +222,13 @@ const UNREACHED_BY_REASON: [string, string[]][] = [
       "public.read_eve_governance_snapshot_for_session(uuid)",
       "public.read_eve_model_policy_by_id(uuid, uuid)",
       "public.read_eve_model_policy_catalog(uuid, integer)",
+      "public.read_eve_model_policy_versions(uuid, integer, integer)",
       "public.read_eve_retention_categories_for_session(uuid)",
       "tenant_guard.read_eve_approval_policy_catalog_for_session(uuid)",
       "tenant_guard.read_eve_governance_snapshot_for_session(uuid)",
       "tenant_guard.read_eve_model_policy_by_id(uuid, uuid)",
       "tenant_guard.read_eve_model_policy_catalog(uuid, integer)",
+      "tenant_guard.read_eve_model_policy_versions(uuid, integer, integer)",
       "tenant_guard.read_eve_retention_categories_for_session(uuid)",
     ],
   ],

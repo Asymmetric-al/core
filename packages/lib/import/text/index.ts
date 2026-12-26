@@ -21,6 +21,7 @@ export type {
   ImportPlanReview,
   ImportPlanRow,
   ImportPlanWarning,
+  ImportProtectedColumns,
   ImportStagedPlan,
   ImportStagedPlanReview,
   ImportTargetField,
@@ -40,5 +41,6 @@ export type {
   ImportTextSeparator,
   ImportTextSource,
   ImportTextSummary,
+  ImportWorkbookBounds,
   PlanRevisions,
 } from "./types";

@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 import { z } from "zod";
 
+import { givingSummaryAnswer, summaryMonthParam } from "./giving-summary";
 import {
   commonMoneyCurrency,
   knownCurrency,
@@ -614,6 +615,12 @@ export async function readMissionaryGiftHistory(
 
 type MetricsParams = { params: Promise<{ id: string }> };
 
+function throwReadFailure(error: PermissionErrorLike): never {
+  throw isPermissionError(error)
+    ? new ApiHttpError(403, "Forbidden")
+    : toApiHttpError(error, "Internal server error");
+}
+
 async function giftHistoryAnswer(
   request: NextRequest,
   sessionClient: RequestSessionClient,
@@ -625,6 +632,21 @@ async function giftHistoryAnswer(
   const windowStart = new Date();
   windowStart.setMonth(windowStart.getMonth() - months);
 
+  const summaryMonth = useStaffReader ? null : summaryMonthParam(request);
+
+  if (summaryMonth) {
+    const summary = await sessionClient.rpc("missionary_giving_summary", {
+      p_since: windowStart.toISOString(),
+      p_month: summaryMonth,
+    });
+
+    if (summary.error) {
+      throwReadFailure(summary.error);
+    }
+
+    return NextResponse.json(givingSummaryAnswer(summary.data));
+  }
+
   const { data, error } = await readMissionaryGiftHistory(
     sessionClient,
     workerId,
@@ -635,11 +657,7 @@ async function giftHistoryAnswer(
   );
 
   if (error) {
-    if (isPermissionError(error)) {
-      throw new ApiHttpError(403, "Forbidden");
-    }
-
-    throw toApiHttpError(error, "Internal server error");
+    throwReadFailure(error);
   }
 
   const gifts = data ?? [];
@@ -657,13 +675,11 @@ async function giftHistoryAnswer(
         { p_donor_ids: donorIds },
       );
 
-      if (donorRead.error && isPermissionError(donorRead.error)) {
-        throw new ApiHttpError(403, "Forbidden");
+      if (donorRead.error) {
+        throwReadFailure(donorRead.error);
       }
 
-      const rows = Array.isArray(donorRead.data) ? donorRead.data : [];
-
-      donors = rows.flatMap((row) =>
+      donors = donorRead.data.flatMap((row) =>
         isString(row.id)
           ? [
               {
@@ -681,11 +697,11 @@ async function giftHistoryAnswer(
         .rpc("missionary_own_partners", { p_donor_ids: donorIds })
         .select("id, named_to_worker, donor_is_restricted_party");
 
-      if (donorRead.error && isPermissionError(donorRead.error)) {
-        throw new ApiHttpError(403, "Forbidden");
+      if (donorRead.error) {
+        throwReadFailure(donorRead.error);
       }
 
-      donors = donorRead.data ?? [];
+      donors = donorRead.data;
     }
   }
 

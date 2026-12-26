@@ -98,6 +98,7 @@ const crmRelationshipReportSchema: z.ZodType<
   }),
   activeCommitments: z.object({
     pledgeCount: z.number(),
+    monthlyGiftCount: z.number().optional(),
     monthlyByCurrency: z.array(
       z.object({
         currency: z.string(),

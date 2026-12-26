@@ -73,11 +73,7 @@ const bangkokDay = (at: string) =>
 const present = (values: readonly string[]) =>
   [...new Set(values)].toSorted((first, second) => first.localeCompare(second));
 
-export function listMemoryWorld(
-  ...given: Parameters<typeof memoryWorld>
-): ListWorld {
-  const base = memoryWorld(...given);
-
+export function listWorldOn(base: World): ListWorld {
   const stored: (Required<
     Omit<Seed, "environment" | "tenant" | "by" | "deadline">
   > & {
@@ -222,3 +218,7 @@ export function listMemoryWorld(
     },
   };
 }
+
+export const listMemoryWorld = (
+  ...given: Parameters<typeof memoryWorld>
+): ListWorld => listWorldOn(memoryWorld(...given));

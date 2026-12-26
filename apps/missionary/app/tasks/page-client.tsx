@@ -556,6 +556,63 @@ function TasksContent({
     [listRef],
   );
 
+  const showingSkeleton =
+    (loading || changing) &&
+    displayedTasks.length === 0 &&
+    (viewMode !== "board" || deferredCount === 0);
+
+  const showingBoard =
+    !loadRetry.error &&
+    !showingSkeleton &&
+    !(displayedTasks.length === 0 && deferredCount === 0 && hasRefinements) &&
+    viewMode === "board" &&
+    (displayedTasks.length > 0 || deferredCount > 0);
+
+  const boardLostFocus = React.useRef(false);
+
+  const attachBoard = useCallback(
+    (node: HTMLDivElement | null) => {
+      boardRef.current = node;
+
+      return () => {
+        if (node) {
+          if (boardRef.current === node) {
+            boardRef.current = null;
+          }
+
+          if (node.contains(document.activeElement)) {
+            boardLostFocus.current = true;
+          }
+        }
+      };
+    },
+    [boardRef],
+  );
+
+  const recoverBoardFocus = useCallback(() => {
+    if (!boardLostFocus.current) {
+      return;
+    }
+
+    boardLostFocus.current = false;
+
+    if (viewMode !== "board" || loadRetry.error) {
+      return;
+    }
+
+    const active = document.activeElement;
+
+    if (!active || active === document.body || !active.isConnected) {
+      addTaskRef.current?.focus();
+    }
+  }, [addTaskRef, loadRetry.error, viewMode]);
+
+  React.useLayoutEffect(() => {
+    if (!showingBoard) {
+      recoverBoardFocus();
+    }
+  }, [recoverBoardFocus, showingBoard]);
+
   let body: React.ReactNode;
 
   if (loadRetry.error) {
@@ -578,7 +635,7 @@ function TasksContent({
         </Button>
       </div>
     );
-  } else if ((loading || changing) && displayedTasks.length === 0) {
+  } else if (showingSkeleton) {
     body = (
       <BoneyardSkeleton
         name="missionary-tasks-list"
@@ -619,11 +676,14 @@ function TasksContent({
         </EmptyContent>
       </Empty>
     );
-  } else if (viewMode === "board") {
+  } else if (
+    viewMode === "board" &&
+    (displayedTasks.length > 0 || deferredCount > 0)
+  ) {
     body = (
       <motion.div
         key="board-view"
-        ref={boardRef}
+        ref={attachBoard}
         initial={{ opacity: 0, y: 10 }}
         animate={{ opacity: 1, y: 0 }}
         exit={{ opacity: 0, y: -10 }}
@@ -733,6 +793,8 @@ function TasksContent({
       </motion.div>
     );
   } else {
+    const noTasksAtAll = viewMode === "board" || !hasTasks;
+
     body = (
       <Empty>
         <EmptyHeader>
@@ -740,10 +802,10 @@ function TasksContent({
             <CheckCircle2 aria-hidden />
           </EmptyMedia>
           <EmptyTitle role="heading" aria-level={2}>
-            {hasTasks ? emptyTaskTitles[viewFilter] : emptyTaskTitles.all}
+            {noTasksAtAll ? emptyTaskTitles.all : emptyTaskTitles[viewFilter]}
           </EmptyTitle>
           <EmptyDescription>
-            {!hasTasks || viewFilter === "all"
+            {noTasksAtAll || viewFilter === "all"
               ? "Add a task to plan your next partner follow-up."
               : "Choose All to see tasks in other views."}
           </EmptyDescription>
@@ -772,9 +834,20 @@ function TasksContent({
           onDismiss={several.dismiss}
         />
       ) : null}
-      <AnimatePresence mode="wait">{body}</AnimatePresence>
+      <AnimatePresence mode="wait" onExitComplete={recoverBoardFocus}>
+        {body}
+      </AnimatePresence>
     </>
   );
+}
+
+function deleteConsequence(task: Task | null) {
+  const title = `“${task?.title ?? ""}”`;
+  const partner = task?.donor?.name?.trim();
+
+  return partner
+    ? `${title} for ${partner} will be permanently deleted from Tasks and from the partner’s record. This can’t be undone.`
+    : `${title} will be permanently deleted from Tasks. This can’t be undone.`;
 }
 
 function deleteSeveralQuestion({
@@ -1642,7 +1715,7 @@ export function TasksPageView({
                 <DeleteTaskDialog
                   deleteDialogOpen={deleteDialogOpen && !hidesPage}
                   title="Delete task"
-                  question={`Are you sure you want to delete "${taskToDelete?.title}"? This action cannot be undone.`}
+                  question={deleteConsequence(taskToDelete)}
                   deletingText={`Deleting ${taskToDelete?.title}…`}
                   deleteError={deleteError}
                   deletePending={deletePending}

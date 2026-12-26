@@ -41,7 +41,8 @@ import {
   target,
   turnOn,
 } from "../../unit/acceptance/issue-2557/harness";
-import { listMemoryWorld } from "../../unit/acceptance/issue-2562/list-world";
+import { cellWorld } from "../../unit/acceptance/issue-2559/harness";
+import { listWorldOn } from "../../unit/acceptance/issue-2562/list-world";
 import { setScenario, signedInPerson } from "./data-tools";
 import type { Persona } from "./data-tools";
 import { TENANTS } from "./tenant-address";
@@ -183,10 +184,12 @@ export async function serveImports(
   baseURL: string,
   persona: Persona,
 ) {
-  const listed = listMemoryWorld(TENANTS.demo, PROFILE, {
-    assignmentId: ASSIGNMENT,
-    userId: USER,
-  });
+  const listed = listWorldOn(
+    cellWorld(TENANTS.demo, PROFILE, {
+      assignmentId: ASSIGNMENT,
+      userId: USER,
+    }),
+  );
 
   const s = stage(listed.world);
 

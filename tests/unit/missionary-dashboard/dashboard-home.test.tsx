@@ -30,6 +30,7 @@ import {
 import type { Task } from "@asym/lib/hooks/use-tasks";
 import { PENDING_FOLLOW_REQUESTS_QUERY_KEY as followers } from "../../../packages/database/hooks/missionary-portal";
 import type { MissionaryPortalSnapshot } from "../../../packages/database/hooks/missionary-portal";
+import { metricsPath } from "../../fixtures/missionary-metrics";
 
 function session(id: string) {
   const email = "staff@example.test";
@@ -101,7 +102,7 @@ const transport = vi.fn(async (path: string, init: RequestInit) => {
     }
 
     for (const id of ["auth-fixture", "explicit-fixture"]) {
-      if (path === `/api/missionaries/${id}/metrics?months=25`) {
+      if (path === metricsPath(id)) {
         metricRequests(id);
 
         if (metricFailure) {
@@ -219,7 +220,6 @@ const snapshot = {
     raisedCents: 200_000,
     recurringMonthlyCents: 200_000,
     percentFunded: 40,
-    activeDonorCount: 3,
     giftCount: 7,
     lastGiftAt: null,
   },
@@ -278,7 +278,7 @@ type DashboardData = Omit<typeof snapshot, "support" | "recentGifts"> & {
     goalCurrency: string | null;
     recurringCurrency: string | null;
     recurringMonthlyCents: number | null;
-    monthlyPartnerCount?: number;
+    monthlyPartnerCount?: number | null;
   } & Pick<
       NonNullable<MissionaryPortalSnapshot["support"]>,
       "pausedSupport" | "uncollectedSupport"
@@ -375,7 +375,10 @@ describe("missionary home", () => {
 
   it.each([
     { data: { support: snapshot.support }, count: "Unavailable" },
-    { data: { support: snapshot.support, donorRelationships: [] }, count: "0" },
+    {
+      data: { support: { ...snapshot.support, monthlyPartnerCount: 0 } },
+      count: "0",
+    },
   ])(
     "keeps monthly support visible when the partner count is $count",
     async ({ data, count }) => {
@@ -509,6 +512,9 @@ describe("missionary home", () => {
     await expect(
       within(chart).findByText("We couldn’t load your giving chart."),
     ).resolves.toBeTruthy();
+    expect(within(chart).getByText(/^The last 13 months\./).textContent).toBe(
+      "The last 13 months.",
+    );
   });
 
   it("puts urgent work before the totals in reading order", async () => {
@@ -798,6 +804,78 @@ describe("missionary home", () => {
 });
 
 describe("Home currency containment", () => {
+  it.each([
+    {
+      monthlyPartnerCount: 0,
+      recurringMonthlyCents: null,
+      recurringCurrency: null,
+      says: "The last 13 months.",
+      warns: false,
+    },
+    {
+      monthlyPartnerCount: null,
+      recurringMonthlyCents: null,
+      recurringCurrency: null,
+      says: "The last 13 months. We couldn’t load what partners have committed, so there’s no commitment line.",
+      warns: false,
+    },
+    {
+      monthlyPartnerCount: undefined,
+      recurringMonthlyCents: null,
+      recurringCurrency: null,
+      says: "The last 13 months. A commitment line is shown only when its currency matches these gifts.",
+      warns: true,
+    },
+    {
+      monthlyPartnerCount: 1,
+      recurringMonthlyCents: null,
+      recurringCurrency: null,
+      says: "The last 13 months. A commitment line is shown only when its currency matches these gifts.",
+      warns: true,
+    },
+    {
+      monthlyPartnerCount: 1,
+      recurringMonthlyCents: 5000,
+      recurringCurrency: "JPY",
+      says: "The last 13 months. A commitment line is shown only when its currency matches these gifts.",
+      warns: true,
+    },
+    {
+      monthlyPartnerCount: 0,
+      recurringMonthlyCents: 5000,
+      recurringCurrency: "JPY",
+      says: "The last 13 months. A commitment line is shown only when its currency matches these gifts.",
+      warns: true,
+    },
+    {
+      monthlyPartnerCount: 1,
+      recurringMonthlyCents: 5000,
+      recurringCurrency: "USD",
+      says: "The last 13 months. The dashed line is what partners have committed each month right now.",
+      warns: false,
+    },
+  ])(
+    "explains the chart for $monthlyPartnerCount monthly partners, $recurringMonthlyCents cents in $recurringCurrency",
+    async ({ says, warns, ...support }) => {
+      setup({
+        data: { ...snapshot, support: { ...snapshot.support, ...support } },
+      });
+      await show();
+
+      const chart = within(
+        screen.getByRole("region", { name: "Giving by month" }),
+      );
+
+      await expect(
+        chart.findByRole("cell", { name: "$125.00" }),
+      ).resolves.toBeTruthy();
+      expect(chart.getByText(/^The last 13 months\./).textContent).toBe(says);
+      expect(
+        chart.queryByText(/Committed-support line unavailable/) !== null,
+      ).toBe(warns);
+    },
+  );
+
   it.each([null, "JPY"])(
     "does not compare commitments with an unknown or different goal currency %s",
     async (goalCurrency) => {

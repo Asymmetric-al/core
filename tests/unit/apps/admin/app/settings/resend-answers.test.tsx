@@ -209,10 +209,10 @@ const connectReceipt = {
 async function connect() {
   const key = await screen.findByLabelText(/Resend API key/);
   fireEvent.change(key, { target: { value: "re_test_key_abcd" } });
-  fireEvent.change(screen.getByLabelText(/From Email/), {
+  fireEvent.change(screen.getByLabelText(/From email/), {
     target: { value: "giving@example.org" },
   });
-  fireEvent.change(screen.getByLabelText(/From Name/), {
+  fireEvent.change(screen.getByLabelText(/From name/), {
     target: { value: "Giving" },
   });
   fireEvent.click(screen.getByRole("button", { name: "Connect Resend" }));

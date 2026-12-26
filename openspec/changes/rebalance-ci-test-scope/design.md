@@ -442,7 +442,10 @@ about 88 runner-minutes for each push that finished.
   its time limit stays unreported: the run and its jobs both read `cancelled`,
   as a replaced run's do, and telling them apart takes a call for each
   cancelled job. It finds the issue by a marker in the body, as the Shadscan
-  report does, and needs no checkout. Two faster forms were rejected. The
+  report does. AL-3618 changed two things here: a cancelled run that had
+  started a job is reported, and a failure that repeats is counted instead of
+  posted again, which needs a checkout of the script and the workflows
+  (`docs/ci.md`, "After a commit lands"). Two faster forms were rejected. The
   runner guard (rule R3) lets no `workflow_run` workflow write. A last job in
   each workflow that a push starts would give `ci-integration.yml` and
   `oracles.yml` a write permission that their tests forbid, and a mistake in it
@@ -567,6 +570,81 @@ longest runs after 18:00 UTC on 24 December.
   minutes together, so each would still take about 27.
 - **Rejected: a third part.** The longest job would then be `a`, so the queue
   would gain about nothing for three more jobs in its three groups.
+
+### 12. The slow program database jobs are split into four shards (AL-3450)
+
+After #3802 split `local-supabase-auth-mail-b` (bringing all three mail jobs to
+18.8 to 20.1 minutes at the median across 15 passing merge-queue runs, max 21.8),
+the database program shards became the slowest required work in the merge queue.
+Across those 15 runs, `migrate-program-2` took a median of 26.6 minutes (max
+34.6), `migrate-program-1` 25.4 (max 33.0) and `migrate-program-3` 20.2 (max
+25.2); `migrate-release` took 17.3 and `migrate` plus `smoke` about 16.5 to
+16.7. Every new feature-issue directory had been appended to `migrate-program-2`.
+
+Per-file medians from six passing merge-queue runs on 25 December 2026 (68.4
+test minutes total against 78.7 whole-job minutes across the three shards, so
+setup, seed and Vitest import overhead average about 3.4 minutes per shard):
+
+| Shard               | Scope                                                  | Files | Test median (min) | Est. total (min) |
+| ------------------- | ------------------------------------------------------ | ----: | ----------------: | ---------------: |
+| `migrate-program-1` | `issue-2681/[!w]*`                                     |    91 |              16.9 |            ~20.3 |
+| `migrate-program-2` | `issue-267[4-9]/*`                                     |   132 |              17.4 |            ~20.8 |
+| `migrate-program-3` | `issue-267[0-3]/*`, `issue-2681/w*`                    |   144 |              17.6 |            ~21.0 |
+| `migrate-program-4` | `issue-2680/*`, `issue-268[2-9]/*`, feature-issue dirs |   127 |              16.5 |            ~19.9 |
+
+- **Exact parity.** Both the former three-shard and new four-shard globs expand
+  to the same 494 real-stack files with zero duplicates and zero omissions
+  (baseline across those six runs: 9,310 passed and 475 skipped cases across 494
+  files).
+- **Shard 4 placement.** Moving the growing feature-issue directories off
+  `migrate-program-2` onto `migrate-program-4` balances all four shards within
+  about a minute; the 0.4-minute lead over shard 1 is within run-to-run noise,
+  so rebalance again if new feature suites push shard 4 ahead.
+- **Cost.** One more Postgres runner per merge-queue group and `develop` push,
+  repeating about 3.4 minutes of setup and import overhead, in exchange for
+  cutting roughly 6 to 10 minutes off the queue critical path.
+- **Rejected: five shards.** Dividing 68.4 test minutes by five gives about
+  13.7 test minutes (roughly 17.1 minutes total with setup and imports), which
+  saves little or nothing on wall time while the mail jobs take 19 to 20
+  minutes.
+
+### 13. Web Studio's browser tests before the queue (AL-3618)
+
+From 11 to 25 December 2026, 36 of about 43 red CI Integration runs on
+`develop` came from two pull requests, #3371 and #3731. Each broke one of the
+two Web Studio steps of `test-e2e`, which ran for the first time after the
+merge, and `develop` stayed red until a repair landed.
+
+- **The pull request runs the two steps, the queue does not.** They take 16 to
+  20 minutes on `develop`, and the tenant step has no retries. In the queue
+  every group would wait for them and a flake would restart the groups behind.
+  On the pull request only its author waits.
+- **A list of files decides.** `scripts/verify/cms-browser-scope.mjs` came from
+  the imports of the specs and of Web Studio and from the files of the two pull
+  requests. 32 of the 200 merges up to 25 December change a file on it, 16%.
+  The four folders and the specs alone select 26, which includes both pull
+  requests; the rest are helpers, seeds and what starts the servers.
+- **What the list leaves out.** The proxy, tenant and session code would add 6
+  of the 200, `next.config.ts` 2, `bun.lock` 3 and `ci-integration.yml` 25. A
+  break through one of them is still found on `develop`.
+- **The steps are copies.** GitHub offers no way to share steps between two
+  jobs except an action, and the rule for required checks reads only one local
+  action, the database setup, which the job uses. A test compares every copied
+  step, the services and the environment with `test-e2e`, so an edit to one
+  alone fails.
+- **The order stays.** The tenant step counts on the CMS step to have compiled
+  Web Studio's views. The job starts no other browser step first, so the CMS
+  step meets cold servers; it has the retries that allow for that, and needed
+  none in the job's first run.
+- **`queue-proof` asks again.** On 23 December run 51410820523 failed although
+  all four queue runs were green: GitHub answered with an empty list 13 seconds
+  after the last one finished, and the three full workflows ran for nothing. A
+  missing result is now asked for up to five times over a minute. A failed read
+  counts as a missing result, because one API error on a green commit would
+  start the same three workflows. Five failed reads end as unproven.
+- **`windows-toolchain.yml` follows its imports.** Its paths left out
+  `scripts/lib/**` and twelve other files that the hooks, the checks and the
+  configurations load. A test now walks those imports.
 
 ## Risks and trade-offs
 

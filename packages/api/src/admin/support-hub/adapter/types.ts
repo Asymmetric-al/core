@@ -52,6 +52,14 @@ export interface SupportConversationFilter {
   labelSlugs?: string[];
 }
 
+export const SUPPORT_CONVERSATION_WINDOW_LIMIT = 2000;
+
+export interface SupportConversationWindow {
+  conversations: SupportConversation[];
+  truncated: boolean;
+  limit: number;
+}
+
 export interface SupportConversationCounts {
   total: number;
   open: number;
@@ -214,11 +222,6 @@ export interface SaveAutomationRuleInput {
   actions: SupportAutomationRule["actions"];
 }
 
-export interface ToggleAutomationRuleInput {
-  id: string;
-  enabled: boolean;
-}
-
 export interface SaveInboxSettingsInput {
   id: string;
   inboxId: string;
@@ -243,6 +246,9 @@ export interface SaveNotificationPreferencesInput {
 export interface SupportHubAdapter {
   conversations: {
     list: (filter: SupportConversationFilter) => Promise<SupportConversation[]>;
+    listWindow: (
+      filter: SupportConversationFilter,
+    ) => Promise<SupportConversationWindow>;
     count: () => Promise<SupportConversationCounts>;
     get: (id: string) => Promise<SupportConversation | null>;
     listMessages: (conversationId: string) => Promise<SupportMessage[]>;
@@ -336,9 +342,6 @@ export interface SupportHubAdapter {
   automationRules: {
     list: () => Promise<SupportAutomationRule[]>;
     save: (input: SaveAutomationRuleInput) => Promise<SupportAutomationRule>;
-    toggle: (
-      input: ToggleAutomationRuleInput,
-    ) => Promise<SupportAutomationRule>;
     delete: (id: string) => Promise<void>;
   };
   notificationPreferences: {

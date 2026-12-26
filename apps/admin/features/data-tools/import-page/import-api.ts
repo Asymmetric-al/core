@@ -11,6 +11,7 @@ import {
   SEARCH_HEADER,
 } from "@asym/api/admin/imports-migration/import-answers";
 import type {
+  ImportColumnAnswer,
   RefusalAnswer,
   RowsAnswer,
   Separator,
@@ -74,13 +75,7 @@ const change = async (
   );
 
 type Body = Readonly<
-  Record<
-    string,
-    | string
-    | number
-    | null
-    | readonly { readonly column: number; readonly field: string | null }[]
-  >
+  Record<string, string | number | null | readonly ColumnChoice[]>
 >;
 
 const jsonOf = (body: Body) => ({
@@ -97,9 +92,19 @@ export interface Edit {
   readonly expectedRevision: number;
 }
 
+type ShownRules = NonNullable<ImportColumnAnswer["rules"]>;
+
+export interface GivenRules extends Omit<ShownRules, "override"> {
+  readonly override?:
+    | { readonly reason: string }
+    | { readonly kept: true }
+    | undefined;
+}
+
 export interface ColumnChoice {
   readonly column: number;
   readonly field: string | null;
+  readonly rules?: GivenRules;
 }
 
 export const readKinds = async (signal: AbortSignal) =>

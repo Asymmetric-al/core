@@ -134,21 +134,28 @@ export function ProblemSummary({
 export function TickBox({
   id,
   checked,
+  disabled = false,
   onChange,
   problem,
   children,
 }: {
   id: string;
   checked: boolean;
+  disabled?: boolean;
   onChange: (checked: boolean) => void;
   problem: string | undefined;
   children: ReactNode;
 }) {
   return (
-    <Field orientation="horizontal" data-invalid={problem !== undefined}>
+    <Field
+      orientation="horizontal"
+      data-disabled={disabled}
+      data-invalid={problem !== undefined}
+    >
       <Checkbox
         id={id}
         checked={checked}
+        disabled={disabled}
         onCheckedChange={onChange}
         aria-invalid={problem !== undefined}
         aria-describedby={problem ? `${id}-problem` : undefined}

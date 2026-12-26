@@ -25,6 +25,7 @@ import { LocationEditor } from "../../../../../../apps/admin/features/mission-co
  */
 
 const upsert = vi.fn<(input: unknown) => Promise<undefined>>();
+const requestDelete = vi.fn<(id: string) => void>();
 let client: QueryClient;
 
 const LOCATION = {
@@ -60,6 +61,7 @@ function EditorHost() {
       <LocationEditor
         isOpen={open}
         location={LOCATION}
+        onDelete={requestDelete}
         onOpenChange={setOpen}
       />
     </>
@@ -112,6 +114,7 @@ async function startSave() {
 describe("Location editor save focus", () => {
   beforeEach(() => {
     upsert.mockReset();
+    requestDelete.mockReset();
     client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
       if (url === "/api/admin/locations") {
@@ -172,6 +175,24 @@ describe("Location editor save focus", () => {
     expect(document.activeElement).toBe(form);
     expect(form.getAttribute("aria-busy")).toBe("true");
     expectFocusKept();
+  });
+
+  it("disables deletion during a save and restores it on failure", async () => {
+    const { request } = await startSave();
+    const remove = screen.getByRole("button", { name: "Delete location" });
+
+    expect(remove.hasAttribute("disabled")).toBe(true);
+    fireEvent.click(remove);
+    expect(requestDelete).not.toHaveBeenCalled();
+
+    await act(async () => {
+      request.reject(new Error("Save failed"));
+    });
+
+    await expect(screen.findByText("Save failed")).resolves.toBeTruthy();
+    expect(remove.hasAttribute("disabled")).toBe(false);
+    fireEvent.click(remove);
+    expect(requestDelete).toHaveBeenCalledExactlyOnceWith(LOCATION.id);
   });
 
   it("returns focus to Save changes when the save fails", async () => {

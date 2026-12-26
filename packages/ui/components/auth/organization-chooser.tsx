@@ -255,7 +255,12 @@ export function OrganizationChooser(props: OrganizationChooserProps) {
                 <OrganizationEntry
                   key={organization.tenantId}
                   name={organization.name}
-                  showName={showNames}
+                  showName={
+                    showNames &&
+                    organization.options.some(
+                      (option) => option.subRole !== null,
+                    )
+                  }
                 >
                   {organization.options.map((option) => (
                     <li key={option.href}>
