@@ -355,7 +355,7 @@ describe.skipIf(!ADMIN_URL)(
       return { id, codes };
     };
 
-    it.each([
+    const invalidPlans: readonly (readonly [string, number, JsonObject])[] = [
       ...[[], ["email", "email"], ["unknown"], [{}], ["email", "name"]].map(
         (fields) =>
           ["an invalid list", 2, { left_out_fields: fields }] as const,
@@ -372,11 +372,16 @@ describe.skipIf(!ADMIN_URL)(
           refused_fields: ["phone"],
         },
       ],
-    ] as const)("stores nothing left out for %s", async (_, row, patch) => {
-      await expect(checkWith(row, patch)).resolves.toMatchObject({
-        codes: ["22023"],
-      });
-    });
+    ];
+
+    it.each(invalidPlans)(
+      "stores nothing left out for %s",
+      async (_, row, patch) => {
+        await expect(checkWith(row, patch)).resolves.toMatchObject({
+          codes: ["22023"],
+        });
+      },
+    );
 
     it("never changes what the check said is left out", async () => {
       const { id, codes } = await checkWith(2, {});

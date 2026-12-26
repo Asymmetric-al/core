@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 
-import type { Json } from "@asym/database/types";
+import type { Json, JsonObject } from "@asym/database/types";
 import * as pg from "pg";
 import {
   afterAll,
@@ -653,7 +653,7 @@ describe.skipIf(!ADMIN_URL)("#620 what an import row was added without", () => {
     ]);
   });
 
-  it.each([
+  const recordedFields: readonly (readonly [JsonObject, string | null])[] = [
     [{ outcome: "added", left_out_fields: ["email"] }, null],
     [{ outcome: "added", left_out_fields: null }, null],
     [{ outcome: "added", left_out_fields: "email" }, "22023"],
@@ -670,31 +670,36 @@ describe.skipIf(!ADMIN_URL)("#620 what an import row was added without", () => {
       },
       "22023",
     ],
-  ] as const)("is stored for an added row only: %j", async (outcome, code) => {
-    const { world, id, rows, request, token } = await claimedImport(
-      db,
-      await realWorld(db),
-      1,
-    );
+  ];
 
-    const answer = await world.work.rpc("record_import_outcomes", {
-      p_dispatch_request_id: request,
-      p_fencing_token: token,
-      p_outcomes: [
-        {
-          row_number: rows[0]?.row ?? 0,
-          added_record_id: randomUUID(),
-          reason_code: null,
-          ...outcome,
-        },
-      ],
-    });
+  it.each(recordedFields)(
+    "is stored for an added row only: %j",
+    async (outcome, code) => {
+      const { world, id, rows, request, token } = await claimedImport(
+        db,
+        await realWorld(db),
+        1,
+      );
 
-    expect("code" in answer ? answer.code : null).toBe(code);
-    await expect(world.outcomes(id)).resolves.toMatchObject(
-      code === null ? [{ left_out_fields: outcome.left_out_fields }] : [],
-    );
-  });
+      const answer = await world.work.rpc("record_import_outcomes", {
+        p_dispatch_request_id: request,
+        p_fencing_token: token,
+        p_outcomes: [
+          {
+            row_number: rows[0]?.row ?? 0,
+            added_record_id: randomUUID(),
+            reason_code: null,
+            ...outcome,
+          },
+        ],
+      });
+
+      expect("code" in answer ? answer.code : null).toBe(code);
+      await expect(world.outcomes(id)).resolves.toMatchObject(
+        code === null ? [{ left_out_fields: outcome.left_out_fields }] : [],
+      );
+    },
+  );
 });
 
 describe.skipIf(!ADMIN_URL)("#620 a shared mailbox and two connections", () => {
