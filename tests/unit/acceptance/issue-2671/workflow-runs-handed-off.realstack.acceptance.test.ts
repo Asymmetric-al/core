@@ -175,6 +175,29 @@ describe.skipIf(!ADMIN_URL)(
         }
       }));
 
+    it("AL-2555: shows no Retention sweep and no Legal hold job, and they push no other run out of the list", () =>
+      inTx(db, async () => {
+        const { A } = await seedTwoTenants(db);
+        const failed = await run(A, CONNECTION_CHECK, "dead_letter");
+        await role(db, null);
+        await db.query(
+          `INSERT INTO public.workflow_dispatch_requests
+             (tenant_id, product_area, workflow_name, subject_type, subject_id,
+              idempotency_key, status, context, created_at)
+           SELECT $1, 'imports-migration', 'workflows/chunk.requested', kind, n::text,
+                  'workflow-runs/' || kind || '/' || state || '/' || n, state, '{}',
+                  now() + make_interval(mins => n)
+             FROM unnest(ARRAY['import_sweep', 'import_legal_hold']) AS kind,
+                  unnest(ARRAY['pending', 'dispatched', 'dead_letter']) AS state,
+                  generate_series(1, 20) AS n`,
+          [A.tenant],
+        );
+
+        await expect(runsAs(A, "admin")).resolves.toEqual({
+          [failed]: "dead_letter",
+        });
+      }));
+
     it("FR-146: a receipt resend without a receipt version is running for a day at most, then says that no result was recorded, unless its failure was", () =>
       inTx(db, async () => {
         const { A } = await seedTwoTenants(db);

@@ -1407,7 +1407,7 @@ function ContributionRecurringSection({
                 .join(" · ")}
               {recurring.agreement.nextExpectedGiftAt
                 ? ` · Next expected ${formatDate(
-                    recurring.agreement.nextExpectedGiftAt,
+                    recurring.agreement.nextExpectedGiftAt.slice(0, 10),
                     {
                       month: "short",
                       day: "numeric",

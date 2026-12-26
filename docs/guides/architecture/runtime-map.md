@@ -216,7 +216,7 @@ a 4,000,000-byte file and at most 65,536 more bytes for multipart framing.
 | admin      | `/api/admin/crm/table-preferences/views/[viewId]`              | Node.js (no `runtime` segment export) | Personal CRM named view mutation                                        |
 | admin      | `/api/admin/crm/tags`                                          | Node.js (no `runtime` segment export) | Staff-only tenant CRM tag options                                       |
 | admin      | `/api/admin/data-tools/import-kinds`                           | Node.js (no `runtime` segment export) | Caller-session offered import kinds (`withImportsOperation`)            |
-| admin      | `/api/admin/data-tools/imports`                                | Node.js (no `runtime` segment export) | Caller-session start of an import (`withImportsOperation`)              |
+| admin      | `/api/admin/data-tools/imports`                                | Node.js (no `runtime` segment export) | Caller-session list and start of imports (`withImportsOperation`)       |
 | admin      | `/api/admin/data-tools/imports/[importId]`                     | Node.js (no `runtime` segment export) | Caller-session view of one import (`withImportsOperation`)              |
 | admin      | `/api/admin/data-tools/imports/[importId]/file`                | Node.js (no `runtime` segment export) | Caller-session file of an import, streamed (`withImportsOperation`)     |
 | admin      | `/api/admin/data-tools/imports/[importId]/header-row`          | Node.js (no `runtime` segment export) | Caller-session header row of an import (`withImportsOperation`)         |
@@ -227,6 +227,8 @@ a 4,000,000-byte file and at most 65,536 more bytes for multipart framing.
 | admin      | `/api/admin/data-tools/imports/[importId]/decisions`           | Node.js (no `runtime` segment export) | Caller-session decision about rows (`withImportsOperation`)             |
 | admin      | `/api/admin/data-tools/imports/[importId]/confirm`             | Node.js (no `runtime` segment export) | Caller-session Confirm of an import (`withImportsOperation`)            |
 | admin      | `/api/admin/data-tools/imports/[importId]/outcomes`            | Node.js (no `runtime` segment export) | Caller-session outcome of each row (`withImportsOperation`)             |
+| admin      | `/api/admin/data-tools/legal-holds`                            | Node.js (no `runtime` segment export) | Caller-session list and start of Legal holds (`withImportsOperation`)   |
+| admin      | `/api/admin/data-tools/legal-holds/[holdId]/release`           | Node.js (no `runtime` segment export) | Caller-session release of a Legal hold (`withImportsOperation`)         |
 | admin      | `/api/admin/domains`                                           | Node.js (no `runtime` segment export) | Caller-token domain onboarding read and start (`withOperation`)         |
 | admin      | `/api/admin/domains/activate`                                  | Node.js (no `runtime` segment export) | Caller-token domain activation with live proof and mail check           |
 | admin      | `/api/admin/domains/cancel`                                    | Node.js (no `runtime` segment export) | Caller-token domain verification attempt cancellation                   |

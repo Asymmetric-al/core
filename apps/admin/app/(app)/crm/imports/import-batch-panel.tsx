@@ -8,6 +8,8 @@ import {
   importApi,
   useActiveImport,
 } from "@asym/database/hooks";
+import { readKeptLoad } from "@asym/database/load-failure";
+import { DataGridRefreshNotice } from "@asym/ui/components/data-grid-panel";
 import {
   Alert,
   AlertDescription,
@@ -161,7 +163,12 @@ function errorColumns(source: string | null): ColumnDef<ImportRowError>[] {
 
 function ReversalTable({ status }: { status: Status }) {
   if (!status.reversal) {
-    return null;
+    return status.state === "reversed" ? (
+      <p className="text-sm text-muted-foreground">
+        This import was reversed. We can’t show what happened to its records
+        right now. Reload the page in a few minutes.
+      </p>
+    ) : null;
   }
 
   const label = "What happened to its records";
@@ -187,7 +194,8 @@ function ReversalTable({ status }: { status: Status }) {
 }
 
 function SummaryTable({ status }: { status: Status }) {
-  const { expected, actual, reversal } = status;
+  const { expected, actual } = status;
+  const undone = status.reversal !== null || status.state === "reversed";
 
   if (!expected) {
     return null;
@@ -195,13 +203,13 @@ function SummaryTable({ status }: { status: Status }) {
 
   const totals = Object.entries(expected.totals);
 
-  const tableLabel = reversal
+  const tableLabel = undone
     ? "What this import had brought in"
     : "What the file holds";
 
   return (
     <div className="flex flex-col gap-4">
-      {reversal ? <h2 className="text-sm font-medium">{tableLabel}</h2> : null}
+      {undone ? <h2 className="text-sm font-medium">{tableLabel}</h2> : null}
       <DataTableResponsive
         label={tableLabel}
         config={importTable}
@@ -332,8 +340,9 @@ function RejectedRows({
 
 export function ActiveImportNotice({ batchId }: { batchId?: string }) {
   const active = useActiveImport();
+  const { data, loadError, refreshError } = readKeptLoad(active);
 
-  if (active.error) {
+  if (loadError) {
     return (
       <Alert variant="destructive">
         <AlertTitle>Could not check for an existing import</AlertTitle>
@@ -350,28 +359,59 @@ export function ActiveImportNotice({ batchId }: { batchId?: string }) {
     );
   }
 
-  const id = active.data?.batch_id;
+  const id = data?.batch_id;
 
   if (!id || id === batchId) {
+    if (refreshError) {
+      return (
+        <DataGridRefreshNotice
+          className="px-0"
+          error={{
+            title: "Couldn’t check for an existing import",
+            message:
+              "This is the last check. Any new import may be out of date.",
+            onRetry: () => {
+              runDetached(active.refetch());
+            },
+          }}
+        />
+      );
+    }
+
     return null;
   }
 
   return (
-    <Alert role="status">
-      <AlertTitle>An import is still open</AlertTitle>
-      <AlertDescription>
-        <p>
-          You can check a new file, but the current import or reversal must
-          finish before you can import or reverse another batch.
-        </p>
-        <ButtonLink
-          variant="outline"
-          render={<TenantLink href={`/crm/imports?batch=${id}`} />}
-        >
-          Open current import
-        </ButtonLink>
-      </AlertDescription>
-    </Alert>
+    <>
+      {refreshError ? (
+        <DataGridRefreshNotice
+          className="px-0"
+          error={{
+            title: "Couldn’t check for an existing import",
+            message:
+              "This is the last check. The open import below may be out of date.",
+            onRetry: () => {
+              runDetached(active.refetch());
+            },
+          }}
+        />
+      ) : null}
+      <Alert role="status">
+        <AlertTitle>An import is still open</AlertTitle>
+        <AlertDescription>
+          <p>
+            You can check a new file, but the current import or reversal must
+            finish before you can import or reverse another batch.
+          </p>
+          <ButtonLink
+            variant="outline"
+            render={<TenantLink href={`/crm/imports?batch=${id}`} />}
+          >
+            Open current import
+          </ButtonLink>
+        </AlertDescription>
+      </Alert>
+    </>
   );
 }
 
@@ -586,9 +626,15 @@ export function ImportBatchPanel({ status }: { status: Status }) {
       </CardHeader>
       <CardContent className="flex flex-col gap-6">
         {progress ? (
-          <p role="status" aria-live="polite" className="text-sm">
-            {progress}
-          </p>
+          <div className="flex flex-col gap-1">
+            <p role="status" aria-live="polite" className="text-sm">
+              {progress}
+            </p>
+            <p className="text-sm text-muted-foreground">
+              Core works through imports in turns, at least every 10 minutes.
+              You can leave this page.
+            </p>
+          </div>
         ) : null}
         {status.discard_at ? (
           <p className="text-sm text-muted-foreground">
