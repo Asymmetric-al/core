@@ -28,6 +28,7 @@ import {
   supportSlaPolicyWriteAnswer,
   supportTeamsAnswer,
   supportTeamWriteAnswer,
+  supportTransferAnswer,
 } from "@asym/api/admin/support-hub/answers";
 import {
   notifyManager,
@@ -47,12 +48,14 @@ import { useSupportCannedResponses } from "./use-support-canned-responses";
 import { useSupportConversations } from "./use-support-conversations";
 import { useSupportMacros } from "./use-support-macros";
 import {
+  isSupportNotFoundError,
   isSupportWriteHeld,
   supportApiGet,
   supportApiWrite,
   supportApiWriteNoContent,
   SupportWriteHeldError,
 } from "../lib/api-client";
+import { forgetSupportConversation } from "../lib/forget-conversation";
 import {
   applyMergeVariables,
   buildMergeVariableContext,
@@ -290,6 +293,10 @@ function invalidateSupportHubCaches(queryClient: QueryClient): Promise<void> {
   });
 }
 
+function readSupportAgain(queryClient: QueryClient) {
+  invalidateSupportHubCaches(queryClient).catch(globalThis.reportError);
+}
+
 function conversationPath(conversationId: string, action: string): string {
   return `/api/admin/support/conversations/${conversationId}/${action}`;
 }
@@ -436,7 +443,7 @@ async function readHeld(
     }
   }
 
-  invalidateSupportHubCaches(queryClient).catch(globalThis.reportError);
+  readSupportAgain(queryClient);
 
   return { isSuccess: answered.size > 0, data: answered };
 }
@@ -476,6 +483,10 @@ function useSupportWrite<Input, Output>(
         holds.readAgain();
 
         return;
+      }
+
+      if (isSupportNotFoundError(error)) {
+        readSupportAgain(queryClient);
       }
 
       if (!isUnknownOutcome(error)) {
@@ -625,6 +636,33 @@ export function useToggleSupportLabel() {
       conversationTarget(input.conversationId),
     (input: ToggleConversationLabelInput) =>
       writeConversation(input.conversationId, "labels", "PATCH", input),
+  );
+}
+
+export function useTransferSupportConversation() {
+  const queryClient = useQueryClient();
+
+  return useSupportWrite(
+    ({ conversationId }: { conversationId: string }): SupportTarget => ({
+      thing: `transfer:${conversationId}`,
+      read: {
+        path: "/api/admin/support/conversations",
+        schema: supportConversationsAnswer,
+        shownBy: [supportHubQueryKeys.conversations],
+      },
+    }),
+    async ({ conversationId }: { conversationId: string }) => {
+      const answer = await supportApiWrite(
+        conversationPath(conversationId, "transfer"),
+        "POST",
+        {},
+        supportTransferAnswer,
+      );
+
+      forgetSupportConversation(queryClient, conversationId);
+
+      return answer;
+    },
   );
 }
 

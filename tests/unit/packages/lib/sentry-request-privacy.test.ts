@@ -228,6 +228,8 @@ describe("Sentry request collection with Core's compatibility policy", () => {
 
   it.each([
     "/care/cases/",
+    "/care/intakes/",
+    "/api/admin/member-care/intakes/",
     "/api/admin/member-care/sealed-cases/",
     "/api/admin/member-care/directory/",
     "/api/admin/member-care/emergency-access/",

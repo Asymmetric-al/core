@@ -1003,6 +1003,21 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
       author_name_snapshot: `${marker} person`,
       content: `${marker} sealed note`,
     }),
+    "private.sealed_care_intake_messages": ({ rows, marker }) => ({
+      intake_id: rows.get("private.sealed_care_intakes")?.id,
+      message_no: 1,
+      kind: "received",
+      author_name: `${marker} person`,
+      body_text: `${marker} sealed message`,
+      original: "{}",
+    }),
+    "private.sealed_care_intakes": ({ staff: sender, marker }) => ({
+      conversation_id: `${marker}-handed-over`,
+      subject: `${marker} sealed conversation`,
+      sender_email: `${marker}@field.example.test`,
+      transferred_by: sender.user,
+      support_record: "{}",
+    }),
     "private.sealed_care_log": ({ rows, staff: lead }) => ({
       case_id: rows.get("private.sealed_care_cases")?.id,
       actor_user_id: lead.user,
@@ -1012,6 +1027,10 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
       user_id: lead.user,
       care_role: "lead",
       added_by: lead.user,
+    }),
+    "private.sealed_care_receivers": ({ staff: receiver }) => ({
+      user_id: receiver.user,
+      named_by: receiver.user,
     }),
     "public.gift_disputes": ({ side }) => ({
       provider_account_ref: side.account,
@@ -1482,6 +1501,17 @@ const LATE_ROWS: typeof NAMED_ROWS = [
       label: `${marker} count of the bank`,
       kept_by: actor.user,
       kept_by_assignment_id: actor.assignment,
+    }),
+  ],
+  [
+    "conversation of a sealed case",
+    "private.sealed_care_intakes",
+    (organization) => ({
+      ...EXPLICIT.get("private.sealed_care_intakes")?.(organization),
+      conversation_id: `${organization.marker}-of-a-case`,
+      case_id: organization.rows.get("private.sealed_care_cases")?.id,
+      linked_by: organization.staff.user,
+      linked_at: "2026-01-15",
     }),
   ],
   ["bank file to import", "private.stored_files", bankFile],

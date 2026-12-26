@@ -23,6 +23,7 @@ import {
 } from "@/features/mission-control/care/components/care-no-access-state";
 import { CareOverview } from "@/features/mission-control/care/components/CareDashboard";
 import { EmergencyReviews } from "@/features/mission-control/care/components/sealed-care/emergency-access";
+import { SupportIntakes } from "@/features/mission-control/care/components/sealed-care/support-intakes";
 import { useCareDashboard } from "@/features/mission-control/care/hooks/use-care";
 
 const OVERVIEW_DESCRIPTION =
@@ -111,6 +112,7 @@ function MemberCareDashboardContent() {
     >
       <div className="flex flex-col gap-6">
         <EmergencyReviews />
+        <SupportIntakes />
         {content}
       </div>
     </PageShell>

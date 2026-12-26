@@ -20,6 +20,14 @@ import MemberCareDashboardPage from "../../../../../../apps/admin/app/(app)/care
 
 configure({ asyncUtilTimeout: 10_000 });
 
+const NO_INTAKES = {
+  receives: false,
+  has_receiver: false,
+  waiting_for_receiver: 0,
+  items: [],
+  has_more: false,
+};
+
 function showDashboard(fetchDashboard: () => Promise<Response>) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
@@ -32,6 +40,10 @@ function showDashboard(fetchDashboard: () => Promise<Response>) {
 
     if (url === "/api/admin/member-care/emergency-access/reviews") {
       return Promise.resolve(Response.json({ reviews: [] }));
+    }
+
+    if (url === "/api/admin/member-care/intakes?closed=false") {
+      return Promise.resolve(Response.json(NO_INTAKES));
     }
 
     if (url !== "/api/admin/member-care/dashboard") {
@@ -104,6 +116,10 @@ function showDashboardWithClient(fetchDashboard: () => Promise<Response>) {
 
     if (url === "/api/admin/member-care/emergency-access/reviews") {
       return Promise.resolve(Response.json({ reviews: [] }));
+    }
+
+    if (url === "/api/admin/member-care/intakes?closed=false") {
+      return Promise.resolve(Response.json(NO_INTAKES));
     }
 
     if (url !== "/api/admin/member-care/dashboard") {

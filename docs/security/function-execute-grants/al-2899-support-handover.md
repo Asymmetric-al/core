@@ -1,0 +1,44 @@
+## AL-2899 Support handover to Member Care
+
+| Function                                                                                                                                     | Security | EXECUTE grantees (exact)                |
+| -------------------------------------------------------------------------------------------------------------------------------------------- | -------- | --------------------------------------- |
+| `private.inbound_email_is_withdrawn(uuid,uuid)`                                                                                              | DEFINER  | `postgres` (owner), `tenant_guard`      |
+| `private.record_withdrawn_mail_files(uuid,uuid,text,integer,integer,text)`                                                                   | DEFINER  | `postgres` (owner), `tenant_guard`      |
+| `private.withdraw_sealed_mail(uuid,uuid)`                                                                                                    | DEFINER  | `postgres` (owner), `tenant_guard`      |
+| `private.withdraw_support_conversation(uuid,uuid)`                                                                                           | DEFINER  | `postgres` (owner), `tenant_guard`      |
+| `public.sealed_care_case_intakes(uuid)`                                                                                                      | INVOKER  | `postgres` (owner), `authenticated`     |
+| `public.sealed_care_intake(uuid,integer)`                                                                                                    | INVOKER  | `postgres` (owner), `authenticated`     |
+| `public.sealed_care_intakes(boolean,timestamptz,uuid)`                                                                                       | INVOKER  | `postgres` (owner), `authenticated`     |
+| `public.sealed_care_receiving()`                                                                                                             | INVOKER  | `postgres` (owner), `authenticated`     |
+| `public.set_sealed_care_intake_closed(uuid,boolean)`                                                                                         | INVOKER  | `postgres` (owner), `authenticated`     |
+| `public.set_sealed_care_receiver(uuid,boolean)`                                                                                              | INVOKER  | `postgres` (owner), `authenticated`     |
+| `public.start_sealed_care_case_from_intake(uuid,uuid,uuid,text)`                                                                             | INVOKER  | `postgres` (owner), `authenticated`     |
+| `public.support_conversation_was_transferred(text)`                                                                                          | INVOKER  | `postgres` (owner), `authenticated`     |
+| `public.transfer_support_conversation(text)`                                                                                                 | INVOKER  | `postgres` (owner), `authenticated`     |
+| `tenant_guard.holds_care_access(uuid,uuid)`                                                                                                  | INVOKER  | `postgres` (owner), `tenant_guard`      |
+| `tenant_guard.inbound_email_ensure_routing_review(uuid,uuid,text,text[])`                                                                    | DEFINER  | `tenant_guard` (owner), `service_role`  |
+| `tenant_guard.inbound_email_record_attachments(uuid,uuid,text,integer,integer,text)`                                                         | DEFINER  | `tenant_guard` (owner), `service_role`  |
+| `tenant_guard.inbound_email_record_body(uuid,uuid,text,integer,text,text,text,text,text[],text)`                                             | DEFINER  | `tenant_guard` (owner), `service_role`  |
+| `tenant_guard.inbound_email_route_to_support_hub(uuid,uuid,text,text,text,text[],text[],text[],text,text,text,text[],text,text,timestamptz)` | DEFINER  | `tenant_guard` (owner), `service_role`  |
+| `tenant_guard.lock_sealed_care_intake(uuid,uuid,uuid)`                                                                                       | INVOKER  | `postgres` (owner), `tenant_guard`      |
+| `tenant_guard.lock_support_handover(uuid,boolean)`                                                                                           | INVOKER  | `postgres` (owner), `tenant_guard`      |
+| `tenant_guard.mail_thread_key(text,text)`                                                                                                    | INVOKER  | `postgres` (owner), `tenant_guard`      |
+| `tenant_guard.seal_later_reply(uuid,uuid)`                                                                                                   | INVOKER  | `postgres` (owner), `tenant_guard`      |
+| `tenant_guard.seal_received_mail(uuid,uuid,uuid,boolean)`                                                                                    | INVOKER  | `postgres` (owner), `tenant_guard`      |
+| `tenant_guard.sealed_care_case_intakes(uuid,uuid)`                                                                                           | DEFINER  | `tenant_guard` (owner), `authenticated` |
+| `tenant_guard.sealed_care_case_log(uuid,uuid,timestamptz,uuid)`                                                                              | DEFINER  | `tenant_guard` (owner), `authenticated` |
+| `tenant_guard.sealed_care_intake(uuid,uuid,integer)`                                                                                         | DEFINER  | `tenant_guard` (owner), `authenticated` |
+| `tenant_guard.sealed_care_intake_of_mail(uuid,text[],text)`                                                                                  | INVOKER  | `postgres` (owner), `tenant_guard`      |
+| `tenant_guard.sealed_care_intake_standing(uuid,uuid,uuid)`                                                                                   | INVOKER  | `postgres` (owner), `tenant_guard`      |
+| `tenant_guard.sealed_care_intakes(uuid,boolean,timestamptz,uuid)`                                                                            | DEFINER  | `tenant_guard` (owner), `authenticated` |
+| `tenant_guard.sealed_care_live_receivers(uuid)`                                                                                              | INVOKER  | `postgres` (owner), `tenant_guard`      |
+| `tenant_guard.sealed_care_receiving(uuid)`                                                                                                   | DEFINER  | `tenant_guard` (owner), `authenticated` |
+| `tenant_guard.set_sealed_care_intake_closed(uuid,uuid,boolean)`                                                                              | DEFINER  | `tenant_guard` (owner), `authenticated` |
+| `tenant_guard.set_sealed_care_receiver(uuid,uuid,boolean)`                                                                                   | DEFINER  | `tenant_guard` (owner), `authenticated` |
+| `tenant_guard.start_sealed_care_case_from_intake(uuid,uuid,uuid,uuid,text)`                                                                  | DEFINER  | `tenant_guard` (owner), `authenticated` |
+| `tenant_guard.support_conversation_was_transferred(uuid,text)`                                                                               | DEFINER  | `tenant_guard` (owner), `authenticated` |
+| `tenant_guard.transfer_support_conversation(uuid,text)`                                                                                      | DEFINER  | `tenant_guard` (owner), `authenticated` |
+
+Migration `20270357421000_al2899_support_handover.sql` adds all of them except the four `tenant_guard.inbound_email_*` functions and `tenant_guard.sealed_care_case_log`, which it replaces with their grants unchanged. `transfer_support_conversation` and `support_conversation_was_transferred` start with the human preamble for `admin.dashboard.access`, as every Support command does; the other entry points signed-in staff may call start with `care.access`. A person who may not open a conversation gets the answer an unknown id gets. The `public` functions are wrappers for the Data API and run as the caller. The helpers without `authenticated` or `service_role` are for the entry points alone.
+
+The `private` functions run as their owner because they touch rows `tenant_guard` cannot delete or see, and each compares its organization with the organization setting first. `private.withdraw_support_conversation` and `private.withdraw_sealed_mail` remove a conversation or a received mail from Support, and refuse unless a sealed copy exists. `private.inbound_email_is_withdrawn` answers yes or no about one received mail. `private.record_withdrawn_mail_files` stores how many files a sealed mail had. The rollback file refuses while a conversation has been handed over.

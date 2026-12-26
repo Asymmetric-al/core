@@ -34,6 +34,7 @@ import { ConversationComposer } from "./composer/ConversationComposer";
 import { ConversationDetailEmpty } from "./ConversationDetailEmpty";
 import { ConversationHeader } from "./ConversationHeader";
 import { ConversationTimeline } from "./ConversationTimeline";
+import { ConversationTransferred } from "./ConversationTransferred";
 import { useSupportConversation } from "../../hooks/use-support-conversation";
 import { SupportApiError } from "../../lib/api-client";
 import type { SupportReadOutcome } from "../../lib/api-client";
@@ -98,6 +99,7 @@ function DetailBody({
   threadRef,
   isError,
   isNotFound,
+  isTransferred,
   error,
   onRetry,
 }: DetailBodyProps) {
@@ -109,6 +111,10 @@ function DetailBody({
 
   if (isLoading && !conversation) {
     return <DetailSkeleton />;
+  }
+
+  if (!conversation && isTransferred) {
+    return <ConversationTransferred onClose={onClose} />;
   }
 
   if (!conversation && isError && !isNotFound) {
@@ -263,6 +269,7 @@ export function ConversationDetail({
     isLoading,
     isError,
     isNotFound,
+    isTransferred,
     error,
     refetch,
   } = useSupportConversation(conversationId, { refresh: true });
@@ -296,6 +303,7 @@ export function ConversationDetail({
             isLoading={isLoading}
             isError={isError}
             isNotFound={isNotFound}
+            isTransferred={isTransferred}
             error={error}
             onRetry={refetch}
             onClose={onClose}
@@ -336,6 +344,7 @@ export function ConversationDetail({
           isLoading={isLoading}
           isError={isError}
           isNotFound={isNotFound}
+          isTransferred={isTransferred}
           error={error}
           onRetry={refetch}
           onClose={onClose}
@@ -351,6 +360,7 @@ interface DetailBodyProps {
   isLoading: boolean;
   isError: boolean;
   isNotFound: boolean;
+  isTransferred: boolean;
   error: unknown;
   onRetry: () => Promise<SupportReadOutcome>;
   onClose: () => void;

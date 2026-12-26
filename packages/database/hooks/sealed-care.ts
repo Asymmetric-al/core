@@ -11,12 +11,16 @@ import { useCallback, useRef } from "react";
 import { ownApiFetch } from "@asym/database/own-api";
 import {
   emergencyReviewsSchema,
+  sealedCareCaseIntakesSchema,
   sealedCareCaseSchema,
   sealedCareCasesSchema,
   sealedCareChangeSchema,
   sealedCareEntryReceiptSchema,
+  sealedCareIntakeSchema,
+  sealedCareIntakesSchema,
   sealedCareLogSchema,
   sealedCarePeopleSchema,
+  sealedCareReceivingSchema,
   startedEmergencySchema,
   startedSealedCaseSchema,
 } from "@asym/database/sealed-care";
@@ -210,6 +214,69 @@ export function useEmergencyReviews() {
   });
 }
 
+export function useSealedCareReceiving() {
+  const queryKey = sealedKey("receiving");
+
+  return useQuery({
+    ...useSealedCareRead(queryKey),
+    queryKey,
+    queryFn: ({ signal }) =>
+      read("receiving", sealedCareReceivingSchema, signal),
+  });
+}
+
+export function useSealedCareIntakes(closed: boolean) {
+  const queryKey = sealedKey("intakes", closed ? "closed" : "open");
+
+  return useInfiniteQuery({
+    ...useSealedCareRead(queryKey),
+    queryKey,
+    initialPageParam: "",
+    queryFn: ({ pageParam, signal }) =>
+      read(
+        `intakes?closed=${closed}${pageParam}`,
+        sealedCareIntakesSchema,
+        signal,
+      ),
+    getNextPageParam: (page) => {
+      const last = page.items.at(-1);
+
+      return page.has_more && last
+        ? `&${new URLSearchParams({ before: last.last_arrived_at, id: last.id })}`
+        : null;
+    },
+  });
+}
+
+export function useSealedCareIntake(intakeId: string) {
+  const queryKey = sealedKey("intake", intakeId);
+
+  return useInfiniteQuery({
+    ...useSealedCareRead(queryKey),
+    queryKey,
+    initialPageParam: "",
+    queryFn: ({ pageParam, signal }) =>
+      read(`intakes/${intakeId}${pageParam}`, sealedCareIntakeSchema, signal),
+    getNextPageParam: (page) =>
+      page.next_before_no === null ? null : `?before=${page.next_before_no}`,
+  });
+}
+
+export function useSealedCareCaseIntakes(caseId: string) {
+  return useQuery({
+    ...useSealedCasePartRead(caseId),
+    queryKey: sealedKey("case-intakes", caseId),
+    queryFn: ({ client, signal }) =>
+      readCasePart(
+        client,
+        caseId,
+        "intakes",
+        sealedCareCaseIntakesSchema,
+        signal,
+      ),
+  });
+}
+
 type SealedCareWrite<Input, Answer> = {
   isPending: boolean;
   mutateAsync: (input: Input) => Promise<Answer>;
@@ -280,6 +347,25 @@ export function useStartSealedCase(personnelId: string) {
     { purpose: string },
     z.infer<typeof startedSealedCaseSchema>
   >(`directory/${personnelId}/sealed-cases`, startedSealedCaseSchema);
+}
+
+export function useStartCaseFromIntake(intakeId: string) {
+  return useSealedCareRequest<
+    { personnelId: string; purpose: string },
+    z.infer<typeof startedSealedCaseSchema>
+  >(`intakes/${intakeId}/case`, startedSealedCaseSchema);
+}
+
+export function useSetSealedCareIntakeClosed(intakeId: string) {
+  return useSealedCareWrite((closed: boolean) =>
+    write("PATCH", `intakes/${intakeId}`, sealedCareChangeSchema, { closed }),
+  );
+}
+
+export function useSetSealedCareReceiver() {
+  return useSealedCareWrite((input: { userId: string; receives: boolean }) =>
+    write("PUT", "receiving", sealedCareChangeSchema, input),
+  );
 }
 
 export function useStartEmergencyAccess(personnelId: string) {

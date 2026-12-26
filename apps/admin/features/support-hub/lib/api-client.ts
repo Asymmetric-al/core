@@ -58,6 +58,14 @@ export function isSupportNotFoundError(cause: unknown): boolean {
   );
 }
 
+export function isSupportTransferredError(cause: unknown): boolean {
+  return (
+    cause instanceof SupportApiError &&
+    cause.status === 410 &&
+    cause.routeAnswered
+  );
+}
+
 export function supportWriteFailure(cause: unknown, fallback: string): string {
   return isUnknownOutcome(cause) || cause instanceof RefusedWrite
     ? cause.message

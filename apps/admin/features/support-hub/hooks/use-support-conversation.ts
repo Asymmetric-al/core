@@ -5,11 +5,13 @@ import { useQuery } from "@tanstack/react-query";
 
 import {
   isSupportNotFoundError,
+  isSupportTransferredError,
   supportInboxGet,
   supportApiQueryDefaults,
   supportInboxRefresh,
 } from "../lib/api-client";
 import type { SupportReadOutcome } from "../lib/api-client";
+import { forgetSupportConversation } from "../lib/forget-conversation";
 import { supportHubQueryKeys } from "../lib/query-keys";
 
 import type { SupportConversation } from "@asym/database/hooks";
@@ -21,6 +23,7 @@ interface UseSupportConversationReturn {
   isError: boolean;
   refetch: () => Promise<SupportReadOutcome>;
   isNotFound: boolean;
+  isTransferred: boolean;
   error: unknown;
 }
 
@@ -37,14 +40,27 @@ export function useSupportConversation(
     queryKey: conversationId
       ? supportHubQueryKeys.conversation(conversationId)
       : [...supportHubQueryKeys.conversations, "empty"],
-    queryFn: async (context) =>
-      (
-        await supportInboxGet(
+    queryFn: async (context) => {
+      try {
+        const answer = await supportInboxGet(
           context,
           `/api/admin/support/conversations/${conversationId}`,
           supportConversationAnswerFor(conversationId ?? ""),
-        )
-      ).conversation,
+        );
+
+        return answer.conversation;
+      } catch (error) {
+        if (
+          !context.signal.aborted &&
+          conversationId &&
+          (isSupportNotFoundError(error) || isSupportTransferredError(error))
+        ) {
+          forgetSupportConversation(context.client, conversationId);
+        }
+
+        throw error;
+      }
+    },
     enabled: Boolean(conversationId),
     ...supportApiQueryDefaults,
     ...(options.refresh && supportInboxRefresh),
@@ -57,6 +73,7 @@ export function useSupportConversation(
     isError: query.isError,
     refetch: query.refetch,
     isNotFound: isSupportNotFoundError(query.error),
+    isTransferred: isSupportTransferredError(query.error),
     error: query.error,
   };
 }
