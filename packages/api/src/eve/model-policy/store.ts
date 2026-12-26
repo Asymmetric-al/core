@@ -8,7 +8,11 @@ import {
 import { commandClient } from "../../posts/command-client";
 import { isFalsyJson } from "../value-guards";
 
-import type { EveModelBudgetOverride, EveModelPolicyRecord } from "./types";
+import type {
+  EveModelBudgetOverride,
+  EveModelPolicyRecord,
+  EveModelPolicyVersionsPage,
+} from "./types";
 import type { RequestSessionClient } from "../../shared/request-session-client";
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
 
@@ -99,18 +103,35 @@ const modelPolicyCatalogSchema = z.object({
   budget_overrides: z.array(budgetOverrideRowSchema),
 });
 
+const EVE_MODEL_POLICY_PAGE_SIZE = 30;
+
+function toVersionsPage(
+  rows: PolicyRow[],
+  limit: number,
+): EveModelPolicyVersionsPage {
+  const policies = rows.slice(0, limit).map(toPolicyRecord);
+  const last = policies.at(-1);
+
+  return rows.length > limit && last
+    ? { policies, nextBeforeVersion: last.version }
+    : { policies };
+}
+
 export async function loadEveModelPolicyCatalog(input: {
   sessionClient: RequestSessionClient;
   tenantId: string;
   limit?: number;
-}): Promise<{
-  activePolicy: EveModelPolicyRecord | null;
-  policies: EveModelPolicyRecord[];
-  budgetOverrides: EveModelBudgetOverride[];
-}> {
+}): Promise<
+  EveModelPolicyVersionsPage & {
+    activePolicy: EveModelPolicyRecord | null;
+    budgetOverrides: EveModelBudgetOverride[];
+  }
+> {
+  const limit = input.limit ?? EVE_MODEL_POLICY_PAGE_SIZE;
+
   const { data, error } = await commandClient(input.sessionClient).rpc(
     "read_eve_model_policy_catalog",
-    { p_tenant_id: input.tenantId, p_limit: input.limit ?? 30 },
+    { p_tenant_id: input.tenantId, p_limit: limit + 1 },
   );
 
   if (error) {
@@ -118,7 +139,8 @@ export async function loadEveModelPolicyCatalog(input: {
   }
 
   const parsed = modelPolicyCatalogSchema.parse(data);
-  const policies = parsed.policies.map(toPolicyRecord);
+  const page = toVersionsPage(parsed.policies, limit);
+  const { policies } = page;
   let activePolicy: EveModelPolicyRecord | null = null;
 
   if (parsed.active_policy === undefined) {
@@ -129,10 +151,34 @@ export async function loadEveModelPolicyCatalog(input: {
   }
 
   return {
+    ...page,
     activePolicy,
-    policies,
     budgetOverrides: parsed.budget_overrides.map(toBudgetOverride),
   };
+}
+
+export async function loadEveModelPolicyVersions(input: {
+  sessionClient: RequestSessionClient;
+  tenantId: string;
+  beforeVersion: number;
+}): Promise<EveModelPolicyVersionsPage> {
+  const { data, error } = await commandClient(input.sessionClient).rpc(
+    "read_eve_model_policy_versions",
+    {
+      p_tenant_id: input.tenantId,
+      p_before_version: input.beforeVersion,
+      p_limit: EVE_MODEL_POLICY_PAGE_SIZE + 1,
+    },
+  );
+
+  if (error) {
+    throw new Error(error.message);
+  }
+
+  return toVersionsPage(
+    z.array(policyRowSchema).parse(data),
+    EVE_MODEL_POLICY_PAGE_SIZE,
+  );
 }
 
 export async function loadEveModelPolicies(input: {

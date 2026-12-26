@@ -493,7 +493,7 @@ function OverviewTab({
     ({ key }) => personnel.healthSignals[key] === 50,
   );
 
-  let description = "Wellbeing scores out of 100.";
+  let description = "Wellbeing scores out\u00A0of\u00A0100.";
 
   if (matchesDefault) {
     description =

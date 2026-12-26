@@ -132,7 +132,7 @@ The staff-readable explanation for why a blocked action cannot run, paired with 
 _Avoid_: Raw exception message
 
 **Contributions Hub**:
-Mission Control list/search surface at `/contributions` for triaging gifts across donors.
+Mission Control list/search surface at `/contributions` for triaging gifts across donors. It lists every gift of the organization once: the gifts with an intake row and the posted gifts without one, which an organization imported (`public.staff_gift_list`). An imported gift says "Recorded outside Asym" and "No receipt from Asym", takes part in search, filters, sorting and totals, and opens a detail that offers the corrections staff may make and no receipt, refund or approval. A gift split between several designations says how many; its Recipient is never "Unassigned" for that reason (FR-34, FR-139).
 _Avoid_: Contributions page (internal route name only)
 
 **Simple contribution search**:
@@ -144,7 +144,7 @@ Source-qualified filters for exact posting, document, refund, correction/approva
 _Avoid_: retired CRM-post filters, client-invented financial states
 
 **CRM gift history row**:
-The compact donor-page table row for a gift, showing amount/date/designation summary plus meaningful issue indicators before staff open contribution detail. The rows are the person's posted gifts the viewer may see, whatever their origin, and the intake rows not yet posted; a gift that is both is one row. An imported gift has no intake row: its row says "Recorded outside Asym" and opens no contribution detail, and a voided one says "Voided" and counts for nothing. The record's lifetime giving counts the same posted gifts and settled legacy gifts, never the stored donor total, and the server says how much of it lies beyond the listed 100 (FR-34). The 100 are the newest by gift date, then entry time, then id, counted only among rows the viewer may see. A gift to one worker with no fund names that worker ("Unnamed missionary" when the worker has no name), never "General Fund".
+The compact donor-page table row for a gift, showing amount/date/designation summary plus meaningful issue indicators before staff open contribution detail. The rows are the person's posted gifts the viewer may see, whatever their origin, and the intake rows not yet posted; a gift that is both is one row. An imported gift has no intake row: its row says "Recorded outside Asym" and opens no contribution detail, and a voided one says "Voided" and counts for nothing. Its designations and its correction state are the corrected ones, as on every other gift. The record's lifetime giving counts the same posted gifts and settled legacy gifts, never the stored donor total, and the server says how much of it lies beyond the listed 100 (FR-34). The 100 are the newest by gift date, then entry time, then id, counted only among rows the viewer may see. A gift to one worker with no fund names that worker ("Unnamed missionary" when the worker has no name), never "General Fund".
 _Avoid_: Mini contribution detail
 
 **Issue indicator**:

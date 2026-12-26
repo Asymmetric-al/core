@@ -24,6 +24,7 @@ import { getAdminClient as defaultAdminClient } from "@asym/database/supabase/ad
 import { createAuditLogger as defaultAuditLogger } from "@asym/lib/audit/logger";
 import { NextResponse } from "next/server";
 
+import { orEndedSession } from "./ended-session-answer";
 import {
   ApiHttpError,
   errorResponseHeaders,
@@ -39,6 +40,7 @@ import {
   requestCarriesSupabaseSession,
 } from "./request-session-client";
 import type { RequestSessionClient } from "./request-session-client";
+import { FieldPolicyReadError } from "../field-policies/reader";
 import { requireFreshProof } from "../identity/require-fresh-proof";
 
 import type { NextRequest } from "next/server";
@@ -268,6 +270,14 @@ function authenticatedOperation<
   ) {
     const requestId = crypto.randomUUID();
 
+    const settled = async (response: NextResponse) =>
+      markRouteRefusal(
+        await normalizeHandlerErrorResponse(
+          await orEndedSession(request, response),
+          requestId,
+        ),
+      );
+
     try {
       // With `cacheComponents`, GET Route Handlers can enter the same prerender model
       // as pages. Touching the incoming request opts the handler out of static
@@ -320,9 +330,7 @@ function authenticatedOperation<
         routeContext,
       );
 
-      return markRouteRefusal(
-        await normalizeHandlerErrorResponse(response, requestId),
-      );
+      return await settled(response);
     } catch (error) {
       /**
        * Next.js Cache Components may prerender GET Route Handlers. Control-flow errors
@@ -334,7 +342,7 @@ function authenticatedOperation<
 
       const normalized = toApiHttpError(error, "Internal error");
 
-      if (normalized.status >= 500) {
+      if (normalized.status >= 500 || error instanceof FieldPolicyReadError) {
         await reportOperationFailure(
           "withOperation",
           error,
@@ -344,9 +352,7 @@ function authenticatedOperation<
         );
       }
 
-      return markRouteRefusal(
-        toErrorResponse(error, "Internal error", requestId),
-      );
+      return await settled(toErrorResponse(error, "Internal error", requestId));
     }
   };
 }

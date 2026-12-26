@@ -66,6 +66,13 @@ function fillChange(current = "old-password") {
 }
 
 describe("ChangePasswordForm", () => {
+  it("describes the minimum length beside the new password", () => {
+    render(<ChangePasswordForm />);
+    const password = screen.getByLabelText("New password");
+    const help = screen.getByText("At least 8 characters.");
+    expect(password.getAttribute("aria-describedby")).toBe(help.id);
+  });
+
   it("sends the current and the new password to Core's password route, never to the provider", async () => {
     render(<ChangePasswordForm />);
     fillChange();

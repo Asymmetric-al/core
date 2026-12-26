@@ -299,7 +299,7 @@ function renderInbox(content: ReactNode = <SupportInbox />) {
   }
 
   if (!fixture.isError) {
-    client.setQueryData(keys.conversations, fixture.rows);
+    client.setQueryData(keys.conversations, { conversations: fixture.rows });
   }
 
   if (!fixture.agentsLoading) {
@@ -707,12 +707,14 @@ function land(id: string, status: SupportConversation["status"]) {
     row.id === id ? { ...row, status } : row,
   );
   act(() => {
-    requests.client.setQueryData(keys.conversations, fixture.rows);
+    requests.client.setQueryData(keys.conversations, {
+      conversations: fixture.rows,
+    });
     rendered.rerender(<SupportInbox />);
   });
-  expect(requests.client.getQueryData(keys.conversations)).toEqual(
-    fixture.rows,
-  );
+  expect(requests.client.getQueryData(keys.conversations)).toEqual({
+    conversations: fixture.rows,
+  });
 }
 
 async function chooseSnooze() {
@@ -857,9 +859,9 @@ describe("support inbox: e and s keep focus in the list the conversation leaves"
       });
     });
     expect(listReads).toBeGreaterThan(reads);
-    expect(requests.client.getQueryData(keys.conversations)).toEqual(
-      fixture.rows,
-    );
+    expect(requests.client.getQueryData(keys.conversations)).toEqual({
+      conversations: fixture.rows,
+    });
     await waitFor(() =>
       expect(
         screen.queryByRole("button", { name: /Receipt question/ }),

@@ -5,10 +5,12 @@ import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
 import { useSupportReport } from "../../../hooks/use-support-reports";
 import { useSupportReportRouteState } from "../../../lib/report-state";
 import { useReportStatus } from "../../../lib/report-status";
+import { ConversationWindowNotice } from "../../alerts/ConversationWindowNotice";
 import { ReportBarChart } from "../ReportBarChart";
 import { ReportExportMenu } from "../ReportExportMenu";
 import { ReportFilters } from "../ReportFilters";
 import { ReportLoadError } from "../ReportLoadError";
+import { ReportRefreshNotice } from "../ReportRefreshNotice";
 import { ReportTable } from "../ReportTable";
 
 export function LabelsReport() {
@@ -67,7 +69,17 @@ export function LabelsReport() {
           />
         }
       />
+      <ReportRefreshNotice {...reportStatus} />
+      <ConversationWindowNotice
+        surface="report"
+        truncatedAt={series.truncatedAt}
+      />
       <ReportBarChart
+        emptyMessage={
+          series.data.total > 0
+            ? "No conversations in this range have a label"
+            : undefined
+        }
         series={series.data}
         title="Conversations per label"
         description="Conversations created in this range count toward each label they carry."

@@ -158,7 +158,7 @@ Payload's screens and REST calls cannot carry a tenant in their address, so Web 
 
 - `proves_assignment`: the writes were not decided when the person acted. The command stores the caller's assignment, and each part proves it again in the transaction that reads or writes. The entry names the functions that do so.
 - `decided_when_asked`: the writes were decided and stored when the person acted. The entry says why.
-- `system`: no person's authority is used.
+- `system`: no person's authority is used. The entry may say why.
 
 An action with parts of more than one kind has the strictest class.
 
@@ -257,7 +257,7 @@ Four commands, each with a wrapper in `public` that signed-in people call (`2027
 
 ### Who acted, in the audit log
 
-`public.audit_logs` has `acted_by_agent` (the service account), `token_id` (the id of its credential, never the credential) and `human_owner_id` (the login of the person it acted for). All three are empty and nothing writes them: a person who makes, changes or stops an agent acts as themselves (`agent_made`, `agent_rights_changed`, `agent_stopped`). They have no foreign key, like `user_id`, so the record outlives the account. The organization's staff can read them, as they can the rest of the row.
+`public.audit_logs` has `acted_by_agent` (the service account), `token_id` (the id of its credential, never the credential) and `human_owner_id` (the login of the person it acted for). All three are empty and nothing writes them: a person who makes, changes or stops an agent acts as themselves (`agent_made`, `agent_rights_changed`, `agent_stopped`). They have no foreign key, like `user_id`, so the record outlives the account. No signed-in person can read them: a direct read of this table answers only the three kinds of gift history rows and the six columns that `20270357365410` lists, and everything else is read through a function with its own rule.
 
 ### What is still open
 

@@ -261,7 +261,7 @@ function staffSessionState(person, sessionId, tenantId, touch) {
   ) {
     record.endedAt ??= now;
 
-    return { state: "expired" };
+    return { state: "expired", reason: "time_limit" };
   }
 
   if (tenantId !== null && !staffIn.includes(tenantId)) {

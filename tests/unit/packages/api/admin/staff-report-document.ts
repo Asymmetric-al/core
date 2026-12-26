@@ -503,6 +503,9 @@ export function staffReportDocument(
               donation_ids: donations.flatMap((id) => id ?? []).toSorted(),
               gifts_without_donation: donations.filter((id) => id === null)
                 .length,
+              posted_gift_ids: shownGifts
+                .flatMap((gift) => (gift.donation === null ? [gift.id] : []))
+                .toSorted(),
             }
           : null,
     },

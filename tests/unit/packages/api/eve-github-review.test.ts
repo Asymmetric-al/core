@@ -15,6 +15,7 @@ import type {
 } from "@asym/api/eve/github-review";
 
 import type { EveGovernanceSnapshot } from "@asym/api/eve/governance/types";
+import { STOPS_DURING_RUN } from "../../helpers/eve-governance-stops";
 
 const identity = createGithubBotEveAuditIdentity({
   actorProfileId: "11111111-1111-4111-8111-111111111111",
@@ -132,7 +133,7 @@ describe("Eve GitHub review publication", () => {
     const decisions: unknown[] = [];
 
     const postReview = vi.fn(
-      async (_review: EveGithubPreparedReview) => undefined,
+      async (_review: EveGithubPreparedReview) => ({ posted: true }) as const,
     );
 
     return {
@@ -261,4 +262,82 @@ describe("Eve GitHub review publication", () => {
     expect(deps.audit).toHaveLength(1);
     expect(deps.audit[0]?.result).toBe("blocked");
   });
+
+  it.each([
+    ["is stored", async () => undefined],
+    [
+      "cannot be stored",
+      async () => {
+        throw new Error("audit store unavailable");
+      },
+    ],
+  ])(
+    "returns a kernel refusal unchanged when its audit event %s",
+    async (_, write) => {
+      const deps = dependencies(activeRunsPaused);
+
+      const append =
+        vi.fn<(record: EveAuditEventRecord) => Promise<void>>(write);
+
+      await expect(
+        publishEveGithubReview(publication, {
+          ...deps.value,
+          auditStore: { append },
+        }),
+      ).resolves.toEqual({ published: false, reason: "kill_switch_active" });
+      expect(append.mock.calls).toMatchObject([
+        [
+          {
+            action: "github.review.publish",
+            policyId: "eve-governance-kernel",
+            policyStatus: "blocked",
+            result: "blocked",
+            tenantId: identity.tenantId,
+          },
+        ],
+      ]);
+      expect(append.mock.calls[0]?.[0].decisionSummary).toContain(
+        "kill_switch_active",
+      );
+    },
+  );
+
+  it.each(STOPS_DURING_RUN)(
+    "withholds the review when $stop arrives while earlier reviews are read",
+    async ({ loadStopped, reason }) => {
+      const deps = dependencies(governance());
+      const reviews: EveGithubPreparedReview[] = [];
+      let stopped = false;
+
+      await expect(
+        publishEveGithubReview(publication, {
+          ...deps.value,
+          governanceStore: {
+            ...deps.value.governanceStore,
+            loadSnapshot: async () =>
+              stopped ? await loadStopped() : governance(),
+          },
+          async postReview(review, recheckGovernance) {
+            stopped = true;
+            const recheck = await recheckGovernance();
+
+            if (!recheck.allowed) {
+              return { posted: false, reason: recheck.reason };
+            }
+
+            reviews.push(review);
+
+            return { posted: true };
+          },
+        }),
+      ).resolves.toEqual({ published: false, reason });
+      expect(reviews).toEqual([]);
+      expect(deps.value.consultPolicy).toHaveBeenCalledOnce();
+      expect(deps.audit).toMatchObject([
+        { result: "started" },
+        { policyId: "eve-governance-kernel", result: "blocked" },
+      ]);
+      expect(deps.audit.at(-1)?.decisionSummary).toContain(reason);
+    },
+  );
 });

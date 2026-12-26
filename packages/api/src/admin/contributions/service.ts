@@ -22,6 +22,10 @@ import {
   contributionGiverFromColumns,
 } from "../contribution-shared/giver-visibility";
 import type { ContributionGiverColumns } from "../contribution-shared/giver-visibility";
+import {
+  isGiftListMissing,
+  POSTED_ONLY_GIFT_COLUMNS,
+} from "../contribution-shared/posted-only-gifts";
 import { loadStaffReceiptDeliveryStates } from "../contribution-shared/receipt-delivery-state";
 import type { StaffReceiptDeliveryAnswer } from "../contribution-shared/receipt-delivery-state";
 import { projectCurrentReceiptFields } from "../contribution-shared/row-contract";
@@ -100,6 +104,8 @@ type DonationRow = ContributionGiverColumns & {
   refund_amount: number;
   source: string | null;
   intake_format?: string | null;
+  posted_only?: boolean;
+  recorded_outside_asym?: boolean;
   created_at: string | null;
   updated_at: string | null;
 };
@@ -316,21 +322,37 @@ function buildStaffContributionListArgs(
   };
 }
 
-function createContributionPageQuery(
+async function readContributionPage(
   sessionClient: SessionReader,
   tenantId: string,
   sort: AdminContributionsParams["sort"],
   args: StaffContributionListArgs,
+  limit: number,
 ) {
   const ascending = sort.direction === "asc";
+  const column = SORT_COLUMN_BY_FIELD[sort.field];
 
-  return sessionClient
+  const gifts = await sessionClient
+    .rpc("staff_gift_list", args)
+    .select(`${CONTRIBUTION_SELECT_COLUMNS}, ${POSTED_ONLY_GIFT_COLUMNS}`)
+    .eq("tenant_id", tenantId)
+    .or(COUNTED_INTAKE_FILTER)
+    .order(column, { ascending, nullsFirst: false })
+    .order("id", { ascending })
+    .limit(limit);
+
+  if (!isGiftListMissing(gifts.error)) {
+    return gifts;
+  }
+
+  return await sessionClient
     .rpc("staff_contribution_list", args)
     .select(CONTRIBUTION_SELECT_COLUMNS)
     .eq("tenant_id", tenantId)
     .or(COUNTED_INTAKE_FILTER)
-    .order(SORT_COLUMN_BY_FIELD[sort.field], { ascending, nullsFirst: false })
-    .order("id", { ascending });
+    .order(column, { ascending, nullsFirst: false })
+    .order("id", { ascending })
+    .limit(limit);
 }
 
 function getCursorValue(row: DonationRow, field: ContributionSortField) {
@@ -467,7 +489,7 @@ async function fetchFilteredDonationRows(
     }
   }
 
-  const { data, error } = await createContributionPageQuery(
+  const { data, error } = await readContributionPage(
     sessionClient,
     tenantId,
     params.sort,
@@ -477,13 +499,16 @@ async function fetchFilteredDonationRows(
       matchingDonorIds,
       limit,
     ),
-  ).limit(limit);
+    limit,
+  );
 
   if (error) {
     throw toApiHttpError(error, "Failed to load contributions.");
   }
 
-  return { rows: data ?? [], searchTruncated };
+  const rows: DonationRow[] = data ?? [];
+
+  return { rows, searchTruncated };
 }
 
 export async function listAdminContributions(
