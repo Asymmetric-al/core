@@ -12,14 +12,16 @@
 -- 3. tenant_guard.end_import alone decides how an import ends early. ask_import_to_stop stores
 --    the wish to stop, or ends the import at once when no worker holds it and nothing is left to
 --    look up. give_up_running_import gives an import one look-up after its request was given up,
---    and ends it without one the second time.
+--    and ends it without one the second time. look_up_requested stores that it had its look-up.
+--    part_saved stores that a part of a row was saved, so that the end can say so.
 -- 4. The place of a ministry is held by importing and stopping, and is freed in the transaction
 --    that leaves them. An import that is importing never has a stored reason any more, so
 --    paused_import_still_writes is gone.
 -- 5. The human command end_data_import: cancel before any row was handed out, stop afterwards.
 --    It works while the kind is switched off. It answers with the request that is to be sent now.
 -- 6. Two worker entries. settle_import_stop ends an import that is stopping after its look-up.
---    give_up_import is called when a request has no retry left.
+--    give_up_import is called when a delivery has no retry left, with the fencing token it held.
+--    It closes the request and decides about the import in one transaction, or changes nothing.
 -- 7. The net below: public.list_given_up_import_starts names a request that was given up at any
 --    batch, not only at the first, and still reads the ledger alone. request_waiting_import then
 --    does the same as give_up_import for the import that runs in that ministry.
@@ -40,7 +42,7 @@
 --
 -- Recovery. A second run stops at ADD COLUMN handed_out_to (42701) and changes nothing.
 -- This file has committed when this read-only check is true:
---   SELECT to_regprocedure('public.give_up_import(uuid)') IS NOT NULL;
+--   SELECT to_regprocedure('public.give_up_import(uuid, bigint)') IS NOT NULL;
 -- Down: rollback_20270357406000_al2576_every_end.sql, only while no import runs, is stopping or
 -- ended early.
 
@@ -50,6 +52,10 @@ SET LOCAL search_path = '';
 
 ALTER TABLE public.imports_migration_imports
   ADD COLUMN handed_out_to integer NOT NULL DEFAULT 0,
+  ADD COLUMN look_up_requested boolean NOT NULL DEFAULT false,
+  ADD COLUMN part_saved boolean NOT NULL DEFAULT false,
+  ADD CONSTRAINT imports_migration_imports_part_saved_check
+    CHECK (NOT part_saved OR (status = 'needs_attention' AND importing_stopped IS NOT NULL)),
   ADD CONSTRAINT imports_migration_imports_handed_out_check
     CHECK (handed_out_to >= 0 AND (handed_out_to = 0 OR started_at IS NOT NULL)),
   DROP CONSTRAINT imports_migration_imports_status_check,
@@ -120,9 +126,10 @@ ALTER TABLE public.imports_migration_imports
 
 INSERT INTO public.field_policies
   (record_type, field_key, surface, visible, editable, exportable, sensitivity_category)
-SELECT 'imports_migration_imports', 'handed_out_to', surfaces.surface, false, false, false,
+SELECT 'imports_migration_imports', fields.field_key, surfaces.surface, false, false, false,
        'internal'::public.field_sensitivity_category
-  FROM pg_catalog.unnest(ARRAY['mission_control', 'donor', 'missionary', 'public', 'export']) AS surfaces (surface)
+  FROM pg_catalog.unnest(ARRAY['handed_out_to', 'look_up_requested', 'part_saved']) AS fields (field_key)
+ CROSS JOIN pg_catalog.unnest(ARRAY['mission_control', 'donor', 'missionary', 'public', 'export']) AS surfaces (surface)
 ON CONFLICT ON CONSTRAINT field_policies_lookup_key DO NOTHING;
 
 CREATE FUNCTION tenant_guard.import_person_name(p_tenant_id uuid, p_user_id uuid)
@@ -185,7 +192,7 @@ DECLARE
   v_after_confirm text[] := ARRAY['status', 'revision', 'updated_at', 'written_count',
     'not_written_count', 'filled_in_count', 'not_filled_in_count', 'kept_outcome_count',
     'moved_to_kept_count', 'incomplete_count', 'acting_profile_id', 'acting_needs', 'importing_stopped',
-    'started_at', 'finished_at', 'handed_out_to', 'name', 'file_name'];
+    'started_at', 'finished_at', 'handed_out_to', 'look_up_requested', 'part_saved', 'name', 'file_name'];
   v_when_finished text[] := ARRAY['name', 'file_name'];
   v_new jsonb;
   v_old jsonb;
@@ -230,6 +237,7 @@ BEGIN
      OR (NEW.handed_out_to > OLD.handed_out_to AND OLD.status <> 'importing')
      OR (NEW.handed_out_to < OLD.handed_out_to
          AND (OLD.status = 'stopping' AND NEW.status <> 'stopping') IS NOT TRUE)
+     OR (OLD.look_up_requested AND NOT NEW.look_up_requested)
      OR (NEW.checking_revision = OLD.checking_revision
          AND NEW.checking_assignment_id IS DISTINCT FROM OLD.checking_assignment_id)
      OR EXISTS (SELECT FROM pg_catalog.unnest(v_identity) AS f (field)
@@ -442,7 +450,10 @@ REVOKE ALL ON FUNCTION tenant_guard.import_is_being_written(public.imports_migra
 GRANT EXECUTE ON FUNCTION tenant_guard.import_is_being_written(public.imports_migration_imports) TO tenant_guard;
 
 -- A request that was sent directly stays pending until the scan sees it, also after its batch is done.
-CREATE FUNCTION tenant_guard.import_has_open_request(p_import public.imports_migration_imports)
+CREATE FUNCTION tenant_guard.import_has_open_request(
+  p_import public.imports_migration_imports,
+  p_besides uuid DEFAULT NULL
+)
 RETURNS boolean
 LANGUAGE sql
 STABLE
@@ -455,6 +466,7 @@ AS $$
      WHERE r.tenant_id = p_import.tenant_id
        AND r.subject_type = 'import'
        AND r.subject_id = p_import.id::text
+       AND r.id IS DISTINCT FROM p_besides
        AND (r.status IN ('pending', 'processing', 'failed')
             OR (r.status = 'dispatched' AND r.lease_expires_at IS NOT NULL))
        AND NOT EXISTS (
@@ -466,10 +478,10 @@ AS $$
             AND l.chunk_key = (r.context ->> 'chunk')::integer
             AND l.status = 'completed'));
 $$;
-ALTER FUNCTION tenant_guard.import_has_open_request(public.imports_migration_imports) OWNER TO postgres;
-REVOKE ALL ON FUNCTION tenant_guard.import_has_open_request(public.imports_migration_imports)
+ALTER FUNCTION tenant_guard.import_has_open_request(public.imports_migration_imports, uuid) OWNER TO postgres;
+REVOKE ALL ON FUNCTION tenant_guard.import_has_open_request(public.imports_migration_imports, uuid)
   FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION tenant_guard.import_has_open_request(public.imports_migration_imports) TO tenant_guard;
+GRANT EXECUTE ON FUNCTION tenant_guard.import_has_open_request(public.imports_migration_imports, uuid) TO tenant_guard;
 
 -- The rows that a worker received for writing and that have no outcome. Only the last batch
 -- that was handed out can hold any, so no more than one batch of the plan is read.
@@ -533,6 +545,12 @@ BEGIN
   )
   RETURNING id INTO v_request_id;
 
+  UPDATE public.imports_migration_imports AS i
+     SET look_up_requested = true
+   WHERE i.tenant_id = p_import.tenant_id
+     AND i.environment = p_import.environment
+     AND i.id = p_import.id;
+
   RETURN v_request_id;
 END;
 $$;
@@ -558,15 +576,18 @@ SET search_path = ''
 AS $$
 DECLARE
   v_code text := coalesce(p_code, p_import.importing_stopped);
+  v_part boolean;
   v_written boolean;
 BEGIN
-  v_written := p_wrote_part IS NOT FALSE OR p_import.written_count + p_import.filled_in_count + p_import.kept_outcome_count > 0
+  v_part := p_wrote_part IS NOT FALSE
     OR (p_import.not_filled_in_count > 0 AND EXISTS (
       SELECT FROM public.imports_migration_row_outcomes AS o
        WHERE o.tenant_id = p_import.tenant_id
          AND o.environment = p_import.environment
          AND o.import_id = p_import.id
          AND o.reason_code = 'restriction_partly_saved'));
+  v_written := v_part
+    OR p_import.written_count + p_import.filled_in_count + p_import.kept_outcome_count > 0;
 
   UPDATE public.imports_migration_imports AS i
      SET status = CASE
@@ -577,6 +598,7 @@ BEGIN
            ELSE 'needs_attention' END,
          importing_stopped = v_code,
          handed_out_to = p_handed_out_to,
+         part_saved = v_part,
          finished_at = pg_catalog.clock_timestamp(),
          revision = i.revision + 1,
          updated_at = pg_catalog.clock_timestamp()
@@ -642,8 +664,9 @@ REVOKE ALL ON FUNCTION tenant_guard.ask_import_to_stop(public.imports_migration_
   FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION tenant_guard.ask_import_to_stop(public.imports_migration_imports, text) TO tenant_guard;
 
--- An import whose last request was given up, closed or lost. It gets one look-up; when that is
--- given up too, the import ends without it.
+-- An import whose last request was given up, closed or lost. While it isn't known what was
+-- written, it gets one look-up, also when it was stopping before; it keeps its reason then.
+-- When that look-up is given up too, the import ends without it.
 CREATE FUNCTION tenant_guard.give_up_running_import(p_import public.imports_migration_imports)
 RETURNS uuid
 LANGUAGE plpgsql
@@ -663,7 +686,7 @@ BEGIN
 
   v_unknown := tenant_guard.import_has_unknown_rows(p_import);
 
-  IF p_import.status = 'stopping' OR NOT v_unknown THEN
+  IF p_import.look_up_requested OR NOT v_unknown THEN
     RETURN tenant_guard.end_import(
       p_import,
       CASE WHEN v_unknown THEN 'write_not_confirmed'
@@ -674,7 +697,7 @@ BEGIN
 
   UPDATE public.imports_migration_imports AS i
      SET status = 'stopping',
-         importing_stopped = 'repeated_failure',
+         importing_stopped = coalesce(i.importing_stopped, 'repeated_failure'),
          revision = i.revision + 1,
          updated_at = pg_catalog.clock_timestamp()
    WHERE i.tenant_id = p_import.tenant_id
@@ -1840,9 +1863,14 @@ REVOKE ALL ON FUNCTION tenant_guard.settle_import_stop(uuid, uuid, bigint, boole
   FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION tenant_guard.settle_import_stop(uuid, uuid, bigint, boolean, boolean) TO service_role;
 
+-- Called when a delivery has no retry left. It decides and closes in one transaction, or it
+-- changes nothing at all: then the request keeps its deadline and the sends the scan has left
+-- for it. That is so for an import that waits or has ended, for a delivery that isn't the newest
+-- one of its request, and while anybody else still works for the import.
 CREATE FUNCTION tenant_guard.give_up_import(
   p_tenant_id uuid,
-  p_dispatch_request_id uuid
+  p_dispatch_request_id uuid,
+  p_held_token bigint
 )
 RETURNS jsonb
 LANGUAGE plpgsql
@@ -1851,9 +1879,11 @@ SECURITY DEFINER
 SET search_path = ''
 AS $$
 DECLARE
+  v_unchanged jsonb := pg_catalog.jsonb_build_object('outcome', 'unchanged', 'tenant_id', p_tenant_id);
   v_request public.workflow_dispatch_requests%ROWTYPE;
+  v_lease public.workflow_chunk_leases%ROWTYPE;
   v_import public.imports_migration_imports%ROWTYPE;
-  v_status text;
+  v_is_newest boolean;
 BEGIN
   PERFORM tenant_guard.enter(p_tenant_id);
 
@@ -1874,13 +1904,28 @@ BEGIN
     RETURN pg_catalog.jsonb_build_object('outcome', 'not_found');
   END IF;
 
-  PERFORM
+  SELECT l.*
+    INTO v_lease
     FROM public.workflow_chunk_leases AS l
    WHERE l.tenant_id = p_tenant_id
      AND l.subject_type = 'import'
      AND l.subject_id = v_request.subject_id
-     AND l.dispatch_request_id = p_dispatch_request_id
+     AND l.plan_revision = (v_request.context ->> 'planRevision')::integer
+     AND l.chunk_key = (v_request.context ->> 'chunk')::integer
      FOR UPDATE OF l;
+
+  -- A delivery that never claimed names no token. It is the newest one while no other delivery
+  -- of its request has claimed either.
+  v_is_newest := CASE
+    WHEN p_held_token IS NULL THEN v_lease.dispatch_request_id IS DISTINCT FROM p_dispatch_request_id
+    ELSE (v_lease.dispatch_request_id = p_dispatch_request_id
+          AND v_lease.fencing_token = p_held_token) IS TRUE END;
+
+  -- A dead letter has no send left, so no newer delivery can come.
+  IF v_request.status = 'processing'
+     OR (v_request.status <> 'dead_letter' AND (NOT v_is_newest OR v_lease.status = 'completed')) THEN
+    RETURN v_unchanged;
+  END IF;
 
   SELECT i.*
     INTO v_import
@@ -1891,14 +1936,19 @@ BEGIN
      AND i.status IN ('importing', 'stopping')
      FOR UPDATE OF i;
 
-  IF NOT FOUND THEN
-    RETURN pg_catalog.jsonb_build_object('outcome', 'unchanged', 'tenant_id', p_tenant_id);
-  END IF;
-
-  -- The worker has let go of its own lease before this. Another delivery that still holds one
-  -- may be writing, so nothing is given up under it.
-  IF tenant_guard.import_is_being_written(v_import) THEN
-    RETURN pg_catalog.jsonb_build_object('outcome', 'unchanged', 'tenant_id', p_tenant_id);
+  IF NOT FOUND
+     OR tenant_guard.import_has_open_request(v_import, p_dispatch_request_id)
+     OR EXISTS (
+       SELECT FROM public.workflow_chunk_leases AS l
+        WHERE l.tenant_id = p_tenant_id
+          AND l.subject_type = 'import'
+          AND l.subject_id = v_request.subject_id
+          AND l.status = 'leased'
+          AND l.lease_expires_at > pg_catalog.clock_timestamp()
+          AND (p_held_token IS NOT NULL
+               AND l.dispatch_request_id = p_dispatch_request_id
+               AND l.fencing_token = p_held_token) IS NOT TRUE) THEN
+    RETURN v_unchanged;
   END IF;
 
   -- A request that was sent directly is still pending, and the scan would send it again. The
@@ -1908,25 +1958,17 @@ BEGIN
       p_tenant_id, p_dispatch_request_id, true, v_request.event_ids, NULL, NULL, NULL);
   END IF;
 
-  PERFORM tenant_guard.claim_workflow_chunk(p_tenant_id, p_dispatch_request_id, NULL, p_stop => true);
+  PERFORM tenant_guard.claim_workflow_chunk(
+    p_tenant_id, p_dispatch_request_id, NULL, p_held_token => p_held_token, p_stop => true);
 
   PERFORM tenant_guard.give_up_running_import(v_import);
 
-  SELECT i.status
-    INTO v_status
-    FROM public.imports_migration_imports AS i
-   WHERE i.tenant_id = v_import.tenant_id
-     AND i.environment = v_import.environment
-     AND i.id = v_import.id;
-
-  RETURN pg_catalog.jsonb_build_object(
-    'outcome', CASE WHEN v_status = v_import.status THEN 'unchanged' ELSE 'given_up' END,
-    'tenant_id', p_tenant_id);
+  RETURN pg_catalog.jsonb_build_object('outcome', 'given_up', 'tenant_id', p_tenant_id);
 END;
 $$;
-REVOKE ALL ON FUNCTION tenant_guard.give_up_import(uuid, uuid)
+REVOKE ALL ON FUNCTION tenant_guard.give_up_import(uuid, uuid, bigint)
   FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION tenant_guard.give_up_import(uuid, uuid) TO service_role;
+GRANT EXECUTE ON FUNCTION tenant_guard.give_up_import(uuid, uuid, bigint) TO service_role;
 
 RESET ROLE;
 REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
@@ -1984,7 +2026,8 @@ REVOKE ALL ON FUNCTION public.settle_import_stop(uuid, bigint, boolean, boolean)
 GRANT EXECUTE ON FUNCTION public.settle_import_stop(uuid, bigint, boolean, boolean) TO service_role;
 
 CREATE FUNCTION public.give_up_import(
-  p_dispatch_request_id uuid
+  p_dispatch_request_id uuid,
+  p_held_token bigint
 )
 RETURNS jsonb
 LANGUAGE plpgsql
@@ -2003,14 +2046,14 @@ BEGIN
     RETURN pg_catalog.jsonb_build_object('outcome', 'unknown_anchor');
   END IF;
 
-  RETURN tenant_guard.give_up_import(v_tenant, p_dispatch_request_id);
+  RETURN tenant_guard.give_up_import(v_tenant, p_dispatch_request_id, p_held_token);
 END;
 $$;
 
-ALTER FUNCTION public.give_up_import(uuid) OWNER TO postgres;
-REVOKE ALL ON FUNCTION public.give_up_import(uuid)
+ALTER FUNCTION public.give_up_import(uuid, bigint) OWNER TO postgres;
+REVOKE ALL ON FUNCTION public.give_up_import(uuid, bigint)
   FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION public.give_up_import(uuid) TO service_role;
+GRANT EXECUTE ON FUNCTION public.give_up_import(uuid, bigint) TO service_role;
 
 -- One request for each ministry that has an import whose last request was given up. The scan
 -- reads this across the organizations, so it reads the ledger alone and gives identifiers only;

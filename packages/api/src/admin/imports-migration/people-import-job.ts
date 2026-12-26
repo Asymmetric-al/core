@@ -126,7 +126,7 @@ const factsOf = (work: ActingWork, { personId }: AccessSubject) =>
 
 type Closed = "authority_lost" | "ended";
 
-const isClosed = <Answer>(answer: Answer | Closed): answer is Closed =>
+const isClosed = (answer: unknown): answer is Closed =>
   answer === "authority_lost" || answer === "ended";
 
 const closedReason = (answer: Closed): OutcomeCode =>
@@ -682,8 +682,8 @@ export function createPeopleImportJob({
     mismatchReason: carrier.mismatchReason,
     sendsWaiting: true,
 
-    onGivenUp: async (ref, client) => {
-      await giveUpImport(client, ref);
+    onGivenUp: async (ref, client, heldToken) => {
+      await giveUpImport(client, ref, heldToken);
     },
 
     boundaryCheck: async (ref, client) => {

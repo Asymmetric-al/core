@@ -75,7 +75,11 @@ export interface ChunkJob<Reason extends string = string> {
     client: ChunkJobClient,
   ) => Promise<ChunkBoundary<Reason>>;
   processChunk: (work: ChunkWork) => Promise<ChunkPart<Reason>>;
-  onGivenUp?: (ref: ChunkRequestRef, client: ChunkJobClient) => Promise<void>;
+  onGivenUp?: (
+    ref: ChunkRequestRef,
+    client: ChunkJobClient,
+    heldToken: number | undefined,
+  ) => Promise<void>;
 }
 
 export interface ChunkJobDeps<Reason extends string = string> {
@@ -194,7 +198,11 @@ async function dispatchNext<Reason extends string>(
 
 async function sendWaiting<Reason extends string>(
   { client, dispatcher }: Omit<ChunkJobDeps<Reason>, "jobs">,
-  { tenantId, subject }: Pick<ChunkRef, "subject" | "tenantId">,
+  {
+    tenantId,
+    subject,
+    dispatchRequestId,
+  }: ChunkRequestRef & Pick<ChunkRef, "subject">,
 ): Promise<void> {
   try {
     const { data, error } = await client
@@ -212,7 +220,7 @@ async function sendWaiting<Reason extends string>(
       throw new Error(`workflow_chunk_waiting_read_failed: ${error.message}`);
     }
 
-    for (const row of data) {
+    for (const row of data.filter(({ id }) => id !== dispatchRequestId)) {
       await dispatchLedgerRequest(
         dispatcher ? { client, dispatcher } : { client },
         mapWorkflowDispatchRequestRow(
@@ -240,11 +248,7 @@ export async function giveUpChunk<Reason extends string>(
   }
 
   try {
-    if (held !== undefined) {
-      await stopChunk(deps.client, ref, held.token);
-    }
-
-    await job.onGivenUp(ref, deps.client);
+    await job.onGivenUp(ref, deps.client, held?.token);
   } catch {
     console.error("[workflows] chunk_give_up_failed");
   }

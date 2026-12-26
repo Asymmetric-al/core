@@ -243,6 +243,9 @@ export const NOT_STARTED_WORDS = {
   askForNew: "Ask a person who prepares imports to start a new one.",
 } as const;
 
+const SAVED_STAY =
+  "Rows that are already saved stay. Prepare reversal is the way to take them back.";
+
 export const END_WORDS = {
   cancel: {
     label: "Cancel import",
@@ -250,7 +253,7 @@ export const END_WORDS = {
   },
   stop: {
     label: "Stop after this batch",
-    note: "Rows that are already saved stay. Prepare reversal is the way to take them back.",
+    note: SAVED_STAY,
   },
 } as const;
 
@@ -264,7 +267,8 @@ export const ENDED_WORDS = {
   failure: "This import stopped because of a problem on our side.",
   notConfirmed:
     "We couldn't confirm whether some rows were saved. If this import goes on, no row is added twice.",
-  savedStay: "Rows that are already saved stay.",
+  partSaved: "A part of at least one row was saved.",
+  savedStay: SAVED_STAY,
   nothingSaved: "Nothing was saved.",
 } as const;
 
@@ -591,6 +595,7 @@ export const RESULT_WORDS = {
   notFilledIn: "Not filled in",
   waiting: "Still to do",
   notReached: "Not reached",
+  noResult: "No result",
   others: "Rows this import didn't add",
   showEach: "Show each row",
   hideEach: "Hide the rows",

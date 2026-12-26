@@ -161,6 +161,8 @@ interface Row extends PlannedImport {
   readonly started_at: string | null;
   readonly finished_at: string | null;
   readonly handed_out_to: number;
+  readonly look_up_requested: boolean;
+  readonly part_saved: boolean;
 }
 
 interface Stored extends Reviewed {
@@ -321,7 +323,7 @@ export function memoryWorld(
   const isBusy = (tenant: string) =>
     runningImport(tenant) !== undefined || firstImporter.has(tenant);
 
-  const hasOpenRequest = async (importId: string) => {
+  const hasOpenRequest = async (importId: string, besides?: string) => {
     const requests = await workflows.requests();
     const leases = await workflows.leases();
 
@@ -338,9 +340,10 @@ export function memoryWorld(
     return requests.some(
       (each) =>
         !isCompleted(each) &&
+        each.id !== besides &&
         each.subject_id === importId &&
         each.subject_type === "import" &&
-        (["pending", "failed"].includes(each.status) ||
+        (["pending", "processing", "failed"].includes(each.status) ||
           (each.status === "dispatched" && each.lease_expires_at !== null)),
     );
   };
@@ -452,15 +455,18 @@ export function memoryWorld(
     });
   };
 
-  const requestLookUp = async ({
-    row,
-  }: Stored): Promise<RequestRow | undefined> => {
+  const requestLookUp = async (
+    stored: Stored,
+  ): Promise<RequestRow | undefined> => {
+    const { row } = stored;
+
     if (await hasOpenRequest(row.id)) {
       return undefined;
     }
 
     const size = (await chunkSizeOf(row.id)) ?? 1;
     const chunk = Math.max(Math.ceil(row.handed_out_to / size), 1);
+    stored.row = { ...row, look_up_requested: true };
 
     return await workflows.create({
       tenantId: row.tenant_id,
@@ -479,18 +485,17 @@ export function memoryWorld(
   const earlyEnd = (
     { row, outcomes }: Stored,
     code: string | null,
-    wrotePart: boolean,
+    partSaved: boolean,
   ) => {
     if (row.status === "waiting_to_start") {
       return "stopped";
     }
 
     const hasWritten = [...outcomes.values()].some(
-      ({ outcome, reason_code: reason }) =>
-        !NOTHING_WRITTEN.has(outcome) || reason === "restriction_partly_saved",
+      ({ outcome }) => !NOTHING_WRITTEN.has(outcome),
     );
 
-    if (hasWritten || wrotePart) {
+    if (hasWritten || partSaved) {
       return "needs_attention";
     }
 
@@ -509,9 +514,16 @@ export function memoryWorld(
     handedOutTo = stored.row.handed_out_to,
     wrotePart = false,
   ) => {
+    const partSaved =
+      wrotePart ||
+      [...stored.outcomes.values()].some(
+        ({ reason_code: reason }) => reason === "restriction_partly_saved",
+      );
+
     stored.row = {
       ...stored.row,
-      status: earlyEnd(stored, code, wrotePart),
+      status: earlyEnd(stored, code, partSaved),
+      part_saved: partSaved,
       importing_stopped: code,
       handed_out_to: handedOutTo,
       finished_at: new Date().toISOString(),
@@ -564,8 +576,8 @@ export function memoryWorld(
 
     const isUnknown = await hasUnknownRows(stored);
 
-    if (row.status === "importing" && isUnknown) {
-      beginStop(stored, "repeated_failure");
+    if (isUnknown && !row.look_up_requested) {
+      beginStop(stored, row.importing_stopped ?? "repeated_failure");
 
       return await requestLookUp(stored);
     }
@@ -574,6 +586,65 @@ export function memoryWorld(
       row.status === "importing" ? "repeated_failure" : row.importing_stopped;
 
     return await endImport(stored, isUnknown ? "write_not_confirmed" : other);
+  };
+
+  const closeGivenUp = async (
+    stored: Stored,
+    call: RequestRow,
+    { p_held_token: held }: Arguments,
+  ): Promise<boolean> => {
+    const { row } = stored;
+    const leases = await leasesOf(row.id);
+
+    const own = leases.find(
+      ({ plan_revision: revision, chunk_key: chunk }) =>
+        revision === call.context.planRevision && chunk === call.context.chunk,
+    );
+
+    const token = z.int().nullable().parse(held);
+
+    const isHeld = ({
+      dispatch_request_id: holder,
+      fencing_token: fence,
+    }: (typeof leases)[number]) => holder === call.id && fence === token;
+
+    const isNewest =
+      token === null
+        ? own?.dispatch_request_id !== call.id
+        : own !== undefined && isHeld(own);
+
+    const isAtWork = leases.some(
+      (lease) =>
+        lease.status === "leased" &&
+        Date.parse(lease.lease_expires_at ?? "") > Date.now() &&
+        !isHeld(lease),
+    );
+
+    if (
+      call.status === "processing" ||
+      (call.status !== "dead_letter" &&
+        (!isNewest || own?.status === "completed")) ||
+      !RUNNING.has(row.status) ||
+      isAtWork ||
+      (await hasOpenRequest(row.id, call.id))
+    ) {
+      return false;
+    }
+
+    if (["pending", "failed"].includes(call.status)) {
+      await workflows.setRequest(call.id, { status: "dispatched" });
+    }
+
+    await workflows.rpc("claim_workflow_chunk", {
+      p_expected_tenant_id: row.tenant_id,
+      p_dispatch_request_id: call.id,
+      p_lease_seconds: null,
+      p_held_token: token,
+      p_stop: true,
+    });
+    await giveUp(stored);
+
+    return true;
   };
 
   const request = async (
@@ -1139,17 +1210,11 @@ export function memoryWorld(
     }
 
     if (name === "give_up_import") {
-      if (RUNNING.has(row.status) && !(await isBeingWritten(row.id))) {
-        await workflows.setRequest(call.id, {
-          status: call.status === "dead_letter" ? call.status : "dispatched",
-          lease_expires_at: null,
-        });
-        await giveUp(stored);
-      }
-
       return {
         data: {
-          outcome: stored.row.status === row.status ? "unchanged" : "given_up",
+          outcome: (await closeGivenUp(stored, call, args))
+            ? "given_up"
+            : "unchanged",
           tenant_id: tenant,
         },
       };
@@ -1664,6 +1729,8 @@ export function memoryWorld(
           started_at: null,
           finished_at: null,
           handed_out_to: 0,
+          look_up_requested: false,
+          part_saved: false,
         },
         mappings: [],
         plans: new Map(),

@@ -198,7 +198,10 @@ export function Results({ view, busy, change }: StepProps) {
     }
   }, [announce, spoken, stage]);
 
-  if (endedEarly && finished === 0) {
+  const unsure = view.rowsUnsure === true;
+  const leftAtEnd = unsure ? RESULT_WORDS.noResult : RESULT_WORDS.notReached;
+
+  if (endedEarly && finished === 0 && !unsure) {
     return <p className="max-w-2xl">{notice}</p>;
   }
 
@@ -233,10 +236,7 @@ export function Results({ view, busy, change }: StepProps) {
                 [RESULT_WORDS.notFilledIn, outcomes.notFilledIn, "attention"],
                 [GROUP_WORDS.kept, outcomes.allKept],
               ] as const)),
-          [
-            endedEarly ? RESULT_WORDS.notReached : RESULT_WORDS.waiting,
-            rows - finished,
-          ],
+          [endedEarly ? leftAtEnd : RESULT_WORDS.waiting, rows - finished],
         ]}
       />
       <OutcomeRows

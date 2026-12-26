@@ -152,6 +152,28 @@ describe("#2576 ending an import from its page", () => {
     expect(screen.queryByText("Still to do")).toBeNull();
   });
 
+  it.each([0, 100])(
+    "doesn't say Not reached for rows that may have been saved, with %i rows recorded",
+    async (written) => {
+      server.shows(
+        running(written, {
+          status: { code: "needs_attention", label: "Needs attention" },
+          notice: "We couldn't confirm whether some rows were saved.",
+          end: null,
+          rowsUnsure: true,
+        }),
+      );
+      await openReview(server);
+
+      const results = screen.getByRole("region", { name: "Results" });
+
+      expect(results.textContent).toContain(`Added${written}`);
+      expect(results.textContent).toContain(`No result${150 - written}`);
+      expect(screen.queryByText("Not reached")).toBeNull();
+      expect(screen.queryByText("Still to do")).toBeNull();
+    },
+  );
+
   it("offers Stop when rows were saved before Cancel arrived, and never stops by itself", async () => {
     server.shows(running(0));
     server.on("POST end", () => {

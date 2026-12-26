@@ -223,50 +223,30 @@ const ENDED_BEFORE_SAVING: ReadonlySet<ImportRecord["status"]> = new Set([
   "failed",
 ]);
 
+const WHY_ENDED: Readonly<Partial<Record<OutcomeCode, string>>> = {
+  ...NOT_STARTED_WORDS.happened,
+  cancelled_by_person: ENDED_WORDS.cancelled,
+  stopped_by_person: ENDED_WORDS.byPerson,
+  not_switched_on: ENDED_WORDS.kindOff,
+  repeated_failure: ENDED_WORDS.failure,
+  write_not_confirmed: ENDED_WORDS.notConfirmed,
+};
+
 function whyEnded(
   { status, endedAt }: ImportRecord,
   stopped: OutcomeCode,
   person: string | null,
   timeZone: string,
 ): string {
-  switch (stopped) {
-    case "cancelled_by_person": {
-      return ENDED_WORDS.cancelled;
-    }
-
-    case "stopped_by_person": {
-      return ENDED_WORDS.byPerson;
-    }
-
-    case "not_switched_on": {
-      return ENDED_WORDS.kindOff;
-    }
-
-    case "repeated_failure": {
-      return ENDED_WORDS.failure;
-    }
-
-    case "write_not_confirmed": {
-      return ENDED_WORDS.notConfirmed;
-    }
-
-    case "authority_lost": {
-      return status === "stopped"
-        ? NOT_STARTED_WORDS.happened.authority_lost
-        : permissionLost(
-            person,
-            endedAt === undefined ? undefined : new Date(endedAt),
-            timeZone,
-          );
-    }
-
-    default: {
-      const words: Partial<Record<OutcomeCode, string>> =
-        NOT_STARTED_WORDS.happened;
-
-      return words[stopped] ?? OUTCOMES[stopped].reason;
-    }
+  if (stopped === "authority_lost" && status !== "stopped") {
+    return permissionLost(
+      person,
+      endedAt === undefined ? undefined : new Date(endedAt),
+      timeZone,
+    );
   }
+
+  return WHY_ENDED[stopped] ?? OUTCOMES[stopped].reason;
 }
 
 const HAS_OWN_NEXT_STEP: ReadonlySet<OutcomeCode> = new Set([
@@ -278,6 +258,14 @@ const HAS_OWN_NEXT_STEP: ReadonlySet<OutcomeCode> = new Set([
   "stopped_by_person",
 ]);
 
+const mayHaveSavedMore = ({
+  status,
+  stopped,
+  partSaved,
+}: ImportRecord): boolean =>
+  status === "needs_attention" &&
+  (partSaved || stopped === "write_not_confirmed");
+
 function endedNotice(
   record: ImportRecord,
   stopped: OutcomeCode,
@@ -285,7 +273,7 @@ function endedNotice(
   person: string | null,
   timeZone: string,
 ): string {
-  const { status, written, filledIn } = record;
+  const { status, written, filledIn, partSaved } = record;
   const why = whyEnded(record, stopped, person, timeZone);
 
   if (ENDED_BEFORE_SAVING.has(status)) {
@@ -305,7 +293,14 @@ function endedNotice(
     ].join(" ");
   }
 
-  return written + filledIn > 0 ? `${why} ${ENDED_WORDS.savedStay}` : why;
+  const part = partSaved ? [ENDED_WORDS.partSaved] : [];
+
+  const stays =
+    written + filledIn > 0 || mayHaveSavedMore(record)
+      ? [ENDED_WORDS.savedStay]
+      : [];
+
+  return [why, ...part, ...stays].join(" ");
 }
 
 function noticeOf(
@@ -405,6 +400,7 @@ export interface ImportView {
   readonly end: OfferedEnd | undefined;
   readonly notice: string | undefined;
   readonly filing: boolean;
+  readonly rowsUnsure: boolean;
   readonly overrides: readonly OverrideView[];
   readonly prepared:
     | {
@@ -1577,6 +1573,7 @@ export function createImportQueries({
           mayPrepare: prepares,
         }),
         filing,
+        rowsUnsure: mayHaveSavedMore(record) && !isEveryRowDecided(record),
         end:
           possibleEnd !== undefined &&
           (await decide(subject, { key: "imports.run" })).allowed

@@ -869,6 +869,333 @@ export function describeEveryEnd(
       });
     });
 
+    describe("the last attempt of a worker", () => {
+      const failLast = async (
+        all: Setting,
+        work = world.work,
+        event = firstEvent(all),
+      ) => {
+        await expect(run(all, event, work, LAST_ATTEMPT)).rejects.toThrow();
+      };
+
+      const refuseRow = ({ s }: Setting, row: number) => {
+        s.answers.next = ({ origin }) =>
+          origin.row === row
+            ? { outcome: "refused", code: "owner_refused" }
+            : undefined;
+      };
+
+      const questionsTo = ({ s }: Setting) => {
+        const asked = vi.fn<() => void>();
+        const { wrote } = s.answers;
+
+        s.answers.wrote = (identity) => {
+          asked();
+
+          return wrote?.(identity);
+        };
+
+        return asked;
+      };
+
+      const giveUpEverySend = async (all: Setting) => {
+        for (let sends = 0; sends <= GIVEN_UP_AFTER; sends += 1) {
+          await takeUpAgain(all);
+          all.box.events.splice(0);
+        }
+      };
+
+      it("leaves a waiting import its other sends when its start can't be checked", async () => {
+        const all = setting();
+        await confirmFile(all, SMALL);
+        const two = await confirmFile(all, SMALL);
+        await run(all);
+        await failLast(all, failingAt("start_waiting_import"));
+
+        await expect(endOf(all, two)).resolves.toMatchObject({
+          status: "waiting_to_start",
+        });
+        expect(all.box.events).toEqual([]);
+        await takeUpAgain(all);
+        await drainAll(all);
+        await expect(endOf(all, two)).resolves.toMatchObject({
+          status: "done",
+          recorded: 4,
+        });
+      });
+
+      it("asks again for a waiting import whose start used up all its sends", async () => {
+        const all = setting();
+        await confirmFile(all, SMALL);
+        const two = await confirmFile(all, SMALL);
+        await run(all);
+        await failLast(all, failingAt("start_waiting_import"));
+        await giveUpEverySend(all);
+        await expect(endOf(all, two)).resolves.toMatchObject({
+          status: "waiting_to_start",
+        });
+
+        await expect(net(all)).resolves.toEqual({ requested: 1, failed: 0 });
+        await drainAll(all);
+        await expect(endOf(all, two)).resolves.toMatchObject({
+          status: "done",
+        });
+      });
+
+      it.each(["pending", "dispatched"] as const)(
+        "leaves a running import to the scan when the way out fails, with a request that is %s",
+        async (status) => {
+          const all = setting();
+          const id = await confirmFile(all, SMALL);
+          const event = firstEvent(all);
+
+          if (status === "dispatched") {
+            await scan(world, all.box);
+          }
+
+          await expect(requestsOf(id)).resolves.toMatchObject([{ status }]);
+          await failLast(
+            all,
+            failingAt("give_up_import", "record_import_outcomes"),
+            event,
+          );
+          await expect(endOf(all, id)).resolves.toMatchObject({
+            status: "importing",
+          });
+          await takeUpAgain(all);
+          await drainAll(all);
+          await expect(endOf(all, id)).resolves.toMatchObject({
+            status: "done",
+            recorded: 4,
+          });
+          expect(all.s.people.size).toBe(3);
+        },
+      );
+
+      it.each(["the second batch", "the look-up"])(
+        "goes on when the way out of %s fails, and lets the next import have its turn",
+        async (failing) => {
+          const all = setting();
+          const one = await confirmFile(all);
+
+          await (failing === "the second batch"
+            ? run(all)
+            : failLast(all, failingAt("record_import_outcomes")));
+
+          const two = await confirmFile(all, SMALL);
+
+          await failLast(
+            all,
+            failingAt("give_up_import", "record_import_outcomes"),
+          );
+          await expect(endOf(all, two)).resolves.toMatchObject({
+            status: "waiting_to_start",
+          });
+          await takeUpAgain(all);
+          await drainAll(all);
+          await expect(endOf(all, one)).resolves.toMatchObject(
+            failing === "the second batch"
+              ? { status: "done", reason: undefined }
+              : { status: "needs_attention", reason: "repeated_failure" },
+          );
+          await expect(endOf(all, two)).resolves.toMatchObject({
+            status: "done",
+          });
+        },
+      );
+
+      it("goes on with the look-up when the answer of the way out is lost", async () => {
+        const all = setting();
+        const id = await confirmFile(all, SMALL);
+        const broken = failingAt("record_import_outcomes");
+
+        await failLast(all, {
+          ...broken,
+          rpc: async (name, args) => {
+            const answer = await broken.rpc(name, args);
+
+            if (name === "give_up_import") {
+              throw new Error("The answer was lost");
+            }
+
+            return answer;
+          },
+        });
+        await drainAll(all);
+        await expect(endOf(all, id)).resolves.toMatchObject({
+          status: "done",
+          recorded: 4,
+        });
+        await expect(requestsOf(id)).resolves.toHaveLength(2);
+      });
+
+      it("leaves the filing after the end its other sends", async () => {
+        const all = setting();
+        const id = await confirmFile(all, SMALL);
+        await failLast(all, failingAt("read_import_unfiled_duplicates"));
+
+        await expect(endOf(all, id)).resolves.toMatchObject({
+          status: "done",
+        });
+        expect(all.box.events).toEqual([]);
+        await takeUpAgain(all);
+        await expect(drainAll(all)).resolves.toMatchObject([
+          { outcome: "completed", replayed: false, next: "none" },
+        ]);
+      });
+
+      it("looks up what it wrote when a person stopped it during that attempt", async () => {
+        const all = setting();
+        const id = await confirmFile(all, SMALL);
+        const asked = questionsTo(all);
+        refuseRow(all, 3);
+
+        const job = during(all, 2, async () => {
+          await press(all, id, "stop");
+        });
+
+        await expect(
+          deliver(
+            failingAt("record_import_outcomes"),
+            job,
+            all.box,
+            firstEvent(all),
+            LAST_ATTEMPT,
+          ),
+        ).rejects.toThrow();
+        await expect(endOf(all, id)).resolves.toMatchObject({
+          status: "stopping",
+          reason: "stopped_by_person",
+        });
+        expect(asked).not.toHaveBeenCalled();
+        await drainAll(all);
+        expect(asked).toHaveBeenCalledTimes(4);
+        await expect(endOf(all, id)).resolves.toEqual({
+          status: "needs_attention",
+          reason: "stopped_by_person",
+          written: 3,
+          refused: 0,
+          recorded: 3,
+        });
+        await expect(requestsOf(id)).resolves.toHaveLength(2);
+      });
+
+      it("looks up what was written when it finds the right gone in that attempt", async () => {
+        const all = setting();
+        const id = await confirmFile(all, SMALL);
+        refuseRow(all, 3);
+        await expect(
+          run(all, firstEvent(all), failingAt("record_import_outcomes")),
+        ).rejects.toThrow();
+        all.s.take("imports.run");
+        await takeUpAgain(all);
+        await failLast(all, failingAt("read_import_chunk"));
+
+        await expect(endOf(all, id)).resolves.toMatchObject({
+          status: "stopping",
+          reason: "authority_lost",
+        });
+        await drainAll(all);
+        await expect(endOf(all, id)).resolves.toEqual({
+          status: "needs_attention",
+          reason: "authority_lost",
+          written: 3,
+          refused: 0,
+          recorded: 3,
+        });
+      });
+
+      it("asks for one look-up only, also when a stopped import fails again and again", async () => {
+        const all = setting();
+        const id = await confirmFile(all, SMALL);
+
+        const job = during(all, 2, async () => {
+          await press(all, id, "stop");
+        });
+
+        await expect(
+          deliver(
+            failingAt("record_import_outcomes"),
+            job,
+            all.box,
+            firstEvent(all),
+            LAST_ATTEMPT,
+          ),
+        ).rejects.toThrow();
+        await failLast(all, failingAt("read_import_chunk"));
+
+        await expect(endOf(all, id)).resolves.toMatchObject({
+          status: "needs_attention",
+          reason: "write_not_confirmed",
+          recorded: 0,
+        });
+        await expect(requestsOf(id)).resolves.toHaveLength(2);
+        await expect(net(all)).resolves.toEqual({ requested: 0, failed: 0 });
+      });
+
+      it("ends an import whose look-up used up all its sends", async () => {
+        const all = setting();
+        const id = await confirmFile(all, SMALL);
+        await failLast(all, failingAt("record_import_outcomes"));
+        all.box.events.splice(0);
+        await giveUpEverySend(all);
+
+        await expect(endOf(all, id)).resolves.toMatchObject({
+          status: "needs_attention",
+          reason: "write_not_confirmed",
+        });
+        await expect(requestsOf(id)).resolves.toHaveLength(2);
+      });
+
+      it("closes nothing of a newer delivery, also when that one's lease has ended", async () => {
+        const all = setting();
+        const id = await confirmFile(all, SMALL);
+        const old = firstEvent(all);
+        await takeUpAgain(all);
+        await world.work.expireLeases();
+        const before = await requestsOf(id);
+
+        await failLast(all, failingAt("claim_workflow_chunk"), old);
+
+        await expect(requestsOf(id)).resolves.toEqual(before);
+        await expect(endOf(all, id)).resolves.toMatchObject({
+          status: "importing",
+          reason: undefined,
+        });
+        await drainAll(all);
+        await expect(endOf(all, id)).resolves.toMatchObject({
+          status: "done",
+        });
+      });
+
+      it("closes nothing under a token that isn't the newest", async () => {
+        const all = setting();
+        const id = await confirmFile(all, SMALL);
+        await takeUpAgain(all);
+        const [request] = await requestsOf(id);
+
+        const giveUp = async (token: number | null) =>
+          await world.work.rpc("give_up_import", {
+            p_dispatch_request_id: request?.id,
+            p_held_token: token,
+          });
+
+        const unchanged = { data: { outcome: "unchanged" } };
+
+        await expect(giveUp(null)).resolves.toMatchObject(unchanged);
+        await expect(giveUp(7)).resolves.toMatchObject(unchanged);
+        await world.work.expireLeases();
+        await expect(giveUp(7)).resolves.toMatchObject(unchanged);
+        await expect(giveUp(1)).resolves.toMatchObject({
+          data: { outcome: "given_up" },
+        });
+        await expect(giveUp(1)).resolves.toMatchObject(unchanged);
+        await expect(endOf(all, id)).resolves.toMatchObject({
+          status: "failed",
+        });
+      });
+    });
+
     describe("what the page says", () => {
       const pageOf = async ({ s }: Setting, id: string) => {
         const view = await s.queries.readImport(s.caller(), id);
@@ -881,6 +1208,7 @@ export function describeEveryEnd(
           status: view.status.label,
           notice: view.notice,
           end: view.end?.label,
+          rowsUnsure: view.rowsUnsure,
         };
       };
 
@@ -933,6 +1261,7 @@ export function describeEveryEnd(
           notice:
             "This import was canceled before it saved anything. Start a new import with your file.",
           end: undefined,
+          rowsUnsure: false,
         });
       });
 
@@ -947,6 +1276,7 @@ export function describeEveryEnd(
             notice:
               "This import is stopping. We finish the rows that had started, and start no others. This can take up to half an hour.",
             end: undefined,
+            rowsUnsure: false,
           });
         });
 
@@ -954,8 +1284,9 @@ export function describeEveryEnd(
         await expect(pageOf(all, id)).resolves.toEqual({
           status: "Needs attention",
           notice:
-            "A person stopped this import. Rows that are already saved stay.",
+            "A person stopped this import. Rows that are already saved stay. Prepare reversal is the way to take them back.",
           end: undefined,
+          rowsUnsure: false,
         });
       });
 
@@ -969,7 +1300,7 @@ export function describeEveryEnd(
         await expect(pageOf(all, id)).resolves.toMatchObject({
           status: "Needs attention",
           notice:
-            "This import stopped, because this kind of import was switched off for your ministry. Rows that are already saved stay.",
+            "This import stopped, because this kind of import was switched off for your ministry. Rows that are already saved stay. Prepare reversal is the way to take them back.",
         });
       });
 
@@ -1022,7 +1353,8 @@ export function describeEveryEnd(
         await expect(pageOf(unsure, second)).resolves.toMatchObject({
           status: "Needs attention",
           notice:
-            "We couldn't confirm whether some rows were saved. If this import goes on, no row is added twice.",
+            "We couldn't confirm whether some rows were saved. If this import goes on, no row is added twice. Rows that are already saved stay. Prepare reversal is the way to take them back.",
+          rowsUnsure: true,
         });
       });
     });
@@ -1126,6 +1458,13 @@ export function describeEveryEnd(
           written: 0,
           refused: 0,
           recorded: 0,
+        });
+        await expect(
+          all.s.queries.readImport(all.s.caller(), id),
+        ).resolves.toMatchObject({
+          notice:
+            "This import stopped because of a problem on our side. A part of at least one row was saved. Rows that are already saved stay. Prepare reversal is the way to take them back.",
+          rowsUnsure: true,
         });
       });
 

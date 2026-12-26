@@ -8,7 +8,7 @@
     "tenant_guard.end_import(public.imports_migration_imports,text,integer,boolean) EXECUTE",
     "tenant_guard.give_up_running_import(public.imports_migration_imports) EXECUTE",
     "tenant_guard.import_chunk_size(public.imports_migration_imports) EXECUTE",
-    "tenant_guard.import_has_open_request(public.imports_migration_imports) EXECUTE",
+    "tenant_guard.import_has_open_request(public.imports_migration_imports,uuid) EXECUTE",
     "tenant_guard.import_has_unknown_rows(public.imports_migration_imports) EXECUTE",
     "tenant_guard.import_is_being_written(public.imports_migration_imports) EXECUTE",
     "tenant_guard.import_person_name(uuid,uuid) EXECUTE",

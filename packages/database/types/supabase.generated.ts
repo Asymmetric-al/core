@@ -8369,6 +8369,7 @@ export type Database = {
           kind: string;
           last_plan_revision: number;
           left_out_count: number | null;
+          look_up_requested: boolean;
           mapped_fields: Json | null;
           mapping_version: number | null;
           moved_to_kept_count: number;
@@ -8379,6 +8380,7 @@ export type Database = {
           no_change_count: number | null;
           not_filled_in_count: number;
           not_written_count: number;
+          part_saved: boolean;
           plan_revision: number | null;
           plan_sha256: string | null;
           plan_started_at: string | null;
@@ -8433,6 +8435,7 @@ export type Database = {
           kind: string;
           last_plan_revision?: number;
           left_out_count?: number | null;
+          look_up_requested?: boolean;
           mapped_fields?: Json | null;
           mapping_version?: number | null;
           moved_to_kept_count?: number;
@@ -8443,6 +8446,7 @@ export type Database = {
           no_change_count?: number | null;
           not_filled_in_count?: number;
           not_written_count?: number;
+          part_saved?: boolean;
           plan_revision?: number | null;
           plan_sha256?: string | null;
           plan_started_at?: string | null;
@@ -8496,6 +8500,7 @@ export type Database = {
           kind?: string;
           last_plan_revision?: number;
           left_out_count?: number | null;
+          look_up_requested?: boolean;
           mapped_fields?: Json | null;
           mapping_version?: number | null;
           moved_to_kept_count?: number;
@@ -8506,6 +8511,7 @@ export type Database = {
           no_change_count?: number | null;
           not_filled_in_count?: number;
           not_written_count?: number;
+          part_saved?: boolean;
           plan_revision?: number | null;
           plan_sha256?: string | null;
           plan_started_at?: string | null;
@@ -21445,7 +21451,10 @@ export type Database = {
         Returns: Json;
       };
       give_up_import: {
-        Args: { p_dispatch_request_id: string | null };
+        Args: {
+          p_dispatch_request_id: string | null;
+          p_held_token: number | null;
+        };
         Returns: Json;
       };
       grant_eve_launch_permission: {

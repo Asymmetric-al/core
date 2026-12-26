@@ -449,12 +449,16 @@ export async function stopImport(
 export async function giveUpImport(
   client: RpcClient,
   { tenantId, dispatchRequestId }: Anchor,
+  heldToken: number | undefined,
 ): Promise<void> {
   answeredOrEnded(
     givenUpSchema,
     await client.rpc(
       "give_up_import",
-      rpcArgs("give_up_import", { p_dispatch_request_id: dispatchRequestId }),
+      rpcArgs("give_up_import", {
+        p_dispatch_request_id: dispatchRequestId,
+        p_held_token: heldToken ?? null,
+      }),
     ),
     tenantId,
   );

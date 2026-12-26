@@ -313,6 +313,69 @@ describe.skipIf(!ADMIN_URL)("#2576 every end on a real database", () => {
       },
     );
 
+    it.each([true, false])(
+      "The last failure of a worker and the scan that sends its request again (the worker first: %s)",
+      async (workerFirst) => {
+        const { world, one } = await running();
+        const { read, held } = await claimed(world, one);
+        await committed(read);
+        await world.work.expireLeases();
+
+        const giveUp = service("give_up_import", {
+          p_dispatch_request_id: held.p_dispatch_request_id,
+          p_held_token: held.p_fencing_token,
+        });
+
+        const sendAgain = service(
+          "claim_workflow_chunk",
+          claimArgs(world.A, held.p_dispatch_request_id, null, 10),
+        );
+
+        await expect(
+          inTurn(workerFirst, giveUp, sendAgain),
+        ).resolves.toMatchObject([
+          answered(workerFirst ? "given_up" : "unchanged"),
+          answered("claimed"),
+        ]);
+        await expect(storedImport(one)).resolves.toMatchObject(
+          workerFirst
+            ? { status: "stopping", reason: "repeated_failure" }
+            : { status: "importing", reason: null },
+        );
+        await expect(requestsOf(one)).resolves.toHaveLength(
+          workerFirst ? 2 : 1,
+        );
+      },
+    );
+
+    it.each([true, false])(
+      "Stop and the last failure of a worker: one look-up, and the reason of the first (Stop first: %s)",
+      async (stopFirst) => {
+        const { world, member, one } = await running();
+        const { read, held } = await claimed(world, one);
+        await committed(read);
+
+        const giveUp = service("give_up_import", {
+          p_dispatch_request_id: held.p_dispatch_request_id,
+          p_held_token: held.p_fencing_token,
+        });
+
+        await expect(
+          inTurn(stopFirst, press(member, one, "stop"), giveUp),
+        ).resolves.toMatchObject([
+          stopFirst
+            ? recorded("stopping")
+            : { data: { outcome: "existing", import: { status: "stopping" } } },
+          answered("given_up"),
+        ]);
+        await expect(storedImport(one)).resolves.toMatchObject({
+          status: "stopping",
+          reason: stopFirst ? "stopped_by_person" : "repeated_failure",
+        });
+        await expect(requestsOf(one)).resolves.toHaveLength(2);
+      },
+    );
+
     it("two scans give an import up once", async () => {
       const { world, one } = await running();
       const { read, held } = await claimed(world, one);
@@ -369,6 +432,9 @@ describe.skipIf(!ADMIN_URL)("#2576 every end on a real database", () => {
         `status = 'needs_attention', written_count = 1, ${EARLY}`,
         "importing_stopped = 'authority_lost'",
         "handed_out_to = -1",
+        "part_saved = true",
+        "status = 'stopping', importing_stopped = 'authority_lost', part_saved = true",
+        `status = 'failed', part_saved = true, ${EARLY}`,
       ]) {
         await expect(refusedCode(one, change), change).resolves.toBe("23514");
       }
@@ -377,6 +443,7 @@ describe.skipIf(!ADMIN_URL)("#2576 every end on a real database", () => {
         "status = 'stopping', importing_stopped = 'authority_lost'",
         `status = 'failed', ${EARLY}`,
         `status = 'needs_attention', ${EARLY}`,
+        `status = 'needs_attention', part_saved = true, ${EARLY}`,
         "handed_out_to = 100",
       ]) {
         await expect(refusedCode(one, change), change).resolves.toBe("");
@@ -391,7 +458,7 @@ describe.skipIf(!ADMIN_URL)("#2576 every end on a real database", () => {
         [one],
       );
       await db.query(
-        `update ${IMPORTS} set status = 'stopping', importing_stopped = 'stopped_by_person' where id = $1`,
+        `update ${IMPORTS} set status = 'stopping', importing_stopped = 'stopped_by_person', look_up_requested = true where id = $1`,
         [one],
       );
 
@@ -400,6 +467,7 @@ describe.skipIf(!ADMIN_URL)("#2576 every end on a real database", () => {
         "handed_out_to = 200",
         "handed_out_to = 0",
         "importing_stopped = null",
+        "look_up_requested = false",
       ]) {
         await expect(refusedCode(one, change), change).resolves.toBe("23514");
       }
@@ -680,7 +748,7 @@ describe.skipIf(!ADMIN_URL)("#2576 every end on a real database", () => {
       expect(data).toContain(request);
 
       for (const [name, more] of [
-        ["give_up_import", {}],
+        ["give_up_import", { p_held_token: null }],
         [
           "settle_import_stop",
           { p_fencing_token: 1, p_is_sure: true, p_wrote_part: false },

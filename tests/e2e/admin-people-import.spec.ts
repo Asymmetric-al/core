@@ -790,7 +790,7 @@ for (const width of [1280, 320]) {
     await press(page, stop);
     await expect(
       page.getByText(
-        "A person stopped this import. Rows that are already saved stay.",
+        "A person stopped this import. Rows that are already saved stay. Prepare reversal is the way to take them back.",
       ),
     ).toBeVisible();
     await expect(heading(page, "Review and import")).toBeFocused();
@@ -818,7 +818,7 @@ test("says who lost the right to import, and keeps what was saved", async ({
 
   await expect(
     page.getByText(
-      /^Stopped: .+ no longer has permission \(.+\)\. Rows that are already saved stay\.$/,
+      /^Stopped: .+ no longer has permission \(.+\)\. Rows that are already saved stay\. Prepare reversal is the way to take them back\.$/,
     ),
   ).toBeVisible();
   await expect(counted(page, "Added")).toHaveText("100");
