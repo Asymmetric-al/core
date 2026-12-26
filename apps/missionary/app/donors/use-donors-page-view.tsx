@@ -91,6 +91,7 @@ type DonorsPageViewModel = {
   };
   actions: {
     refreshDonors: () => Promise<void>;
+    retryRoster: () => Promise<void>;
     copyToClipboard: (text: string, label: string) => void;
     showMonthlyPartners: () => void;
     formatAddress: (address: Address) => string[];
@@ -168,7 +169,7 @@ function useDonorsPageView(): DonorsPageViewModel {
     pages: donorsQuery.pageCount,
   });
 
-  const { resetAfterRefusal, loadMore } = donorsQuery;
+  const { resetAfterRefusal, loadMore, refetch } = donorsQuery;
 
   const refusedNotSetUp = React.useCallback(() => {
     setRefusedAt(Date.now());
@@ -256,13 +257,17 @@ function useDonorsPageView(): DonorsPageViewModel {
     ]);
   }, [queryClient]);
 
+  const retryRoster = React.useCallback(async () => {
+    await refetch({ cancelRefetch: false });
+  }, [refetch]);
+
   const loadMoreDonors = React.useCallback(async () => {
     try {
-      await donorsQuery.loadMore();
+      await loadMore({ cancelRefetch: false });
     } catch {
       toast.error("Could not load more partners. Please try again.");
     }
-  }, [donorsQuery]);
+  }, [loadMore]);
 
   const filteredDonors = React.useMemo(
     () =>
@@ -515,6 +520,7 @@ function useDonorsPageView(): DonorsPageViewModel {
     },
     actions: {
       refreshDonors: handleRefreshDonors,
+      retryRoster,
       copyToClipboard,
       showMonthlyPartners,
       formatAddress: formatDonorAddress,

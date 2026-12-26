@@ -417,7 +417,7 @@ function DonorRosterResults({
   error,
   outdated,
   retrying,
-  refreshDonors,
+  retryRoster,
   isLoading,
   filteredDonors,
   loadedCount,
@@ -433,9 +433,9 @@ function DonorRosterResults({
   error: ReturnType<typeof useDonorsPageViewFields>["status"]["error"];
   outdated: boolean;
   retrying: boolean;
-  refreshDonors: ReturnType<
+  retryRoster: ReturnType<
     typeof useDonorsPageViewFields
-  >["actions"]["refreshDonors"];
+  >["actions"]["retryRoster"];
   isLoading: ReturnType<typeof useDonorsPageViewFields>["status"]["isLoading"];
   filteredDonors: ReturnType<
     typeof useDonorsPageViewFields
@@ -459,7 +459,7 @@ function DonorRosterResults({
     retryRef,
     error,
     loading: isLoading,
-    onRetry: refreshDonors,
+    onRetry: retryRoster,
     landing: rosterHeading,
   });
 
@@ -546,7 +546,7 @@ function DonorRosterResults({
                 "These are the partners loaded last. The list may be out of date.",
               onRetry: () => {
                 if (!retrying) {
-                  refreshDonors().catch(() => undefined);
+                  retryRoster().catch(() => undefined);
                 }
               },
               retryLabel: retrying ? "Trying again…" : "Retry",
@@ -783,7 +783,7 @@ export function DonorsPageRoster() {
   } = view.filters;
 
   const { sortBy, sortAsc, setSortBy, toggleSortAsc } = view.sorting;
-  const { refreshDonors } = view.actions;
+  const { retryRoster } = view.actions;
   // Below lg the list is hidden (not unmounted) while a partner is open. On
   // "Back", return focus to the row that opened the partner so keyboard users
   // keep their place in the list.
@@ -906,7 +906,7 @@ export function DonorsPageRoster() {
             error={error}
             outdated={outdatedAfter === "refresh"}
             retrying={isFetching}
-            refreshDonors={refreshDonors}
+            retryRoster={retryRoster}
             isLoading={isLoading}
             filteredDonors={filteredDonors}
             loadedCount={allDonors.length}

@@ -697,6 +697,39 @@ describe("Partners already loaded when a later read fails (AL-3339, ISM-04)", ()
     },
   );
 
+  it.each(["refresh", "load more"])(
+    "shares overlapping Retry clicks after a failed %s so a refusal is kept",
+    async (source) => {
+      readPartners = () => firstPage(true);
+      await renderRoster();
+      readPartners = unavailable;
+
+      if (source === "refresh") {
+        await refresh();
+      } else {
+        fireEvent.click(
+          screen.getByRole("button", { name: "Load more partners" }),
+        );
+      }
+
+      await screen.findByRole("alert");
+      const retry = screen.getByRole("button", { name: "Retry" });
+      const answer = vi.fn(unavailable).mockImplementationOnce(refused);
+      readPartners = answer;
+      act(() => {
+        fireEvent.click(retry);
+        fireEvent.click(retry);
+      });
+      await waitFor(() => expect(client.isFetching({ queryKey: key })).toBe(0));
+      expect(answer).toHaveBeenCalledOnce();
+      await expect(
+        screen.findByText("Not your partners"),
+      ).resolves.toBeTruthy();
+      expect(screen.queryByText("Partner 01")).toBeNull();
+      expect(client.getQueryData(key)).toBeUndefined();
+    },
+  );
+
   it("keeps them when the connection drops during a refresh", async () => {
     await renderRoster();
     vi.stubGlobal("fetch", () =>
