@@ -94,7 +94,7 @@ describe("private import files", () => {
       }),
     ).rejects.toThrow(/object_key/);
     expect(db.issue_import_upload).not.toHaveBeenCalled();
-    const onStarted = vi.fn();
+    const onStarted = vi.fn<() => void>();
     await expect(
       changeImport(db, signImportUpload, { method, args }, onStarted),
     ).resolves.toEqual({ batch_id, signedUrl: "upload" });
