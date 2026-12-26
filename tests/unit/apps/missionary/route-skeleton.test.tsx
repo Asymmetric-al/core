@@ -65,7 +65,7 @@ test.each(["/", "/donors", "/feed", "/settings", "/tasks/archive"])(
 );
 
 test("keeps the workspace chrome and one loading status around any route's skeleton", () => {
-  for (const pathname of ["/tasks", "/donors"]) {
+  for (const pathname of ["/tasks", "/donors", "/analytics"]) {
     const view = render(skeletonAt(pathname));
     expect(view.getAllByRole("status")).toHaveLength(1);
     expect(view.getByRole("status").textContent).toBe("Loading…");
