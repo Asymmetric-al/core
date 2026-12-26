@@ -15,6 +15,7 @@ import {
   answerInWords,
   canBeDecided,
   giftsInWords,
+  withoutWords,
 } from "./donor-terms-words";
 import { Moment } from "./moment";
 
@@ -25,6 +26,19 @@ function Words({ set }: { set: DonorTermsSet }) {
         This fund is a missionary’s now, so its name and its words aren’t shown
         here, and nothing more can be decided.
       </p>
+    );
+  }
+
+  if (withoutWords(set)) {
+    return (
+      <>
+        <p className="font-medium">No words shown</p>
+        <p className="text-muted-foreground">
+          Checkout shows no words with a gift toward a missionary yet. The
+          donors chose a missionary, and that is a preference. By itself, that
+          restricts nothing. Decide by what your organization told its donors.
+        </p>
+      </>
     );
   }
 
@@ -113,6 +127,7 @@ function EarlierDecisions({
 export function DonorTermsItem({
   set,
   name,
+  scope,
   canDecide,
   titleId,
   onOpen,
@@ -120,6 +135,7 @@ export function DonorTermsItem({
 }: {
   set: DonorTermsSet;
   name: string;
+  scope: string;
   canDecide: boolean;
   titleId: string;
   onOpen: () => void;
@@ -139,6 +155,9 @@ export function DonorTermsItem({
           >
             {name}
           </h4>
+          {set.towardMissionaries ? (
+            <Badge variant="outline">Toward missionaries</Badge>
+          ) : null}
           {set.fundState === "closed" ? (
             <Badge variant="outline">Closed fund</Badge>
           ) : null}
@@ -155,7 +174,8 @@ export function DonorTermsItem({
         <Button
           variant={inForce ? "outline" : "default"}
           className="self-start"
-          aria-describedby={`${titleId} ${id}-words`}
+          aria-label={`${inForce ? "Change decision" : "Decide"} for ${scope}`}
+          aria-describedby={`${id}-words`}
           onClick={onOpen}
         >
           {inForce ? "Change decision" : "Decide"}

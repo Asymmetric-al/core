@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { readFileSync, readdirSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 
 import { describe, expect, it } from "vitest";
@@ -10,11 +10,16 @@ const API = "packages/api/src/field-accounts";
 
 const PAGE = "apps/admin/app/(app)/field-accounts";
 
+const DASHBOARD = "packages/missionary/components";
+
 const MIGRATION =
   "supabase/migrations/20270313036000_al1134_field_accounts_doorway.sql";
 
 const ASSIGNMENTS_MIGRATION =
   "supabase/migrations/20270357270000_al1136_support_assignments.sql";
+
+const SOURCES_MIGRATION =
+  "supabase/migrations/20270357365582_al1144_support_sources.sql";
 
 const read = (file: string) => readFileSync(path.resolve(ROOT, file), "utf-8");
 
@@ -44,6 +49,14 @@ const assignments = (() => {
   );
 })();
 
+const sources = (() => {
+  const migration = read(SOURCES_MIGRATION);
+
+  return migration.slice(
+    migration.indexOf("CREATE TABLE private.field_support_sources"),
+  );
+})();
+
 describe("AL-1134 and AL-1136: one way in to Field Accounts", () => {
   it("names the database functions in the service alone, besides the generated types", () => {
     expect(
@@ -52,6 +65,27 @@ describe("AL-1134 and AL-1136: one way in to Field Accounts", () => {
       `${API}/service.ts`,
       "packages/database/types/supabase.generated.ts",
     ]);
+  });
+
+  it("names the database functions of AL-1144 in their own part of the service alone", () => {
+    expect(filesNaming("field_support_(source|target)")).toStrictEqual([
+      `${API}/support-source-operations.ts`,
+      "packages/database/types/supabase.generated.ts",
+    ]);
+    expect(
+      [
+        ...read(`${API}/support-source-operations.ts`).matchAll(
+          /\.rpc\(\s*"([a-z_]+)"/gu,
+        ),
+      ].map(([, name]) => name),
+    ).toStrictEqual(["read_field_support_sources", "set_field_support_source"]);
+    expect(
+      read(
+        "apps/admin/app/api/admin/field-accounts/support-sources/route.ts",
+      ).trim(),
+    ).toBe(
+      'export { GET, POST } from "@asym/api/field-accounts/support-sources";',
+    );
   });
 
   it("has two queries, one command and no table read", () => {
@@ -72,7 +106,7 @@ describe("AL-1134 and AL-1136: one way in to Field Accounts", () => {
       "createSupportAssignment",
     ]);
     expect(sourcesOf(API)).not.toContain(".from(");
-    expect(sourcesOf(API).match(/\.rpc\(/gu)).toHaveLength(3);
+    expect(sourcesOf(API).match(/\.rpc\(/gu)).toHaveLength(5);
     expect(
       read("apps/admin/app/api/admin/field-accounts/route.ts").trim(),
     ).toBe('export { GET } from "@asym/api/field-accounts";');
@@ -134,10 +168,82 @@ describe("AL-1134 and AL-1136: one way in to Field Accounts", () => {
     );
   });
 
+  it("links missionaries and funds to assignments without reading a gift or an amount", () => {
+    expect(
+      new Set(sources.match(/\b(?:public|private|authz|platform)\.[a-z_]+/gu)),
+    ).toStrictEqual(
+      new Set([
+        "private.field_support_sources",
+        "private.field_support_target_link",
+        "private.field_support_assignments",
+        "private.refuse_posted_fact_mutation",
+        "private.import_person_touch",
+        "private.worker_public_name_in_tenant",
+        "public.funds",
+        "public.missionaries",
+        "public.parties",
+        "public.audit_logs",
+        "public.tenants",
+        "authz.assignment_legal_entities",
+        "public.read_field_support_sources",
+        "public.set_field_support_source",
+      ]),
+    );
+    expect(sources).not.toMatch(
+      /current_funding|current_amount|donations?\b|posted_gift|amount|balance|\bsum\(|\btotal/iu,
+    );
+  });
+
   it("gives the page the answer shapes only, never the service", () => {
     expect(
       new Set(sourcesOf(PAGE).match(/@asym\/api\/[a-z/-]+/gu)),
-    ).toStrictEqual(new Set(["@asym/api/field-accounts/answer"]));
+    ).toStrictEqual(
+      new Set([
+        "@asym/api/field-accounts/answer",
+        "@asym/api/field-accounts/support-source-answer",
+      ]),
+    );
+  });
+
+  it("keeps portal, giving analytics and checkout projections out of Field Accounts (AL-1135)", () => {
+    for (const folder of [API, PAGE]) {
+      expect(sourcesOf(folder), folder).not.toMatch(
+        /missionary-portal|missionary\/portal|missionaries\/metrics|useMissionaryPortal|useDonationMetrics|analytics-model|giving-summary|dashboard-view|checkout-words|recipientLine|raisedCents/iu,
+      );
+    }
+  });
+
+  it("keeps the retired wallet and direct gift promises out of the money views (AL-1135)", () => {
+    expect(existsSync(path.join(ROOT, DASHBOARD, "balance-card.tsx"))).toBe(
+      false,
+    );
+
+    const views = [
+      [API, sourcesOf(API)],
+      [PAGE, sourcesOf(PAGE)],
+      ["Workspace", read("packages/api/src/missionary-portal/service.ts")],
+      ["Snapshot", read("packages/api/src/missionary-portal/model.ts")],
+      ["Portal", read("packages/database/hooks/missionary-portal.ts")],
+      ["Gift metrics", read("packages/lib/hooks/use-donation-metrics.ts")],
+      ["Analytics", sourcesOf("apps/missionary/app/analytics")],
+      ["Home", sourcesOf(`${DASHBOARD}/home`)],
+      ["Dashboard", read(`${DASHBOARD}/dashboard-home.tsx`)],
+      ["Support", read(`${DASHBOARD}/dashboard-view.ts`)],
+      ["Giving", read(`${DASHBOARD}/giving-breakdown-chart.tsx`)],
+      [
+        "Chart",
+        read("packages/missionary/internal/charts/giving-breakdown-view.tsx"),
+      ],
+    ] as const;
+
+    for (const [name, source] of views) {
+      expect(source, name).not.toMatch(
+        /current_?funding|current_?amount|available\s+funds|\bwithdraw(?:able)?\b|\byour\s+money\b/iu,
+      );
+      expect(source, name).not.toMatch(
+        /100%\s+direct|full\s+control|(?:directly|(?:gift|donation)s?\s+go(?:es)?)\s+(?:to|into)\s+(?:(?:the|a|your)\s+)?(?:\$\{|(?:worker|missionary|field account|you)\b)/iu,
+      );
+    }
   });
 
   it("leaves no trace in the missionary and donor apps", () => {

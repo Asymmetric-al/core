@@ -25,8 +25,7 @@ import {
   ANSWERS,
   CHOICES,
   CHOICE_WORDS,
-  NEWER_RULES,
-  hasNewerRules,
+  newerRulesInWords,
 } from "./gift-rules-words";
 import { Moment } from "./moment";
 import { NativeAnswers, NotCovered, RuleList } from "./rule-list";
@@ -263,6 +262,7 @@ function Rules({
       : fateOf(confirm.variables, setup.versions);
 
   const open = canConfirm && (editing || !inForce) && fateNow !== "stored";
+  const newer = inForce ? newerRulesInWords(inForce, setup.proposed) : [];
 
   const problem = confirm.error ? (
     <ConfirmProblem
@@ -312,12 +312,14 @@ function Rules({
               </AlertDescription>
             </Alert>
           ) : null}
-          {inForce && hasNewerRules(inForce, setup.proposed) ? (
+          {newer.length > 0 ? (
             <Alert role="note" variant="warning">
               <AlertCircle aria-hidden="true" />
               <AlertTitle>There are newer rules</AlertTitle>
               <AlertDescription>
-                <p>{NEWER_RULES}</p>
+                {newer.map((words) => (
+                  <p key={words}>{words}</p>
+                ))}
                 {canConfirm ? <p>Change your rules to confirm this.</p> : null}
               </AlertDescription>
             </Alert>

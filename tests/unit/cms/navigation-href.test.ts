@@ -1,17 +1,28 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeAll, describe, expect, it } from "vitest";
+import { z } from "zod";
 
 import { FieldErrorsToast } from "../../../apps/admin/node_modules/@payloadcms/ui/dist/exports/client/index.js";
+import { fieldReducer } from "../../../apps/admin/node_modules/@payloadcms/ui/dist/forms/Form/fieldReducer.js";
+import { buildFormState } from "../../../apps/admin/node_modules/@payloadcms/ui/dist/utilities/buildFormState.js";
+import { getDataFromFormState } from "../../../apps/admin/node_modules/payload/dist/exports/shared.js";
 import { beforeValidate } from "../../../apps/admin/node_modules/payload/dist/fields/hooks/beforeValidate/index.js";
 import {
   BasePayload,
   createPayloadRequest,
+  ValidationError,
 } from "../../../apps/admin/node_modules/payload/dist/index.js";
+import { getLogger } from "../../../apps/admin/node_modules/payload/dist/utilities/logger.js";
 import { refuse } from "../../../apps/admin/src/cms/tenancy/refusal";
 
 import type { JsonBodyValue } from "../../../apps/admin/lib/value-guards";
+import type { FormState } from "../../../apps/admin/node_modules/payload/dist/index.js";
 import type { DocumentRule } from "../../../apps/admin/src/cms/tenancy/tenant-scoped";
+
+const MENU = "00000000-0000-0000-0000-000000000003";
+
+const menuSchema = z.object({ items: z.array(z.json()) });
 
 let isSafeExternalHref: (href: string) => boolean;
 let navigationItemsRule: DocumentRule;
@@ -24,6 +35,7 @@ beforeAll(async () => {
   payload.config = await (
     await import("../../../apps/admin/payload.config")
   ).default;
+  payload.logger = getLogger();
   req = await createPayloadRequest({ payload });
 });
 
@@ -89,6 +101,61 @@ async function storedItems(items: JsonBodyValue[]) {
   return data.items;
 }
 
+async function openMenu(items: JsonBodyValue[]): Promise<FormState> {
+  const { state } = await buildFormState({
+    id: MENU,
+    collectionSlug: "navigation",
+    data: { id: MENU, label: "Main", items },
+    docPermissions: { create: true, fields: true, read: true, update: true },
+    docPreferences: { fields: {} },
+    mockRSCs: true,
+    operation: "update",
+    req,
+    schemaPath: "navigation",
+    skipClientConfigAuth: true,
+    skipValidation: true,
+  });
+
+  return state;
+}
+
+async function overTheWire(menu: { items?: unknown }) {
+  const body: unknown = await Response.json(menu).json();
+
+  return menuSchema.parse(body).items;
+}
+
+async function save(form: FormState) {
+  const sent = await overTheWire(getDataFromFormState(form, true));
+
+  try {
+    const stored = await overTheWire({ items: await storedItems(sent) });
+    const refusals = refusalsOf(stored);
+
+    if (refusals.length > 0) {
+      refuse(req, "navigation", refusals);
+    }
+
+    return { form, stored };
+  } catch (error) {
+    if (!(error instanceof ValidationError)) {
+      throw error;
+    }
+
+    return {
+      form: fieldReducer(form, {
+        type: "ADD_SERVER_ERRORS",
+        errors: error.data.errors,
+      }),
+      stored: null,
+    };
+  }
+}
+
+function enter(form: FormState, path: string, value: string | null) {
+  return fieldReducer(form, { type: "UPDATE", path, value });
+}
+
 describe("test 7: a navigation item is one page of its Site or one absolute https address with a host", () => {
   it.each(["https://x.test/a", "HTTPS://x.test", "HTTPS://x.test/a?b=c#d"])(
     "keeps %s",
@@ -119,11 +186,11 @@ describe("test 7: a navigation item is one page of its Site or one absolute http
 
   it("refuses both a page and an address, neither, and an empty address; keeps exactly one", () => {
     expect(paths([{ label: "a", page: "p", href: "https://x.test" }])).toEqual([
-      "items.0",
+      "items.0.href",
     ]);
-    expect(paths([{ label: "a" }])).toEqual(["items.0"]);
-    expect(paths([{ label: "a", href: "" }])).toEqual(["items.0"]);
-    expect(paths([{ label: "a", href: "  " }])).toEqual(["items.0"]);
+    expect(paths([{ label: "a" }])).toEqual(["items.0.page"]);
+    expect(paths([{ label: "a", href: "" }])).toEqual(["items.0.page"]);
+    expect(paths([{ label: "a", href: "  " }])).toEqual(["items.0.page"]);
     expect(paths([{ label: "a", page: "p", href: null }])).toEqual([]);
     expect(paths([{ label: "a", href: "https://x.test" }])).toEqual([]);
   });
@@ -133,7 +200,9 @@ describe("F6: a row holds exactly one of page and href, and an href is a string 
   it.each([12_345, true, { url: "https://x.test" }, ["https://x.test"]])(
     "refuses a page beside an href of %j",
     (href) => {
-      expect(paths([{ label: "a", page: "p", href }])).toEqual(["items.0"]);
+      expect(paths([{ label: "a", page: "p", href }])).toEqual([
+        "items.0.href",
+      ]);
     },
   );
 
@@ -226,6 +295,132 @@ describe("a refused menu names the link and the field", () => {
   });
 });
 
+describe("AL-2671 B-1: a link that was refused is still there on the next save", () => {
+  const home = { id: "home", label: "Home", page: "p" };
+
+  it("stores a new link once its web address is typed", async () => {
+    const opened = await openMenu([home, { id: "new", label: "Prayer" }]);
+    const refused = await save(opened);
+    expect(refused.stored).toBeNull();
+
+    const second = await save(
+      enter(refused.form, "items.1.href", "https://x.test/prayer"),
+    );
+
+    expect(second.stored).toEqual([
+      expect.objectContaining({ label: "Home", page: "p" }),
+      expect.objectContaining({
+        id: "new",
+        label: "Prayer",
+        href: "https://x.test/prayer",
+      }),
+    ]);
+  });
+
+  it.each([
+    ["emptied", "items.1.href", "", { page: "q", href: null }],
+    [
+      "kept and its page cleared",
+      "items.1.page",
+      null,
+      { page: null, href: "https://x.test/a" },
+    ],
+  ])(
+    "stores a link that had both a page and a web address once the address is %s",
+    async (_case, path, value, kept) => {
+      const opened = await openMenu([
+        home,
+        { id: "both", label: "Give", href: "https://x.test/a" },
+      ]);
+
+      const refused = await save(enter(opened, "items.1.page", "q"));
+      expect(refused.stored).toBeNull();
+
+      const second = await save(enter(refused.form, path, value));
+
+      expect(second.stored).toEqual([
+        expect.objectContaining({ label: "Home" }),
+        expect.objectContaining({ id: "both", label: "Give", ...kept }),
+      ]);
+    },
+  );
+
+  it.each([null, "https://x.test", 7, ["https://x.test"]])(
+    "refuses a menu that holds %j in place of a link, and stores nothing",
+    async (row) => {
+      await expect(storedItems([home, row])).rejects.toMatchObject({
+        data: {
+          errors: [
+            {
+              path: "items.1.page",
+              label: "Link 2",
+              message:
+                "This link didn’t arrive complete, so nothing was saved. Reload the page and enter it again.",
+            },
+          ],
+        },
+      });
+    },
+  );
+
+  it.each([
+    ["page", { page: "q" }, "items.2.page", "r", { page: "r" }],
+    [
+      "web address",
+      { href: "https://x.test/a" },
+      "items.2.href",
+      "https://x.test/b",
+      { href: "https://x.test/b" },
+    ],
+  ])(
+    "stores a link that repeated a %s once it points somewhere else",
+    async (_case, target, path, value, kept) => {
+      const opened = await openMenu([
+        home,
+        { id: "first", label: "Give", ...target },
+        { id: "again", label: "Again", ...target },
+      ]);
+
+      const refused = await save(opened);
+      expect(refused.stored).toBeNull();
+
+      const second = await save(enter(refused.form, path, value));
+
+      expect(second.stored).toEqual([
+        expect.objectContaining({ label: "Home" }),
+        expect.objectContaining({ id: "first", label: "Give", ...target }),
+        expect.objectContaining({ id: "again", label: "Again", ...kept }),
+      ]);
+    },
+  );
+
+  it("keeps the other links of a menu that was too long once one is removed", async () => {
+    const opened = await openMenu(
+      Array.from({ length: 13 }, (_, index) => ({
+        id: `link-${index}`,
+        label: `Link ${index}`,
+        href: `https://x.test/${index}`,
+      })),
+    );
+
+    const refused = await save(opened);
+    expect(refused.stored).toBeNull();
+
+    const second = await save(
+      fieldReducer(refused.form, {
+        type: "REMOVE_ROW",
+        path: "items",
+        rowIndex: 4,
+      }),
+    );
+
+    expect(second.stored).toHaveLength(12);
+    expect(second.stored).not.toContainEqual(
+      expect.objectContaining({ id: "link-4" }),
+    );
+  });
+});
+
 describe("AL-3339 ISM-03a: a menu is refused on save when visitors would not see all of it", () => {
   const link = (label: string, path = label) => ({
     label,
@@ -277,8 +472,8 @@ describe("AL-3339 ISM-03a: a menu is refused on save when visitors would not see
 
   it.each([
     ["page", { page: "p" }, { page: { id: "p" } }],
-    ["address", { href: "https://x.test/a" }, { href: "HTTPS://X.test:443/a" }],
-  ])("refuses a second link to one %s, naming the first", (_kind, one, two) => {
+    ["href", { href: "https://x.test/a" }, { href: "HTTPS://X.test:443/a" }],
+  ])("refuses a second link to one %s, naming the first", (field, one, two) => {
     const items = [
       link("Home"),
       { label: "Give", ...one },
@@ -287,7 +482,7 @@ describe("AL-3339 ISM-03a: a menu is refused on save when visitors would not see
 
     expect(refusalsOf(items)).toEqual([
       expect.objectContaining({
-        path: "items.2",
+        path: `items.2.${field}`,
         message: "Link 2 already points here. Remove one.",
       }),
     ]);

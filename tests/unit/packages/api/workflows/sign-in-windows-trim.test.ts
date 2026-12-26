@@ -49,6 +49,7 @@ const trimRequest = vi.fn<typeof fetch>(async (input, init) => {
 });
 
 const dispatchRecoveryScan = createDispatchRecoveryScan({
+  requestSweeps: async () => ({ requested: 0, failed: 0 }),
   requireClient: state.client,
   scan: state.scan,
   sweep: async () => ({ scanned: 0, adopted: 0, failed: 0, outcomes: [] }),

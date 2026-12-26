@@ -154,6 +154,35 @@ test("shows an organization's Site by its own name and initials, links the name 
   ).toEqual(["/", "/about-us"]);
 });
 
+test("keeps keyboard focus on the skip link when the streamed header replaces its fallback", () => {
+  const view = render(
+    <SiteChromeProvider>
+      <SiteNavbar key="fallback" site={null} />
+    </SiteChromeProvider>,
+  );
+
+  const skip = screen.getByRole("link", { name: "Skip to main content" });
+  skip.focus();
+
+  view.rerender(
+    <SiteChromeProvider>
+      <SiteNavbar
+        key="served"
+        site={{
+          name: "Harbor Light Mission",
+          menu: [{ label: "About us", href: "/about-us" }],
+        }}
+      />
+    </SiteChromeProvider>,
+  );
+
+  expect(screen.getByRole("banner").textContent).toContain(
+    "Harbor Light Mission",
+  );
+  expect(screen.getByRole("link", { name: "Skip to main content" })).toBe(skip);
+  expect(document.activeElement).toBe(skip);
+});
+
 test("shows neither Core's name nor any other while the Site is not known, and no menu", () => {
   render(<SiteNavbar site={null} />);
   const banner = screen.getByRole("banner");
@@ -376,6 +405,83 @@ test("updates mounted header menu and footer brand immediately when a navigated 
   );
   expect(screen.getByRole("contentinfo").textContent).not.toContain(
     "Harbor Light Mission",
+  );
+});
+
+test("AL-3339 ISM-03c: a menu link that opens in a new tab names itself for the screen reader, shows a visible icon, and carries noopener noreferrer in the bar and the phone menu", async () => {
+  render(
+    <RouterContext.Provider value={router}>
+      <NavbarClient
+        navLinks={[
+          { label: "Mission", href: "/about" },
+          {
+            label: "Partner",
+            href: "https://partner.example/team",
+            opensInNewTab: true,
+          },
+        ]}
+        siteName="Give Hope"
+      />
+    </RouterContext.Provider>,
+  );
+
+  const bar = screen.getByRole("navigation", { name: "Main navigation" });
+
+  const partnerBar = within(bar).getByRole("link", {
+    name: "Partner (opens in a new tab)",
+  });
+
+  expect(partnerBar.getAttribute("target")).toBe("_blank");
+  expect(partnerBar.getAttribute("rel")).toBe("noopener noreferrer");
+  expect(partnerBar.querySelector("svg[aria-hidden='true']")).not.toBeNull();
+
+  const missionBar = within(bar).getByRole("link", { name: "Mission" });
+
+  expect(missionBar.hasAttribute("target")).toBe(false);
+  expect(missionBar.hasAttribute("rel")).toBe(false);
+
+  fireEvent.click(screen.getByRole("button", { name: "Open menu" }));
+  const dialog = await screen.findByRole("dialog", { name: "Main navigation" });
+
+  const partnerSheet = within(dialog).getByRole("link", {
+    name: "Partner (opens in a new tab)",
+  });
+
+  expect(partnerSheet.getAttribute("target")).toBe("_blank");
+  expect(partnerSheet.getAttribute("rel")).toBe("noopener noreferrer");
+  expect(partnerSheet.querySelector("svg[aria-hidden='true']")).not.toBeNull();
+});
+
+test("AL-3339 ISM-03c: toggling opensInNewTab updates Site chrome even when name, menu length, labels and hrefs are unchanged", async () => {
+  const partner = { label: "Partner", href: "https://partner.example/team" };
+  const base = { name: "Harbor Light Mission", menu: [partner] };
+
+  const { rerender } = render(
+    <SiteChromeProvider>
+      <SiteNavbar site={base} />
+      <SyncSiteChrome site={base} />
+    </SiteChromeProvider>,
+  );
+
+  const sameTabLink = screen.getByRole("link", { name: "Partner" });
+
+  expect(sameTabLink.hasAttribute("target")).toBe(false);
+
+  rerender(
+    <SiteChromeProvider>
+      <SiteNavbar site={base} />
+      <SyncSiteChrome
+        site={{ ...base, menu: [{ ...partner, opensInNewTab: true }] }}
+      />
+    </SiteChromeProvider>,
+  );
+
+  await waitFor(() =>
+    expect(
+      screen
+        .getByRole("link", { name: "Partner (opens in a new tab)" })
+        .getAttribute("target"),
+    ).toBe("_blank"),
   );
 });
 

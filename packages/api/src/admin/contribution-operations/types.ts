@@ -174,6 +174,7 @@ const requestFields = {
   status: decisionState,
   decisionReason: z.string().nullable().optional(),
   canDecide: z.boolean(),
+  giftChanged: z.boolean().optional(),
 };
 
 export const postedChangeViewSchema = z.discriminatedUnion("action", [

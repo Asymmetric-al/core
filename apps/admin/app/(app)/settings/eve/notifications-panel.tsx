@@ -15,9 +15,9 @@ import {
 import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { BellRing } from "lucide-react";
-import { useEffect, useState } from "react";
 
 import { EveSectionEmpty, formatStatusLabel } from "./section-states";
+import { useExpiryClock } from "./use-expiry-clock";
 
 import type { EveNotificationChannel } from "@asym/api/eve/notifications";
 import type { EveNotificationsAnswer } from "@asym/api/eve/notifications/answer";
@@ -153,34 +153,6 @@ function windowEnded(record: NotificationRecord, now: number): boolean {
   );
 }
 
-function useHistoryClock(
-  records: NotificationRecord[] | undefined,
-  readAt: number,
-): number {
-  const [checkedAt, setCheckedAt] = useState(0);
-  const now = Math.max(readAt, checkedAt);
-
-  useEffect(() => {
-    const nextEnd = Math.min(
-      ...(records ?? [])
-        .filter(({ status }) => AWAITING_DELIVERY.has(status))
-        .map(({ deliveryExpiresAt }) => Date.parse(deliveryExpiresAt))
-        .filter((end) => end > now),
-    );
-
-    const timer = Number.isFinite(nextEnd)
-      ? window.setTimeout(
-          () => setCheckedAt(Date.now()),
-          Math.min(nextEnd - Date.now(), 2_147_483_647),
-        )
-      : undefined;
-
-    return () => window.clearTimeout(timer);
-  }, [records, now]);
-
-  return now;
-}
-
 export function EveNotificationsPanel() {
   const queryClient = useQueryClient();
 
@@ -194,8 +166,10 @@ export function EveNotificationsPanel() {
 
   const reread = useRereadAfterUnknown(QUERY_KEY, query);
 
-  const now = useHistoryClock(
-    query.data?.recentNotifications,
+  const now = useExpiryClock(
+    (query.data?.recentNotifications ?? [])
+      .filter(({ status }) => AWAITING_DELIVERY.has(status))
+      .map(({ deliveryExpiresAt }) => Date.parse(deliveryExpiresAt)),
     query.dataUpdatedAt,
   );
 

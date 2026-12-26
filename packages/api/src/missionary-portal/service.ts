@@ -46,8 +46,6 @@ const MISSIONARY_SELECT = `
   tenant_id,
   worker_public_profile,
   mission_field,
-  funding_goal,
-  current_funding,
   location,
   phone,
   timezone,
@@ -77,6 +75,8 @@ const POST_SELECT = `
   post_type,
   visibility,
   status,
+  review_state,
+  worker_withheld,
   created_at,
   like_count,
   prayer_count,
@@ -90,8 +90,6 @@ const HOME_PARTNER_FIELDS = ["name", "email", "avatar_url"] as const;
 const MISSIONARY_PROJECTED_SELF_FIELDS = [
   "bio",
   "mission_field",
-  "funding_goal",
-  "current_funding",
   "tagline",
   "location",
   "phone",
@@ -310,6 +308,8 @@ export async function resolveMissionaryPortalContext(
   };
 }
 
+const PORTAL_GIFT_LIMIT = 250;
+
 async function readLegacyGifts(input: PortalOwner) {
   return assertArrayResult(
     await input.sessionClient
@@ -317,7 +317,7 @@ async function readLegacyGifts(input: PortalOwner) {
       .select(DONATION_SELECT)
       .eq("tenant_id", input.tenantId)
       .order("gift_date", { ascending: false })
-      .limit(250),
+      .limit(PORTAL_GIFT_LIMIT),
     "Unable to load missionary gifts",
   ).map(ownLegacyGiftNet);
 }
@@ -396,19 +396,25 @@ async function readGiving(input: PortalOwner) {
       : Promise.resolve(null),
   ]);
 
-  const donations = [...legacyGifts, ...postedGifts]
-    .sort((left, right) => {
-      const leftDate = left.gift_date || left.created_at || "";
-      const rightDate = right.gift_date || right.created_at || "";
-      const byDate = rightDate.localeCompare(leftDate);
+  const all = [...legacyGifts, ...postedGifts].sort((left, right) => {
+    const leftDate = left.gift_date || left.created_at || "";
+    const rightDate = right.gift_date || right.created_at || "";
+    const byDate = rightDate.localeCompare(leftDate);
 
-      return byDate === 0 ? right.id.localeCompare(left.id) : byDate;
-    })
-    .slice(0, 250);
+    return byDate === 0 ? right.id.localeCompare(left.id) : byDate;
+  });
+
+  const giftHistoryComplete =
+    legacyGifts.length < PORTAL_GIFT_LIMIT &&
+    postedGifts.length < PORTAL_GIFT_LIMIT &&
+    all.length <= PORTAL_GIFT_LIMIT;
+
+  const donations = all.slice(0, PORTAL_GIFT_LIMIT);
 
   return {
     donations,
     donors: await readGivers(input, donations, donorPolicies),
+    giftHistoryComplete,
   };
 }
 
@@ -419,7 +425,10 @@ async function readUpdates(input: PortalOwner, workerId: string) {
       .select(POST_SELECT)
       .eq("tenant_id", input.tenantId)
       .eq("ministry_assignment_id", workerId)
+      .eq("status", "published")
+      .eq("review_state", "approved")
       .order("created_at", { ascending: false })
+      .order("id", { ascending: false })
       .limit(10),
     "Unable to load ministry updates",
   );
@@ -436,8 +445,6 @@ function withoutOwnFields(
     region: missionary.region ?? null,
     bio: null,
     mission_field: null,
-    funding_goal: null,
-    current_funding: null,
     tagline: null,
     location: null,
     phone: null,
@@ -472,8 +479,6 @@ async function projectOwnRecord(
     ...withoutOwnFields(missionary),
     bio: projected.bio ?? null,
     mission_field: projected.mission_field ?? null,
-    funding_goal: projected.funding_goal ?? null,
-    current_funding: projected.current_funding ?? null,
     tagline: projected.tagline ?? null,
     location: projected.location ?? null,
     phone: projected.phone ?? null,
@@ -504,6 +509,7 @@ export async function getMissionaryPortalSnapshot(
     missionary: ownRecord ?? withoutOwnFields(missionary),
     donations: giving?.donations ?? null,
     donors: giving?.donors ?? null,
+    giftHistoryComplete: giving?.giftHistoryComplete ?? false,
     monthlySupport,
     tasks: [],
     posts,
