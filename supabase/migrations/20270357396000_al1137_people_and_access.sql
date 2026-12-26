@@ -642,6 +642,10 @@ BEGIN
    WHERE s.tenant_id = v_ctx.tenant_id
      AND s.id = v_support_id;
 
+  IF (v_entity_id = ANY (authz.assignment_legal_entities(v_ctx.assignment_id))) IS NOT TRUE THEN
+    RETURN pg_catalog.jsonb_build_object('outcome', 'not_found');
+  END IF;
+
   IF v_action = 'add' THEN
     SELECT w.party_id
       INTO v_party_id
@@ -652,7 +656,7 @@ BEGIN
 
   IF v_give_access THEN
     FOR v_member IN
-      SELECT m.id, m.user_id
+      SELECT m.id
         FROM authz.memberships AS m
         JOIN public.account_links AS al
           ON al.tenant_id = m.tenant_id
@@ -667,15 +671,19 @@ BEGIN
     LOOP
       v_members := v_members + 1;
       v_membership_id := v_member.id;
-      IF v_member.user_id = v_ctx.actor_id THEN
-        v_blocked := 'own_access';
-      END IF;
     END LOOP;
 
-    v_blocked := COALESCE(v_blocked, CASE
+    v_blocked := CASE
+      WHEN EXISTS (
+        SELECT 1
+          FROM public.account_links AS own
+         WHERE own.tenant_id = v_ctx.tenant_id
+           AND own.user_id = v_ctx.actor_id
+           AND own.party_id = v_party_id
+      ) THEN 'own_access'
       WHEN v_members = 0 THEN 'no_login'
       WHEN v_members > 1 THEN 'several_logins'
-    END);
+    END;
   ELSIF v_action = 'withdraw_access' THEN
     PERFORM 1
        FROM authz.memberships AS m
