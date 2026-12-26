@@ -45,6 +45,9 @@ export const CHANGE_TITLES: Record<BankChange["kind"], ChangeTitles> = {
   },
 };
 
+export const FILES_NOT_SCANNED =
+  "Files are type checked, not scanned for viruses.";
+
 export const counted = (count: number, one = "row", many = `${one}s`) =>
   `${count.toLocaleString("en-US")} ${count === 1 ? one : many}`;
 
