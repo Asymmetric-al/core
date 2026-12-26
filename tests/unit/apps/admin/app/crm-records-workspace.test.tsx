@@ -1909,14 +1909,22 @@ describe("CRM records workspace", () => {
     seed(state);
     renderWorkspace();
 
-    const next = await waitFor(() => {
-      const filters = addressState().columnFilters;
-      expect(filters).toHaveLength(1);
-
-      return filters;
-    });
-
-    expect(next).toEqual([{ id: "displayName", value: "alice@example.org" }]);
+    await waitFor(() =>
+      expect(currentList()).toEqual([
+        {
+          filters: [{ id: "displayName", value: "alice@example.org" }],
+          sorting: [{ id: "lastTouchAt", desc: true }],
+        },
+      ]),
+    );
+    expect(
+      screen.getByRole<HTMLInputElement>("searchbox", {
+        name: "Search CRM records",
+      }).value,
+    ).toBe("alice@example.org");
+    expect(addressState().columnFilters).toEqual([
+      { id: "displayName", value: "alice@example.org" },
+    ]);
   });
 
   describe("list state in the address", () => {
@@ -2220,6 +2228,74 @@ describe("CRM records workspace", () => {
         ]),
       );
       expect(liveAddress()).toBe("/crm");
+    });
+
+    describe("opened from a Support Hub email link (ISM-09)", () => {
+      const emailLink = "/crm?email=alice%40example.org";
+
+      async function expectSearch(value: string) {
+        await waitFor(() =>
+          expect(currentList()).toEqual([
+            {
+              filters: value ? [{ id: "displayName", value }] : [],
+              sorting: [{ id: "lastTouchAt", desc: true }],
+            },
+          ]),
+        );
+        expect(searchBoxText()).toBe(value);
+      }
+
+      async function openEmailLink() {
+        followReplaceState();
+        openAddress(emailLink);
+        renderWorkspace();
+        await screen.findByRole("searchbox", { name: "Search CRM records" });
+        await expectSearch("alice@example.org");
+      }
+
+      it("keeps a later search, in the address and after a reload", async () => {
+        await openEmailLink();
+        searchFor("hale");
+        await expectSearch("hale");
+        expect(liveAddress()).toBe("/crm?q=hale");
+
+        cleanup();
+        client.clear();
+        client.setQueryData(["admin-crm-tag-options"], []);
+        renderWorkspace();
+        await screen.findByRole("searchbox", { name: "Search CRM records" });
+        await expectSearch("hale");
+        expect(liveAddress()).toBe("/crm?q=hale");
+      });
+
+      it("keeps the search from an address that still carries both", async () => {
+        followReplaceState();
+        openAddress(`${emailLink}&q=hale`);
+        renderWorkspace();
+        await screen.findByRole("searchbox", { name: "Search CRM records" });
+        await expectSearch("hale");
+        expect(searchBoxText()).toBe("hale");
+      });
+
+      it("leaves a clean address when the search is cleared", async () => {
+        await openEmailLink();
+        fireEvent.click(screen.getByRole("button", { name: "Clear search" }));
+        await expectSearch("");
+        expect(liveAddress()).toBe("/crm");
+      });
+
+      it.each([
+        { link: "another", email: "bob@example.org" },
+        { link: "the same", email: "alice@example.org" },
+      ])("applies $link email link after a later search", async ({ email }) => {
+        await openEmailLink();
+        searchFor("hale");
+        await expectSearch("hale");
+
+        act(() => openAddress(`/crm?email=${encodeURIComponent(email)}`));
+        await expectSearch(email);
+        expect(searchBoxText()).toBe(email);
+      });
     });
 
     it("follows Back and Forward to another list state", async () => {

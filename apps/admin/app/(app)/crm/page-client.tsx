@@ -83,31 +83,6 @@ type SelectedCrmRecordSnapshot = {
 /** The records list's box: the "Skip to records" link's target. */
 const CRM_RECORDS_LIST_ID = "crm-records-list";
 
-/**
- * Support Hub links to `/crm?email=` ("Find in CRM"). The records API's
- * server search covers email, so the address becomes the record search once
- * per distinct link value. Profile, missionary and church ids from the Hub
- * have no records-API filter and are not applied.
- */
-function useSupportHubEmailSearch(
-  emailParam: string | null,
-  onFiltersChange: ReturnType<
-    typeof useAdminCrmRecordsInfiniteGrid
-  >["onFiltersChange"],
-) {
-  const appliedEmailRef = useRef<string | null>(null);
-  useEffect(() => {
-    const email = emailParam?.trim();
-
-    if (!email || email === appliedEmailRef.current) {
-      return;
-    }
-
-    appliedEmailRef.current = email;
-    onFiltersChange((current) => withCrmSearch(current, email));
-  }, [emailParam, onFiltersChange]);
-}
-
 function readLiveSearchParams() {
   return new URLSearchParams(window.location.search);
 }
@@ -494,10 +469,6 @@ export function CrmWorkspace({
       setView(next.view);
     },
   });
-  useSupportHubEmailSearch(
-    searchParams.get("email"),
-    gridState.onFiltersChange,
-  );
 
   const routeDonorRow = useMemo(
     () =>
