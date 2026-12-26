@@ -26219,16 +26219,28 @@ export type Database = {
           profile_id: string;
         }[];
       };
-      support_move_conversation: {
-        Args: {
-          p_confirm_resolved?: boolean | null;
-          p_conversation_id: string | null;
-          p_destination_inbox_id: string | null;
-          p_reason: string | null;
-          p_tenant_id: string;
-        };
-        Returns: Json;
-      };
+      support_move_conversation:
+        | {
+            Args: {
+              p_confirm_resolved?: boolean | null;
+              p_conversation_id: string | null;
+              p_destination_inbox_id: string | null;
+              p_reason: string | null;
+              p_tenant_id: string;
+            };
+            Returns: Json;
+          }
+        | {
+            Args: {
+              p_confirm_resolved: boolean | null;
+              p_conversation_id: string | null;
+              p_destination_inbox_id: string | null;
+              p_reason: string | null;
+              p_source_inbox_id: string | null;
+              p_tenant_id: string;
+            };
+            Returns: Json;
+          };
       support_request_inbound_retry: {
         Args: {
           p_inbound_email_id: string | null;

@@ -528,6 +528,16 @@ describe("AL-2677 WP4b PR 2: no service-role fallback, session requirement, P12 
         );
 
         expect(moveRes.status).toBe(200);
+        expect(sessionRpcMock).toHaveBeenCalledWith(
+          "support_move_conversation",
+          {
+            p_tenant_id: TENANT_A,
+            p_conversation_id: "conv-1",
+            p_destination_inbox_id: "inbox-2",
+            p_reason: "Belongs in finance queue",
+            p_confirm_resolved: false,
+          },
+        );
 
         const bulkRes = await bulkMovePOST(
           supportRequest("http://localhost/api/admin/support/move/bulk", {
@@ -654,6 +664,79 @@ describe("AL-2677 WP4b PR 2: no service-role fallback, session requirement, P12 
       },
     );
   });
+
+  const moveFromDialog = (input: {
+    sourceInboxId: string | null;
+    confirmResolved?: boolean;
+    tenantId?: string;
+  }) =>
+    movePOST(
+      supportRequest(
+        "http://localhost/api/admin/support-hub/conversations/move",
+        {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            conversationId: "conv-1",
+            destinationInboxId: "inbox-2",
+            reason: "Belongs in finance queue",
+            ...input,
+          }),
+        },
+      ),
+    );
+
+  it("binds a handoff to the reviewed inbox and reports a stale source as a conflict without retrying", async () => {
+    const message = "This conversation has moved to another inbox.";
+
+    sessionRpcMock.mockResolvedValueOnce({
+      data: {
+        status: "failed",
+        conversationId: "conv-1",
+        code: "source_inbox_changed",
+        message,
+      },
+      error: null,
+    });
+
+    const response = await moveFromDialog({
+      sourceInboxId: "inbox-1",
+      confirmResolved: true,
+    });
+
+    expect(response.status).toBe(409);
+    await expect(response.json()).resolves.toMatchObject({
+      status: "failed",
+      code: "source_inbox_changed",
+      error: message,
+    });
+    expect(sessionRpcMock).toHaveBeenCalledExactlyOnceWith(
+      "support_move_conversation",
+      {
+        p_tenant_id: TENANT_A,
+        p_conversation_id: "conv-1",
+        p_source_inbox_id: "inbox-1",
+        p_destination_inbox_id: "inbox-2",
+        p_reason: "Belongs in finance queue",
+        p_confirm_resolved: true,
+      },
+    );
+  });
+
+  it.each([
+    { sourceInboxId: null },
+    { sourceInboxId: "" },
+    { sourceInboxId: "   " },
+    { sourceInboxId: "inbox-1", tenantId: TENANT_A },
+  ])(
+    "refuses malformed handoff input %j before calling a command",
+    async (input) => {
+      const response = await moveFromDialog(input);
+
+      expect(response.status).toBe(400);
+      expect(sessionRpcMock).not.toHaveBeenCalled();
+    },
+  );
 
   it("ignores spoofed authorAgentId in sendSupportReply and passes no authorAgentId to the command", async () => {
     const response = await withSupportHubAccess(

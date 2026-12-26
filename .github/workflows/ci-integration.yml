@@ -731,6 +731,14 @@ jobs:
         env:
           CI: "1"
         run: bun run test:e2e:data-tools:admin
+      - name: Support inbox move (admin app)
+        if: ${{ !cancelled() && steps.admin-ready.outcome == 'success' }}
+        timeout-minutes: 10
+        env:
+          CI: "1"
+          PLAYWRIGHT_INCLUDE_DONOR: "0"
+          PLAYWRIGHT_REPORT_DIR: "playwright-report/support-inbox-move"
+        run: bun run test:e2e:ui-sdk-real-apps --grep "Move a Support conversation"
       # Started after an earlier browser step failed too, so the missionary
       # steps below never meet a cold or missing server (JB5), but only when
       # the common setup passed: the browser install is its last step and is

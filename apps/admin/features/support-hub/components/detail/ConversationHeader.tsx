@@ -7,6 +7,7 @@ import { Check, X } from "lucide-react";
 import { RelativeTime } from "../RelativeTime";
 import { ConversationAssigneeMenu } from "./ConversationAssigneeMenu";
 import { ConversationContactSidecar } from "./ConversationContactSidecar";
+import { ConversationInboxMove } from "./ConversationInboxMove";
 import { ConversationLabelMenu } from "./ConversationLabelMenu";
 import { ConversationMacrosMenu } from "./ConversationMacrosMenu";
 import { ConversationPriorityMenu } from "./ConversationPriorityMenu";
@@ -107,6 +108,10 @@ export function ConversationHeader({
           <ConversationStatusMenu conversation={conversation} />
           <ConversationAssigneeMenu conversation={conversation} />
           <ConversationPriorityMenu conversation={conversation} />
+          <ConversationInboxMove
+            key={conversation.id}
+            conversation={conversation}
+          />
           {conversation.labels.map((label) => (
             <LabelChip key={label.id} label={label} />
           ))}

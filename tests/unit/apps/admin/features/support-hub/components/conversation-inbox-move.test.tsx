@@ -1,0 +1,432 @@
+// @vitest-environment jsdom
+
+import { createMCBootstrapState } from "@asym/lib/mission-control/bootstrap";
+import { MCProvider } from "@asym/lib/mission-control/context";
+import { markRouteRefusal } from "@asym/database/request-scope-headers";
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
+import { afterEach, expect, test, vi } from "vitest";
+
+import { ConversationDetail } from "../../../../../../../apps/admin/features/support-hub/components/detail/ConversationDetail";
+import { useSupportConversations } from "../../../../../../../apps/admin/features/support-hub/hooks/use-support-conversations";
+import { forgetSupportWrites } from "../../../../../../../apps/admin/features/support-hub/hooks/use-support-mutations";
+import { SupportNowProvider } from "../../../../../../../apps/admin/features/support-hub/lib/now";
+import { supportConversation } from "../support-conversation";
+import {
+  pendingSupportResponse,
+  supportQueries,
+  supportWriteBody,
+} from "../support-fixture";
+
+import type { SupportInbox } from "@asym/database/hooks";
+
+const conversation = { ...supportConversation, messageCount: 0 };
+
+const source: SupportInbox = {
+  id: conversation.inboxId,
+  tenantId: conversation.tenantId,
+  name: "Donor care",
+  channel: "email",
+  inboundAddress: "care@example.test",
+  fromAddress: "care@example.test",
+  fromName: "Donor care",
+  replyToAddress: null,
+  description: null,
+  isDefault: true,
+  createdAt: conversation.createdAt,
+  updatedAt: conversation.updatedAt,
+};
+
+const destination = {
+  ...source,
+  id: "inbox-2",
+  name: "Receipts",
+  inboundAddress: "receipts@example.test",
+  isDefault: false,
+};
+
+const moved = {
+  status: "moved",
+  conversationId: conversation.id,
+  sourceInboxId: source.id,
+  destinationInboxId: destination.id,
+  assigneeCleared: false,
+};
+
+function InboxRow() {
+  const { data } = useSupportConversations();
+
+  return <span>List inbox {data[0]?.inboxId}</span>;
+}
+
+function mount({
+  capabilities = ["admin.dashboard.access"],
+  tenantId = conversation.tenantId,
+  initial = conversation,
+} = {}) {
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  );
+  const { wrapper, fetchSupport } = supportQueries();
+  const close = vi.fn<() => void>();
+
+  const state = {
+    conversation: initial,
+    inboxes: [source, destination],
+  };
+
+  const move = vi.fn(async (_method: string | undefined, _body: unknown) => {
+    state.conversation = { ...state.conversation, inboxId: destination.id };
+
+    return Response.json(moved);
+  });
+
+  const reads = new Map<string, () => Response | Promise<Response>>([
+    [
+      "/api/admin/support/inboxes",
+      () => Response.json({ inboxes: state.inboxes }),
+    ],
+    [
+      "/api/admin/support/conversations",
+      () => Response.json({ conversations: [state.conversation] }),
+    ],
+    [
+      "/api/admin/support/conversations/conv-1",
+      () => Response.json({ conversation: state.conversation }),
+    ],
+    [
+      "/api/admin/support/conversations/conv-1/messages",
+      () => Response.json({ messages: [] }),
+    ],
+    [
+      "/api/admin/support/inbox-settings?list=true",
+      () => Response.json({ settings: [] }),
+    ],
+    ["/api/admin/support/agents", () => Response.json({ agents: [] })],
+    ["/api/admin/support/labels", () => Response.json({ labels: [] })],
+  ]);
+
+  fetchSupport.mockImplementation(async (path, init) => {
+    if (path === "/api/admin/support-hub/conversations/move") {
+      return await move(init.method, supportWriteBody(init));
+    }
+
+    const read = reads.get(path);
+
+    if (!read) {
+      throw new Error(`Unexpected request to ${path}`);
+    }
+
+    return await read();
+  });
+
+  render(
+    <MCProvider
+      initialState={createMCBootstrapState({
+        userId: "staff-user",
+        email: "staff@example.test",
+        tenantId,
+        role: "staff",
+        capabilities,
+      })}
+    >
+      <SupportNowProvider>
+        <InboxRow />
+        <ConversationDetail
+          conversationId={conversation.id}
+          layout="inline"
+          onClose={close}
+        />
+      </SupportNowProvider>
+    </MCProvider>,
+    { wrapper },
+  );
+
+  return { state, move, close, reads };
+}
+
+afterEach(forgetSupportWrites);
+
+async function openMove() {
+  fireEvent.click(await screen.findByRole("button", { name: "Move to inbox" }));
+
+  return within(await screen.findByRole("dialog", { name: "Move to inbox" }));
+}
+
+async function chooseDestination() {
+  const dialog = await openMove();
+
+  fireEvent.click(
+    await dialog.findByRole("combobox", { name: "Destination inbox" }),
+  );
+  fireEvent.click(await screen.findByRole("option", { name: /Receipts/ }));
+  const reason = dialog.getByRole("textbox", { name: "Reason" });
+  const submit = dialog.getByRole("button", { name: "Move conversation" });
+
+  return { dialog, reason, submit };
+}
+
+test("moves the selected conversation through the audited command and refreshes the list and open detail", async () => {
+  const { move, close } = mount();
+  const { dialog, reason, submit } = await chooseDestination();
+
+  expect(dialog.getByText(/Donor care/)).toBeTruthy();
+  fireEvent.change(reason, { target: { value: "  Missing receipt  " } });
+  fireEvent.click(submit);
+
+  await waitFor(() =>
+    expect(move).toHaveBeenCalledExactlyOnceWith("POST", {
+      conversationId: "conv-1",
+      sourceInboxId: source.id,
+      destinationInboxId: "inbox-2",
+      reason: "Missing receipt",
+      confirmResolved: false,
+    }),
+  );
+  await expect(screen.findByText("List inbox inbox-2")).resolves.toBeTruthy();
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(close).not.toHaveBeenCalled();
+  const refreshed = await openMove();
+  await expect(refreshed.findByText(/Receipts/)).resolves.toBeTruthy();
+});
+
+test.each([{ capabilities: [] }, { tenantId: "another-tenant" }])(
+  "withholds Move outside the staff member's authorized tenant (%j)",
+  async (options) => {
+    mount(options);
+    await expect(screen.findByText("Receipt question")).resolves.toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Move to inbox" })).toBeNull();
+  },
+);
+
+test("requires a different tenant-owned inbox and 5–500 trimmed characters without splitting Unicode", async () => {
+  const { state, move } = mount();
+  state.inboxes.push({
+    ...destination,
+    tenantId: "other",
+    id: "foreign",
+    name: "Private",
+  });
+  const dialog = await openMove();
+
+  const select = await dialog.findByRole("combobox", {
+    name: "Destination inbox",
+  });
+
+  const submit = dialog.getByRole("button", { name: "Move conversation" });
+  const reason = dialog.getByRole("textbox", { name: "Reason" });
+
+  expect(select.textContent).toContain("Choose an inbox");
+  fireEvent.change(reason, { target: { value: "  abcde  " } });
+  expect(submit).toHaveProperty("disabled", true);
+  fireEvent.click(select);
+  await expect(screen.findAllByRole("option")).resolves.toHaveLength(1);
+  fireEvent.click(screen.getByRole("option", { name: /Receipts/ }));
+  expect(submit).toHaveProperty("disabled", false);
+
+  for (const value of ["  ", "   abcd  ", "🎁🎁🎁", "x".repeat(501)]) {
+    fireEvent.change(reason, { target: { value } });
+    expect(submit).toHaveProperty("disabled", true);
+  }
+
+  fireEvent.change(reason, { target: { value: `  ${"🎁".repeat(500)}  ` } });
+  expect(submit).toHaveProperty("disabled", false);
+  fireEvent.click(dialog.getByRole("button", { name: "Cancel" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(move).not.toHaveBeenCalled();
+});
+
+test("requires explicit confirmation for resolved work and sends only once while waiting", async () => {
+  const { move } = mount({ initial: { ...conversation, status: "resolved" } });
+  const pending = pendingSupportResponse();
+  move.mockReturnValueOnce(pending.promise);
+  const { dialog, reason, submit } = await chooseDestination();
+  fireEvent.change(reason, { target: { value: "Wrong inbox" } });
+  expect(submit).toHaveProperty("disabled", true);
+  fireEvent.click(dialog.getByRole("checkbox", { name: /keep it resolved/i }));
+  fireEvent.click(submit);
+  fireEvent.click(submit);
+  await waitFor(() =>
+    expect(move).toHaveBeenCalledExactlyOnceWith("POST", {
+      conversationId: "conv-1",
+      sourceInboxId: source.id,
+      destinationInboxId: "inbox-2",
+      reason: "Wrong inbox",
+      confirmResolved: true,
+    }),
+  );
+  expect(submit).toHaveProperty("disabled", true);
+  expect(reason).toHaveProperty("disabled", true);
+  pending.resolve(Response.json(moved));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(move).toHaveBeenCalledOnce();
+});
+
+test("distinguishes a failed inbox read from having no other inbox", async () => {
+  const { reads, move } = mount();
+  const pending = pendingSupportResponse();
+  reads.set("/api/admin/support/inboxes", () => pending.promise);
+  const dialog = await openMove();
+  expect(dialog.getByText("Loading inboxes…")).toBeTruthy();
+  expect(dialog.queryByRole("combobox")).toBeNull();
+  pending.resolve(new Response(null, { status: 500 }));
+  const retry = await dialog.findByRole("button", { name: "Try again" });
+  reads.set("/api/admin/support/inboxes", () =>
+    Response.json({ inboxes: [source] }),
+  );
+  fireEvent.click(retry);
+  await expect(
+    dialog.findByText("No other inbox is available."),
+  ).resolves.toBeTruthy();
+  expect(
+    dialog.queryByRole("button", { name: "Move conversation" }),
+  ).toBeNull();
+  expect(move).not.toHaveBeenCalled();
+});
+
+test("keeps the reason and requires confirmation when the server reports a newly resolved conversation", async () => {
+  const { move, state } = mount();
+  const { dialog, reason, submit } = await chooseDestination();
+  state.conversation = { ...conversation, status: "resolved" };
+  move.mockResolvedValueOnce(
+    markRouteRefusal(
+      Response.json(
+        {
+          status: "failed",
+          code: "resolved_confirmation_required",
+          error: "Confirm that you want to move closed work.",
+        },
+        { status: 409 },
+      ),
+    ),
+  );
+  fireEvent.change(reason, { target: { value: "Wrong inbox" } });
+  fireEvent.click(submit);
+  await expect(
+    dialog.findByText("Confirm that you want to move closed work."),
+  ).resolves.toBeTruthy();
+  expect(reason).toHaveProperty("value", "Wrong inbox");
+  expect(submit).toHaveProperty("disabled", true);
+  fireEvent.click(
+    await dialog.findByRole("checkbox", { name: /keep it resolved/i }),
+  );
+  fireEvent.click(submit);
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(move).toHaveBeenCalledTimes(2);
+  expect(move).toHaveBeenLastCalledWith(
+    "POST",
+    expect.objectContaining({ confirmResolved: true }),
+  );
+});
+
+test("requires a new review when a competing move changes the source inbox", async () => {
+  const { move, state } = mount();
+  const { dialog, reason, submit } = await chooseDestination();
+  const newer = { ...source, id: "inbox-3", name: "Monthly gifts" };
+
+  state.inboxes = [source, destination, newer];
+  state.conversation = { ...conversation, inboxId: newer.id };
+  move.mockResolvedValueOnce(
+    markRouteRefusal(
+      Response.json(
+        {
+          status: "failed",
+          code: "source_inbox_changed",
+          error: "The conversation is in a different inbox.",
+        },
+        { status: 409 },
+      ),
+    ),
+  );
+  fireEvent.change(reason, { target: { value: "Receipt request" } });
+  fireEvent.click(submit);
+  await dialog.findByText(/Reopen this dialog/);
+  expect(dialog.getByText(/Monthly gifts/)).toBeTruthy();
+  expect(
+    dialog.queryByRole("button", { name: "Move conversation" }),
+  ).toBeNull();
+  expect(move).toHaveBeenCalledExactlyOnceWith("POST", {
+    conversationId: conversation.id,
+    sourceInboxId: source.id,
+    destinationInboxId: destination.id,
+    reason: "Receipt request",
+    confirmResolved: false,
+  });
+});
+
+test("shows a staff refusal in the dialog without claiming a move or retrying it", async () => {
+  const { move, close } = mount();
+  move.mockResolvedValueOnce(
+    markRouteRefusal(Response.json({ error: "Forbidden" }, { status: 403 })),
+  );
+  const { dialog, reason, submit } = await chooseDestination();
+  fireEvent.change(reason, { target: { value: "Wrong inbox" } });
+  fireEvent.click(submit);
+  await expect(dialog.findByText("Forbidden")).resolves.toBeTruthy();
+  expect(reason).toHaveProperty("value", "Wrong inbox");
+  expect(move).toHaveBeenCalledOnce();
+  expect(close).not.toHaveBeenCalled();
+});
+
+test("keeps a lost move visible through a failed inbox refresh, then allows an explicit retry after checking the original inbox", async () => {
+  const { move, state, reads } = mount();
+  const { dialog, reason, submit } = await chooseDestination();
+  move.mockRejectedValueOnce(new Error("Lost connection"));
+  const path = "/api/admin/support/inboxes";
+  reads.set(path, () => new Response(null, { status: 500 }));
+  fireEvent.change(reason, { target: { value: "Receipts team" } });
+  fireEvent.click(submit);
+  const retry = await dialog.findByRole("button", { name: "Try again" });
+  expect(dialog.getByText(/couldn’t confirm the move/i)).toBeTruthy();
+  reads.set(path, () => Response.json({ inboxes: state.inboxes }));
+  fireEvent.click(retry);
+  const restored = await dialog.findByRole("textbox", { name: "Reason" });
+  expect(restored).toHaveProperty("value", "Receipts team");
+  expect(move).toHaveBeenCalledOnce();
+  fireEvent.click(dialog.getByRole("button", { name: "Move conversation" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(move).toHaveBeenCalledTimes(2);
+});
+
+test.each([
+  { sourceInboxId: "other" },
+  { destinationInboxId: "other" },
+  { conversationId: "other" },
+])(
+  "holds an unconfirmed move (%j) until a fresh detail read and never repeats it on recovery",
+  async (changed) => {
+    const { move, state, reads } = mount();
+    const { dialog, reason, submit } = await chooseDestination();
+    move.mockResolvedValueOnce(Response.json({ ...moved, ...changed }));
+    const path = "/api/admin/support/conversations/conv-1";
+    reads.set(path, () => new Response(null, { status: 500 }));
+    fireEvent.change(reason, { target: { value: "Wrong inbox" } });
+    fireEvent.click(submit);
+    const retry = await dialog.findByRole("button", { name: "Read again" });
+    await expect(
+      screen.findByText("Couldn’t refresh conversation"),
+    ).resolves.toBeTruthy();
+    expect(submit).toHaveProperty("disabled", true);
+    expect(reason).toHaveProperty("value", "Wrong inbox");
+    state.conversation = { ...conversation, inboxId: destination.id };
+    reads.set(path, () => Response.json({ conversation: state.conversation }));
+    fireEvent.click(retry);
+    await expect(
+      dialog.findByText(/Current inbox: Receipts/),
+    ).resolves.toBeTruthy();
+    expect(
+      dialog.queryByRole("button", { name: "Move conversation" }),
+    ).toBeNull();
+    expect(move).toHaveBeenCalledOnce();
+  },
+);

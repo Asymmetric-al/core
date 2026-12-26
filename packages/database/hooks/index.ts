@@ -216,6 +216,7 @@ export {
   supportSignaturesCollection,
   supportSlaPoliciesCollection,
   supportTeamsCollection,
+  useSupportInboxMoves,
 } from "./support-hub";
 
 export type {

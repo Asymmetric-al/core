@@ -1098,7 +1098,7 @@
   "tests/e2e/support-hub.smoke.spec.ts": 3,
   "tests/e2e/ui-sdk-pattern-conformance.spec.ts": 54,
   "tests/e2e/ui-sdk-rating.spec.ts": 13,
-  "tests/e2e/ui-sdk-real-apps-mission-control.spec.ts": 112,
+  "tests/e2e/ui-sdk-real-apps-mission-control.spec.ts": 108,
   "tests/e2e/ui-sdk-real-apps-portals.spec.ts": 116,
   "tests/e2e/ui-sdk-real-apps-required.ts": 1,
   "tests/e2e/ui-sdk-real-apps.spec.ts": 117,

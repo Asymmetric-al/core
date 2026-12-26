@@ -1,12 +1,11 @@
 import type { SupportMessage } from "../../../types";
+import type { SupportMove } from "@asym/database/collections/support-hub.schema";
 
 export type TimelineEntryKind = "email" | "note" | "draft" | "activity";
 
-interface TimelineEntry {
+interface TimelinePosition {
   /** Stable key for React rendering. */
   id: string;
-  kind: TimelineEntryKind;
-  message: SupportMessage;
   /** Local-day grouping label ("Today", "Yesterday", or `MMM d, yyyy`). */
   dayLabel: string;
   /** The entry's local calendar day ("YYYY-MM-DD"); groups consecutive entries. */
@@ -15,7 +14,14 @@ interface TimelineEntry {
   isFirstOfDay: boolean;
 }
 
+type TimelineEntry = TimelinePosition &
+  (
+    | { kind: TimelineEntryKind; message: SupportMessage }
+    | { kind: "activity"; message: SupportMove }
+  );
+
 interface MergeOptions {
+  moves?: SupportMove[];
   /** Stable "now" used to compute Today / Yesterday day labels. */
   nowIso: string;
 }
@@ -77,7 +83,7 @@ export function mergeTimeline(
   messages: SupportMessage[],
   options: MergeOptions,
 ): TimelineEntry[] {
-  const sorted = [...messages].sort((left, right) => {
+  const sorted = [...messages, ...(options.moves ?? [])].sort((left, right) => {
     if (left.postedAt === right.postedAt) {
       return left.id.localeCompare(right.id);
     }
@@ -96,14 +102,15 @@ export function mergeTimeline(
     const isFirstOfDay = dayKey !== lastDayKey;
     lastDayKey = dayKey;
 
-    return {
-      id: message.id,
-      kind: classifyMessage(message),
-      message,
+    const position = {
       dayKey,
       dayLabel: labelForDay(dayKey, today, yesterday, posted),
       isFirstOfDay,
     };
+
+    return "type" in message
+      ? { ...position, id: message.id, kind: classifyMessage(message), message }
+      : { ...position, id: `move:${message.id}`, kind: "activity", message };
   });
 }
 

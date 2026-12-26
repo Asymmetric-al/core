@@ -1525,6 +1525,46 @@ describe.skipIf(!ADMIN_URL)(
       return readColumn(row.rows[0], "inbox_id");
     };
 
+    it("requires a valid reviewed source and still checks authority and resolved status before moving", () =>
+      inTx(async () => {
+        const call = (source: string, confirmed: boolean) =>
+          `support_move_conversation('${allIds.TA}', '${CONV_A2}', '${INBOX_A2}', 'Reviewed handoff', ${confirmed}, ${source})`;
+
+        const source = `'${INBOX_A1}'`;
+
+        const forbidden = await as(
+          "authenticated",
+          { sub: "UDON", headers: scope("TA", "mDonA") },
+          `select public.${call(source, true)}`,
+        );
+
+        expect(forbidden.code).toBe("42501");
+
+        for (const invalid of ["null", "'   '"]) {
+          const refusal = await as(
+            "authenticated",
+            { sub: "UDEV", headers: scope("TA", "mDev") },
+            `select public.${call(invalid, true)}`,
+          );
+
+          expect(refusal.code).toBe("22023");
+        }
+
+        await expect(runMove(call(source, false))).resolves.toMatchObject({
+          status: "failed",
+          code: "resolved_confirmation_required",
+        });
+        await expect(inboxOf(CONV_A2)).resolves.toBe(INBOX_A1);
+        await expect(runMove(call(source, true))).resolves.toEqual({
+          status: "moved",
+          conversationId: CONV_A2,
+          sourceInboxId: INBOX_A1,
+          destinationInboxId: INBOX_A2,
+          assigneeCleared: true,
+        });
+        await expect(inboxOf(CONV_A2)).resolves.toBe(INBOX_A2);
+      }));
+
     it("a resolved conversation needs confirmation before a single move, a bulk move or a retry moves it", () =>
       inTx(async () => {
         const single = (inbox: string, confirmed: boolean) =>
@@ -1728,6 +1768,82 @@ describe.skipIf(!ADMIN_URL)(
 
     it.each([
       {
+        kind: "guarded move",
+        move: async () => {
+          const answer = await runMove(
+            `support_move_conversation('${allIds.TA}', '${CONV_A1}', '${INBOX_A2}', '${MOVE_REASON}', false, '${INBOX_A1}')`,
+          );
+
+          expect(answer).toMatchObject({
+            status: "moved",
+            assigneeCleared: true,
+          });
+        },
+      },
+      { kind: "single move", move: moveBothOneByOne },
+      { kind: "bulk move", move: moveBothInBulk },
+      { kind: "bulk retry", move: retryBothTwice },
+    ])(
+      "a $kind clears an active agent whose last staff assignment was revoked",
+      ({ move }) =>
+        inTx(async () => {
+          await db.query(
+            "update public.support_conversations set assignee_agent_id = $1 where tenant_id = $2 and id = $3",
+            [AGENT_MOB, allIds.TA, CONV_A1],
+          );
+
+          const revoked = await asKeep(
+            "authenticated",
+            { sub: "UADM", headers: scope("TA", "mAdm") },
+            `select public.revoke_membership('${allIds.TA}', '${allIds.mMob}', 'No longer on staff')`,
+          );
+
+          expect(revoked.code, revoked.message).toBeNull();
+
+          const access = await db.query(
+            `select a.is_active as agent_active, m.is_active as member_active, m.revoked_at is not null as revoked
+               from public.support_agents a
+               join authz.memberships m on m.tenant_id = a.tenant_id and m.user_id = a.user_id
+              where a.tenant_id = $1 and a.id = $2 and m.role = 'staff'`,
+            [allIds.TA, AGENT_MOB],
+          );
+
+          expect(access.rows).toEqual([
+            { agent_active: true, member_active: false, revoked: true },
+          ]);
+          await move();
+
+          const after = await db.query(
+            "select inbox_id, assignee_agent_id from public.support_conversations where tenant_id = $1 and id = $2",
+            [allIds.TA, CONV_A1],
+          );
+
+          expect(after.rows).toEqual([
+            { inbox_id: INBOX_A2, assignee_agent_id: null },
+          ]);
+
+          const history = await db.query(
+            `select verb, metadata->'assigneeCleared' as cleared, metadata->>'previousAssigneeId' as previous
+               from public.support_audit_log
+              where tenant_id = $1 and conversation_id = $2
+                and verb in ('conversation_moved', 'conversation_moved_out')
+              order by verb`,
+            [allIds.TA, CONV_A1],
+          );
+
+          expect(history.rows).toEqual([
+            { verb: "conversation_moved", cleared: true, previous: AGENT_MOB },
+            {
+              verb: "conversation_moved_out",
+              cleared: true,
+              previous: AGENT_MOB,
+            },
+          ]);
+        }),
+    );
+
+    it.each([
+      {
         kind: "single move",
         move: moveBothOneByOne,
         expected: [
@@ -1889,6 +2005,7 @@ describe.skipIf(!ADMIN_URL)(
       const routeId = randomUUID();
       const inboxId = `inbox-conc-${tA.slice(0, 8)}`;
       const inboxId2 = `inbox-conc2-${tA.slice(0, 8)}`;
+      const inboxId3 = `inbox-conc3-${tA.slice(0, 8)}`;
       const convId = `conv-conc-${tA.slice(0, 8)}`;
       const agentDev = `agent-conc-dev-${tA.slice(0, 8)}`;
       const agentAdm = `agent-conc-adm-${tA.slice(0, 8)}`;
@@ -1917,8 +2034,9 @@ describe.skipIf(!ADMIN_URL)(
         await s1.query(
           `insert into public.support_inboxes (tenant_id, id, name, inbound_address, from_address, from_name, is_default) values
              ($1, $2, 'Main', 'main@conc.example', 'main@conc.example', 'Main', true),
-             ($1, $3, 'Second', 'second@conc.example', 'second@conc.example', 'Second', false)`,
-          [tA, inboxId, inboxId2],
+             ($1, $3, 'Second', 'second@conc.example', 'second@conc.example', 'Second', false),
+             ($1, $4, 'Third', 'third@conc.example', 'third@conc.example', 'Third', false)`,
+          [tA, inboxId, inboxId2, inboxId3],
         );
         await s1.query(
           `insert into public.support_agents (tenant_id, id, user_id, name, email, is_active) values
@@ -1992,11 +2110,13 @@ describe.skipIf(!ADMIN_URL)(
         userId: string,
         assignmentId: string,
         sql: string,
+        commit: "now" | "later" = "now",
       ) {
         const sessionId = await fixtureSessionId(
           client,
           "authenticated",
           userId,
+          tA,
         );
 
         await client.query("BEGIN");
@@ -2021,7 +2141,10 @@ describe.skipIf(!ADMIN_URL)(
             ],
           );
           const res = await client.query<Outcome["rows"][number]>(sql);
-          await client.query("COMMIT");
+
+          if (commit === "now") {
+            await client.query("COMMIT");
+          }
 
           return { code: null, rows: res.rows };
         } catch (error) {
@@ -2034,6 +2157,98 @@ describe.skipIf(!ADMIN_URL)(
           return { code: readText(error.code ?? "ERROR"), rows: [] };
         }
       }
+
+      it("refuses a stale handoff after waiting for another agent's move and leaves the assignee and audit intact", async () => {
+        const waiter = readInteger(
+          readColumn(
+            (await s2.query("select pg_backend_pid() as pid")).rows[0],
+            "pid",
+          ),
+        );
+
+        await s1.query(
+          "update public.support_conversations set assignee_agent_id = $3 where tenant_id = $1 and id = $2",
+          [tA, convId, agentAdm],
+        );
+
+        try {
+          const first = await runAsUser(
+            s1,
+            uAdm,
+            mAdm,
+            `select public.support_move_conversation('${tA}', '${convId}', '${inboxId2}', 'First handoff', false) as result`,
+            "later",
+          );
+
+          expect(first.rows[0]?.result).toMatchObject({
+            status: "moved",
+            sourceInboxId: inboxId,
+            destinationInboxId: inboxId2,
+            assigneeCleared: false,
+          });
+
+          await db.query(
+            "update public.support_agents set is_active = false where tenant_id = $1 and id = $2",
+            [tA, agentAdm],
+          );
+
+          const pending = runAsUser(
+            s2,
+            uDev,
+            mDev,
+            `select public.support_move_conversation('${tA}', '${convId}', '${inboxId3}', 'Stale handoff', false, '${inboxId}') as result`,
+          );
+
+          await expect
+            .poll(
+              async () => {
+                const { rows } = await s1.query(
+                  "select pg_backend_pid() = any(pg_blocking_pids($1)) as blocked",
+                  [waiter],
+                );
+
+                return readColumn(rows[0], "blocked");
+              },
+              { timeout: 5000 },
+            )
+            .toBe(true);
+          await s1.query("COMMIT");
+          const second = await pending;
+
+          expect.soft(second.rows[0]?.result).toMatchObject({
+            status: "failed",
+            code: "source_inbox_changed",
+            conversationId: convId,
+          });
+
+          const current = await db.query(
+            "select inbox_id, assignee_agent_id from public.support_conversations where tenant_id = $1 and id = $2",
+            [tA, convId],
+          );
+
+          expect
+            .soft(current.rows)
+            .toEqual([{ inbox_id: inboxId2, assignee_agent_id: agentAdm }]);
+
+          const audit = await db.query(
+            `select verb, metadata ->> 'reason' as reason from public.support_audit_log
+              where tenant_id = $1 and conversation_id = $2 and verb in ('conversation_moved', 'conversation_moved_out')
+              order by verb`,
+            [tA, convId],
+          );
+
+          expect(audit.rows).toEqual([
+            { verb: "conversation_moved", reason: "First handoff" },
+            { verb: "conversation_moved_out", reason: "First handoff" },
+          ]);
+        } finally {
+          await s1.query("ROLLBACK");
+          await db.query(
+            "update public.support_agents set is_active = true where tenant_id = $1 and id = $2",
+            [tA, agentAdm],
+          );
+        }
+      });
 
       it("refuses reply and export policy read after session 1 revokes staff and commits", async () => {
         const beforePolicies = await runAsUser(
