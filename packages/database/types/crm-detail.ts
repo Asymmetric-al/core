@@ -149,6 +149,7 @@ export interface CrmDonorDetailResponse {
   timeline: CrmTimelineEntry[];
   timelineActivityTruncated: boolean;
   duplicateWarnings: CrmDuplicateWarning[];
+  duplicateWarningsTruncated?: boolean;
   support: CrmSupportSummary;
   privacy: {
     roleGate: "staff" | "admin";

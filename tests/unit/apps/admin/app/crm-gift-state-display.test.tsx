@@ -318,6 +318,19 @@ describe("AL-2671 FR-68, FR-77, FR-116: a gift's state in CRM gift history", () 
 
     expect(parsed.giftHistory[0]).toEqual(row);
     expect(parsed.timeline[0]?.dateKind).toBe("started");
+    expect(parsed).not.toHaveProperty("duplicateWarningsTruncated");
+    expect(
+      crmRecordDetailSchema.parse({
+        ...answer,
+        duplicateWarningsTruncated: true,
+      }).duplicateWarningsTruncated,
+    ).toBe(true);
+    expect(
+      crmRecordDetailSchema.safeParse({
+        ...answer,
+        duplicateWarningsTruncated: "yes",
+      }).success,
+    ).toBe(false);
     expect(
       crmRecordDetailSchema.safeParse({
         ...answer,

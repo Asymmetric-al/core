@@ -176,6 +176,7 @@ export const crmRecordDetailSchema: z.ZodType<CrmDonorDetailResponse> =
         reason: z.string(),
       }),
     ),
+    duplicateWarningsTruncated: z.boolean().optional(),
     support,
     privacy: z.looseObject({
       roleGate: z.enum(["staff", "admin"]),
