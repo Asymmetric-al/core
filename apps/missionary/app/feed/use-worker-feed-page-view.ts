@@ -1030,6 +1030,10 @@ export function useWorkerFeedPageView(): WorkerFeedPageViewModel {
   useAskAgainWhile(notSetUp, askWhileNotSetUp);
 
   useEffect(() => {
+    if (!canRead) {
+      return () => undefined;
+    }
+
     let cancelled = false;
 
     const loadInitialPosts = async (status: PostStatus) => {
@@ -1120,6 +1124,7 @@ export function useWorkerFeedPageView(): WorkerFeedPageViewModel {
     };
   }, [
     beginDraftRead,
+    canRead,
     endDraftRead,
     isCurrent,
     markNotSetUp,
