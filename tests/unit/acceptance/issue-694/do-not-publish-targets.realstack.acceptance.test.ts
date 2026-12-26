@@ -44,7 +44,10 @@ import type { Target, World } from "./new-gift-harness";
 
 const MIGRATION = "20270357360300_al694_new_gift_targets.sql";
 
-const LATER_MIGRATION = "20270357364300_al813_restart_monthly_gift.sql";
+const LATER_MIGRATIONS = [
+  "20270357364300_al813_restart_monthly_gift.sql",
+  "20270357366408_al3338_quarantined_recurring_pause.sql",
+];
 
 const transactionBody = (file: string) => {
   const sql = readFileSync(`supabase/migrations/${file}`, "utf-8");
@@ -676,13 +679,21 @@ describe.skipIf(!ADMIN_URL)("a worker marked do not publish (AL-694)", () => {
             where n.nspname in ('private','tenant_guard','public') and p.prokind='f' order by 1`,
         );
 
+      const replay = async (file: string) => {
+        await role(db, null);
+        await db.query(transactionBody(file));
+        await db.query("set local search_path to default");
+      };
+
       await role(db, null);
       const all = await functions();
-      await role(db, null);
-      await db.query(transactionBody(`rollback_${LATER_MIGRATION}`));
+
+      for (const later of LATER_MIGRATIONS.toReversed()) {
+        await replay(`rollback_${later}`);
+      }
+
       const after = await functions();
-      await role(db, null);
-      await db.query(transactionBody(`rollback_${MIGRATION}`));
+      await replay(`rollback_${MIGRATION}`);
 
       const before = new Map(
         (await functions()).map((row) => [row.name, row.body]),
@@ -705,10 +716,13 @@ describe.skipIf(!ADMIN_URL)("a worker marked do not publish (AL-694)", () => {
       await expect(
         kit.undone(() => kit.guestGift(w, [worker])),
       ).resolves.toMatchObject({ ok: true });
-      await db.query(transactionBody(MIGRATION));
+      await replay(MIGRATION);
       await expect(functions()).resolves.toEqual(after);
-      await role(db, null);
-      await db.query(transactionBody(LATER_MIGRATION));
+
+      for (const later of LATER_MIGRATIONS) {
+        await replay(later);
+      }
+
       await expect(functions()).resolves.toEqual(all);
       await expect(kit.guestGift(w, [worker])).resolves.toMatchObject({
         ok: false,

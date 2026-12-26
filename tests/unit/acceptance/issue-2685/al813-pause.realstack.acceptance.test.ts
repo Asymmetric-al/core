@@ -1362,10 +1362,10 @@ describe.skipIf(!ADMIN_URL)("AL-813 a donor pauses a monthly gift", () => {
             );
 
         const forward =
-          "supabase/migrations/20270357365900_al3338_quarantined_recurring_pause.sql";
+          "supabase/migrations/20270357366408_al3338_quarantined_recurring_pause.sql";
 
         const rollback =
-          "supabase/migrations/rollback_20270357365900_al3338_quarantined_recurring_pause.sql";
+          "supabase/migrations/rollback_20270357366408_al3338_quarantined_recurring_pause.sql";
 
         const metadataRow = z.object({
           fn: z.string(),

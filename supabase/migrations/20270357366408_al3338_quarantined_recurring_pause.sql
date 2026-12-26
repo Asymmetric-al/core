@@ -35,7 +35,7 @@
 --   AND pg_catalog.has_function_privilege('service_role', 'tenant_guard.claim_recurring_op(uuid,uuid,integer)', 'EXECUTE');
 -- Check ends
 --
--- Down: run rollback_20270357365900_al3338_quarantined_recurring_pause.sql as
+-- Down: run rollback_20270357366408_al3338_quarantined_recurring_pause.sql as
 -- the migrating postgres role only while no cohort is quarantined; once
 -- quarantined cohorts exist, keep this fix and repair forward so paused
 -- quarantined gifts are not reported as disconnected Stripe accounts.
