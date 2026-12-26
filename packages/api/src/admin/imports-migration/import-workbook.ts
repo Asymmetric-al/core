@@ -117,7 +117,7 @@ export async function readSheetFacts(
 ): Promise<Read<RowFacts & { readonly formulaCells: number }, WorkbookCode>> {
   const read = await readRowFacts(
     readSheet(accepted, source, { sheet, headerRow: 0 }, keep),
-    { isSheet: true, keep },
+    { isSheet: true, keep, uploadId: source.sourceRef },
   );
 
   if (!read.ok) {

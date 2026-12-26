@@ -109,6 +109,7 @@ export const headerReadSchema: z.ZodType<HeaderRead> = z.union([
       z.object({
         column: z.int().positive(),
         header: z.string(),
+        headingDigest: z.string().length(64).optional(),
         empty: z.boolean(),
         refused: refusedSchema.optional(),
         found: findingsSchema,

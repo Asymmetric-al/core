@@ -15,6 +15,7 @@ import { givenRulesSchema } from "./column-schemas";
 import { createDataToolsAccess } from "./data-tools-access";
 import type { AccessPorts, AccessSubject } from "./data-tools-access";
 import type { DataToolsKey } from "./data-tools-levels";
+import { digestHeading, plainHeading } from "./header-reads";
 import { createFileCommands } from "./import-file-commands";
 import { createFileRecords } from "./import-file-records";
 import {
@@ -182,12 +183,6 @@ const partOf = (operationId: string, rows: readonly number[]) => {
     digest.slice(20, 32),
   ].join("-");
 };
-
-const plain = (text: string) =>
-  text.normalize("NFKC").trim().replaceAll(/\s+/gu, " ").toLowerCase();
-
-const sameName = (fields: readonly PeopleField[], header: string) =>
-  fields.find(({ label }) => plain(label) === plain(header))?.key ?? null;
 
 async function nameSource(
   { subject: { tenantId }, client }: ImportCaller,
@@ -499,15 +494,34 @@ export function createImportCommands({
         return names;
       }
 
+      const labels = new Map<string, string>();
+      const digests = new Map<string, string>();
+
+      for (const { label, key } of fields.toReversed()) {
+        labels.set(plainHeading(label), key);
+
+        if (sheet !== undefined && isNameless) {
+          digests.set(digestHeading(file.stored.id, label), key);
+        }
+      }
+
+      const fieldFor = (index: number, digest: string | undefined) => {
+        const header = names[index] ?? "";
+
+        return sheet !== undefined && header === columnName(index + 1)
+          ? (digests.get(digest ?? "") ?? null)
+          : (labels.get(plainHeading(header)) ?? null);
+      };
+
       return await opened.records.recordColumns(target, {
         headerRow,
         separator,
         encoding,
-        columns: below.columns.map((column, index) => ({
+        columns: below.columns.map(({ headingDigest, ...column }, index) => ({
           ...column,
           proposed:
             column.refused === undefined
-              ? sameName(fields, names[index] ?? "")
+              ? fieldFor(index, headingDigest)
               : null,
           field: null,
         })),

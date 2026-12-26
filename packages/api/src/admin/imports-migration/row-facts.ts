@@ -15,6 +15,7 @@ export interface RowFacts {
 
 interface Reading {
   readonly isSheet: boolean;
+  readonly uploadId?: string | undefined;
   readonly keep?: (() => Promise<void>) | undefined;
   readonly seen?: (cell: string) => void;
 }
@@ -24,7 +25,7 @@ export async function readRowFacts<
   Code extends string,
 >(
   groups: AsyncIterable<Read<Group, Code>>,
-  { isSheet, keep, seen }: Reading,
+  { isSheet, keep, seen, uploadId }: Reading,
 ): Promise<
   Read<
     RowFacts & {
@@ -35,7 +36,7 @@ export async function readRowFacts<
   >
 > {
   const columnEnds: number[] = [];
-  const headers = createHeaderReads({ isSheet });
+  const headers = createHeaderReads({ isSheet, uploadId });
 
   const isEnd = (
     group: Group,

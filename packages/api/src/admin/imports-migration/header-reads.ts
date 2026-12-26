@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+
 import {
   createCellReading,
   createColumnReader,
@@ -25,6 +27,7 @@ import type { OutcomeCode } from "./outcome-codes";
 export interface ReadColumn {
   readonly column: number;
   readonly header: string;
+  readonly headingDigest?: string | undefined;
   readonly empty: boolean;
   readonly refused?: RefusedColumn | undefined;
   readonly found: ColumnFindings;
@@ -173,7 +176,22 @@ function withShownCells(
   });
 }
 
-export function createHeaderReads({ isSheet }: { readonly isSheet: boolean }) {
+export const plainHeading = (text: string) =>
+  text.normalize("NFKC").trim().replaceAll(/\s+/gu, " ").toLowerCase();
+
+export const digestHeading = (uploadId: string, text: string) =>
+  createHash("sha256")
+    .update(uploadId)
+    .update(plainHeading(text))
+    .digest("hex");
+
+export function createHeaderReads({
+  isSheet,
+  uploadId,
+}: {
+  readonly isSheet: boolean;
+  readonly uploadId?: string | undefined;
+}) {
   const offered: ImportTextRow[] = [];
   const findings = createColumnsReader(() => ({}));
   const widths = new Set<number>();
@@ -221,6 +239,11 @@ export function createHeaderReads({ isSheet }: { readonly isSheet: boolean }) {
       ({ column: { ordinal, empty, refused }, found, isProtected }, index) => ({
         column: ordinal,
         header: kept[index] ?? columnName(ordinal),
+        ...(uploadId !== undefined &&
+          refused === undefined &&
+          (kept[index] === null || kept[index] === columnName(ordinal)) && {
+            headingDigest: digestHeading(uploadId, names[index] ?? ""),
+          }),
         empty,
         ...(refused && { refused }),
         found: isShifted || isProtected ? withoutExamples(found) : found,

@@ -15,6 +15,7 @@ import {
   saved,
   stage,
   target,
+  toColumns,
   toReview,
   turnOn,
 } from "../issue-2557/harness";
@@ -374,6 +375,144 @@ export function describeSheets(
       };
 
       await expect(rowsIn(excel)).resolves.toEqual(await rowsIn(text1));
+    });
+
+    it("matches a hidden heading against current labels, never against its placeholder", async () => {
+      const hidden = "CLASS  OF 2025";
+
+      const lines = [
+        [...NAMES, hidden, "SSN"],
+        ["Ana", "Reyes", "ana@example.org", "North", ""],
+      ];
+
+      const { id } = await uploadWorkbook(s, {
+        sheets: [{ name: "People", rows: rowsOf(lines) }],
+      });
+
+      const decoy = {
+        key: "decoy",
+        label: "Column 4",
+        cardinality: "single",
+        kind: "text",
+        required: false,
+      } as const;
+
+      s.offer([
+        ...PEOPLE_FIELDS,
+        decoy,
+        { ...decoy, key: "class_year", label: "Class of 2025", required: true },
+      ]);
+      s.calls.length = 0;
+
+      const excel = saved(await nameSheetRow(s, await readImport(s, id), 1, 1));
+
+      expect(s.calls).not.toContain("read");
+
+      const csv = await toColumns(
+        s,
+        lines.map((line) => line.join(",")).join("\n"),
+        1,
+      );
+
+      const check = async (record: typeof excel) => {
+        const view = await s.queries.readImport(s.caller(), record.id);
+
+        expect(view).toMatchObject({
+          prepared: {
+            mapping: {
+              columns: [
+                {},
+                {},
+                {},
+                { header: "Column 4", proposed: "class_year" },
+                { proposed: null },
+              ],
+            },
+          },
+        });
+
+        const confirmed = saved(
+          await s.commands.confirmColumns(s.caller(), {
+            ...target(record),
+            columns: [
+              ...THREE_COLUMNS,
+              { column: 4, field: "class_year" },
+              { column: 5, field: null },
+            ],
+          }),
+        );
+
+        const result = await checkRows(s, target(confirmed));
+
+        const rows = await s.queries.readRows(
+          s.caller(),
+          {
+            importId: record.id,
+            planRevision: result.plan?.revision ?? 0,
+            group: "new",
+          },
+          { hidden: false },
+        );
+
+        expect(rows).toMatchObject({
+          rows: [
+            {
+              cells: expect.arrayContaining([
+                expect.objectContaining({ column: 4, value: "North" }),
+              ]),
+            },
+          ],
+        });
+
+        return {
+          rows,
+          mapping: (await planOf(record.id, result.plan?.revision ?? 0))
+            .mapping,
+        };
+      };
+
+      const fromText = await check(csv);
+      const fromSheet = await check(excel);
+
+      expect(fromSheet).toEqual(fromText);
+
+      const { client, subject } = s.caller();
+
+      const header = await createFileRecords(
+        client,
+        subject.tenantId,
+      ).readHeader(id, await storedFile(id), 1);
+
+      expect(header).toMatchObject({
+        header: { cells: [...NAMES, "CLASS  OF ••••", "SSN"] },
+      });
+      expect(
+        JSON.stringify([
+          header,
+          fromSheet,
+          await world.recorded(),
+          await world.work.requests(),
+        ]),
+      ).not.toContain(hidden);
+
+      const literal = await uploadWorkbook(s, {
+        sheets: [
+          {
+            name: "People",
+            rows: rowsOf([
+              [...NAMES, "Column 4"],
+              ["Ana", "Reyes", "", "South"],
+            ]),
+          },
+        ],
+      });
+
+      saved(await nameSheetRow(s, await readImport(s, literal.id), 1, 1));
+      await expect(
+        s.queries.readImport(s.caller(), literal.id),
+      ).resolves.toMatchObject({
+        prepared: { mapping: { columns: [{}, {}, {}, { proposed: "decoy" }] } },
+      });
     });
 
     it("reports numeric padding without a peer and never matches the shortened ID", async () => {
