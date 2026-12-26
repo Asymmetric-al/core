@@ -36,10 +36,10 @@
 --   FROM pg_catalog.pg_proc AS p
 --  WHERE p.oid = pg_catalog.to_regprocedure('public.missionary_own_legacy_gifts()');
 -- Check ends
--- Version: 20270357365700.
+-- Version: 20270357366407.
 --
 -- Grants: docs/security/function-execute-grants/al-2671-missionary-older-gifts.md.
--- Down: rollback_20270357365700_al2671_missionary_older_gifts.sql.
+-- Down: rollback_20270357366407_al2671_missionary_older_gifts.sql.
 
 BEGIN;
 

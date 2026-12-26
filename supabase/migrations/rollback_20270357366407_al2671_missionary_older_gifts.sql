@@ -1,4 +1,4 @@
--- Down for 20270357365700_al2671_missionary_older_gifts.sql.
+-- Down for 20270357366407_al2671_missionary_older_gifts.sql.
 -- Restores the two functions as they were before that file. No row was written.
 -- Both releases of the application work with either text, so it can run before or
 -- after an application rollback. A missionary with thousands of older gifts then

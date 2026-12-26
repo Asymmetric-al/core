@@ -32,7 +32,7 @@ test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   () => expect(ADMIN_URL).not.toBe(""),
 );
 
-const NAME = "20270357365700_al2671_missionary_older_gifts.sql";
+const NAME = "20270357366407_al2671_missionary_older_gifts.sql";
 const READER = "public.missionary_own_legacy_gifts()";
 const NAMING = "private.donor_named_to_worker(public.donors,uuid)";
 const ASK = `SELECT * FROM ${READER} ORDER BY id`;
