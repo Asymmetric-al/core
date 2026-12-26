@@ -19,6 +19,8 @@ export const CANONICAL_UUID =
 
 const FIELD_TARGETS = ["site-presentations", "media", "pages"] as const;
 const STAMPED_FIELDS = new Set(["createdBy", "updatedBy"]);
+const INSIDE_TEXT = /\.root(?:\..*)?$/;
+const SECTION_FIELD = /^layout\.(\d+)\.(\w)(\w*)$/;
 
 type FieldTarget = (typeof FIELD_TARGETS)[number];
 
@@ -518,6 +520,51 @@ async function readTargets(
   return found;
 }
 
+function textFieldLabel(path: string): string | undefined {
+  if (path === "content") {
+    return "Body text";
+  }
+
+  const [, section, initial = "", rest = ""] = SECTION_FIELD.exec(path) ?? [];
+
+  return section === undefined
+    ? undefined
+    : `Section ${Number(section) + 1} > ${initial.toUpperCase()}${rest}`;
+}
+
+export function refusalsAtTextFields(
+  refusals: readonly FieldRefusal[],
+): FieldRefusal[] {
+  const messagesByText = new Map<string, Set<string>>();
+  const elsewhere: FieldRefusal[] = [];
+
+  for (const refusal of refusals) {
+    if (!INSIDE_TEXT.test(refusal.path)) {
+      elsewhere.push(refusal);
+      continue;
+    }
+
+    const path = refusal.path.replace(INSIDE_TEXT, "");
+    const messages = messagesByText.get(path) ?? new Set<string>();
+    messages.add(refusal.message);
+    messagesByText.set(path, messages);
+  }
+
+  const texts = Array.from(messagesByText, ([path, messages]) => ({
+    path,
+    label: textFieldLabel(path),
+    message: [...messages].join(" "),
+  }));
+
+  return [...elsewhere, ...texts];
+}
+
+function textRefusalMessageFor(relationTo: FieldTarget): string {
+  return relationTo === "pages"
+    ? "A linked page was deleted or is not on this Site. Change the link."
+    : "Media was deleted or is not in this organization. Remove it.";
+}
+
 function refusalMessageFor(relationTo: string): string {
   switch (relationTo) {
     case "site-presentations": {
@@ -571,7 +618,9 @@ export async function checkReferences(
       if (!sameTenant || !sameSite) {
         refusals.push({
           path: reference.path,
-          message: refusalMessageFor(relationTo),
+          message: INSIDE_TEXT.test(reference.path)
+            ? textRefusalMessageFor(relationTo)
+            : refusalMessageFor(relationTo),
         });
       }
     }

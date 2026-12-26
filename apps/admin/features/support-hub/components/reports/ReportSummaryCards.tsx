@@ -5,6 +5,15 @@ import {
   MetricGrid,
 } from "@asym/ui/components/primitives/metric-card";
 import type { MetricTone } from "@asym/ui/components/primitives/metric-card";
+import type { ReactNode } from "react";
+
+export function ReportSummaryRow({ children }: { children: ReactNode }) {
+  return (
+    <div className="grid grid-cols-1 gap-6 lg:grid-cols-4 lg:gap-4 lg:[&>*:first-child]:col-span-3">
+      {children}
+    </div>
+  );
+}
 
 interface SummaryCard {
   label: string;
@@ -43,9 +52,9 @@ export function ReportSummaryCards({
   }
 
   return (
-    <section className="space-y-3">
+    <section className="flex flex-col gap-3">
       {heading && <h2 className="text-sm font-semibold">{heading}</h2>}
-      <MetricGrid label={label} busy={isLoading}>
+      <MetricGrid label={label} busy={isLoading} className="flex-1">
         {cards.map((card) => (
           <MetricCard
             key={card.label}
@@ -53,7 +62,15 @@ export function ReportSummaryCards({
             value={card.value.toLocaleString("en-US")}
             // Helpers are computed from the cards' data, which is still empty
             // placeholder data while the report loads.
-            detail={state === "ready" ? card.helper : undefined}
+            detail={
+              state === "loading" ? (
+                <span aria-hidden="true" className="@container block">
+                  <span className="block h-8 @min-[15rem]:h-4" />
+                </span>
+              ) : (
+                card.helper
+              )
+            }
             tone={card.tone}
             state={state}
             unavailableReason="Couldn't load this report total."
