@@ -16,6 +16,9 @@ const MIGRATION =
 const ASSIGNMENTS_MIGRATION =
   "supabase/migrations/20270357270000_al1136_support_assignments.sql";
 
+const SOURCES_MIGRATION =
+  "supabase/migrations/20270357365582_al1144_support_sources.sql";
+
 const read = (file: string) => readFileSync(path.resolve(ROOT, file), "utf-8");
 
 const sourcesOf = (folder: string) =>
@@ -44,6 +47,14 @@ const assignments = (() => {
   );
 })();
 
+const sources = (() => {
+  const migration = read(SOURCES_MIGRATION);
+
+  return migration.slice(
+    migration.indexOf("CREATE TABLE private.field_support_sources"),
+  );
+})();
+
 describe("AL-1134 and AL-1136: one way in to Field Accounts", () => {
   it("names the database functions in the service alone, besides the generated types", () => {
     expect(
@@ -52,6 +63,27 @@ describe("AL-1134 and AL-1136: one way in to Field Accounts", () => {
       `${API}/service.ts`,
       "packages/database/types/supabase.generated.ts",
     ]);
+  });
+
+  it("names the database functions of AL-1144 in their own part of the service alone", () => {
+    expect(filesNaming("field_support_(source|target)")).toStrictEqual([
+      `${API}/support-source-operations.ts`,
+      "packages/database/types/supabase.generated.ts",
+    ]);
+    expect(
+      [
+        ...read(`${API}/support-source-operations.ts`).matchAll(
+          /\.rpc\(\s*"([a-z_]+)"/gu,
+        ),
+      ].map(([, name]) => name),
+    ).toStrictEqual(["read_field_support_sources", "set_field_support_source"]);
+    expect(
+      read(
+        "apps/admin/app/api/admin/field-accounts/support-sources/route.ts",
+      ).trim(),
+    ).toBe(
+      'export { GET, POST } from "@asym/api/field-accounts/support-sources";',
+    );
   });
 
   it("has two queries, one command and no table read", () => {
@@ -72,7 +104,7 @@ describe("AL-1134 and AL-1136: one way in to Field Accounts", () => {
       "createSupportAssignment",
     ]);
     expect(sourcesOf(API)).not.toContain(".from(");
-    expect(sourcesOf(API).match(/\.rpc\(/gu)).toHaveLength(3);
+    expect(sourcesOf(API).match(/\.rpc\(/gu)).toHaveLength(5);
     expect(
       read("apps/admin/app/api/admin/field-accounts/route.ts").trim(),
     ).toBe('export { GET } from "@asym/api/field-accounts";');
@@ -134,10 +166,41 @@ describe("AL-1134 and AL-1136: one way in to Field Accounts", () => {
     );
   });
 
+  it("links missionaries and funds to assignments without reading a gift or an amount", () => {
+    expect(
+      new Set(sources.match(/\b(?:public|private|authz|platform)\.[a-z_]+/gu)),
+    ).toStrictEqual(
+      new Set([
+        "private.field_support_sources",
+        "private.field_support_target_link",
+        "private.field_support_assignments",
+        "private.refuse_posted_fact_mutation",
+        "private.import_person_touch",
+        "private.worker_public_name_in_tenant",
+        "public.funds",
+        "public.missionaries",
+        "public.parties",
+        "public.audit_logs",
+        "public.tenants",
+        "authz.assignment_legal_entities",
+        "public.read_field_support_sources",
+        "public.set_field_support_source",
+      ]),
+    );
+    expect(sources).not.toMatch(
+      /current_funding|current_amount|donations?\b|posted_gift|amount|balance|\bsum\(|\btotal/iu,
+    );
+  });
+
   it("gives the page the answer shapes only, never the service", () => {
     expect(
       new Set(sourcesOf(PAGE).match(/@asym\/api\/[a-z/-]+/gu)),
-    ).toStrictEqual(new Set(["@asym/api/field-accounts/answer"]));
+    ).toStrictEqual(
+      new Set([
+        "@asym/api/field-accounts/answer",
+        "@asym/api/field-accounts/support-source-answer",
+      ]),
+    );
   });
 
   it("leaves no trace in the missionary and donor apps", () => {

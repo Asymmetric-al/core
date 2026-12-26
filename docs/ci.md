@@ -888,14 +888,14 @@ All eight jobs start independently. Each rejects forks, builds the same Postgres
 
 The last character **before** `.realstack.acceptance.test.ts` splits issue 2681 across four of the jobs. A new file in a listed directory joins its shard automatically.
 
-| Job                 | Whole issue directories                                                                                  | Issue 2681 ending                 |
-| ------------------- | -------------------------------------------------------------------------------------------------------- | --------------------------------- |
-| `migrate-program-1` | 620, 2676                                                                                                | `a` through `e`                   |
-| `migrate-program-2` | 2670–2674, 2677, 2678                                                                                    | —                                 |
-| `migrate-program-3` | 2562, 2680                                                                                               | `f` through `r`                   |
-| `migrate-program-4` | 2675 and feature issues 669, 694, 1041, 1047, 1055, 1080, 1086, 1090, 1133, 2070, 2145, 2147, 3581, 3702 | —                                 |
-| `migrate-program-5` | 2679, 2686–2689                                                                                          | `s`                               |
-| `migrate-program-6` | 2682–2685                                                                                                | Everything else, including digits |
+| Job                 | Whole issue directories                                                                                        | Issue 2681 ending                 |
+| ------------------- | -------------------------------------------------------------------------------------------------------------- | --------------------------------- |
+| `migrate-program-1` | 620, 2676                                                                                                      | `a` through `e`                   |
+| `migrate-program-2` | 2670–2674, 2677, 2678                                                                                          | —                                 |
+| `migrate-program-3` | 2562, 2680                                                                                                     | `f` through `r`                   |
+| `migrate-program-4` | 2675 and feature issues 669, 694, 1041, 1047, 1055, 1080, 1086, 1090, 1133, 1144, 2070, 2145, 2147, 3581, 3702 | —                                 |
+| `migrate-program-5` | 2679, 2686–2689                                                                                                | `s`                               |
+| `migrate-program-6` | 2682–2685                                                                                                      | Everything else, including digits |
 
 Replaying 14 successful merge groups from 26 December 2026 projects a drop from 20:24 to 13:08 for the median slowest program job, excluding runner wait. The extra two databases cost about 5:12 of runner time per group. See [the comparison with eight shards](../openspec/changes/rebalance-ci-test-scope/design.md#six-isolated-databases-26-december-2026). If one job starts taking much longer, measure per-file times again and move a whole pattern.
 
