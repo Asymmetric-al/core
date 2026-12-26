@@ -235,6 +235,11 @@ describe("missionary analytics", () => {
       name: "Given in the last 12 months",
     });
 
+    for (const role of ["heading", "region", "button", "link"]) {
+      const wallets = screen.queryAllByRole(role, { name: /\bwallet\b/iu });
+      expect(wallets).toHaveLength(0);
+    }
+
     expect(within(given).getByText("$400.00")).toBeTruthy();
     expect(
       within(given).getByText("Up 100% on the 12 months before ($200.00)"),
@@ -483,12 +488,27 @@ describe("missionary analytics", () => {
       { currency: "USD", donations: [] },
       200,
     ],
+    [
+      "legacy figures without a giving summary",
+      {
+        currency: "USD",
+        donations: [],
+        current_funding: 93_157,
+        raisedCents: 61_283,
+        last12Cents: 74_319,
+      },
+      200,
+    ],
   ])("reports %s with a way forward", async (_label, answer, status) => {
     metrics = Promise.resolve(Response.json(answer, { status }));
     await showAnalytics();
     expect(screen.getByRole("alert").textContent).toContain(
       "We couldn’t load your giving history.",
     );
+    expect(
+      screen.queryByRole("region", { name: "Given in the last 12 months" }),
+    ).toBeNull();
+    expect(document.body.textContent).not.toMatch(/\$[0-9]/u);
   });
 
   it("clears the previous missionary's retry failure card when the signed-in missionary switches mid-retry", async () => {

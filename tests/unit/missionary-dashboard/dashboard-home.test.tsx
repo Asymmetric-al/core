@@ -348,6 +348,12 @@ describe("missionary home", () => {
     setup();
     await show();
     const card = screen.getByRole("region", { name: "Monthly support" });
+
+    for (const role of ["heading", "region", "button", "link"]) {
+      const wallets = screen.queryAllByRole(role, { name: /\bwallet\b/iu });
+      expect(wallets).toHaveLength(0);
+    }
+
     // Exact amounts always show cents, like the donor app.
     expect(within(card).getByText("$2,000.00")).toBeTruthy();
     expect(
