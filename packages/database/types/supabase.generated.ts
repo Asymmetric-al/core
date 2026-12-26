@@ -21301,6 +21301,18 @@ export type Database = {
         };
         Returns: Json;
       };
+      issue_recurring_proof_link: {
+        Args: {
+          p_expected_tenant_id: string;
+          p_group_id: string | null;
+          p_sealed_credential: string | null;
+          p_selector: string | null;
+          p_token_sha256: string | null;
+          p_user_id: string | null;
+          p_verifier_digest: string | null;
+        };
+        Returns: Json;
+      };
       issue_site_protected_link: {
         Args: {
           p_kind: string | null;
@@ -22017,6 +22029,16 @@ export type Database = {
           isOneToOne: false;
           isSetofReturn: true;
         };
+      };
+      missionary_partner_gifts: {
+        Args: { p_donor_id: string | null };
+        Returns: {
+          amount_cents: number;
+          currency: string;
+          gift_date: string;
+          gift_id: string;
+          is_recurring: boolean;
+        }[];
       };
       missionary_partners_with_gifts: {
         Args: { p_donor_ids: string[] | null };
@@ -23764,6 +23786,15 @@ export type Database = {
         };
         Returns: Json;
       };
+      redeem_recurring_proof: {
+        Args: {
+          p_landing_digest: string | null;
+          p_selector: string | null;
+          p_tenant_id: string;
+          p_token: string | null;
+        };
+        Returns: Json;
+      };
       reduce_deferred_dispute: {
         Args: { p_attempt: number | null; p_event_id: string | null };
         Returns: Json;
@@ -23977,6 +24008,10 @@ export type Database = {
           p_source_surface: string | null;
           p_tenant_id: string;
         };
+        Returns: Json;
+      };
+      request_recurring_proof: {
+        Args: { p_group: string | null; p_tenant: string };
         Returns: Json;
       };
       request_site_publish: {

@@ -38,7 +38,7 @@
   "apps/admin/app/(app)/crm/notes/columns.tsx": 6,
   "apps/admin/app/(app)/crm/notes/page-client.tsx": 32,
   "apps/admin/app/(app)/crm/notes/page.tsx": 1,
-  "apps/admin/app/(app)/crm/page-client.tsx": 25,
+  "apps/admin/app/(app)/crm/page-client.tsx": 24,
   "apps/admin/app/(app)/crm/page.tsx": 1,
   "apps/admin/app/(app)/crm/records-grid.tsx": 40,
   "apps/admin/app/(app)/crm/relationships/columns.tsx": 19,
