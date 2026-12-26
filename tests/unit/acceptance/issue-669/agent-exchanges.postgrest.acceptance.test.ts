@@ -18,7 +18,7 @@ const database = process.env.WP3_TENANT_IT_DATABASE_URL;
 const service = process.env.WP3_TENANT_IT_SERVICE_KEY;
 const present = [url, database, service].every(Boolean);
 
-test.runIf(process.env.GITHUB_JOB === "local-supabase")(
+test.runIf(present || process.env.GITHUB_JOB === "local-supabase")(
   "the job supplies all three local stack settings",
   () => expect(present).toBe(true),
 );
@@ -30,7 +30,7 @@ describe.skipIf(!present)(
   () => {
     const db = new Client({ connectionString: database });
 
-    let w: Allowed;
+    let fixture: Allowed | undefined;
 
     beforeAll(async () => {
       if (
@@ -45,17 +45,17 @@ describe.skipIf(!present)(
 
       await db.connect();
       await db.query("BEGIN");
-      w = await allowed(db);
+      fixture = await allowed(db);
       await db.query("COMMIT");
     }, 60_000);
 
     afterAll(async () => {
       await db.query("ROLLBACK");
 
-      if (w) {
+      if (fixture) {
         await removeTenantsAndLogins(db, {
-          tenants: [w.tenant],
-          users: [w.anna.user, w.ben.user],
+          tenants: [fixture.tenant],
+          users: [fixture.anna.user, fixture.ben.user],
         });
       }
 
@@ -84,6 +84,12 @@ describe.skipIf(!present)(
     };
 
     it("allows an ending to wait out a five-second request and commits it", async () => {
+      const w = fixture;
+
+      if (!w) {
+        throw new Error("The local exchange setup did not finish");
+      }
+
       const common = { p_client_id: CLIENT, p_address: w.website.host };
 
       await expect(
