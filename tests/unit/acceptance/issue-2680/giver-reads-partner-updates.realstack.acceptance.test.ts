@@ -242,7 +242,7 @@ describe.skipIf(!ADMIN_URL)(
     }
 
     async function followRows(donor = id.dA) {
-      const { rows } = await db.query(
+      const { rows } = await db.query<{ status: string; approved: boolean }>(
         `select status, approved_at is not null as approved from public.follows
           where donor_id = $1 and ministry_assignment_id = $2`,
         [donor, id.mA],
