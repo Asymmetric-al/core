@@ -31,9 +31,10 @@ import {
   rowsOf,
   writesToMatch,
 } from "./memory-plan";
-import type { PlannedImport, Reviewed, StagedRow } from "./memory-plan";
+import type { Plan, PlannedImport, Reviewed, StagedRow } from "./memory-plan";
 import {
   firstRowWith,
+  isWritable,
   leftOutAtConfirm,
   requiredIn,
   sourceFieldsIn,
@@ -66,6 +67,27 @@ const heldSchema = z.object({
     )
     .default([]),
 });
+
+const writableIn = (plan: Plan, keys: readonly string[]) => {
+  const leftOut = new Set(keys);
+
+  const mayWrite = (staged: StagedRow) =>
+    isWritable(plan.content, leftOut, staged);
+
+  return {
+    ...peopleIn(
+      plan,
+      mayWrite,
+      (key) => leftOut.has(key),
+      !sourceFieldsIn(plan.content).some((key) => leftOut.has(key)),
+    ),
+    not_writable: [...plan.rows.values()].filter(
+      (staged) =>
+        (staged.planned === "new" || writesToMatch(staged)) &&
+        !mayWrite(staged),
+    ).length,
+  };
+};
 
 const HOUR_MS = 3_600_000;
 
@@ -657,6 +679,17 @@ export function memoryWorld(
       return undefined;
     }
 
+    const planned = stored.plans.get(row.plan_revision ?? 0);
+
+    const writable =
+      planned === undefined || leftOut.size === 0
+        ? undefined
+        : writableIn(planned, [...leftOut.keys()]);
+
+    if (writable !== undefined && writable.new + writable.updates === 0) {
+      return { outcome: "nothing_editable" };
+    }
+
     stored.leftOut = new Map(leftOut);
     confirmations.add(operation);
     change(stored, operation, {
@@ -1172,6 +1205,9 @@ export function memoryWorld(
           confirmed_on: row.confirmed_at?.slice(0, 10) ?? null,
           use: columnUse(plan),
           left_out_fields: [...stored.leftOut.keys()],
+          lost_fields: [...stored.leftOut.values()].flatMap((left) =>
+            left.reason_code === "right_ended" ? [left.field_key] : [],
+          ),
           required_fields: requiredIn(plan.content),
           rows: z.array(z.json()).parse(
             planned.flatMap((staged) => {
@@ -1179,15 +1215,11 @@ export function memoryWorld(
                 return [];
               }
 
-              const { cells: _, ...content } = staged.content;
+              const { cells: _, restrictions: __, ...content } = staged.content;
 
               const handed = {
                 ...content,
-                ...strippedRow(
-                  plan.content,
-                  stored.leftOut,
-                  staged.content.effects,
-                ),
+                ...strippedRow(plan.content, stored.leftOut, staged.content),
                 planned: staged.planned,
                 household_rows: householdRows(plan, staged),
               };
@@ -1199,10 +1231,7 @@ export function memoryWorld(
                       ...handed,
                       record_id: staged.record_id,
                       record_revision: staged.record_revision,
-                      changes: strippedChanges(
-                        stored.leftOut,
-                        staged.changes ?? [],
-                      ),
+                      ...strippedChanges(stored.leftOut, staged.changes ?? []),
                     },
                   ];
             }),
@@ -1467,6 +1496,21 @@ export function memoryWorld(
 
     if (["read_data_import_file", "read_data_import_header"].includes(name)) {
       return await files.human(name, args, fileCall);
+    }
+
+    if (name === "count_data_import_people") {
+      const plan = stored.plans.get(stored.row.plan_revision ?? 0);
+
+      return plan === undefined
+        ? { outcome: "not_found" }
+        : {
+            outcome: "found",
+            tenant_id: tenant,
+            people: writableIn(
+              plan,
+              z.array(text).parse(args.p_left_out_fields),
+            ),
+          };
     }
 
     if (name.startsWith("read_")) {

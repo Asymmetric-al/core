@@ -18,17 +18,13 @@ const planSchema = z.object({
 });
 
 const named = z.looseObject({ field: z.string() });
-const valued = named.extend({ value: z.string() });
 
-const YES = new Set(["yes", "y", "true", "1", "x"]);
+const stagedSchema = z.object({
+  effects: z.array(named),
+  restrictions: z.array(z.string()).optional(),
+});
 
 const contentOf = (content: string) => planSchema.parse(JSON.parse(content));
-
-const filled = (effects: readonly unknown[]) =>
-  z
-    .array(valued)
-    .parse(effects)
-    .filter(({ value }) => value.trim() !== "");
 
 export const requiredIn = (content: string) =>
   contentOf(content).requiredFields;
@@ -63,38 +59,99 @@ export function leftOutAtConfirm(
       );
 }
 
+interface Staged {
+  readonly content: unknown;
+  readonly planned: string;
+  readonly changes?: Json | undefined;
+}
+
+const restrictionsOf = (content: string, staged: unknown) => {
+  const { effects, restrictions } = stagedSchema.parse(staged);
+
+  const keys = new Set(
+    contentOf(content).use.fields.flatMap(({ key, kind }) =>
+      kind === "restriction" ? [key] : [],
+    ),
+  );
+
+  return (
+    restrictions ??
+    effects.flatMap(({ field }) => (keys.has(field) ? [field] : []))
+  );
+};
+
 export function strippedRow(
   content: string,
   leftOut: ReadonlyMap<string, LeftOutField>,
-  effects: readonly unknown[],
+  staged: unknown,
 ) {
-  const kinds = new Map(
-    contentOf(content).use.fields.map(({ key, kind }) => [key, kind]),
-  );
-
-  const withheld = filled(effects).filter(({ field }) => leftOut.has(field));
+  const { effects } = stagedSchema.parse(staged);
+  const isLeftOut = (field: string) => leftOut.has(field);
 
   return {
-    effects: effects.filter(
-      (effect) => !leftOut.has(named.parse(effect).field),
-    ),
-    withheld: [...new Set(withheld.map(({ field }) => field))],
-    restricted: withheld.some(
-      ({ field, value }) =>
-        kinds.get(field) === "restriction" &&
-        YES.has(value.trim().toLowerCase()),
-    ),
+    effects: effects.filter(({ field }) => !isLeftOut(field)),
+    withheld: [...new Set(effects.map(({ field }) => field))].filter(isLeftOut),
+    withheld_restrictions: restrictionsOf(content, staged).filter(isLeftOut),
   };
 }
 
-export const strippedChanges = (
+const NOT_ALONE = new Set([
+  "makes_current",
+  "makes_primary",
+  "restriction",
+  "source_id",
+]);
+
+export function isWritable(
+  content: string,
+  leftOut: ReadonlySet<string>,
+  { content: staged, planned, changes }: Staged,
+) {
+  const { effects } = stagedSchema.parse(staged);
+  const restrictions = restrictionsOf(content, staged);
+  const { requiredFields, use } = contentOf(content);
+  const kinds = new Map(use.fields.map(({ key, kind }) => [key, kind]));
+  const given = effects.map(({ field }) => field);
+
+  if (!given.some((field) => leftOut.has(field))) {
+    return true;
+  }
+
+  if (restrictions.some((field) => leftOut.has(field))) {
+    return false;
+  }
+
+  if (planned !== "new") {
+    return changed
+      .parse(changes ?? [])
+      .some(({ field, kept }) => !kept && !leftOut.has(field));
+  }
+
+  return (
+    !requiredFields.some((key) => leftOut.has(key) && given.includes(key)) &&
+    (restrictions.length > 0 ||
+      given.some(
+        (field) =>
+          !leftOut.has(field) && !NOT_ALONE.has(kinds.get(field) ?? ""),
+      ))
+  );
+}
+
+const changed = z.array(named.extend({ kept: z.boolean() }));
+
+export function strippedChanges(
   leftOut: ReadonlyMap<string, LeftOutField>,
-  changes: Json | undefined,
-) =>
-  z
-    .array(named)
-    .parse(changes ?? [])
-    .filter(({ field }) => !leftOut.has(field));
+  given: Json | undefined,
+) {
+  const changes = changed.parse(given ?? []);
+
+  return {
+    changes: changes.filter(({ field }) => !leftOut.has(field)),
+    withheld_changes: changes.flatMap(({ field, kept }) =>
+      !kept && leftOut.has(field) ? [field] : [],
+    ),
+  };
+}
 
 export const firstRowWith = (
   rows: readonly {
@@ -105,6 +162,11 @@ export const firstRowWith = (
 ) =>
   rows
     .flatMap(({ effects, ordinal }) =>
-      filled(effects).some(({ field }) => field === key) ? [ordinal] : [],
+      z
+        .array(named)
+        .parse(effects)
+        .some(({ field }) => field === key)
+        ? [ordinal]
+        : [],
     )
     .sort((left, right) => left - right)[0];

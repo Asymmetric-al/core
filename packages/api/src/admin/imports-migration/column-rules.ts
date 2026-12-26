@@ -97,9 +97,11 @@ function decidedColumn(
   const { rules: _, chosen: __, reason: ___, ...rest } = column;
 
   if (field === null || kind === undefined) {
+    const { examples: ____, ...leftOut } = rest;
+
     return reason === undefined || column.refused !== undefined
-      ? { ...rest, field }
-      : { ...rest, field, reason };
+      ? { ...leftOut, field }
+      : { ...leftOut, field, reason };
   }
 
   const known =

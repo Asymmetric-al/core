@@ -1,7 +1,8 @@
 import type { JsonObject } from "@asym/database/types";
 import { describe, expect, it } from "vitest";
 
-import { saved } from "../issue-2557/harness";
+import type { PeopleField } from "../../../../packages/api/src/admin/imports-migration/import-owners";
+import { saved, target } from "../issue-2557/harness";
 import {
   columnsStage,
   confirmWith,
@@ -345,5 +346,120 @@ describe("the fields a person may edit", () => {
     await preparedOf(world, (await named(world, OTHER_FILE)).id);
 
     expect([...people]).toEqual([world.caller().subject.personId]);
+  });
+});
+
+describe("a match with a field the person can't edit", () => {
+  const proposedFor = async (
+    content: string,
+    locked: readonly string[],
+    offered: readonly PeopleField[] = PERSON,
+  ) => {
+    const world = await columnsStage();
+    world.offer(offered);
+    world.answers.mayEdit = (field) => !locked.includes(field);
+
+    return labelsOf(
+      (await preparedOf(world, (await named(world, content)).id)).columns,
+    );
+  };
+
+  const NAMES = ["First name,Last name", "Ana,Reyes"];
+
+  const withColumn = (header: string, value = "x") =>
+    NAMES.map((line, row) => `${line},${row === 0 ? header : value}`).join(
+      "\n",
+    );
+
+  const workEmail = {
+    key: "work_email",
+    label: "Email work",
+    kind: "text",
+    required: false,
+    cardinality: "single",
+  } as const;
+
+  it.each([
+    ["the name of a field", "Email"],
+    ["the key of a field, as in our template", "email"],
+    ["a common name", "E-mail Address"],
+    ["a similar name", "Emails"],
+  ])("offers nothing in its place for %s", async (_, header) => {
+    const offered = [...PERSON, { ...workEmail, label: "Emaill" }];
+
+    await expect(proposedFor(withColumn(header), [], offered)).resolves.toEqual(
+      [
+        ["first_name", "same_name"],
+        ["last_name", "same_name"],
+        ["email", expect.any(String)],
+      ],
+    );
+    await expect(
+      proposedFor(withColumn(header), ["email"], offered),
+    ).resolves.toEqual([
+      ["first_name", "same_name"],
+      ["last_name", "same_name"],
+      null,
+    ]);
+  });
+
+  it("offers neither of two equal fields when the person can edit one of them", async () => {
+    const offered = [...PERSON, { ...workEmail, label: "Blood type" }];
+
+    await expect(
+      proposedFor(withColumn("Blood type"), ["cf_blood_type"], offered),
+    ).resolves.toEqual([
+      ["first_name", "same_name"],
+      ["last_name", "same_name"],
+      null,
+    ]);
+  });
+
+  it("keeps no field for a column that is empty or refused", async () => {
+    await expect(
+      proposedFor(
+        "First name,Given name,Last name,Email,E-mail Address\n,Ana,Reyes,,ana@example.org",
+        [],
+      ),
+    ).resolves.toEqual([
+      null,
+      ["first_name", "suggested"],
+      ["last_name", "same_name"],
+      null,
+      ["email", "suggested"],
+    ]);
+  });
+});
+
+describe("columns after they were confirmed or read again", () => {
+  it("keeps no example of a column that is left out, and changes no earlier version", async () => {
+    const world = await columnsStage();
+    const record = await named(world);
+
+    const examples = async () =>
+      (await preparedOf(world, record.id)).columns.map(
+        ({ examples: shown }) => shown?.length ?? 0,
+      );
+
+    await expect(examples()).resolves.toEqual([3, 3, 3, 3, 3, 1, 0]);
+    saved(await confirmWith(world, record));
+    await expect(examples()).resolves.toEqual([3, 3, 3, 3, 0, 0, 0]);
+  });
+
+  it("takes no decision about columns that were read again meanwhile", async () => {
+    const world = await columnsStage();
+    const record = await named(world);
+
+    const again = await world.commands.confirmHeader(world.caller(), {
+      ...target(record),
+      headerRow: 1,
+      separator: ",",
+    });
+
+    expect(again.outcome).toBe("recorded");
+    await expect(confirmWith(world, record)).resolves.toMatchObject({
+      outcome: "refused",
+      code: "changed_elsewhere",
+    });
   });
 });

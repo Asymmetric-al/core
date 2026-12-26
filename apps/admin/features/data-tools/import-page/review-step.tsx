@@ -154,6 +154,7 @@ export function ReviewStep({
   onReplace: () => void;
 }) {
   const ends = useId();
+  const note = useId();
   const heading = useRef<HTMLHeadingElement>(null);
   const [opened, setOpened] = useState<RowGroup | null>(null);
   const mayOpen = view.prepared !== null;
@@ -189,6 +190,11 @@ export function ReviewStep({
 
   const waits = busy || decisions.busy || !counted;
 
+  const besideConfirm = [
+    ...(view.confirmNote === null ? [] : [note]),
+    ...(view.accessEnds === null ? [] : [ends]),
+  ];
+
   return (
     <div className="flex max-w-4xl flex-col gap-6">
       {checkedAgain && group === null ? (
@@ -220,6 +226,11 @@ export function ReviewStep({
           readImportAgain={readImportAgain}
         />
       ) : null}
+      {view.confirm === null || view.confirmNote === null || behind ? null : (
+        <p id={note} className="text-sm">
+          {view.confirmNote}
+        </p>
+      )}
       {view.accessEnds === null || behind ? null : (
         <p id={ends} className="text-sm">
           {view.accessEnds}
@@ -251,7 +262,7 @@ export function ReviewStep({
             <SubmitButton
               busy={waits}
               busyText={busy ? REVIEW_WORDS.starting : undefined}
-              describedBy={view.accessEnds === null ? undefined : ends}
+              describedBy={besideConfirm.join(" ") || undefined}
             >
               {view.confirm}
             </SubmitButton>

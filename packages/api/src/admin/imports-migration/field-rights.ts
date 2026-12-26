@@ -3,7 +3,8 @@ import { z } from "zod";
 import type { AccessSubject } from "./data-tools-access";
 import type { ImportChunkRows } from "./import-job-records";
 import type { ImportOwners, PeopleField, RowReason } from "./import-owners";
-import { hasSomethingToWrite } from "./row-writes";
+import { hasSomethingToWrite, partIdentity } from "./row-writes";
+import type { KnownWrites } from "./write-gate";
 
 export type FieldRights = Pick<ImportOwners, "mayEditFields">;
 
@@ -44,18 +45,30 @@ export async function lockedAmong<Field extends Pick<PeopleField, "key">>(
 export function whyNotWritten(
   { use, required_fields: required }: ImportChunkRows,
   row: ImportChunkRows["rows"][number],
+  known: KnownWrites,
+  identity: string,
 ): RowReason | undefined {
-  const { withheld, restricted } = row;
+  const { withheld } = row;
+  const isNew = row.planned === "new";
 
-  if (restricted) {
-    return "restriction_not_saved";
-  }
-
-  if (withheld.length === 0) {
+  if (withheld.length === 0 || (isNew && known.size > 0)) {
     return undefined;
   }
 
-  const isNew = row.planned === "new";
+  const unsaved = row.withheld_restrictions.some(
+    (key) => !known.has(partIdentity.restriction(identity, key)),
+  );
+
+  if (unsaved) {
+    return known.size === 0
+      ? "restriction_not_saved"
+      : "restriction_partly_saved";
+  }
+
+  if (known.size > 0) {
+    return undefined;
+  }
+
   const lacksRequired = isNew && required.some((key) => withheld.includes(key));
 
   return lacksRequired ||

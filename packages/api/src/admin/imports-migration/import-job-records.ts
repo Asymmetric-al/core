@@ -82,7 +82,7 @@ const contentSchema = z.object({
   effects: z.array(valueSchema),
   household_rows: count,
   withheld: z.array(z.string()),
-  restricted: z.boolean(),
+  withheld_restrictions: z.array(z.string()),
 });
 
 const rowsSchema = z.object({
@@ -93,6 +93,7 @@ const rowsSchema = z.object({
   confirmed_on: z.iso.date(),
   use: columnUseSchema,
   left_out_fields: z.array(z.string()),
+  lost_fields: z.array(z.string()),
   required_fields: z.array(z.string()),
   rows: z.array(
     z.discriminatedUnion("planned", [
@@ -102,6 +103,7 @@ const rowsSchema = z.object({
         record_id: z.guid(),
         record_revision: z.string().min(1),
         changes: changesSchema,
+        withheld_changes: z.array(z.string()),
       }),
     ]),
   ),

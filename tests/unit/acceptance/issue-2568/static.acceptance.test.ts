@@ -101,6 +101,7 @@ describe("#2568 what an import can say to the owner of People", () => {
       | "sightOf"
       | "staffAmong"
       | "validate"
+      | "writesOf"
     >();
     expectTypeOf<PersonAddition["add"]>().toEqualTypeOf<
       "address" | "contact" | "empty_field" | "list" | "tag"

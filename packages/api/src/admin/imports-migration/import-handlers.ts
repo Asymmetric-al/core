@@ -249,6 +249,7 @@ function shownImport(
     leftOut,
     notWritten,
     cannotConfirm,
+    confirmNote,
     ...view
   }: ImportView,
   hidden: boolean,
@@ -272,6 +273,7 @@ function shownImport(
     })),
     notWritten: [...notWritten],
     cannotConfirm: cannotConfirm ?? null,
+    confirmNote: confirmNote ?? null,
     plan:
       plan === undefined
         ? null

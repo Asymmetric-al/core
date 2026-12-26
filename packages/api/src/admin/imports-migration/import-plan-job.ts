@@ -51,7 +51,7 @@ import {
   recordOf,
 } from "./plan-groups";
 import type { GroupedRow } from "./plan-groups";
-import { changesToMake } from "./row-writes";
+import { changesToMake, restrictionsOf } from "./row-writes";
 import { sourceFields } from "./source-names";
 import type { KnownSource } from "./source-namespaces";
 import { storedPlan } from "./stored-plan";
@@ -474,6 +474,7 @@ async function stageFile(
       content,
       contentKey: contentKey(content, use),
       fromAddressService: bringsServiceAddress(use, content.effects),
+      restrictions: restrictionsOf(use, content.effects),
       sourceId: idIn(content, "source_id"),
       householdKey:
         householdId === undefined ? undefined : digestOf(householdId),

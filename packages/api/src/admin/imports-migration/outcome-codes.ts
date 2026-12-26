@@ -220,6 +220,11 @@ export const OUTCOMES = {
     reason: "You can't edit a field that a column goes to.",
     nextStep: "Choose a field that you can edit.",
   },
+  nothing_editable: {
+    status: 409,
+    reason: "You can't edit the fields this import would write.",
+    nextStep: "Ask somebody who can edit them to start this import.",
+  },
   required_field_not_editable: {
     status: 409,
     reason: "You can't edit a field that every person needs.",

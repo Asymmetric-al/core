@@ -2,6 +2,7 @@ import type {
   AdditionAnswer,
   BoundWrite,
   FillInAnswer,
+  FoundWrite,
   HouseholdAnswer,
   HouseholdMember,
   ImportedPerson,
@@ -13,7 +14,7 @@ import type {
   PersonRestricted,
   PersonValue,
 } from "../../../../packages/api/src/admin/imports-migration/import-owners";
-
+import { ADDITION_RESULTS } from "../../../../packages/api/src/admin/imports-migration/import-owners";
 import type {
   BindingTarget,
   OwnerPorts,
@@ -159,6 +160,7 @@ export function createPeopleOwner(bound?: BindingPorts) {
   const added = new Map<string, AdditionAnswer>();
   const grouped = new Map<string, HouseholdAnswer>();
 
+  const holders = new Map<string, string>();
   const hooks: Hooks = {};
 
   const personOf = (id: string): Person => {
@@ -369,6 +371,7 @@ export function createPeopleOwner(bound?: BindingPorts) {
 
     const answer = write();
     answered.set(key, answer);
+    holders.set(key, id);
     announce(call.port, call.request);
     hooks.after?.(call);
 
@@ -453,6 +456,28 @@ export function createPeopleOwner(bound?: BindingPorts) {
     gone,
     hooks,
     personOf,
+    wrote: (key: string): FoundWrite => {
+      const personId = holders.get(key);
+      const filled = filledIn.get(key);
+      const answer = added.get(key) ?? grouped.get(key);
+
+      if (personId === undefined) {
+        return { outcome: "not_written" };
+      }
+
+      const did =
+        filled?.outcome === "answered"
+          ? filled.fields.map((field) => field.did)
+          : [answer?.outcome];
+
+      return {
+        outcome: "written",
+        personId,
+        did: did.flatMap(
+          (result) => ADDITION_RESULTS.find((each) => each === result) ?? [],
+        ),
+      };
+    },
     add: (id: string, person: ImportedPerson) => {
       const { fields, restrictions } = personOf(id);
       announce("addPerson", person);

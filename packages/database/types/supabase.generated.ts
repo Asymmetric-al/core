@@ -20179,6 +20179,14 @@ export type Database = {
           status: string;
         }[];
       };
+      count_data_import_people: {
+        Args: {
+          p_import_id: string | null;
+          p_left_out_fields: Json | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
       create_accounting_release: {
         Args: {
           p_command_id: string | null;

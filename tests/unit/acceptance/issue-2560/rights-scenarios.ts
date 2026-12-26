@@ -3,11 +3,14 @@ import { randomUUID } from "node:crypto";
 
 import { beforeEach, describe, expect, it } from "vitest";
 
+import { ADDITION_WORDS } from "../../../../packages/api/src/admin/imports-migration/import-words";
 import type { RowOutcome } from "../../../../packages/api/src/admin/imports-migration/import-records";
 import { createPeopleImportJob } from "../../../../packages/api/src/admin/imports-migration/people-import-job";
+import type { ReviewGroup } from "../../../../packages/api/src/admin/imports-migration/plan-groups";
 import { sendJob } from "../../../../packages/api/src/admin/imports-migration/telemetry";
 import { recordedTelemetry } from "../issue-2545/harness";
 import { drain } from "../issue-2547/harness";
+import { failingOnce, recoverImport } from "../issue-2557/job-scenarios";
 import { REGISTRY } from "../issue-2552/harness";
 import {
   checkRows,
@@ -68,19 +71,10 @@ export function describeRights(
     const confirm = async (id: string, notWritten: readonly string[] = []) =>
       await pressConfirm(s, id, { notWritten: [...notWritten] });
 
-    const run = async (
-      id: string,
-      notWritten: readonly string[] = [],
+    const goOn = async (
       rowsAtOnce?: number,
+      work: World["work"] = world.work,
     ) => {
-      const confirmed = await confirm(id, notWritten);
-
-      if (confirmed.outcome === "refused" || confirmed.job === undefined) {
-        throw new Error("Confirm gave no job");
-      }
-
-      await sendJob(confirmed.job, s.planBox.dispatcher);
-
       const job = createPeopleImportJob({
         owners: s.owners,
         access: s.ports.access,
@@ -91,7 +85,7 @@ export function describeRights(
       const { limits } = job;
 
       await drain(
-        world.work,
+        work,
         {
           ...job,
           ...(rowsAtOnce !== undefined &&
@@ -106,6 +100,27 @@ export function describeRights(
       );
     };
 
+    const run = async (
+      id: string,
+      notWritten: readonly string[] = [],
+      rowsAtOnce?: number,
+      work?: World["work"],
+    ) => {
+      const confirmed = await confirm(id, notWritten);
+
+      if (confirmed.outcome === "refused" || confirmed.job === undefined) {
+        throw new Error("Confirm gave no job");
+      }
+
+      await sendJob(confirmed.job, s.planBox.dispatcher);
+      await goOn(rowsAtOnce, work);
+    };
+
+    const doAgain = async () => {
+      await recoverImport(world, s.planBox);
+      await goOn();
+    };
+
     const view = async (id: string) => {
       const found = await s.queries.readImport(s.caller(), id);
 
@@ -114,6 +129,20 @@ export function describeRights(
       }
 
       return found;
+    };
+
+    const rowsIn = async (id: string, group: ReviewGroup) => {
+      const found = await s.queries.readRows(s.caller(), {
+        importId: id,
+        planRevision: 1,
+        group,
+      });
+
+      if (found.outcome === "refused") {
+        throw new Error(found.code);
+      }
+
+      return found.rows;
     };
 
     const stored = async (id: string) =>
@@ -222,7 +251,128 @@ export function describeRights(
 
         await expect(
           confirm(id, ["first_name", "employer", "tag"]),
-        ).resolves.toMatchObject({ code: "field_not_editable" });
+        ).resolves.toMatchObject({ code: "nothing_editable" });
+      });
+
+      const MIXED: readonly Readonly<Record<string, string>>[] = [
+        { first_name: "Ana", tag: "Choir" },
+        { first_name: "Ben", employer: "Northside" },
+        { first_name: "Cy", tag: "Choir", no_mail: "yes" },
+        { first_name: "Di", employer: "Southside", tag: "Choir" },
+      ];
+
+      const LOCKED = ["employer", "no_mail"];
+
+      const mixed = async () => {
+        people.know("Ben", { employer: "" });
+        people.know("Di", { employer: "" });
+
+        return await plan(MIXED);
+      };
+
+      it("is told how many people the import can write, and that other rows stay out", async () => {
+        const { id } = await mixed();
+        const { groups } = await view(id);
+
+        await expect(view(id)).resolves.toMatchObject({
+          confirm: "Add 2 people and update 2",
+          confirmNote: undefined,
+        });
+
+        s.answers.mayEdit = locking(...LOCKED);
+
+        await expect(view(id)).resolves.toMatchObject({
+          confirm: "Add 1 person and update 1",
+          confirmNote:
+            "2 rows won't be written, because you can't edit a field they need.",
+          groups,
+        });
+
+        await run(id, LOCKED);
+
+        await expect(stored(id)).resolves.toEqual([
+          [2, "added", null],
+          [3, "not_filled_in", "fields_not_editable"],
+          [4, "not_added", "restriction_not_saved"],
+          [5, "filled_in", null],
+        ]);
+      });
+
+      it("sees on each row what they can't write", async () => {
+        const { id } = await mixed();
+        s.answers.mayEdit = locking(...LOCKED);
+
+        const found = [
+          ...(await rowsIn(id, "new")),
+          ...(await rowsIn(id, "fill_in")),
+        ];
+
+        expect(
+          found.map(({ row, notice, changes }) => [
+            row,
+            notice,
+            changes?.map(({ label, result, note }) => [label, result, note]),
+          ]),
+        ).toEqual([
+          [2, undefined, undefined],
+          [4, "This row won't be written: you can't edit No mail.", undefined],
+          [
+            3,
+            "This row won't be written: you can't edit Employer.",
+            [["Employer", "", EMPLOYER]],
+          ],
+          [
+            5,
+            undefined,
+            [
+              ["Employer", "", EMPLOYER],
+              ["Tag", "Choir", undefined],
+            ],
+          ],
+        ]);
+      });
+
+      it("can't start an import that would write no row, though they can edit some of its fields", async () => {
+        people.know("Ben", { employer: "" });
+
+        const { id } = await plan([
+          { first_name: "Ben", employer: "Northside" },
+          { first_name: "Cy", employer: "", no_mail: "yes" },
+        ]);
+
+        s.answers.mayEdit = locking(...LOCKED);
+
+        await expect(view(id)).resolves.toMatchObject({
+          confirm: undefined,
+          confirmNote: undefined,
+          cannotConfirm: {
+            happened:
+              "You can't edit Employer and No mail, so you can't start this import.",
+          },
+          notWritten: [{ field: "employer" }, { field: "no_mail" }],
+        });
+        await expect(confirm(id, LOCKED)).resolves.toMatchObject({
+          outcome: "refused",
+          code: "nothing_editable",
+        });
+        await expect(view(id)).resolves.toMatchObject({ confirmed: false });
+      });
+
+      it("promises no main phone when they can't edit which one is the main one", async () => {
+        people.know("Ana", { phone: "555-0100" });
+
+        const { id } = await plan([
+          { first_name: "Ana", phone: "555-0199", phone_first: "yes" },
+        ]);
+
+        const noteOf = async () =>
+          (await rowsIn(id, "fill_in")).flatMap(({ changes }) =>
+            (changes ?? []).map(({ note }) => note),
+          );
+
+        await expect(noteOf()).resolves.toEqual([ADDITION_WORDS.becomesMain]);
+        s.answers.mayEdit = locking("phone_first");
+        await expect(noteOf()).resolves.toEqual([ADDITION_WORDS.beside]);
       });
 
       it("keeps a right that came back out of an import that was confirmed without it", async () => {
@@ -254,30 +404,36 @@ export function describeRights(
           s.asked.length < people_ || !fields.includes(field);
       };
 
-      it("is written no more from the next part on, and the import says from which row", async () => {
-        const { id } = await plan(MANY);
-        endAfter(1, "employer");
-        await run(id, [], 1);
+      it.each([
+        ["in the next part", 1],
+        ["in the same part", undefined],
+      ])(
+        "is written no more from the next row on, %s, and the import says from which row",
+        async (_, rowsAtOnce) => {
+          const { id } = await plan(MANY);
+          endAfter(1, "employer");
+          await run(id, [], rowsAtOnce);
 
-        expect(
-          s.asked.map(({ values }) => values.map(({ value }) => value)),
-        ).toEqual([
-          ["Ana", "Northside", "Choir"],
-          ["Ben", "Choir"],
-          ["Cy", "Choir"],
-          ["Di", "Choir"],
-        ]);
-        await expect(view(id)).resolves.toMatchObject({
-          status: { code: "done" },
-          notWritten: [
-            {
-              field: "employer",
-              happened:
-                "Not written from row 4 on: Employer. The person who confirmed this import can't edit it any more.",
-            },
-          ],
-        });
-      });
+          expect(
+            s.asked.map(({ values }) => values.map(({ value }) => value)),
+          ).toEqual([
+            ["Ana", "Northside", "Choir"],
+            ["Ben", "Choir"],
+            ["Cy", "Choir"],
+            ["Di", "Choir"],
+          ]);
+          await expect(view(id)).resolves.toMatchObject({
+            status: { code: "done" },
+            notWritten: [
+              {
+                field: "employer",
+                happened:
+                  "Not written from row 4 on: Employer. The person who confirmed this import can't edit it any more.",
+              },
+            ],
+          });
+        },
+      );
 
       it("stays away for the rest of the import when it comes back", async () => {
         const { id } = await plan(MANY);
@@ -307,6 +463,203 @@ export function describeRights(
           status: { code: "needs_attention" },
           outcomes: { written: 1, notWritten: 3 },
         });
+      });
+
+      it("is asked for again before each write of one row", async () => {
+        const ana = people.know("Ana");
+
+        const { id } = await plan([
+          {
+            first_name: "Ana",
+            tag: "Choir",
+            household: "H1",
+            no_mail: "yes",
+            opted_in: "2021-04-01",
+          },
+          { first_name: "Ben", household: "H1" },
+        ]);
+
+        const ends = new Map([
+          ["tag", 1],
+          ["household", 3],
+        ]);
+
+        s.answers.mayEdit = (field) =>
+          s.crm.asked.length < (ends.get(field) ?? Infinity);
+        await run(id);
+
+        expect(s.crm.asked.map(({ port }) => port)).toEqual([
+          "restrictPerson",
+          "keepOptInEvidence",
+          "addToHousehold",
+        ]);
+        expect(s.crm.personOf(ana)).toMatchObject({ details: [] });
+        await expect(stored(id)).resolves.toEqual([
+          [2, "filled_in", null],
+          [3, "added", null],
+        ]);
+      });
+
+      it("says nobody was left out who was written before the answer got lost", async () => {
+        const { id } = await plan(MANY);
+
+        const broken = failingOnce(
+          world.work,
+          "record_import_outcomes",
+          "before",
+        );
+
+        await expect(run(id, [], undefined, broken)).rejects.toThrow(/./u);
+        await expect(stored(id)).resolves.toEqual([]);
+
+        s.answers.mayEdit = () => false;
+        await doAgain();
+
+        expect(s.asked).toHaveLength(4);
+        await expect(
+          world
+            .outcomes(id)
+            .then((rows) =>
+              rows.map((row) => [row.outcome, row.added_record_id]),
+            ),
+        ).resolves.toEqual(
+          [...s.people.values()].map((person) => ["added", person]),
+        );
+        await expect(view(id)).resolves.toMatchObject({
+          status: { code: "done" },
+          notWritten: [],
+        });
+      });
+
+      it("finds a person whose answer got lost, and leaves out the rows after", async () => {
+        const { id } = await plan(MANY);
+        const { addPerson } = s.owners;
+
+        Object.assign(s.owners, {
+          addPerson: async (person: Parameters<typeof addPerson>[0]) => {
+            const answer = await addPerson(person);
+
+            if (s.asked.length === 3) {
+              throw new Error("The answer got lost");
+            }
+
+            return answer;
+          },
+        });
+
+        await expect(run(id)).rejects.toThrow(/./u);
+        s.answers.mayEdit = locking("first_name");
+        await doAgain();
+
+        expect(s.asked).toHaveLength(3);
+        await expect(stored(id)).resolves.toEqual([
+          [2, "added", null],
+          [3, "added", null],
+          [4, "added", null],
+          [5, "not_added", "fields_not_editable"],
+        ]);
+        await expect(view(id)).resolves.toMatchObject({
+          notWritten: [
+            {
+              happened:
+                "Not written from row 5 on: First name. The person who confirmed this import can't edit it any more.",
+            },
+          ],
+        });
+      });
+
+      it("finds what was filled in when the answer got lost, and fills it in once", async () => {
+        const ana = people.know("Ana", { employer: "" });
+
+        const { id } = await plan([
+          { first_name: "Ana", employer: "Northside", tag: "Choir" },
+          { first_name: "New", employer: "Southside" },
+        ]);
+
+        s.crm.hooks.after = () => {
+          throw new Error("The answer got lost");
+        };
+
+        await expect(run(id)).rejects.toThrow(/./u);
+
+        const before = structuredClone(s.crm.personOf(ana));
+        s.crm.hooks.after = undefined;
+        s.answers.mayEdit = locking("employer", "tag");
+        await doAgain();
+
+        expect(s.crm.personOf(ana)).toEqual(before);
+        expect(s.crm.asked).toHaveLength(1);
+        await expect(stored(id)).resolves.toEqual([
+          [2, "filled_in", null],
+          [3, "added", null],
+        ]);
+      });
+
+      it("decides nothing about a row while nobody knows if it was written", async () => {
+        const { id } = await plan(MANY);
+        endAfter(1, "first_name");
+        s.answers.wrote = () => ({ outcome: "unknown" });
+
+        await expect(run(id)).rejects.toThrow(/./u);
+        expect(s.asked).toHaveLength(1);
+        await expect(stored(id)).resolves.toEqual([[2, "added", null]]);
+        await expect(view(id)).resolves.toMatchObject({
+          status: { code: "importing" },
+          notWritten: [],
+        });
+
+        s.answers.wrote = undefined;
+        await doAgain();
+        expect(s.asked).toHaveLength(1);
+        await expect(stored(id)).resolves.toHaveLength(4);
+      });
+
+      it("keeps a lost field out of a row whose household or opt-in was written", async () => {
+        const { id } = await plan([
+          {
+            first_name: "Ana",
+            employer: "Northside",
+            household: "H1",
+            opted_in: "2021-04-01",
+          },
+          { first_name: "Ben", employer: "Southside", household: "H1" },
+        ]);
+
+        s.answers.mayEdit = (field) =>
+          s.crm.asked.length === 0 || field !== "household";
+        await run(id);
+
+        expect(s.crm.asked.map(({ port }) => port)).toEqual([
+          "keepOptInEvidence",
+        ]);
+        expect(s.asked).toHaveLength(2);
+        await expect(stored(id)).resolves.toEqual([
+          [2, "added", null],
+          [3, "added", null],
+        ]);
+      });
+
+      it("says so when only a part of what a person asked for was saved", async () => {
+        const ana = people.know("Ana");
+
+        const { id } = await plan([
+          {
+            first_name: "Ana",
+            tag: "Choir",
+            no_mail: "yes",
+            no_contact: "yes",
+          },
+        ]);
+
+        s.answers.mayEdit = (field) =>
+          s.crm.asked.length === 0 || field !== "no_contact";
+        await run(id);
+
+        expect([...s.crm.personOf(ana).restrictions]).toEqual(["no_mail"]);
+        expect(s.crm.personOf(ana).details).toEqual([]);
+        await expect(stored(id)).resolves.toEqual([
+          [2, "not_filled_in", "restriction_partly_saved"],
+        ]);
       });
 
       it("writes nothing while nobody can say who may edit what", async () => {
@@ -385,6 +738,37 @@ export function describeRights(
       ]);
       expect(written()).toEqual([["first_name", "tag"]]);
     });
+
+    it.each([
+      ["a no-break space", "\u00A0"],
+      ["a tab", "\t"],
+      ["a line break", "\r\n"],
+      ["a wide space", "\u3000"],
+      ["a mark at the start of a file", "\uFEFF"],
+    ])(
+      "reads the same yes, no and nothing beside %s as the check does",
+      async (_, space) => {
+        people.know("Ben");
+        const cell = (value: string) => `"${space}${value}${space}"`;
+
+        const { id } = await plan([
+          { first_name: "Ana", tag: "Choir", no_mail: cell("Yes") },
+          { first_name: "Ben", tag: "Choir", no_mail: cell("X") },
+          { first_name: "Cy", tag: "Choir", no_mail: cell("no") },
+          { first_name: "Di", tag: "Choir", no_mail: cell("") },
+        ]);
+
+        s.answers.mayEdit = locking("no_mail");
+        await run(id, ["no_mail"]);
+
+        await expect(stored(id)).resolves.toEqual([
+          [2, "not_added", "restriction_not_saved"],
+          [3, "not_filled_in", "restriction_not_saved"],
+          [4, "added", null],
+          [5, "added", null],
+        ]);
+      },
+    );
 
     it("tells no log, trace or job a field name or a value", async () => {
       const { id } = await plan(TWO);

@@ -206,6 +206,7 @@ export const importAnswer = z.object({
   ),
   notWritten: z.array(z.object({ field: z.string(), happened: z.string() })),
   cannotConfirm: adviceSchema.nullable(),
+  confirmNote: z.string().nullable(),
   outcomes: z.object({
     written: count,
     notWritten: count,

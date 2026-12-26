@@ -111,6 +111,7 @@ const importWith = (
   leftOut: [],
   notWritten: [],
   cannotConfirm: null,
+  confirmNote: null,
   prepared: {
     file: readFile(),
     fields: FIELDS,

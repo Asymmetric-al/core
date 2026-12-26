@@ -128,8 +128,8 @@ function FieldChoice({
       aria-invalid={missing ? true : undefined}
       value={isLostProposal ? PICKED : (decision?.way ?? null)}
       onValueChange={(value: string) => {
-        if (value === PROPOSED) {
-          onDecide({ way: "proposed" });
+        if (value === PROPOSED && proposed !== undefined) {
+          onDecide({ way: "proposed", field: proposed.key });
         } else if (value === PICKED) {
           onDecide({ way: "field", field: null });
         } else {

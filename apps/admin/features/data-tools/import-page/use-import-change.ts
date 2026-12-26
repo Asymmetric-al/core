@@ -14,6 +14,7 @@ const FIRST_WAIT_MS = 500;
 const SHOWS_OLD: ReadonlySet<string | undefined> = new Set([
   "changed_elsewhere",
   "field_not_editable",
+  "nothing_editable",
   "required_field_not_editable",
 ]);
 

@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   cannotConfirmWithout,
+  rowsNotWritten,
   wasNotWritten,
   willNotBeWritten,
 } from "../../../../packages/api/src/admin/imports-migration/import-words";
@@ -79,6 +80,30 @@ describe("#2560 what is not written, on the Review step", () => {
     expect(server.askedFor("POST confirm")).toMatchObject([
       { sent: { planRevision: 2, notWritten: ["last_name"] } },
     ]);
+  });
+
+  it("says beside Confirm which rows stay out", async () => {
+    const note = rowsNotWritten(2);
+    server.shows(
+      importWith(
+        { new: 3 },
+        {
+          confirm: "Add 1 person",
+          confirmNote: note,
+          accessEnds: "Your access ends soon.",
+          notWritten: [LAST_NAME],
+        },
+      ),
+    );
+    await openReview(server);
+
+    const described = button("Add 1 person").getAttribute("aria-describedby");
+
+    expect(
+      described
+        ?.split(" ")
+        .map((id) => document.querySelector(`[id="${id}"]`)?.textContent),
+    ).toEqual([note, "Your access ends soon."]);
   });
 
   it("shows neither list when there is nothing in it", async () => {

@@ -240,6 +240,7 @@ const REFUSALS = {
   needs_fixing: "rows_need_fixing",
   needs_decision: "rows_need_decision",
   nothing_to_add: "nothing_to_add",
+  nothing_editable: "nothing_editable",
   other_import_running: "other_import_running",
   source_not_found: "source_not_named",
 } as const satisfies Readonly<Record<string, OutcomeCode>>;
@@ -253,6 +254,7 @@ const refusedSchema = z.object({
     "needs_fixing",
     "needs_decision",
     "nothing_to_add",
+    "nothing_editable",
     "other_import_running",
     "source_not_found",
   ]),
@@ -300,6 +302,12 @@ const foundSchema = z.object({
 });
 
 export type FoundImport = Readonly<z.output<typeof foundSchema>>;
+
+const writableSchema = z.object({
+  outcome: z.literal("found"),
+  tenant_id: z.guid(),
+  people: z.object({ new: count, updates: count, not_writable: count }),
+});
 
 const contentSchema = z.object({
   outcome: z.literal("found"),
@@ -456,6 +464,27 @@ export function createImportRecords(client: RpcClient, tenantId: string) {
           ),
         ),
       ),
+
+    countWritable: async (
+      importId: string,
+      leftOutFields: readonly string[],
+    ): Promise<z.output<typeof writableSchema> | Refused> => {
+      const answer = answered(
+        writableSchema,
+        await client.rpc(
+          "count_data_import_people",
+          rpcArgs("count_data_import_people", {
+            p_tenant_id: tenantId,
+            p_import_id: importId,
+            p_left_out_fields: [...leftOutFields],
+          }),
+        ),
+      );
+
+      return answer.outcome === "found" && answer.tenant_id !== tenantId
+        ? refuse("unexpected_failure")
+        : answer;
+    },
 
     readPlan: async (importId: string, planRevision: number) =>
       answered(

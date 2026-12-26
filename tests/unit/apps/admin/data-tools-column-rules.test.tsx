@@ -118,6 +118,7 @@ const importWith = (
   leftOut: [],
   notWritten: [],
   cannotConfirm: null,
+  confirmNote: null,
   confirm: null,
   notice: null,
   prepared: {

@@ -53,6 +53,7 @@ const DRAFT: ImportAnswer = {
   leftOut: [],
   notWritten: [],
   cannotConfirm: null,
+  confirmNote: null,
   confirm: null,
   notice: null,
   prepared: { file: null, mapping: null, fields: [], lockedFields: [] },

@@ -85,6 +85,8 @@ import {
   REASON_WORDS,
   REFUSAL_WORDS,
   restrictionsNotSaved,
+  rowNotWritten,
+  rowsNotWritten,
   startWords,
   STATUS_WORDS,
   WAITING_WORDS,
@@ -108,7 +110,11 @@ import {
 import type { DuplicateSight, Sights } from "./record-sight";
 import { choicesOf, createReviewRecords } from "./review-records";
 import type { ReviewRecord, ReviewRow, RowsWanted } from "./review-records";
-import { newMainValues } from "./row-writes";
+import {
+  hasSomethingToWrite,
+  newMainValues,
+  restrictionsOf,
+} from "./row-writes";
 import { refuse } from "./source-binding-ports";
 import type { Refused } from "./source-binding-ports";
 import { sourceFields, sourceLabel } from "./source-names";
@@ -292,6 +298,7 @@ export interface ImportView {
     readonly happened: string;
   }[];
   readonly cannotConfirm: Advice | undefined;
+  readonly confirmNote: string | undefined;
   readonly prepared:
     | {
         readonly file: FileView | undefined;
@@ -613,6 +620,12 @@ const BESIDE: ReadonlySet<PeopleFieldKind> = new Set([
 
 type KnownFields = ReadonlyMap<string, PeopleField>;
 
+const WRITTEN_GROUPS: ReadonlySet<ReviewGroup> = new Set([
+  "new",
+  "fill_in",
+  "kept",
+]);
+
 const COUNTED_IN_HOUSEHOLD: ReadonlySet<ReviewGroup> = new Set([
   "needs_decision",
   "new",
@@ -693,10 +706,74 @@ const isRestricted = ({ record_id: id }: ReviewRow, sights: Sights) => {
   return sight?.sight === "seen" && sight.doNotContact === true;
 };
 
-function changesOf(
+interface NotEditable {
+  readonly locked: readonly PeopleField[];
+}
+
+function withoutRow(
   row: ReviewRow,
   sights: Sights,
   fields: KnownFields,
+  locked: ReadonlySet<string>,
+): string | undefined {
+  const { group, cells, changes, record_id: id } = row;
+
+  if (locked.size === 0 || !WRITTEN_GROUPS.has(group)) {
+    return undefined;
+  }
+
+  const use = { fields: [...fields.values()] };
+
+  const values = cells.flatMap(({ field, value }) =>
+    field === null || value.trim() === "" ? [] : [{ field, value }],
+  );
+
+  const labelled = (keys: readonly string[]) =>
+    rowNotWritten([
+      ...new Set(keys.map((key) => fields.get(key)?.label ?? key)),
+    ]);
+
+  const restrictions = restrictionsOf(use, values).filter((key) =>
+    locked.has(key),
+  );
+
+  if (restrictions.length > 0) {
+    return labelled(restrictions);
+  }
+
+  const without = values.flatMap(({ field }) =>
+    locked.has(field) ? [field] : [],
+  );
+
+  if (without.length === 0) {
+    return undefined;
+  }
+
+  if (group === "new") {
+    return hasSomethingToWrite(use, {
+      effects: values.filter(({ field }) => !locked.has(field)),
+    })
+      ? undefined
+      : labelled(without);
+  }
+
+  const sight = id === null ? undefined : sights.get(id);
+
+  const made =
+    sight?.sight === "seen"
+      ? (changes ?? []).flatMap(({ kept, field }) => (kept ? [] : [field]))
+      : [];
+
+  return made.length > 0 && made.every((field) => locked.has(field))
+    ? labelled(made)
+    : undefined;
+}
+
+function changesOf(
+  row: ReviewRow,
+  sights: Sights,
+  known: KnownFields,
+  locked: ReadonlySet<string>,
 ): RowView["changes"] {
   const { record_id: id, changes, cells } = row;
   const sight = id === null ? undefined : sights.get(id);
@@ -705,14 +782,15 @@ function changesOf(
     return undefined;
   }
 
+  const fields = new Map([...known].filter(([key]) => !locked.has(key)));
   const main = mainFields(row, sight.now, fields);
 
   return changes.map((change) => {
     const now = joined(sight.now, change.field);
-    const known = fields.get(change.field);
+    const field = known.get(change.field);
 
     const shown = {
-      label: known?.label ?? change.field,
+      label: field?.label ?? change.field,
       now,
       inYourFile: joined(cells, change.field),
     };
@@ -721,7 +799,11 @@ function changesOf(
       return { ...shown, result: now, note: KEPT_WORDS };
     }
 
-    if (known?.kind === "household_id" && isAlone(row, fields)) {
+    if (locked.has(change.field)) {
+      return { ...shown, result: now, note: willNotBeWritten(shown.label) };
+    }
+
+    if (field?.kind === "household_id" && isAlone(row, known)) {
       return { ...shown, result: now, note: undefined };
     }
 
@@ -737,8 +819,8 @@ function changesOf(
       ...shown,
       result: change.result,
       note:
-        now !== undefined && known !== undefined && BESIDE.has(known.kind)
-          ? besideNote(row, known, fields)
+        now !== undefined && field !== undefined && BESIDE.has(field.kind)
+          ? besideNote(row, field, fields)
           : undefined,
     };
   });
@@ -817,6 +899,7 @@ function rowView(
   fields: KnownFields,
   protectedColumns: readonly ProtectedColumn[],
   fitting: ReadonlyMap<number, number>,
+  locked: ReadonlySet<string>,
 ): RowView {
   const { decision, decision_id: decisionId } = row;
   const reason = seesMatch(row, sights) ? row.reason_code : null;
@@ -827,7 +910,12 @@ function rowView(
     (field === null ? undefined : fields.get(field)?.label) ??
     columnName(column);
 
+  const without = seesCells
+    ? withoutRow(row, sights, fields, locked)
+    : undefined;
+
   const notices = [
+    ...(without === undefined ? [] : [without]),
     ...(isRestricted(row, sights) ? [ADDITION_WORDS.doNotContact] : []),
     ...(COUNTED_IN_HOUSEHOLD.has(row.group) && isAlone(row, fields)
       ? [ADDITION_WORDS.householdAlone]
@@ -862,7 +950,7 @@ function rowView(
     notice: row.group === "held" ? HELD_ROW_WORDS : notice,
     match: matchOf(row, sights),
     fits: people > 1 ? peopleFit(people) : undefined,
-    changes: seesCells ? changesOf(row, sights, fields) : undefined,
+    changes: seesCells ? changesOf(row, sights, fields, locked) : undefined,
     decision:
       reason !== null && decision !== null && decisionId !== null
         ? { id: decisionId, ...offered(decision) }
@@ -1193,17 +1281,66 @@ export function createImportQueries({
   const fieldsFor = async (subject: AccessSubject) =>
     (await owners?.peopleFields(subject))?.fields ?? [];
 
+  const startOf = async (
+    { client, subject }: ImportCaller,
+    { import: { id }, people }: FoundImport,
+    locked: readonly PeopleField[],
+  ): Promise<
+    Pick<ImportView, "cannotConfirm" | "confirm" | "confirmNote"> | Refused
+  > => {
+    const nothing = {
+      confirm: undefined,
+      confirmNote: undefined,
+      cannotConfirm: undefined,
+    };
+
+    if (people === null) {
+      return nothing;
+    }
+
+    if (locked.length === 0) {
+      return { ...nothing, confirm: startWords(people.new, people.updates) };
+    }
+
+    const counted = await createImportRecords(
+      client,
+      subject.tenantId,
+    ).countWritable(
+      id,
+      locked.map(({ key }) => key),
+    );
+
+    if (counted.outcome === "refused") {
+      return counted;
+    }
+
+    const { new: added, updates, not_writable: left } = counted.people;
+
+    return added + updates === 0
+      ? {
+          ...nothing,
+          cannotConfirm: cannotConfirmWithout(locked.map(({ label }) => label)),
+        }
+      : {
+          ...nothing,
+          confirm: startWords(added, updates),
+          confirmNote: left === 0 ? undefined : rowsNotWritten(left),
+        };
+  };
+
   const notWrittenFor = async (
     subject: AccessSubject,
     { import: record, mapping, left_out_fields: recorded }: FoundImport,
-  ): Promise<Pick<ImportView, "cannotConfirm" | "notWritten">> => {
+  ): Promise<
+    Pick<ImportView, "cannotConfirm" | "notWritten"> & NotEditable
+  > => {
     const isReviewed =
       !record.confirmed &&
       record.plan !== undefined &&
       mapping?.confirmed === true;
 
     if (owners === undefined || (!isReviewed && recorded.length === 0)) {
-      return { notWritten: [], cannotConfirm: undefined };
+      return { notWritten: [], cannotConfirm: undefined, locked: [] };
     }
 
     const { fields } = await owners.peopleFields(subject);
@@ -1220,6 +1357,7 @@ export function createImportQueries({
           ),
         })),
         cannotConfirm: undefined,
+        locked: [],
       };
     }
 
@@ -1240,6 +1378,7 @@ export function createImportQueries({
               (needed.length > 0 ? needed : locked).map(({ label }) => label),
             )
           : undefined,
+      locked,
     };
   };
 
@@ -1459,10 +1598,21 @@ export function createImportQueries({
         ? await decide(subject, { key: "imports.run" })
         : undefined;
 
-      const left = await notWrittenFor(subject, found);
+      const { locked, ...left } = await notWrittenFor(subject, found);
+
+      const start =
+        mayRun?.allowed === true && left.cannotConfirm === undefined
+          ? await startOf(caller, found, locked)
+          : undefined;
+
+      if (start !== undefined && "outcome" in start) {
+        return start;
+      }
 
       const mayStart =
-        mayRun?.allowed === true && left.cannotConfirm === undefined;
+        mayRun?.allowed === true &&
+        left.cannotConfirm === undefined &&
+        start?.cannotConfirm === undefined;
 
       const sources =
         prepares && mapping !== null && !confirmed
@@ -1506,10 +1656,8 @@ export function createImportQueries({
           allKept: keptRows(record),
         },
         whatChanged: changedIn(record),
-        confirm:
-          mayStart && found.people !== null
-            ? startWords(found.people.new, found.people.updates)
-            : undefined,
+        confirm: start?.confirm,
+        confirmNote: start?.confirmNote,
         accessEnds:
           mayStart && mayRun.endsAt !== null
             ? accessEnds(mayRun.endsAt, found.time_zone)
@@ -1526,7 +1674,8 @@ export function createImportQueries({
             ? []
             : overridesView(mapping, subject.personId, prepares),
         leftOut: mapping === null ? [] : leftOutView(mapping, prepares),
-        ...left,
+        notWritten: left.notWritten,
+        cannotConfirm: left.cannotConfirm ?? start?.cannotConfirm,
         prepared: prepares
           ? {
               ...(await preparedFor(subject, record, mapping)),
@@ -1680,6 +1829,11 @@ export function createImportQueries({
       const known = new Map(fields.map((field) => [field.key, field]));
       const mayDecide = seesCells && !found.confirmed;
 
+      const locked =
+        owners === undefined || !mayDecide
+          ? []
+          : await lockedAmong(owners, subject, fields);
+
       return {
         outcome: "found",
         rows: found.listed.map(({ row, sights }) =>
@@ -1690,6 +1844,7 @@ export function createImportQueries({
             known,
             protectedColumns,
             fitting,
+            new Set(locked.map(({ key }) => key)),
           ),
         ),
         nextAfterRow: found.nextAfterRow,

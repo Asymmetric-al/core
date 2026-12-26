@@ -95,6 +95,7 @@ export interface FileRow {
   readonly sourceId: string | undefined;
   readonly contentKey: string;
   readonly fromAddressService: boolean;
+  readonly restrictions: readonly string[];
   readonly householdKey: string | undefined;
 }
 
@@ -245,9 +246,13 @@ export function openPlanChunk(
             p_first_position: firstPosition,
             p_rows: z.json().parse(
               rows.map((staged) => ({
-                content: staged.fromAddressService
-                  ? { ...staged.content, address_from_service: true }
-                  : staged.content,
+                content: {
+                  ...staged.content,
+                  restrictions: staged.restrictions,
+                  ...(staged.fromAddressService && {
+                    address_from_service: true,
+                  }),
+                },
                 source_id: staged.sourceId ?? null,
                 content_key: staged.contentKey,
                 household_key: staged.householdKey ?? null,

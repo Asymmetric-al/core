@@ -37,16 +37,14 @@ export interface DecidedColumn {
 export const nameOf = ({ header, column }: MappedColumn): string =>
   header.trim() || columnName(column);
 
-function keyOf(
+const isOutdated = (
   { proposed }: MappedColumn,
   decision: Decision | undefined,
-): string | null {
-  if (decision === undefined || decision.way === "leave") {
-    return null;
-  }
-
-  return decision.way === "proposed" ? proposed : decision.field;
-}
+  fields: readonly OfferedField[],
+): boolean =>
+  decision?.way === "proposed" &&
+  decision.field !== proposed &&
+  fields.some(({ key }) => key === decision.field);
 
 function labelOf(
   { proposedAs }: MappedColumn,
@@ -66,9 +64,13 @@ export function decideColumn(
   { decisions, rules, typed }: ColumnDraft,
   { fields, country }: Prepared,
 ): DecidedColumn {
-  const decision = decisions.get(column.column);
+  const kept = decisions.get(column.column);
+  const decision = isOutdated(column, kept, fields) ? undefined : kept;
   const proposed = fields.find(({ key }) => key === column.proposed);
-  const key = keyOf(column, decision);
+
+  const key =
+    decision === undefined || decision.way === "leave" ? null : decision.field;
+
   const field = fields.find((each) => each.key === key);
 
   return {

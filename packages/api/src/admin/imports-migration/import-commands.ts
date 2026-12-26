@@ -452,7 +452,7 @@ export function createImportCommands({
 
     if (locked.length > 0 && locked.length === used.length) {
       return refuseColumns({
-        code: "field_not_editable",
+        code: "nothing_editable",
         present: { fields: locked.map(({ label }) => label) },
       });
     }
@@ -647,10 +647,12 @@ export function createImportCommands({
       );
 
       const matches = matchHeaders(
-        below.columns.map(({ refused }, index) =>
-          refused === undefined ? (names[index] ?? "") : "",
+        below.columns.map(({ empty, refused }, index) =>
+          empty || refused !== undefined ? "" : (names[index] ?? ""),
         ),
-        fields.filter(({ key }) => editable.has(key)),
+        fields,
+      ).map((match) =>
+        match !== undefined && editable.has(match.field) ? match : undefined,
       );
 
       return await opened.records.recordColumns(target, {

@@ -937,6 +937,14 @@ export const choiceNotPossible = (fields: readonly string[]): string => {
 export const willNotBeWritten = (field: string): string =>
   `Won't be written: you can't edit ${field}`;
 
+export const rowNotWritten = (fields: readonly string[]): string =>
+  `This row won't be written: you can't edit ${inWords.format(fields)}.`;
+
+export const rowsNotWritten = (count: number): string =>
+  count === 1
+    ? "1 row won't be written, because you can't edit a field it needs."
+    : `${whole(count)} rows won't be written, because you can't edit a field they need.`;
+
 export const wasNotWritten = (field: string, firstRow?: number): string =>
   firstRow === undefined
     ? `Not written: ${field}. The person who confirmed this import can't edit it.`

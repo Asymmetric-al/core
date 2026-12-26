@@ -276,14 +276,21 @@ const emailFieldsSchema = z.object({
   fields: z.array(z.looseObject({ key: text, kind: text })),
 });
 
-export function peopleIn(plan: Plan) {
-  const rows = [...plan.rows.values()];
+export function peopleIn(
+  plan: Plan,
+  isWritable: (staged: StagedRow) => boolean = () => true,
+  isLeftOut: (key: string) => boolean = () => false,
+  bindsSource = true,
+) {
+  const rows = [...plan.rows.values()].filter(isWritable);
   const added = rows.filter(({ planned }) => planned === "new");
 
   const emails = new Set(
     emailFieldsSchema
       .parse(columnUse(plan))
-      .fields.flatMap(({ key, kind }) => (kind === "email" ? [key] : [])),
+      .fields.flatMap(({ key, kind }) =>
+        kind === "email" && !isLeftOut(key) ? [key] : [],
+      ),
   );
 
   const isKnownBy = ({ content }: StagedRow) =>
@@ -293,7 +300,7 @@ export function peopleIn(plan: Plan) {
     new: new Set(
       added.map((staged) =>
         JSON.stringify(
-          staged.source_id === null
+          staged.source_id === null || !bindsSource
             ? [isKnownBy(staged) ? staged.content_key : staged.content.ordinal]
             : ["source", staged.source_id],
         ),

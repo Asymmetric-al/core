@@ -7,7 +7,8 @@
 --    ran, the first row it applied to: no value and no person's name.
 -- 2. confirm_data_import takes p_left_out_fields. The server asks the owner of edit rights for
 --    them. They are stored in the transaction that confirms, and each must be a field of the plan.
---    mapped_fields and the plan stay as they are.
+--    mapped_fields and the plan stay as they are. It confirms nothing when no row can be written
+--    without them. count_data_import_people says how many people can be, for the words of Confirm.
 -- 3. read_import_chunk gives the job no value under such a field. For each row it says which of
 --    them had a value, and if one of them was a restriction that says yes. It also stops giving
 --    the job the cells of the file, which the job never used. read_import_chunk_sources gives no
@@ -81,6 +82,144 @@ SELECT 'imports_migration_left_out_fields', field.field_key, surfaces.surface, f
   FROM pg_catalog.unnest(ARRAY['tenant_id', 'environment', 'import_id', 'field_key', 'reason_code', 'first_row', 'recorded_at', 'retention_class']) AS field (field_key)
  CROSS JOIN pg_catalog.unnest(ARRAY['mission_control', 'donor', 'missionary', 'public', 'export']) AS surfaces (surface)
 ON CONFLICT ON CONSTRAINT field_policies_lookup_key DO NOTHING;
+
+-- What the check of the rows decided about a restriction is stored with the row, so the
+-- database never reads a value again. A row without that decision counts as restricted.
+CREATE FUNCTION tenant_guard.import_fields_of_kinds(p_content jsonb, p_kinds text[])
+RETURNS jsonb
+LANGUAGE sql
+IMMUTABLE
+SECURITY INVOKER
+SET search_path = ''
+AS $$
+  SELECT coalesce(pg_catalog.jsonb_agg(f.item -> 'key'), '[]'::jsonb)
+    FROM pg_catalog.jsonb_array_elements(p_content #> '{use,fields}') AS f (item)
+   WHERE f.item ->> 'kind' = ANY (p_kinds);
+$$;
+
+CREATE FUNCTION tenant_guard.import_row_restrictions(p_row jsonb, p_restriction_fields jsonb)
+RETURNS jsonb
+LANGUAGE sql
+IMMUTABLE
+SECURITY INVOKER
+SET search_path = ''
+AS $$
+  SELECT coalesce(
+    p_row -> 'restrictions',
+    (SELECT pg_catalog.jsonb_agg(e.item -> 'field')
+       FROM pg_catalog.jsonb_array_elements(p_row -> 'effects') AS e (item)
+      WHERE p_restriction_fields ? (e.item ->> 'field')),
+    '[]'::jsonb);
+$$;
+
+CREATE FUNCTION tenant_guard.count_writable_import_people(
+  p_import public.imports_migration_imports,
+  p_left_out_fields text[]
+)
+RETURNS jsonb
+LANGUAGE sql
+STABLE
+SECURITY INVOKER
+SET search_path = ''
+AS $$
+  WITH plan AS MATERIALIZED (
+    SELECT tenant_guard.import_fields_of_kinds(p.content::jsonb, ARRAY['email']) AS emails,
+           tenant_guard.import_fields_of_kinds(p.content::jsonb, ARRAY['restriction']) AS restrictions,
+           tenant_guard.import_fields_of_kinds(p.content::jsonb, ARRAY['source_id']) ?| p_left_out_fields AS lacks_source,
+           tenant_guard.import_fields_of_kinds(
+             p.content::jsonb, ARRAY['makes_current', 'makes_primary', 'restriction', 'source_id']) AS not_alone,
+           p.content::jsonb -> 'requiredFields' AS required
+      FROM public.imports_migration_plan_revisions AS p
+     WHERE p.tenant_id = p_import.tenant_id
+       AND p.environment = p_import.environment
+       AND p.import_id = p_import.id
+       AND p.revision = p_import.plan_revision
+  ), every_row AS MATERIALIZED (
+    SELECT r.row_number, r.planned, r.record_id, r.content_key,
+           CASE WHEN NOT plan.lacks_source THEN r.file_source_id END AS file_source_id,
+           (pg_catalog.cardinality(p_left_out_fields) = 0
+            OR NOT EXISTS (
+              SELECT FROM pg_catalog.jsonb_array_elements(r.content -> 'effects') AS e (item)
+               WHERE e.item ->> 'field' = ANY (p_left_out_fields))
+            OR (NOT coalesce(r.content -> 'restrictions',
+                             tenant_guard.import_row_restrictions(r.content, plan.restrictions)) ?| p_left_out_fields
+                AND CASE WHEN r.planned = 'new' THEN
+                      NOT EXISTS (
+                        SELECT FROM pg_catalog.jsonb_array_elements(r.content -> 'effects') AS e (item)
+                         WHERE e.item ->> 'field' = ANY (p_left_out_fields)
+                           AND plan.required ? (e.item ->> 'field'))
+                      AND (pg_catalog.jsonb_array_length(coalesce(r.content -> 'restrictions',
+                             tenant_guard.import_row_restrictions(r.content, plan.restrictions))) > 0
+                           OR EXISTS (
+                             SELECT FROM pg_catalog.jsonb_array_elements(r.content -> 'effects') AS e (item)
+                              WHERE NOT (e.item ->> 'field' = ANY (p_left_out_fields))
+                                AND NOT plan.not_alone ? (e.item ->> 'field')))
+                    ELSE EXISTS (
+                      SELECT FROM pg_catalog.jsonb_array_elements(r.changes) AS c (item)
+                       WHERE c.item -> 'kept' = 'false'::jsonb
+                         AND NOT (c.item ->> 'field' = ANY (p_left_out_fields))) END)) AS is_writable
+      FROM public.imports_migration_staged_rows AS r
+     CROSS JOIN plan
+     WHERE r.tenant_id = p_import.tenant_id
+       AND r.environment = p_import.environment
+       AND r.import_id = p_import.id
+       AND r.plan_revision = p_import.plan_revision
+       AND (r.planned IN ('new', 'fill_in')
+            OR (r.planned = 'kept' AND r.changes @> '[{"kept": false}]'::jsonb))
+  ), planned AS MATERIALIZED (
+    SELECT e.* FROM every_row AS e WHERE e.is_writable
+  ), alike AS (
+    SELECT pg_catalog.min(d.row_number) AS first_row, pg_catalog.count(*) AS found
+      FROM planned AS d
+     WHERE d.planned = 'new'
+       AND d.file_source_id IS NULL
+     GROUP BY coalesce(d.content_key, d.row_number::text)
+  )
+  SELECT pg_catalog.jsonb_build_object(
+    'new', (SELECT pg_catalog.count(DISTINCT d.file_source_id) FROM planned AS d WHERE d.planned = 'new')
+           + coalesce((
+      SELECT pg_catalog.sum(CASE WHEN g.found > 1 AND EXISTS (
+               SELECT
+                 FROM public.imports_migration_staged_rows AS r
+                CROSS JOIN plan
+                CROSS JOIN LATERAL pg_catalog.jsonb_array_elements(r.content -> 'effects') AS e (item)
+                WHERE r.tenant_id = p_import.tenant_id
+                  AND r.environment = p_import.environment
+                  AND r.import_id = p_import.id
+                  AND r.plan_revision = p_import.plan_revision
+                  AND r.row_number = g.first_row
+                  AND plan.emails ? (e.item ->> 'field')
+                  AND NOT (e.item ->> 'field' = ANY (p_left_out_fields))) THEN 1 ELSE g.found END)
+        FROM alike AS g), 0),
+    'updates', (SELECT pg_catalog.count(DISTINCT d.record_id) FROM planned AS d WHERE d.planned <> 'new'),
+    'not_writable', (SELECT pg_catalog.count(*) FROM every_row AS e WHERE NOT e.is_writable));
+$$;
+
+COMMENT ON FUNCTION tenant_guard.count_writable_import_people(public.imports_migration_imports, text[]) IS
+  'How many people an import can add and update when it leaves these fields out, for the words of Confirm (AL-2560). Two rows for one person are one person. not_writable counts the rows of which nothing is written. For tenant_guard only.';
+
+CREATE OR REPLACE FUNCTION tenant_guard.count_import_people(p_import public.imports_migration_imports)
+RETURNS jsonb
+LANGUAGE sql
+STABLE
+SECURITY INVOKER
+SET search_path = ''
+AS $$
+  SELECT tenant_guard.count_writable_import_people(p_import, '{}'::text[]) - 'not_writable';
+$$;
+
+ALTER FUNCTION tenant_guard.import_fields_of_kinds(jsonb, text[]) OWNER TO postgres;
+REVOKE ALL ON FUNCTION tenant_guard.import_fields_of_kinds(jsonb, text[])
+  FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION tenant_guard.import_fields_of_kinds(jsonb, text[]) TO tenant_guard;
+ALTER FUNCTION tenant_guard.import_row_restrictions(jsonb, jsonb) OWNER TO postgres;
+REVOKE ALL ON FUNCTION tenant_guard.import_row_restrictions(jsonb, jsonb)
+  FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION tenant_guard.import_row_restrictions(jsonb, jsonb) TO tenant_guard;
+ALTER FUNCTION tenant_guard.count_writable_import_people(public.imports_migration_imports, text[]) OWNER TO postgres;
+REVOKE ALL ON FUNCTION tenant_guard.count_writable_import_people(public.imports_migration_imports, text[])
+  FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION tenant_guard.count_writable_import_people(public.imports_migration_imports, text[]) TO tenant_guard;
 
 DROP FUNCTION public.confirm_data_import(uuid, uuid, uuid, integer, integer, boolean);
 
@@ -245,6 +384,11 @@ BEGIN
     RAISE EXCEPTION 'imports: a field to leave out is not in the plan' USING ERRCODE = '22023';
   END IF;
 
+  IF pg_catalog.cardinality(v_left_out) > 0
+     AND tenant_guard.count_writable_import_people(v_import, v_left_out) @> '{"new": 0, "updates": 0}'::jsonb THEN
+    RETURN pg_catalog.jsonb_build_object('outcome', 'nothing_editable');
+  END IF;
+
   UPDATE public.imports_migration_imports AS i
      SET status = CASE WHEN v_waits THEN 'waiting_to_start' ELSE 'importing' END,
          started_at = CASE WHEN v_waits THEN NULL ELSE pg_catalog.clock_timestamp() END,
@@ -387,6 +531,50 @@ BEGIN
 END;
 $$;
 
+CREATE FUNCTION tenant_guard.count_data_import_people(
+  p_tenant_id uuid,
+  p_import_id uuid,
+  p_left_out_fields jsonb
+)
+RETURNS jsonb
+LANGUAGE plpgsql
+VOLATILE
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_ctx tenant_guard.command_context;
+  v_import public.imports_migration_imports%ROWTYPE;
+BEGIN
+  v_ctx := tenant_guard.begin_human_command(p_tenant_id, 'imports.commit');
+
+  IF pg_catalog.jsonb_typeof(p_left_out_fields) IS DISTINCT FROM 'array' THEN
+    RAISE EXCEPTION 'imports: the fields to leave out are not a list' USING ERRCODE = '22023';
+  END IF;
+
+  SELECT i.*
+    INTO v_import
+    FROM public.imports_migration_imports AS i
+   WHERE i.tenant_id = v_ctx.tenant_id
+     AND i.environment = private.imports_environment()
+     AND i.id = p_import_id;
+
+  IF NOT FOUND OR v_import.plan_revision IS NULL THEN
+    RETURN pg_catalog.jsonb_build_object('outcome', 'not_found');
+  END IF;
+
+  RETURN pg_catalog.jsonb_build_object(
+    'outcome', 'found',
+    'tenant_id', v_import.tenant_id,
+    'people', tenant_guard.count_writable_import_people(v_import, ARRAY(
+      SELECT f.field_key FROM pg_catalog.jsonb_array_elements_text(p_left_out_fields) AS f (field_key))));
+END;
+$$;
+
+REVOKE ALL ON FUNCTION tenant_guard.count_data_import_people(uuid, uuid, jsonb)
+  FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION tenant_guard.count_data_import_people(uuid, uuid, jsonb) TO authenticated;
+
 CREATE OR REPLACE FUNCTION tenant_guard.read_import_chunk(
   p_tenant_id uuid,
   p_dispatch_request_id uuid,
@@ -405,7 +593,7 @@ DECLARE
   v_from bigint;
   v_content jsonb;
   v_left_out text[];
-  v_restrictions text[];
+  v_restrictions jsonb;
 BEGIN
   PERFORM tenant_guard.enter(p_tenant_id);
 
@@ -436,11 +624,7 @@ BEGIN
        AND l.import_id = v_import.id
      ORDER BY l.recorded_at, l.field_key);
 
-  v_restrictions := ARRAY(
-    SELECT f.item ->> 'key'
-      FROM pg_catalog.jsonb_array_elements(v_content #> '{use,fields}') AS f (item)
-     WHERE f.item ->> 'kind' = 'restriction'
-       AND f.item ->> 'key' = ANY (v_left_out));
+  v_restrictions := tenant_guard.import_fields_of_kinds(v_content, ARRAY['restriction']);
 
   RETURN pg_catalog.jsonb_build_object(
     'outcome', 'found',
@@ -450,10 +634,17 @@ BEGIN
     'confirmed_on', (v_import.confirmed_at AT TIME ZONE 'UTC')::date,
     'use', v_content -> 'use',
     'left_out_fields', pg_catalog.to_jsonb(v_left_out),
+    'lost_fields', (
+      SELECT coalesce(pg_catalog.jsonb_agg(l.field_key ORDER BY l.field_key), '[]'::jsonb)
+        FROM public.imports_migration_left_out_fields AS l
+       WHERE l.tenant_id = v_import.tenant_id
+         AND l.environment = v_import.environment
+         AND l.import_id = v_import.id
+         AND l.reason_code = 'right_ended'),
     'required_fields', v_content -> 'requiredFields',
     'rows', (
       SELECT coalesce(pg_catalog.jsonb_agg(
-               s.content - 'cells' || pg_catalog.jsonb_build_object(
+               s.content - 'cells' - 'restrictions' || pg_catalog.jsonb_build_object(
                  'planned', s.planned,
                  'effects', (
                    SELECT coalesce(pg_catalog.jsonb_agg(e.item ORDER BY e.place), '[]'::jsonb)
@@ -462,12 +653,12 @@ BEGIN
                  'withheld', (
                    SELECT coalesce(pg_catalog.jsonb_agg(DISTINCT e.item ->> 'field'), '[]'::jsonb)
                      FROM pg_catalog.jsonb_array_elements(s.content -> 'effects') AS e (item)
-                    WHERE e.item ->> 'field' = ANY (v_left_out)
-                      AND pg_catalog.btrim(e.item ->> 'value') <> ''),
-                 'restricted', EXISTS (
-                   SELECT FROM pg_catalog.jsonb_array_elements(s.content -> 'effects') AS e (item)
-                    WHERE e.item ->> 'field' = ANY (v_restrictions)
-                      AND pg_catalog.lower(pg_catalog.btrim(e.item ->> 'value')) IN ('yes', 'y', 'true', '1', 'x')),
+                    WHERE e.item ->> 'field' = ANY (v_left_out)),
+                 'withheld_restrictions', (
+                   SELECT coalesce(pg_catalog.jsonb_agg(w.field_key), '[]'::jsonb)
+                     FROM pg_catalog.jsonb_array_elements_text(
+                            tenant_guard.import_row_restrictions(s.content, v_restrictions)) AS w (field_key)
+                    WHERE w.field_key = ANY (v_left_out)),
                  'household_rows', CASE WHEN s.household_key IS NULL THEN 0 ELSE (
                                      SELECT pg_catalog.count(DISTINCT coalesce(
                                               CASE WHEN h.planned <> 'new' THEN h.record_id::text END, h.row_number::text))
@@ -485,7 +676,12 @@ BEGIN
                               'changes', (
                                 SELECT coalesce(pg_catalog.jsonb_agg(c.item ORDER BY c.place), '[]'::jsonb)
                                   FROM pg_catalog.jsonb_array_elements(s.changes) WITH ORDINALITY AS c (item, place)
-                                 WHERE NOT (c.item ->> 'field' = ANY (v_left_out)))) END
+                                 WHERE NOT (c.item ->> 'field' = ANY (v_left_out))),
+                              'withheld_changes', (
+                                SELECT coalesce(pg_catalog.jsonb_agg(c.item -> 'field'), '[]'::jsonb)
+                                  FROM pg_catalog.jsonb_array_elements(s.changes) AS c (item)
+                                 WHERE c.item -> 'kept' = 'false'::jsonb
+                                   AND c.item ->> 'field' = ANY (v_left_out))) END
                ORDER BY s.position), '[]'::jsonb)
         FROM public.imports_migration_staged_rows AS s
        WHERE s.tenant_id = v_import.tenant_id
@@ -649,8 +845,7 @@ BEGIN
           OR (s.planned = 'kept' AND s.changes @> '[{"kept": false}]'::jsonb))
      AND EXISTS (
        SELECT FROM pg_catalog.jsonb_array_elements(s.content -> 'effects') AS e (item)
-        WHERE e.item ->> 'field' = f.field_key
-          AND pg_catalog.btrim(e.item ->> 'value') <> '')
+        WHERE e.item ->> 'field' = f.field_key)
      AND NOT EXISTS (
        SELECT FROM public.imports_migration_row_outcomes AS o
         WHERE o.tenant_id = s.tenant_id
@@ -725,6 +920,25 @@ ALTER FUNCTION public.record_import_lost_fields(uuid, bigint, jsonb) OWNER TO po
 REVOKE ALL ON FUNCTION public.record_import_lost_fields(uuid, bigint, jsonb)
   FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public.record_import_lost_fields(uuid, bigint, jsonb) TO service_role;
+
+CREATE FUNCTION public.count_data_import_people(
+  p_tenant_id uuid,
+  p_import_id uuid,
+  p_left_out_fields jsonb
+)
+RETURNS jsonb
+LANGUAGE sql
+VOLATILE
+SECURITY INVOKER
+SET search_path = ''
+AS $$
+  SELECT tenant_guard.count_data_import_people(p_tenant_id, p_import_id, p_left_out_fields);
+$$;
+
+ALTER FUNCTION public.count_data_import_people(uuid, uuid, jsonb) OWNER TO postgres;
+REVOKE ALL ON FUNCTION public.count_data_import_people(uuid, uuid, jsonb)
+  FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.count_data_import_people(uuid, uuid, jsonb) TO authenticated;
 
 NOTIFY pgrst, 'reload schema';
 

@@ -5,6 +5,9 @@ BEGIN;
 SET LOCAL lock_timeout = '5s';
 SET LOCAL search_path = '';
 
+-- An import that is confirmed now waits, so the check below stays true until COMMIT.
+LOCK TABLE public.imports_migration_left_out_fields IN ACCESS EXCLUSIVE MODE;
+
 DO $$
 BEGIN
   IF EXISTS (SELECT FROM public.imports_migration_left_out_fields) THEN
@@ -15,12 +18,61 @@ $$;
 
 DROP FUNCTION public.record_import_lost_fields(uuid, bigint, jsonb);
 DROP FUNCTION public.confirm_data_import(uuid, uuid, uuid, integer, integer, boolean, jsonb);
+DROP FUNCTION public.count_data_import_people(uuid, uuid, jsonb);
+
+CREATE OR REPLACE FUNCTION tenant_guard.count_import_people(p_import public.imports_migration_imports)
+RETURNS jsonb
+LANGUAGE sql
+STABLE
+SECURITY INVOKER
+SET search_path = ''
+AS $$
+  WITH planned AS MATERIALIZED (
+    SELECT r.row_number, r.planned, r.record_id, r.file_source_id, r.content_key
+      FROM public.imports_migration_staged_rows AS r
+     WHERE r.tenant_id = p_import.tenant_id
+       AND r.environment = p_import.environment
+       AND r.import_id = p_import.id
+       AND r.plan_revision = p_import.plan_revision
+       AND (r.planned IN ('new', 'fill_in')
+            OR (r.planned = 'kept' AND r.changes @> '[{"kept": false}]'::jsonb))
+  ), alike AS (
+    SELECT pg_catalog.min(d.row_number) AS first_row, pg_catalog.count(*) AS found
+      FROM planned AS d
+     WHERE d.planned = 'new'
+       AND d.file_source_id IS NULL
+     GROUP BY coalesce(d.content_key, d.row_number::text)
+  )
+  SELECT pg_catalog.jsonb_build_object(
+    'new', (SELECT pg_catalog.count(DISTINCT d.file_source_id) FROM planned AS d WHERE d.planned = 'new')
+           + coalesce((
+      SELECT pg_catalog.sum(CASE WHEN g.found > 1 AND EXISTS (
+               SELECT
+                 FROM public.imports_migration_staged_rows AS r
+                 JOIN public.imports_migration_plan_revisions AS p
+                   ON p.tenant_id = r.tenant_id
+                  AND p.environment = r.environment
+                  AND p.import_id = r.import_id
+                  AND p.revision = r.plan_revision
+                CROSS JOIN LATERAL pg_catalog.jsonb_array_elements(r.content -> 'effects') AS e (item)
+                CROSS JOIN LATERAL pg_catalog.jsonb_array_elements(p.content::jsonb #> '{use,fields}') AS f (item)
+                WHERE r.tenant_id = p_import.tenant_id
+                  AND r.environment = p_import.environment
+                  AND r.import_id = p_import.id
+                  AND r.plan_revision = p_import.plan_revision
+                  AND r.row_number = g.first_row
+                  AND f.item ->> 'kind' = 'email'
+                  AND f.item ->> 'key' = e.item ->> 'field') THEN 1 ELSE g.found END)
+        FROM alike AS g), 0),
+    'updates', (SELECT pg_catalog.count(DISTINCT d.record_id) FROM planned AS d WHERE d.planned <> 'new'));
+$$;
 
 GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
 SET LOCAL ROLE tenant_guard;
 
 DROP FUNCTION tenant_guard.record_import_lost_fields(uuid, uuid, bigint, jsonb);
 DROP FUNCTION tenant_guard.confirm_data_import(uuid, uuid, uuid, integer, integer, boolean, jsonb);
+DROP FUNCTION tenant_guard.count_data_import_people(uuid, uuid, jsonb);
 
 CREATE FUNCTION tenant_guard.confirm_data_import(
   p_tenant_id uuid,
@@ -448,6 +500,10 @@ $$;
 
 RESET ROLE;
 REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
+
+DROP FUNCTION tenant_guard.count_writable_import_people(public.imports_migration_imports, text[]);
+DROP FUNCTION tenant_guard.import_row_restrictions(jsonb, jsonb);
+DROP FUNCTION tenant_guard.import_fields_of_kinds(jsonb, text[]);
 
 DROP TABLE public.imports_migration_left_out_fields;
 

@@ -11,7 +11,7 @@ export type Mapping = NonNullable<Prepared["mapping"]>;
 export type Place = "choose" | "file" | "columns" | "review" | "results";
 
 export type Decision =
-  | { readonly way: "proposed" }
+  | { readonly way: "proposed"; readonly field: string }
   | { readonly way: "field"; readonly field: string | null }
   | { readonly way: "leave"; readonly reason: LeftOutReason | null };
 
@@ -72,7 +72,7 @@ function savedDecision({
   }
 
   return field === proposed && chosen !== true
-    ? { way: "proposed" }
+    ? { way: "proposed", field }
     : { way: "field", field };
 }
 
