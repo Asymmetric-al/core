@@ -4,9 +4,11 @@ import path from "node:path";
 
 import { beforeAll, describe, expect, it } from "vitest";
 
+import { git } from "../../../scripts/lib/quality-base.mjs";
 import {
   checkInventory,
   inventory,
+  repositoryInventory,
   scanInventory,
 } from "../../../scripts/verify/supabase-client-inventory.mts";
 
@@ -148,6 +150,140 @@ function inFixture<T>(
 function scan(files: Record<string, string> = sources) {
   return inFixture(files, inventory);
 }
+
+const record = "tooling/quality/supabase-client-inventory.json";
+
+function commitBase(root: string, files: string[]) {
+  git(root, ["init", "--quiet", "--initial-branch=develop"]);
+  mkdirSync(path.join(root, "tooling/quality"), { recursive: true });
+  writeFileSync(
+    path.join(root, record),
+    JSON.stringify(inventory(root, files.toSorted())),
+  );
+  git(root, ["add", "--all"]);
+  git(root, [
+    "-c",
+    "user.name=Inventory",
+    "-c",
+    "user.email=inventory@example.org",
+    "-c",
+    "commit.gpgsign=false",
+    "commit",
+    "--quiet",
+    "-m",
+    "base",
+  ]);
+  git(root, ["update-ref", "refs/remotes/origin/develop", "HEAD"]);
+}
+
+describe("local Supabase inventory", () => {
+  const factory = `
+    import { createClient } from "@supabase/supabase-js";
+    export const open = () => createClient("", "");
+  `;
+
+  it("reuses the merge base and follows a changed export to new sites through a barrel", () => {
+    inFixture(
+      {
+        "apps/admin/client.ts": factory,
+        "packages/db/open.ts": "export const open = () => null;",
+        "packages/db/index.ts": 'export { open } from "./open";',
+        "apps/admin/read.ts":
+          'import { open } from "../../packages/db"; open();',
+      },
+      (root, files) => {
+        commitBase(root, files);
+        writeFileSync(path.join(root, record), "conflict");
+        writeFileSync(path.join(root, "packages/db/open.ts"), factory);
+        writeFileSync(path.join(root, "packages/db/added.ts"), factory);
+        git(root, ["add", "packages/db/added.ts"]);
+
+        const local = repositoryInventory(root, true, {});
+        const full = repositoryInventory(root, false, {});
+
+        expect(local.partial).toBe(true);
+        expect(full.partial).toBe(false);
+        expect(local.inspected).toBe(4);
+        expect(full.inspected).toBe(5);
+        expect(local.sites).toEqual(full.sites);
+        expect(local.sites).toContainEqual(
+          expect.objectContaining({
+            file: "apps/admin/read.ts",
+            kind: "call",
+            name: "open",
+          }),
+        );
+        expect(() => checkInventory(local.sites, "[]")).toThrow(/inventory/);
+      },
+    );
+  });
+
+  it("removes stale sites from unchanged importers when the last SDK import goes away", () => {
+    inFixture(
+      {
+        "packages/db/open.ts": factory,
+        "apps/admin/read.ts":
+          'import { open } from "../../packages/db/open"; open();',
+      },
+      (root, files) => {
+        commitBase(root, files);
+        writeFileSync(
+          path.join(root, "packages/db/open.ts"),
+          "export const open = () => null;",
+        );
+
+        expect(repositoryInventory(root, true, {})).toMatchObject({
+          partial: true,
+          sites: [],
+        });
+      },
+    );
+  });
+
+  it("drops deleted files by falling back to a full scan", () => {
+    inFixture({ "scripts/db.ts": factory }, (root, files) => {
+      commitBase(root, files);
+      git(root, ["rm", "scripts/db.ts"]);
+
+      expect(repositoryInventory(root, true, {})).toMatchObject({
+        partial: false,
+        sites: [],
+      });
+    });
+  });
+
+  it("keeps CI and missing merge bases on the full scan", () => {
+    inFixture({}, (root, files) => {
+      commitBase(root, files);
+      expect(repositoryInventory(root, true, { CI: "1" }).partial).toBe(false);
+      expect(
+        repositoryInventory(root, true, { GITHUB_ACTIONS: "true" }).partial,
+      ).toBe(false);
+      git(root, ["update-ref", "-d", "refs/remotes/origin/develop"]);
+      expect(repositoryInventory(root, true, {}).partial).toBe(false);
+    });
+  });
+
+  it.each([
+    "bun.lock",
+    "apps/admin/tsconfig.json",
+    "packages/api/package.json",
+    "packages/database/types/supabase.generated.ts",
+    "packages/api/src/shared/types.ts",
+    "tests/global.d.ts",
+    "scripts/verify/supabase-client-inventory.mts",
+  ])("falls back to the full scan for %s", (file) => {
+    inFixture({}, (root, files) => {
+      commitBase(root, files);
+      const target = path.join(root, file);
+
+      mkdirSync(path.dirname(target), { recursive: true });
+      writeFileSync(target, "");
+      git(root, ["add", file]);
+      expect(repositoryInventory(root, true, {}).partial).toBe(false);
+    });
+  });
+});
 
 describe("Supabase source inventory", () => {
   let sites: ReturnType<typeof inventory>;

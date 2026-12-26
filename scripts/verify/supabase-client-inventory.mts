@@ -4,26 +4,35 @@ import path from "node:path";
 import { isDeepStrictEqual } from "node:util";
 
 import ts from "typescript";
+import { z } from "zod";
 
 import { formatSource } from "../lib/format-source.mts";
 import { invokedDirectly } from "../lib/invoked-directly.mjs";
+import { git, resolveQualityBase } from "../lib/quality-base.mjs";
 
 const repo = path.resolve(import.meta.dirname, "../..");
 
 const record = "tooling/quality/supabase-client-inventory.json";
 
-type Database = "generated" | "untyped" | "other" | "structural";
+const siteSchema = z.strictObject({
+  file: z.string(),
+  scope: z.string(),
+  line: z.number(),
+  column: z.number(),
+  kind: z.enum(["factory", "wrapper", "call", "assertion"]),
+  name: z.string(),
+  database: z.enum(["generated", "untyped", "other", "structural"]),
+  generic: z.string().nullish(),
+  reads: z.array(z.string()).optional(),
+});
 
-type Site = {
-  file: string;
-  line: number;
-  column: number;
-  scope: string;
-  kind: "factory" | "wrapper" | "call" | "assertion";
-  name: string;
-  database: Database;
-  generic?: string | null;
-  reads?: string[];
+type Site = z.infer<typeof siteSchema>;
+
+type Database = Site["database"];
+
+type Baseline = {
+  changed: Set<string>;
+  byFile: Map<string, Site[]>;
 };
 
 function scope(file: string) {
@@ -42,7 +51,7 @@ function scope(file: string) {
   return "production";
 }
 
-function programFor(root: string, files: string[]) {
+function programFor(root: string, files: string[], changed?: Set<string>) {
   const options: ts.CompilerOptions = {
     allowJs: true,
     module: ts.ModuleKind.ESNext,
@@ -120,6 +129,20 @@ function programFor(root: string, files: string[]) {
 
     for (const importer of dependents.get(file) ?? []) {
       clients.add(importer);
+    }
+  }
+
+  if (changed) {
+    for (const file of changed) {
+      for (const importer of dependents.get(file) ?? []) {
+        changed.add(importer);
+      }
+    }
+
+    for (const file of selected) {
+      if (!changed.has(file)) {
+        selected.delete(file);
+      }
     }
   }
 
@@ -796,10 +819,15 @@ function analyze(program: ts.Program, root: string) {
   return { creation, wrapper, assertion };
 }
 
-export function scanInventory(root: string, files: string[]) {
+export function scanInventory(
+  root: string,
+  files: string[],
+  baseline?: Baseline,
+) {
   const { program, selected } = programFor(
     root,
     files.map((file) => path.resolve(root, file).replaceAll("\\", "/")),
+    baseline?.changed,
   );
 
   const sites: Site[] = [];
@@ -807,6 +835,11 @@ export function scanInventory(root: string, files: string[]) {
 
   for (const file of files) {
     const absolute = path.resolve(root, file).replaceAll("\\", "/");
+
+    if (baseline && !baseline.changed.has(absolute)) {
+      sites.push(...(baseline.byFile.get(file) ?? []));
+      continue;
+    }
 
     if (!selected.has(absolute)) {
       continue;
@@ -854,7 +887,11 @@ export function scanInventory(root: string, files: string[]) {
     inspect(source);
   }
 
-  return { sites, instantiations: program.getInstantiationCount() };
+  return {
+    sites,
+    inspected: selected.size,
+    instantiations: program.getInstantiationCount(),
+  };
 }
 
 export function inventory(root: string, files: string[]): Site[] {
@@ -864,28 +901,146 @@ export function inventory(root: string, files: string[]): Site[] {
 export function checkInventory(sites: Site[], recorded: string) {
   if (!isDeepStrictEqual(sites, JSON.parse(recorded))) {
     throw new Error(
-      "Supabase inventory differs from source. Review the diff after running with --write.",
+      "Supabase inventory differs from source. Review the diff after running with --write (or --write --changed for a local refresh).",
     );
   }
 }
 
-if (invokedDirectly(import.meta.url)) {
-  const mode = process.argv[2] ?? "--check";
+const sourceFile = /\.[cm]?[jt]sx?$/;
 
-  if (!["--check", "--write"].includes(mode) || process.argv.length > 3) {
-    throw new Error("Expected --check or --write");
+function sharedInput(file: string) {
+  const name = path.posix.basename(file);
+
+  return (
+    [
+      "bun.lock",
+      "package.json",
+      "supabase-client-inventory.mts",
+      "quality-base.mjs",
+    ].includes(name) ||
+    /^tsconfig.*\.json$/.test(name) ||
+    /(?:^|\/)types\//.test(file) ||
+    /(?:\.(?:d|generated)|(?:^|[.-])types)\.[cm]?tsx?$/.test(name)
+  );
+}
+
+function localBaseline(
+  root: string,
+  tracked: Set<string>,
+): Baseline | undefined {
+  try {
+    const base = z
+      .string()
+      .min(1)
+      .parse(
+        resolveQualityBase(root, {
+          requested: undefined,
+          pushedFrom: undefined,
+          eventSha: undefined,
+          requireBase: true,
+        }),
+      );
+
+    const paths = git(root, [
+      "diff",
+      "--name-only",
+      "--no-renames",
+      "-z",
+      base,
+      "--",
+    ]).split("\0");
+
+    const changed = new Set<string>();
+
+    for (const file of paths) {
+      if (sharedInput(file) || (sourceFile.test(file) && !tracked.has(file))) {
+        return undefined;
+      }
+
+      if (tracked.has(file)) {
+        changed.add(path.resolve(root, file).replaceAll("\\", "/"));
+      }
+    }
+
+    const previous = z
+      .array(siteSchema)
+      .parse(JSON.parse(git(root, ["show", `${base}:${record}`])));
+
+    const byFile = new Map<string, Site[]>();
+
+    for (const site of previous) {
+      if (!tracked.has(site.file)) {
+        return undefined;
+      }
+
+      if (site.reads && site.reads.length > 0) {
+        changed.add(path.resolve(root, site.file).replaceAll("\\", "/"));
+      }
+
+      const group = byFile.get(site.file) ?? [];
+      group.push(site);
+      byFile.set(site.file, group);
+    }
+
+    return { changed, byFile };
+  } catch {
+    return undefined;
   }
+}
 
+export function repositoryInventory(
+  root: string,
+  changed: boolean,
+  env: Partial<NodeJS.ProcessEnv>,
+) {
   const files = execFileSync(
     "git",
     ["ls-files", "-c", "-z", "--", "packages", "apps", "scripts", "tests"],
-    { cwd: repo, encoding: "utf-8", maxBuffer: 64 * 1024 * 1024 },
+    { cwd: root, encoding: "utf-8", maxBuffer: 64 * 1024 * 1024 },
   )
     .split("\0")
-    .filter((file) => /\.[cm]?[jt]sx?$/.test(file))
+    .filter((file) => sourceFile.test(file))
     .sort();
 
-  const sites = inventory(repo, files);
+  const baseline =
+    changed && !env.CI && !env.GITHUB_ACTIONS
+      ? localBaseline(root, new Set(files))
+      : undefined;
+
+  return {
+    ...scanInventory(root, files, baseline),
+    total: files.length,
+    partial: Boolean(baseline),
+  };
+}
+
+if (invokedDirectly(import.meta.url)) {
+  const mode = process.argv[2] ?? "--check";
+  const changed = process.argv[3] === "--changed";
+
+  if (
+    !["--check", "--write"].includes(mode) ||
+    process.argv.length > (changed ? 4 : 3)
+  ) {
+    throw new Error(
+      "Expected --check or --write optionally followed by --changed",
+    );
+  }
+
+  const { sites, inspected, total, partial } = repositoryInventory(
+    repo,
+    changed,
+    process.env,
+  );
+
+  if (changed) {
+    console.log(
+      partial
+        ? `Local inventory: inspected ${inspected} sources and reused merge-base entries. CI checks the whole tree.`
+        : "Changed-file inventory unavailable. Ran the full inventory.",
+    );
+  }
+
   const target = path.join(repo, record);
 
   if (mode === "--write") {
@@ -898,6 +1053,6 @@ if (invokedDirectly(import.meta.url)) {
   }
 
   console.log(
-    `Supabase inventory: ${sites.length} entries across ${files.length} sources`,
+    `Supabase inventory: ${sites.length} entries across ${total} sources`,
   );
 }

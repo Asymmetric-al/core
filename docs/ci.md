@@ -383,7 +383,7 @@ production-targeting push always select full mode:
 10. `verify:down-sql-ownership`
 11. `verify:migration-expand-only`
 12. `verify:migration-file-rules` (each migration newer than its cut-off that runs its own transaction carries the runbook's "Recovery." paragraph, and each bounds its lock waits with a `lock_timeout` of at most five seconds)
-13. `verify:supabase-client-inventory` (every Supabase client factory, wrapper and call site matches the committed inventory)
+13. `verify:supabase-client-inventory` (the full scan compares every Supabase client factory, wrapper, call site and tracked read assertion with the committed inventory)
 14. `verify:module-mocks` (design L6; what it reads and refuses, with the lint rule and the `verify:eslint` refusal beside it, is under the [`integrity` job](#integrity))
 15. `verify:typescript-programs` compares native compiler membership with `tooling/quality/program-inventory.json`. Every tracked config and file must be accounted for. Each uncompiled scope records exact paths so even an equal-count replacement requires review. Active central tests have one checked root each. It also fails for a tracked test file that no runner collects, and for a test that [every CI run skips](ai/rules/testing.md#a-test-that-every-ci-run-skips). The [integrity job](#integrity) describes the checks and how to refresh the inventory.
 16. `lint` (typed Oxlint with unused directive errors, then the three ESLint bridges in parallel)
@@ -488,7 +488,7 @@ the merge, the unit, acceptance and oracle tests in the merge queue:
 | Left out of the fast profile       | Why                                             | Covered by                                          |
 | ---------------------------------- | ----------------------------------------------- | --------------------------------------------------- |
 | `skills:verify`                    | 183 s alone on a loaded Windows host            | `integrity` job (required through `ci-gate`)        |
-| `verify:supabase-client-inventory` | 65 s alone on the same host                     | `integrity` job (required through `ci-gate`)        |
+| `verify:supabase-client-inventory` | Type-checks client use across the repository    | `integrity` job (required through `ci-gate`)        |
 | Standalone `verify:eslint`         | Runs inside lint on ignore or suppression edits | `lint` job (required through `ci-gate`)             |
 | `verify:comments`                  | 15 s; reads the whole repository                | `lint` job (required through `ci-gate`)             |
 | Compilation                        | Minutes per app                                 | `build` job when the compilation plan selects apps  |
@@ -656,11 +656,9 @@ bun run openspec:validate
   `bun run verify:migration-expand-only -- --require-base`,
   `bun run verify:migration-file-rules` (each new migration that runs its own
   transaction names its recovery, and each bounds its lock waits),
-  `bun run verify:supabase-client-inventory` (every Supabase client factory,
-  wrapper and call site in `apps/`, `packages/`, `scripts/` and `tests/`
-  matches `tooling/quality/supabase-client-inventory.json`; regenerate it with
-  `node scripts/verify/supabase-client-inventory.mts --write`
-  and review the diff), `bun run verify:module-mocks` (design L6) and
+  `bun run verify:supabase-client-inventory` (the [full client inventory](#supabase-client-inventory)
+  in `apps/`, `packages/`, `scripts/` and `tests/` matches
+  `tooling/quality/supabase-client-inventory.json`), `bun run verify:module-mocks` (design L6) and
   `bun run verify:typescript-programs` (design L9, described below). On a
   pull request and in the merge queue the `verify:oracles` step sets
   `ORACLE_REVIEW_BASE`, and the check prints a notice on
@@ -749,6 +747,32 @@ bun run openspec:validate
   assigning a caller-provided label.
 - _Debug locally:_ Run the failing integrity command directly. Intentional
   skill changes use `bun run skills:sync` before `bun run skills:verify`.
+
+#### Supabase client inventory
+
+Use `bun run verify:supabase-client-inventory` for the same full check as CI.
+To regenerate the record, run
+`node --max-old-space-size=8192 scripts/verify/supabase-client-inventory.mts --write`
+and review the diff. Stage new sources first. Both modes read tracked files
+from the working tree, including unstaged edits.
+
+For quicker local feedback, append `--changed` to the script's `--check` or
+`--write` command.
+
+```sh
+node --max-old-space-size=8192 scripts/verify/supabase-client-inventory.mts --check --changed
+node --max-old-space-size=8192 scripts/verify/supabase-client-inventory.mts --write --changed
+```
+
+This mode starts with the record at the merge base with `origin/develop`.
+It scans imports across the tree, then inspects changed sources, their
+transitive importers and files with recorded read assertions. It reuses the
+other entries from that base, even when the local record has conflicts.
+CI always runs the full scan. The script also falls back to it for an
+unavailable base or record, deleted or renamed sources, shared types,
+manifests, the lockfile, TypeScript configs or the verifier itself.
+The local result depends on the imports the scanner can resolve. If the
+full check reports drift, regenerate without `--changed`.
 
 ### `lint`
 
