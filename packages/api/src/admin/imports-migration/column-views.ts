@@ -4,7 +4,6 @@ import {
   doubtOf,
   holdsIdentifier,
   namesIdColumn,
-  offeredBlankTokens,
 } from "@asym/lib/import/cells";
 import type {
   ColumnFindings,
@@ -22,6 +21,7 @@ import {
   decimalIds,
   doubtfulColumn,
   idsWithoutZeros,
+  LEFT_OUT_WORDS,
   refusedColumn,
   REPAIR_WORDS,
   shortenedIds,
@@ -63,11 +63,9 @@ export interface ColumnView extends Omit<
   ImportColumn,
   "found" | "refused" | "rules"
 > {
-  readonly kind?: string | undefined;
   readonly refused?: Advice | undefined;
   readonly doubt?: Advice | undefined;
   readonly dates?: DatesView | undefined;
-  readonly blankTokens?: readonly string[] | undefined;
   readonly rules?: RulesView | undefined;
 }
 
@@ -110,6 +108,39 @@ const reasonView = (
   at,
   yours: by === viewer,
 });
+
+export interface LeftOutView {
+  readonly column: number;
+  readonly header: string | null;
+  readonly reason: string;
+}
+
+const leftOutBecause = ({ refused, empty, reason }: ImportColumn) => {
+  if (refused !== undefined) {
+    return "refused";
+  }
+
+  return empty ? "empty" : reason;
+};
+
+export const leftOutView = (
+  { columns, confirmed }: ImportMapping,
+  seesFile: boolean,
+): readonly LeftOutView[] =>
+  columns.flatMap((stored) => {
+    const { column, header, field } = stored;
+    const because = leftOutBecause(stored);
+
+    return !confirmed || field !== null || because === undefined
+      ? []
+      : [
+          {
+            column,
+            header: seesFile ? header : null,
+            reason: LEFT_OUT_WORDS[because],
+          },
+        ];
+  });
 
 export const overridesView = (
   { columns, confirmed }: ImportMapping,
@@ -170,16 +201,19 @@ export function mappingView(
       const doubt =
         refused === undefined ? (found.doubt ?? undefined) : undefined;
 
-      const kind =
-        column.proposed === null ? undefined : kinds.get(column.proposed);
+      const matched = column.field ?? column.proposed;
+      const isDate = matched !== null && kinds.get(matched) === "date";
+      const dates = datesView(found);
 
       return {
         ...column,
-        kind,
+        proposedAs:
+          column.proposed === null
+            ? undefined
+            : (column.proposedAs ?? "same_name"),
         refused: refused && refusedColumn(refused),
         doubt: doubt && doubtfulColumn(doubt),
-        dates: kind === "date" ? datesView(found) : undefined,
-        blankTokens: kind === undefined ? undefined : offeredBlankTokens(kind),
+        dates: isDate || dates.readable > 0 ? dates : undefined,
         rules: rulesView(stored, viewer),
       };
     }),

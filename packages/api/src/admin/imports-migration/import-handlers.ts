@@ -180,21 +180,21 @@ type ShownMapping = NonNullable<
 >;
 
 function shownColumn(
-  { header, dates, blankTokens, rules, ...column }: ColumnView,
+  { header, dates, rules, examples, ...column }: ColumnView,
   hidden: boolean,
 ): ShownMapping["columns"][number] {
   const override = rules?.override;
 
   return {
     ...column,
-    header: hidden && column.proposed === null ? "" : header,
+    header: hidden && column.proposedAs !== "same_name" ? "" : header,
+    examples: hidden ? [] : [...(examples ?? [])],
     dates: dates && {
       ...dates,
       choices: dates.choices.map((choice) =>
         hidden ? { ...choice, cell: null, reads: null } : { ...choice },
       ),
     },
-    blankTokens: blankTokens && [...blankTokens],
     rules: rules && {
       ...rules,
       blankTokens: rules.blankTokens && [...rules.blankTokens],
@@ -246,6 +246,9 @@ function shownImport(
     check,
     whatChanged,
     overrides,
+    leftOut,
+    notWritten,
+    cannotConfirm,
     ...view
   }: ImportView,
   hidden: boolean,
@@ -263,6 +266,12 @@ function shownImport(
       ...override,
       reason: shown(override.reason),
     })),
+    leftOut: leftOut.map((column) => ({
+      ...column,
+      header: shown(column.header),
+    })),
+    notWritten: [...notWritten],
+    cannotConfirm: cannotConfirm ?? null,
     plan:
       plan === undefined
         ? null
@@ -287,7 +296,11 @@ function shownImport(
         : {
             file: shownFile(prepared, hidden),
             mapping: shownMapping(prepared.mapping, hidden),
-            fields: [...prepared.fields],
+            fields: prepared.fields.map((field) => ({
+              ...field,
+              blankTokens: [...field.blankTokens],
+            })),
+            lockedFields: [...prepared.lockedFields],
             ...(prepared.sources !== undefined && {
               sources: {
                 fields: [...prepared.sources.fields],

@@ -38,7 +38,14 @@ export const CHOICES = {
 } as const;
 
 const FIELDS = [
-  { key: "email", label: "Email", required: false, address: false },
+  {
+    key: "email",
+    label: "Email",
+    required: false,
+    address: false,
+    kind: "email",
+    blankTokens: ["N/A"],
+  },
 ];
 
 export type Prepared = NonNullable<ImportAnswer["prepared"]>;
@@ -46,6 +53,7 @@ export type Prepared = NonNullable<ImportAnswer["prepared"]>;
 export const PREPARED: Prepared = {
   file: readFile(),
   fields: FIELDS,
+  lockedFields: [],
   mapping: {
     headerRow: 1,
     separator: ",",
@@ -56,6 +64,7 @@ export const PREPARED: Prepared = {
         header: "Email",
         empty: false,
         proposed: "email",
+        examples: [],
         field: "email",
       },
     ],
@@ -104,6 +113,9 @@ export const importWith = (
   whatChanged: null,
   confirm: null,
   confirmUnchecked: false,
+  leftOut: [],
+  notWritten: [],
+  cannotConfirm: null,
   accessEnds: null,
   notice: null,
   prepared: PREPARED,

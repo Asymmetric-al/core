@@ -50,9 +50,12 @@ const DRAFT: ImportAnswer = {
   whatChanged: null,
   accessEnds: null,
   confirmUnchecked: false,
+  leftOut: [],
+  notWritten: [],
+  cannotConfirm: null,
   confirm: null,
   notice: null,
-  prepared: { file: null, mapping: null, fields: [] },
+  prepared: { file: null, mapping: null, fields: [], lockedFields: [] },
 };
 
 const withFile = (
@@ -62,7 +65,12 @@ const withFile = (
   ...DRAFT,
   status: { code: "checking_file", label: "Checking file" },
   revision: 4,
-  prepared: { file: readFile(changes), mapping: null, fields: [] },
+  prepared: {
+    file: readFile(changes),
+    mapping: null,
+    fields: [],
+    lockedFields: [],
+  },
   ...view,
 });
 
@@ -601,7 +609,12 @@ describe("#2558 sending a file", () => {
         {},
         {
           revision: 5,
-          prepared: { file: readFile(), mapping: columns, fields: [] },
+          prepared: {
+            file: readFile(),
+            mapping: columns,
+            fields: [],
+            lockedFields: [],
+          },
         },
       );
 

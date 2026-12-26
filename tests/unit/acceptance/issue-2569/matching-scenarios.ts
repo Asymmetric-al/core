@@ -347,7 +347,7 @@ export function describeMatching(
             source: SOURCE,
             columns: COLUMNS.map((column) =>
               column.field === SOURCE_FIELD
-                ? { ...column, field: null }
+                ? { ...column, field: null, reason: "not_needed" }
                 : column,
             ),
           }),
@@ -356,7 +356,7 @@ export function describeMatching(
         expect(confirmed.sourceNamespaceId).toBeUndefined();
       });
 
-      it("offers the question only for a file with such a column, with the sources of this organization", async () => {
+      it("offers the sources of this organization, also while no column is matched to the source ID", async () => {
         const { s, record } = await mapped();
 
         await expect(view(s, record.id)).resolves.toMatchObject({
@@ -392,7 +392,10 @@ export function describeMatching(
         const plain = await toColumns(s, "First name,Last Name\nAna,Reyes", 1);
 
         const other = await view(s, plain.id);
-        expect(other.prepared?.sources).toBeUndefined();
+        expect(other.prepared?.sources).toMatchObject({
+          fields: [SOURCE_FIELD],
+          chosen: undefined,
+        });
       });
 
       it("keeps one source for a name, whatever its capitals and spaces", async () => {
@@ -597,7 +600,7 @@ export function describeMatching(
           s,
           content,
           1,
-          [...COLUMNS, { column: 5, field: null }],
+          [...COLUMNS, { column: 5, field: null, reason: "not_needed" }],
           SOURCE,
         );
 

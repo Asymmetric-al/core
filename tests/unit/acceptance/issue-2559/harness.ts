@@ -56,9 +56,12 @@ export const matchedWith = (
   fields.map((field, index) => {
     const own = rules[index + 1];
 
-    return own === undefined
-      ? { column: index + 1, field }
-      : { column: index + 1, field, rules: { ...own } };
+    return {
+      column: index + 1,
+      field,
+      ...(field === null && { reason: "not_needed" }),
+      ...(own !== undefined && { rules: { ...own } }),
+    };
   });
 
 export const READY = {

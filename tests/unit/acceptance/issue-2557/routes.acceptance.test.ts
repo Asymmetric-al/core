@@ -486,7 +486,7 @@ describe("#2557 import routes", () => {
     hidden = true;
     const shown = await (await ask(readImport, get(`imports/${id}`))).text();
 
-    expect(shown).not.toMatch(/Ana|Reyes|example|Okoro/);
+    expect(shown).not.toMatch(/Ana|Reyes|@example|Okoro/);
     await expect(view(id)).resolves.toMatchObject({
       prepared: {
         mapping: {

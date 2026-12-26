@@ -1,6 +1,8 @@
 import { DATE_FORMATS } from "@asym/lib/import/cells";
 import { z } from "zod";
 
+import { LEFT_OUT_REASONS, PROPOSED_AS } from "./column-labels";
+
 export const PART_BYTES = 1_000_000;
 
 export const SEARCH_HEADER = "x-import-search";
@@ -86,9 +88,12 @@ const mappingSchema = z.object({
       header: z.string(),
       empty: z.boolean(),
       proposed: z.string().nullable(),
+      proposedAs: z.enum(PROPOSED_AS).optional(),
+      examples: z.array(z.string()),
       field: z.string().nullable(),
+      chosen: z.boolean().optional(),
+      reason: z.enum(LEFT_OUT_REASONS).optional(),
       fromAddressService: z.boolean().optional(),
-      kind: z.string().optional(),
       refused: adviceSchema.optional(),
       doubt: adviceSchema.optional(),
       dates: z
@@ -107,7 +112,6 @@ const mappingSchema = z.object({
           ),
         })
         .optional(),
-      blankTokens: z.array(z.string()).optional(),
       rules: columnRulesSchema.optional(),
     }),
   ),
@@ -193,6 +197,15 @@ export const importAnswer = z.object({
   overrides: z
     .array(reasonSchema.extend({ column: row, header: z.string().nullable() }))
     .optional(),
+  leftOut: z.array(
+    z.object({
+      column: row,
+      header: z.string().nullable(),
+      reason: z.string(),
+    }),
+  ),
+  notWritten: z.array(z.object({ field: z.string(), happened: z.string() })),
+  cannotConfirm: adviceSchema.nullable(),
   outcomes: z.object({
     written: count,
     notWritten: count,
@@ -226,8 +239,11 @@ export const importAnswer = z.object({
           label: z.string(),
           required: z.boolean(),
           address: z.boolean(),
+          kind: z.string(),
+          blankTokens: z.array(z.string()),
         }),
       ),
+      lockedFields: z.array(z.string()),
       sources: z
         .object({
           fields: z.array(z.string()),
@@ -358,7 +374,15 @@ export const refusalAnswer = z.object({
   error: z.string(),
   code: z.string(),
   nextStep: z.string(),
-  present: decisionSchema.extend({ yours: z.boolean() }).optional(),
+  present: z
+    .union([
+      decisionSchema.extend({ yours: z.boolean() }),
+      z.object({
+        columns: z.array(row).optional(),
+        fields: z.array(z.string()).optional(),
+      }),
+    ])
+    .optional(),
 });
 
 export type RefusalAnswer = z.output<typeof refusalAnswer>;

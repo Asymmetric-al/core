@@ -11,6 +11,12 @@ import { isUnknownOutcome } from "@/features/mission-control/route-answer";
 const REPEATS = 3;
 const FIRST_WAIT_MS = 500;
 
+const SHOWS_OLD: ReadonlySet<string | undefined> = new Set([
+  "changed_elsewhere",
+  "field_not_editable",
+  "required_field_not_editable",
+]);
+
 export interface ImportChange<Answer extends SavedAnswer = SavedAnswer> {
   readonly same: string;
   readonly carryOut: (operationId: (step: number) => string) => Promise<Answer>;
@@ -52,7 +58,7 @@ export function useImportChange<Answer extends SavedAnswer = SavedAnswer>({
       if (
         partlySaved ||
         isWithdrawn(error) ||
-        refusalOf(error)?.code === "changed_elsewhere"
+        SHOWS_OLD.has(refusalOf(error)?.code)
       ) {
         await onOutOfDate?.();
       } else {

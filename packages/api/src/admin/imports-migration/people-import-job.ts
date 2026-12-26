@@ -6,6 +6,8 @@ import { createActingPersonCarrier } from "./acting-person";
 import type { ActingWork, ImportJob } from "./acting-person";
 import type { ActivationRegistry } from "./activation-registry";
 import type { AccessPorts, AccessSubject } from "./data-tools-access";
+import { lockedAmong, whyNotWritten } from "./field-rights";
+import type { FieldRights } from "./field-rights";
 import { protectedAmong } from "./hold-rule";
 import type { ProtectionOwners } from "./hold-rule";
 import { openCleanFile } from "./import-files";
@@ -45,6 +47,7 @@ export interface PeopleImportJobPorts {
           ImportOwners,
           "addPerson" | "custody" | "fileDuplicates" | "peopleFields"
         > &
+        FieldRights &
         ProtectionOwners)
     | undefined;
   readonly sources?: ImportSources;
@@ -213,9 +216,11 @@ export function createPeopleImportJob({
           origin,
         };
 
-        if (isProtected) {
-          const reasonCode = "changed_since_check";
+        const reasonCode = isProtected
+          ? "changed_since_check"
+          : whyNotWritten(chunk, row);
 
+        if (reasonCode !== undefined) {
           return {
             outcome:
               row.planned === "new"
@@ -384,6 +389,59 @@ export function createPeopleImportJob({
         ? "job_request_refused"
         : answer,
     );
+  };
+
+  const readRowsToWrite = async (
+    work: ActingWork,
+    actingPerson: AccessSubject,
+    records: ImportChunkRecords,
+  ): Promise<ImportChunkRows | "authority_lost"> => {
+    const facts = factsOf(work, actingPerson);
+
+    const read = async () =>
+      await usable(
+        work,
+        await runImportsStep(facts, records.readRows, telemetry),
+      );
+
+    const chunk = await read();
+
+    if (chunk === "authority_lost" || chunk.rows.length === 0) {
+      return chunk;
+    }
+
+    const { use, left_out_fields: leftOut } = chunk;
+
+    const lost = await runImportsStep(
+      facts,
+      async () => {
+        if (owners === undefined) {
+          throw new Error("people_import_not_ready");
+        }
+
+        return await lockedAmong(
+          owners,
+          actingPerson,
+          use.fields.filter(({ key }) => !leftOut.includes(key)),
+        );
+      },
+      telemetry,
+    );
+
+    if (lost.length === 0) {
+      return chunk;
+    }
+
+    const recorded = await usable(
+      work,
+      await runImportsStep(
+        facts,
+        async () => await records.recordLostFields(lost.map(({ key }) => key)),
+        telemetry,
+      ),
+    );
+
+    return recorded === "authority_lost" ? recorded : await read();
   };
 
   const readSourcesOf = async (
@@ -592,17 +650,12 @@ export function createPeopleImportJob({
       ),
 
     processChunk: carrier.actingStep(async (work, actingPerson, records) => {
-      const facts = factsOf(work, actingPerson);
-
       const lost = {
         stopped: "authority_lost" as const,
         actorId: actingPerson.personId,
       };
 
-      const chunk = await usable(
-        work,
-        await runImportsStep(facts, records.readRows, telemetry),
-      );
+      const chunk = await readRowsToWrite(work, actingPerson, records);
 
       if (chunk === "authority_lost") {
         return lost;
@@ -621,6 +674,7 @@ export function createPeopleImportJob({
         rows,
       );
 
+      const facts = factsOf(work, actingPerson);
       let isFinished = false;
 
       const counts = countsOf(outcomes);

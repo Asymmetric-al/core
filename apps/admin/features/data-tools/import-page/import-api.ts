@@ -1,3 +1,4 @@
+import type { LeftOutReason } from "@asym/api/admin/imports-migration/column-labels";
 import {
   confirmedAnswer,
   decidedAnswer,
@@ -76,6 +77,7 @@ type Body = Readonly<
     | null
     | undefined
     | readonly ColumnChoice[]
+    | readonly string[]
     | ImportSource
   >
 >;
@@ -111,6 +113,8 @@ export interface ColumnChoice {
   readonly column: number;
   readonly field: string | null;
   readonly rules?: GivenRules;
+  readonly chosen?: true;
+  readonly reason?: LeftOutReason;
 }
 
 export const readKinds = async (signal: AbortSignal) =>
@@ -322,11 +326,12 @@ export const checkRows = async ({ importId, ...edit }: Edit) =>
 export const confirmImport = async (
   { importId, ...edit }: Edit,
   planRevision: number,
+  notWritten: readonly string[],
 ) =>
   await writeRoute(
     () =>
       ownApiFetch(`${importRoute(importId)}/confirm`, {
-        ...jsonOf({ ...edit, planRevision }),
+        ...jsonOf({ ...edit, planRevision, notWritten }),
         method: "POST",
       }),
     confirmedAnswer,

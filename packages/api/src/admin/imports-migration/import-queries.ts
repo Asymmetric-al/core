@@ -1,16 +1,22 @@
-import { isCountry } from "@asym/lib/import/cells";
+import { isCountry, offeredBlankTokens } from "@asym/lib/import/cells";
 import type { Json } from "@asym/database/types";
 import { z } from "zod";
 
 import { openImportReview } from "../../identity/tenant-guard";
-import { detailOf, isAddressKind, isYes } from "./column-use";
+import { detailOf, isAddressKind, isYes, readAs } from "./column-use";
 import {
   idReport,
+  leftOutView,
   mappingView,
   overridesView,
   protectedIn,
 } from "./column-views";
-import type { IdReportView, MappingView, OverrideView } from "./column-views";
+import type {
+  IdReportView,
+  LeftOutView,
+  MappingView,
+  OverrideView,
+} from "./column-views";
 import { createDataToolsAccess } from "./data-tools-access";
 import type { AccessSubject } from "./data-tools-access";
 import type { DataToolsKey } from "./data-tools-levels";
@@ -24,6 +30,7 @@ import { createFileRecords } from "./import-file-records";
 import type { StoredFile } from "./import-file-records";
 import { openCleanFile, readFileStart } from "./import-files";
 import type { FileStart } from "./import-files";
+import { lockedAmong } from "./field-rights";
 import { LIVE_IMPORT_OWNERS, MATCH_REASONS } from "./import-owners";
 import type {
   MatchReason,
@@ -49,6 +56,7 @@ import type {
 import {
   accessEnds,
   ADDITION_WORDS,
+  cannotConfirmWithout,
   alsoFromService,
   CHECK_STOPPED_WORDS,
   CHOICE_WORDS,
@@ -81,6 +89,8 @@ import {
   STATUS_WORDS,
   WAITING_WORDS,
   waitingAfter,
+  wasNotWritten,
+  willNotBeWritten,
 } from "./import-words";
 import type { ProtectedColumn } from "./import-words";
 import { OUTCOMES } from "./outcome-codes";
@@ -276,6 +286,12 @@ export interface ImportView {
   readonly notice: string | undefined;
   readonly filing: boolean;
   readonly overrides: readonly OverrideView[];
+  readonly leftOut: readonly LeftOutView[];
+  readonly notWritten: readonly {
+    readonly field: string;
+    readonly happened: string;
+  }[];
+  readonly cannotConfirm: Advice | undefined;
   readonly prepared:
     | {
         readonly file: FileView | undefined;
@@ -284,7 +300,12 @@ export interface ImportView {
         readonly fields: readonly (Pick<
           PeopleField,
           "key" | "label" | "required"
-        > & { readonly address: boolean })[];
+        > & {
+          readonly address: boolean;
+          readonly kind: string;
+          readonly blankTokens: readonly string[];
+        })[];
+        readonly lockedFields: readonly string[];
         readonly sources?: SourcesView | undefined;
         readonly idReport: readonly IdReportView[];
         readonly country: string | undefined;
@@ -1059,18 +1080,13 @@ export function createImportQueries({
   const sourcesFor = async (
     { subject, client }: ImportCaller,
     { sourceNamespaceId }: ImportRecord,
-    { columns }: ImportMapping,
   ): Promise<SourcesView | Refused | undefined> => {
     const fields =
       owners === undefined
         ? []
         : sourceFields(await owners.peopleFields(subject));
 
-    if (
-      !columns.some(
-        ({ proposed }) => proposed !== null && fields.includes(proposed),
-      )
-    ) {
+    if (fields.length === 0) {
       return undefined;
     }
 
@@ -1177,6 +1193,56 @@ export function createImportQueries({
   const fieldsFor = async (subject: AccessSubject) =>
     (await owners?.peopleFields(subject))?.fields ?? [];
 
+  const notWrittenFor = async (
+    subject: AccessSubject,
+    { import: record, mapping, left_out_fields: recorded }: FoundImport,
+  ): Promise<Pick<ImportView, "cannotConfirm" | "notWritten">> => {
+    const isReviewed =
+      !record.confirmed &&
+      record.plan !== undefined &&
+      mapping?.confirmed === true;
+
+    if (owners === undefined || (!isReviewed && recorded.length === 0)) {
+      return { notWritten: [], cannotConfirm: undefined };
+    }
+
+    const { fields } = await owners.peopleFields(subject);
+
+    if (!isReviewed) {
+      const labels = new Map(fields.map(({ key, label }) => [key, label]));
+
+      return {
+        notWritten: recorded.map((left) => ({
+          field: left.field_key,
+          happened: wasNotWritten(
+            labels.get(left.field_key) ?? left.field_key,
+            left.reason_code === "right_ended" ? left.first_row : undefined,
+          ),
+        })),
+        cannotConfirm: undefined,
+      };
+    }
+
+    const mapped = new Set(mapping.columns.map(({ field }) => field));
+    const used = fields.filter(({ key }) => mapped.has(key));
+    const locked = await lockedAmong(owners, subject, used);
+    const needed = locked.filter(({ required }) => required);
+    const isAll = locked.length > 0 && locked.length === used.length;
+
+    return {
+      notWritten: locked.map(({ key, label }) => ({
+        field: key,
+        happened: willNotBeWritten(label),
+      })),
+      cannotConfirm:
+        needed.length > 0 || isAll
+          ? cannotConfirmWithout(
+              (needed.length > 0 ? needed : locked).map(({ label }) => label),
+            )
+          : undefined,
+    };
+  };
+
   const preparedFor = async (
     subject: AccessSubject,
     { file, confirmed }: ImportRecord,
@@ -1184,6 +1250,9 @@ export function createImportQueries({
   ): Promise<Omit<NonNullable<ImportView["prepared"]>, "file" | "sources">> => {
     const isOpen = mapping !== null && !confirmed;
     const fields = isOpen ? await fieldsFor(subject) : [];
+
+    const locked =
+      owners === undefined ? [] : await lockedAmong(owners, subject, fields);
 
     const country = isOpen
       ? await owners?.ministryCountry?.(subject)
@@ -1195,12 +1264,23 @@ export function createImportQueries({
         mapping === null
           ? undefined
           : mappingView(mapping, file?.id, fields, subject.personId),
-      fields: fields.map(({ key, label, required, kind }) => ({
-        key,
-        label,
-        required,
-        address: isAddressKind(kind),
-      })),
+      fields: fields.flatMap((field) =>
+        locked.includes(field)
+          ? []
+          : [
+              {
+                key: field.key,
+                label: field.label,
+                required: field.required,
+                address: isAddressKind(field.kind),
+                kind: readAs(field.kind),
+                blankTokens: offeredBlankTokens(readAs(field.kind)),
+              },
+            ],
+      ),
+      lockedFields: locked.flatMap(({ label, required }) =>
+        required ? [label] : [],
+      ),
       idReport: isOpen ? idReport(mapping, fields) : [],
       country:
         country !== undefined && isCountry(country) ? country : undefined,
@@ -1379,11 +1459,14 @@ export function createImportQueries({
         ? await decide(subject, { key: "imports.run" })
         : undefined;
 
-      const mayStart = mayRun?.allowed === true;
+      const left = await notWrittenFor(subject, found);
+
+      const mayStart =
+        mayRun?.allowed === true && left.cannotConfirm === undefined;
 
       const sources =
         prepares && mapping !== null && !confirmed
-          ? await sourcesFor(caller, record, mapping)
+          ? await sourcesFor(caller, record)
           : undefined;
 
       if (sources !== undefined && "outcome" in sources) {
@@ -1442,6 +1525,8 @@ export function createImportQueries({
           mapping === null
             ? []
             : overridesView(mapping, subject.personId, prepares),
+        leftOut: mapping === null ? [] : leftOutView(mapping, prepares),
+        ...left,
         prepared: prepares
           ? {
               ...(await preparedFor(subject, record, mapping)),

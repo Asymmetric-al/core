@@ -34,6 +34,7 @@ import { flushSync } from "react-dom";
 
 import type { GivenRules } from "./import-api";
 import { Choice } from "./parts";
+import type { Prepared } from "./step-props";
 
 const LONGEST_TOKEN = 100;
 const MOST_TOKENS = 20;
@@ -46,8 +47,11 @@ const COUNTRY_ITEMS = COUNTRIES.map((code) => ({
   label: regions.of(code) ?? code,
 })).sort((left, right) => left.label.localeCompare(right.label, "en-US"));
 
+export type RuledColumn = ImportColumnAnswer &
+  Pick<Prepared["fields"][number], "blankTokens" | "kind">;
+
 interface RuleProps {
-  readonly column: ImportColumnAnswer;
+  readonly column: RuledColumn;
   readonly rules: GivenRules;
   readonly hidden: boolean;
   readonly needed: boolean;
@@ -55,12 +59,13 @@ interface RuleProps {
   readonly onChange: (rules: GivenRules, typed?: string) => void;
 }
 
-const waitsForFormat = ({ dates }: ImportColumnAnswer, rules: GivenRules) =>
+const waitsForFormat = ({ kind, dates }: RuledColumn, rules: GivenRules) =>
+  kind === "date" &&
   dates !== undefined &&
   dates.choices.length > 0 &&
   rules.dateFormat === undefined;
 
-const waitsForCountry = ({ kind }: ImportColumnAnswer, rules: GivenRules) =>
+const waitsForCountry = ({ kind }: RuledColumn, rules: GivenRules) =>
   kind === "phone" && rules.country === undefined;
 
 const storedReason = (
@@ -78,7 +83,7 @@ const waitsForReason = (column: ImportColumnAnswer, rules: GivenRules) =>
   writtenReason(rules).trim() === "";
 
 export const isMissingRule = (
-  column: ImportColumnAnswer,
+  column: RuledColumn,
   rules: GivenRules,
 ): boolean =>
   waitsForFormat(column, rules) ||
@@ -409,12 +414,12 @@ function BlankTokens({
 
 export function ColumnRules(props: RuleProps) {
   const { column } = props;
-  const { doubt, dates, kind, blankTokens = [] } = column;
+  const { doubt, kind, blankTokens } = column;
 
   return (
     <>
       {doubt === undefined ? null : <SomethingElse {...props} />}
-      {dates === undefined ? null : <DateFormatChoice {...props} />}
+      {kind === "date" ? <DateFormatChoice {...props} /> : null}
       {kind === "phone" ? <CountryChoice {...props} /> : null}
       {blankTokens.length === 0 ? null : (
         <BlankTokens offered={blankTokens} {...props} />

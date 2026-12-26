@@ -785,7 +785,7 @@ const NOT_CALLED = {
     "a report aggregate reached through staff_giving_report",
   "private.tenant_posted_lines_page(uuid,uuid,uuid,uuid,date,date,date,uuid,integer,integer)":
     "reached through the posted-line pages swept here",
-  "private.tenant_posted_lines_page_rows(uuid,uuid,uuid,uuid,date,date,date,uuid,integer,integer,boolean)":
+  "private.tenant_posted_lines_page_rows(uuid,uuid,uuid,uuid,date,date,date,uuid,integer,integer,boolean,jsonb)":
     "reached through the posted-line pages swept here",
   "private.recurring_donor_page(uuid,uuid,integer,uuid,boolean)":
     "reached through donor_recurring_commitments and donor_live_recurring_commitments, swept here",
@@ -812,7 +812,7 @@ const NOT_CALLED = {
 } satisfies Record<string, string>;
 
 const SERVES_NO_WORKER_NAME = {
-  "tenant_guard.confirm_data_import(uuid,uuid,uuid,integer,integer,boolean)":
+  "tenant_guard.confirm_data_import(uuid,uuid,uuid,integer,integer,boolean,jsonb)":
     "the import's own record; asks tenant_guard.running_heavy_job only whether an import runs",
   "public.worker_public_display_name(text,text,text)":
     "a pure function of the names it is given",

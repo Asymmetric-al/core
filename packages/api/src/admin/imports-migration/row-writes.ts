@@ -154,6 +154,19 @@ export function ownPortWrites(
   };
 }
 
+export function hasSomethingToWrite(
+  use: ColumnUse,
+  { effects }: Pick<RowToWrite, "effects">,
+  changes?: readonly FieldChange[],
+): boolean {
+  const used = usedValues(use, effects);
+
+  return (
+    restrictionsIn(used).length > 0 ||
+    toWrite(used, changes).some(({ field }) => !NO_CHANGE_ALONE.has(field.kind))
+  );
+}
+
 const flaggedIn = (used: Used, kind: "makes_current" | "makes_primary") =>
   new Set(
     used.flatMap(({ field, value }) =>

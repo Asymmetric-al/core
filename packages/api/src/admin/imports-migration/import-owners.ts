@@ -76,6 +76,7 @@ export const ROW_REASONS = [
   "restriction_partly_saved",
   "row_unfinished",
   "nothing_written",
+  "fields_not_editable",
 ] as const;
 
 export type RowReason = (typeof ROW_REASONS)[number];
@@ -340,6 +341,11 @@ export type DuplicateLink =
   | { readonly sight: "seen"; readonly path: string }
   | { readonly sight: "hidden" };
 
+export interface FieldQuestion {
+  readonly actingPerson: AccessSubject;
+  readonly fields: readonly string[];
+}
+
 export interface ImportOwners {
   readonly custody: {
     readonly store: (part: FilePart) => Promise<{
@@ -353,6 +359,9 @@ export interface ImportOwners {
   readonly peopleFields: (
     subject: AccessSubject,
   ) => Promise<PeopleFieldCatalog>;
+  readonly mayEditFields: (
+    question: FieldQuestion,
+  ) => Promise<readonly boolean[]>;
   readonly ministryCountry?: (
     subject: AccessSubject,
   ) => Promise<string | undefined>;

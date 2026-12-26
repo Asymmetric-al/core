@@ -160,6 +160,7 @@ describe.skipIf(!ADMIN_URL)("#2557 import records on a real database", () => {
     await expect(
       ask(made.member, "confirm_data_import", {
         p_may_wait: true,
+        p_left_out_fields: [],
         p_operation_id: randomUUID(),
         p_import_id: made.id,
         p_plan_revision: 1,
@@ -274,7 +275,12 @@ describe.skipIf(!ADMIN_URL)("#2557 import records on a real database", () => {
       ["request_data_import_plan", edit],
       [
         "confirm_data_import",
-        { p_may_wait: true, ...edit, p_plan_revision: 1 },
+        {
+          p_may_wait: true,
+          p_left_out_fields: [],
+          ...edit,
+          p_plan_revision: 1,
+        },
       ],
     ];
   };
@@ -785,6 +791,7 @@ describe.skipIf(!ADMIN_URL)("#2557 import records on a real database", () => {
     const press = async () =>
       await ask(member, "confirm_data_import", {
         p_may_wait: true,
+        p_left_out_fields: [],
         p_operation_id: randomUUID(),
         p_import_id: id,
         p_plan_revision: 1,
@@ -855,6 +862,12 @@ describe.skipIf(!ADMIN_URL)("#2557 import records on a real database", () => {
       `insert into public.imports_migration_row_duplicates
          (tenant_id, environment, import_id, row_number, retention_class)
        values ($1, 'preview', $2, 3, 'run_evidence')`,
+      [world.A, id],
+    );
+    await db.query(
+      `insert into public.imports_migration_left_out_fields
+         (tenant_id, environment, import_id, field_key, reason_code, retention_class)
+       values ($1, 'preview', $2, 'employer', 'confirmer_cannot_edit', 'run_evidence')`,
       [world.A, id],
     );
 
@@ -1114,6 +1127,7 @@ describe.skipIf(!ADMIN_URL)("#2557 import records on a real database", () => {
     await expect(
       ask(member, "confirm_data_import", {
         p_may_wait: true,
+        p_left_out_fields: [],
         ...plan,
         p_operation_id: randomUUID(),
         p_expected_revision: 4,
@@ -1154,6 +1168,7 @@ describe.skipIf(!ADMIN_URL)("#2557 import records on a real database", () => {
     await expect(
       callAs(db, member, "confirm_data_import", {
         p_may_wait: true,
+        p_left_out_fields: [],
         ...press,
         p_tenant_id: member.tenant,
         p_operation_id: id,
@@ -1164,6 +1179,7 @@ describe.skipIf(!ADMIN_URL)("#2557 import records on a real database", () => {
       await expect(
         ask(mapped.member, "confirm_data_import", {
           p_may_wait: true,
+          p_left_out_fields: [],
           p_operation_id: randomUUID(),
           p_import_id: mapped.importId,
           p_plan_revision: revision,
@@ -1175,6 +1191,7 @@ describe.skipIf(!ADMIN_URL)("#2557 import records on a real database", () => {
     await expect(
       ask(member, "confirm_data_import", {
         p_may_wait: true,
+        p_left_out_fields: [],
         ...press,
         p_operation_id: randomUUID(),
       }),
@@ -1182,6 +1199,7 @@ describe.skipIf(!ADMIN_URL)("#2557 import records on a real database", () => {
     await expect(
       ask(member, "confirm_data_import", {
         p_may_wait: true,
+        p_left_out_fields: [],
         ...press,
         p_operation_id: id,
       }),
@@ -1281,6 +1299,7 @@ describe.skipIf(!ADMIN_URL)("#2557 two starts at the same moment", () => {
     async (client) =>
       await callAs(client, presser, "confirm_data_import", {
         p_may_wait: true,
+        p_left_out_fields: [],
         p_tenant_id: presser.tenant,
         p_operation_id: randomUUID(),
         p_import_id: id,

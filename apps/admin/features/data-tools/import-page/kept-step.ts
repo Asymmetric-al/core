@@ -1,3 +1,4 @@
+import type { LeftOutReason } from "@asym/api/admin/imports-migration/column-labels";
 import type { ImportAnswer } from "@asym/api/admin/imports-migration/import-answers";
 import { useState } from "react";
 
@@ -9,8 +10,13 @@ export type Mapping = NonNullable<Prepared["mapping"]>;
 
 export type Place = "choose" | "file" | "columns" | "review" | "results";
 
+export type Decision =
+  | { readonly way: "proposed" }
+  | { readonly way: "field"; readonly field: string | null }
+  | { readonly way: "leave"; readonly reason: LeftOutReason | null };
+
 export interface ColumnDraft {
-  readonly used: ReadonlyMap<number, boolean>;
+  readonly decisions: ReadonlyMap<number, Decision>;
   readonly rules: ReadonlyMap<number, GivenRules>;
   readonly typed: ReadonlyMap<number, string>;
   readonly source?: SourceAnswer | undefined;
@@ -40,36 +46,51 @@ const savedChoices = (
   JSON.stringify([
     confirmed,
     source,
-    columns.map(({ column, field, fromAddressService, rules }) => [
-      column,
-      field,
-      fromAddressService,
-      rules?.dateFormat,
-      rules?.country,
-      rules?.blankTokens,
-      rules?.override && [rules.override.at, rules.override.yours],
-    ]),
+    columns.map(
+      ({ column, field, chosen, reason, fromAddressService, rules }) => [
+        column,
+        field,
+        chosen,
+        reason,
+        fromAddressService,
+        rules?.dateFormat,
+        rules?.country,
+        rules?.blankTokens,
+        rules?.override && [rules.override.at, rules.override.yours],
+      ],
+    ),
   ]);
 
-const savedDraft = (
-  { confirmed, columns }: Mapping,
-  country: string | undefined,
-): ColumnDraft => ({
-  used: new Map(
-    confirmed
-      ? columns.map(({ column, field }) => [column, field !== null])
-      : [],
+function savedDecision({
+  field,
+  proposed,
+  chosen,
+  reason,
+}: Mapping["columns"][number]): Decision {
+  if (field === null) {
+    return { way: "leave", reason: reason ?? null };
+  }
+
+  return field === proposed && chosen !== true
+    ? { way: "proposed" }
+    : { way: "field", field };
+}
+
+const savedDraft = ({ confirmed, columns }: Mapping): ColumnDraft => ({
+  decisions: new Map(
+    confirmed ? columns.map((each) => [each.column, savedDecision(each)]) : [],
   ),
   rules: new Map(
-    columns.map(({ column, kind, dates, rules }) => [
-      column,
-      {
-        dateFormat: rules?.dateFormat ?? dates?.proposed ?? undefined,
-        country: rules?.country ?? (kind === "phone" ? country : undefined),
-        blankTokens: rules?.blankTokens,
-        override: rules?.override && { kept: true },
-      },
-    ]),
+    columns.flatMap(({ column, rules }) =>
+      rules === undefined
+        ? []
+        : [
+            [
+              column,
+              { ...rules, override: rules.override && { kept: true } },
+            ] as const,
+          ],
+    ),
   ),
   typed: new Map(),
   addressService: confirmed
@@ -193,7 +214,7 @@ export function useKeptStep(view: ImportAnswer | undefined) {
             mapping,
             key: `${fit}/${shownSaved}`,
             partSavedIn: open?.partSavedIn,
-            draft: fitting ?? savedDraft(mapping, prepared?.country),
+            draft: fitting ?? savedDraft(mapping),
             startsAgain: open !== undefined && fitting === undefined,
             changedMeanwhile: fitting !== undefined && fitting.base !== saved,
             keep: (next: ColumnDraft) => {

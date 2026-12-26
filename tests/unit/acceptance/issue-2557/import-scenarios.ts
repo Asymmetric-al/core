@@ -418,7 +418,7 @@ export function describeImports(
       ]) {
         await expect(
           s.commands.confirmColumns(s.caller(), { ...target(mapped), columns }),
-        ).resolves.toEqual(refused("columns_not_confirmed"));
+        ).resolves.toMatchObject(refused("columns_not_confirmed"));
       }
 
       await expect(
@@ -432,12 +432,14 @@ export function describeImports(
       const mapped = await toColumns(s);
 
       const columns = MATCHES.map((match) =>
-        match.column === 1 ? { column: 1, field: null } : match,
+        match.column === 1
+          ? { column: 1, field: null, reason: "not_needed" }
+          : match,
       );
 
       await expect(
         s.commands.confirmColumns(s.caller(), { ...target(mapped), columns }),
-      ).resolves.toEqual(refused(code));
+      ).resolves.toMatchObject(refused(code));
 
       const absent = await toColumns(
         s,
@@ -453,7 +455,7 @@ export function describeImports(
             { column: 2, field: "email" },
           ],
         }),
-      ).resolves.toEqual(refused(code));
+      ).resolves.toMatchObject(refused(code));
     });
 
     it("matches a column without values, and shows its rows under Needs fixing", async () => {
@@ -467,7 +469,7 @@ export function describeImports(
           ...target(undecided),
           columns: names.slice(0, 1),
         }),
-      ).resolves.toEqual(refused("required_columns_missing"));
+      ).resolves.toMatchObject(refused("required_columns_missing"));
 
       const planned = await toReview(s, content, 1, names);
 

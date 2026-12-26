@@ -1,0 +1,477 @@
+import { randomUUID } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
+
+import type { Json, JsonObject } from "@asym/database/types";
+import * as pg from "pg";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  test,
+} from "vitest";
+import { z } from "zod";
+
+import { createPeopleImportJob } from "../../../../packages/api/src/admin/imports-migration/people-import-job";
+import { sendJob } from "../../../../packages/api/src/admin/imports-migration/telemetry";
+import { IN_MIGRATE_JOB } from "../../helpers/migrate-jobs";
+import { drain } from "../issue-2547/harness";
+import { REGISTRY } from "../issue-2552/harness";
+import {
+  pressConfirm,
+  readImport,
+  stage,
+  toReview,
+  turnOn,
+} from "../issue-2557/harness";
+import {
+  callAs,
+  codeOf,
+  committedRows,
+  realWorld,
+  removeWorld,
+} from "../issue-2557/real-world";
+import type { RealWorld } from "../issue-2557/real-world";
+import {
+  boundSources,
+  COLUMNS,
+  FIELDS,
+  fileOf,
+  SOURCE_FIELD,
+} from "../issue-2569/people";
+import {
+  checked,
+  columnsStage,
+  confirmWith,
+  named,
+  OTHER_COLUMNS,
+  OTHER_FILE,
+} from "./harness";
+import { describeRights } from "./rights-scenarios";
+
+const ADMIN_URL = process.env.TENANT_GUARD_IT_ADMIN_DATABASE_URL ?? "";
+const LEFT_OUT = "public.imports_migration_left_out_fields";
+const MAPPINGS = "public.imports_migration_mapping_versions";
+const PLANS = "public.imports_migration_plan_revisions";
+
+const FILE = fileOf("Ana,Reyes,ana@example.org,D-1", "Ben,Okoro,,D-2");
+
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+  "#2560: the migrate job supplies the admin database URL",
+  () => {
+    expect(ADMIN_URL).not.toBe("");
+  },
+);
+
+describe.skipIf(!ADMIN_URL)("#2560 rights on a real database", () => {
+  const db = new pg.Client({ connectionString: ADMIN_URL });
+  const worlds: RealWorld[] = [];
+  const counted: Record<string, number>[] = [];
+
+  const makeWorld = async () => {
+    const world = await realWorld(db, { commits: true });
+    worlds.push(world);
+
+    return world;
+  };
+
+  beforeAll(async () => {
+    await db.connect();
+  });
+
+  beforeEach(async () => {
+    counted.push(await committedRows(db));
+  });
+
+  afterEach(async () => {
+    for (const world of worlds.splice(0)) {
+      await removeWorld(db, world);
+    }
+
+    const left = await committedRows(db);
+
+    if (!isDeepStrictEqual(left, counted.at(-1))) {
+      throw new Error(`Rows were left behind: ${JSON.stringify(left)}`);
+    }
+  });
+
+  afterAll(async () => {
+    await db.end();
+  });
+
+  describeRights("the shared scenarios", makeWorld);
+
+  const refusedWith = async (act: () => Promise<pg.QueryResult>) => {
+    await db.query("begin");
+
+    try {
+      await act();
+
+      return "accepted";
+    } catch (error) {
+      return codeOf(error);
+    } finally {
+      await db.query("rollback");
+    }
+  };
+
+  const asked = async (...given: Parameters<typeof callAs>) => {
+    await db.query("begin");
+
+    try {
+      return await callAs(...given);
+    } finally {
+      await db.query("rollback");
+    }
+  };
+
+  const storedFor = async (id: string) => {
+    const { rows } = await db.query(
+      `select field_key, reason_code, first_row, retention_class::text as retention
+         from ${LEFT_OUT} where import_id = $1 order by recorded_at, field_key`,
+      [id],
+    );
+
+    return z.array(z.json()).parse(rows);
+  };
+
+  const started = async (locked: readonly string[] = []) => {
+    const world = await makeWorld();
+    await turnOn(world);
+    const bindings = boundSources();
+    const s = stage(world, undefined, bindings);
+    s.offer(FIELDS);
+    const { id } = await toReview(s, FILE, 1, COLUMNS, { name: "SiteStacker" });
+    s.answers.mayEdit = (field) => !locked.includes(field);
+    const answers = new Map<string, Json[]>();
+
+    const confirm = async () => {
+      const confirmed = await pressConfirm(s, id, {
+        planRevision: 1,
+        notWritten: [...locked],
+      });
+
+      if (confirmed.outcome === "refused" || confirmed.job === undefined) {
+        throw new Error("The import did not start");
+      }
+
+      await sendJob(confirmed.job, s.planBox.dispatcher);
+    };
+
+    const run = async (
+      before: (name: string, args: JsonObject) => Promise<void> = async () =>
+        await Promise.resolve(),
+    ) => {
+      await drain(
+        {
+          ...world.work,
+          rpc: async (name, args) => {
+            await before(name, args);
+            const answer = await world.work.rpc(name, args);
+
+            answers.set(name, [
+              ...(answers.get(name) ?? []),
+              z.json().parse(answer),
+            ]);
+
+            return answer;
+          },
+        },
+        createPeopleImportJob({
+          owners: s.owners,
+          sources: bindings.sources,
+          access: s.ports.access,
+          registry: REGISTRY,
+        }),
+        s.planBox,
+      );
+    };
+
+    return { world, s, bindings, id, confirm, run, answers };
+  };
+
+  it("gives the job neither the values of a field that is left out nor the cells of the file", async () => {
+    const { confirm, run, answers, s } = await started(["email", SOURCE_FIELD]);
+    await confirm();
+    await run();
+
+    const given = JSON.stringify([
+      answers.get("read_import_chunk"),
+      answers.get("read_import_chunk_sources"),
+    ]);
+
+    expect(given).toContain("Reyes");
+    expect(given).not.toMatch(/ana@example\.org|D-1|D-2|"cells"/u);
+    expect(s.asked).toHaveLength(2);
+  });
+
+  it("gives and binds the source ID when its field is not left out", async () => {
+    const { confirm, run, answers, bindings } = await started();
+    await confirm();
+    await run();
+
+    expect(JSON.stringify(answers.get("read_import_chunk_sources"))).toContain(
+      "D-1",
+    );
+    expect(bindings.saved()).toHaveLength(2);
+  });
+
+  it("binds no source ID when its field is left out", async () => {
+    const { confirm, run, bindings } = await started([SOURCE_FIELD]);
+    await confirm();
+    await run();
+
+    expect(bindings.saved()).toEqual([]);
+  });
+
+  it("stores the fields when it confirms, for good, and changes neither the plan nor the mapping", async () => {
+    const { confirm, id, world } = await started(["email"]);
+
+    const { rows: before } = await db.query(
+      `select content, content_sha256 from ${PLANS} where import_id = $1`,
+      [id],
+    );
+
+    await confirm();
+
+    await expect(storedFor(id)).resolves.toEqual([
+      {
+        field_key: "email",
+        reason_code: "confirmer_cannot_edit",
+        first_row: null,
+        retention: "run_evidence",
+      },
+    ]);
+
+    const { rows: after } = await db.query(
+      `select content, content_sha256 from ${PLANS} where import_id = $1`,
+      [id],
+    );
+
+    expect(after).toEqual(before);
+
+    const { rows: imports } = await db.query(
+      "select mapped_fields from public.imports_migration_imports where id = $1",
+      [id],
+    );
+
+    expect(imports).toEqual([{ mapped_fields: COLUMNS }]);
+
+    for (const statement of [
+      `update ${LEFT_OUT} set field_key = 'last_name' where import_id = '${id}'`,
+      `update ${LEFT_OUT} set reason_code = 'right_ended', first_row = 2 where import_id = '${id}'`,
+      `delete from ${LEFT_OUT} where import_id = '${id}'`,
+      `truncate ${LEFT_OUT}`,
+    ]) {
+      await expect(
+        refusedWith(async () => await db.query(statement)),
+        statement,
+      ).resolves.not.toBe("accepted");
+    }
+
+    for (const role of ["anon", "authenticated", "service_role"]) {
+      await expect(
+        refusedWith(async () => {
+          await db.query(`set local role ${role}`);
+
+          return await db.query(`select from ${LEFT_OUT}`);
+        }),
+        role,
+      ).resolves.toBe("42501");
+    }
+
+    await expect(
+      asked(db, world.staffOf(world.B), "read_data_import", {
+        p_tenant_id: world.B,
+        p_import_id: id,
+      }),
+    ).resolves.toEqual({ data: { outcome: "not_found" } });
+  });
+
+  it("confirms nothing with a list that doesn't fit the plan", async () => {
+    const { world, s, id } = await started();
+    const { revision } = await readImport(s, id);
+
+    for (const given of [
+      ["not_in_the_plan"],
+      ["email", "email"],
+      ["email", null],
+      "email",
+      null,
+    ]) {
+      await expect(
+        asked(db, world.staffOf(world.A), "confirm_data_import", {
+          p_tenant_id: world.A,
+          p_operation_id: randomUUID(),
+          p_import_id: id,
+          p_plan_revision: 1,
+          p_expected_revision: revision,
+          p_may_wait: true,
+          p_left_out_fields:
+            given === null || Array.isArray(given)
+              ? given
+              : JSON.stringify(given),
+        }),
+        JSON.stringify(given),
+      ).resolves.toMatchObject({ code: "22023" });
+    }
+
+    await expect(readImport(s, id)).resolves.toMatchObject({
+      confirmed: false,
+      revision,
+    });
+    await expect(storedFor(id)).resolves.toEqual([]);
+  });
+
+  it("stores a lost right only for the holder of the piece, only for a field with a value, once", async () => {
+    const { world, confirm, run, id } = await started();
+    await confirm();
+    const answers: unknown[] = [];
+
+    await run(async (name, args) => {
+      if (name !== "read_import_chunk") {
+        return;
+      }
+
+      const lose = async (more: JsonObject) =>
+        await world.work.rpc("record_import_lost_fields", {
+          p_dispatch_request_id: args.p_dispatch_request_id ?? null,
+          p_fencing_token: args.p_fencing_token ?? null,
+          ...more,
+        });
+
+      answers.push(
+        await lose({ p_fields: ["email"], p_fencing_token: 999 }),
+        await lose({ p_fields: "email" }),
+        await lose({ p_fields: ["not_in_the_plan"] }),
+        await lose({ p_fields: ["email", "email"] }),
+        await lose({ p_fields: ["email"] }),
+        await lose({
+          p_fields: ["email"],
+          p_dispatch_request_id: randomUUID(),
+        }),
+      );
+    });
+
+    expect(answers).toMatchObject([
+      { code: "55000" },
+      { code: "22023" },
+      { data: { outcome: "recorded" } },
+      { data: { outcome: "recorded" } },
+      { data: { outcome: "recorded" } },
+      { data: { outcome: "unknown_anchor" } },
+    ]);
+    await expect(storedFor(id)).resolves.toEqual([
+      {
+        field_key: "email",
+        reason_code: "right_ended",
+        first_row: 2,
+        retention: "run_evidence",
+      },
+    ]);
+  });
+
+  describe("the version of the columns that a plan names", () => {
+    const versionsOf = async (id: string) => {
+      const { rows } = await db.query(
+        `select version, columns, confirmed from ${MAPPINGS} where import_id = $1 order by version`,
+        [id],
+      );
+
+      return z
+        .array(
+          z.object({
+            version: z.number(),
+            columns: z.array(z.looseObject({ column: z.number() })),
+            confirmed: z.boolean(),
+          }),
+        )
+        .parse(rows);
+    };
+
+    const planOf = async (id: string) => {
+      const { rows } = await db.query(
+        `select revision, mapping_version, content from ${PLANS} where import_id = $1 order by revision`,
+        [id],
+      );
+
+      return z.array(z.json()).parse(rows);
+    };
+
+    it("never changes, and keeps what the person chose and why a column was left out", async () => {
+      const s = await columnsStage(await makeWorld());
+      const { id } = await checked(s);
+
+      const chosen = (await versionsOf(id)).at(-1);
+      expect(chosen?.confirmed).toBe(true);
+      expect(chosen?.columns).toMatchObject([
+        { field: "first_name", proposedAs: "same_name" },
+        { field: "last_name", proposedAs: "suggested" },
+        { field: "email", proposedAs: "suggested" },
+        { field: "cf_blood_type", proposedAs: "suggested" },
+        { field: null, reason: "not_needed" },
+        { field: null, reason: "not_needed" },
+        { field: null, empty: true },
+      ]);
+
+      const plans = await planOf(id);
+      expect(plans).toMatchObject([
+        { revision: 1, mapping_version: chosen?.version },
+      ]);
+
+      for (const statement of [
+        `update ${MAPPINGS} set columns = '[]' where import_id = '${id}'`,
+        `delete from ${MAPPINGS} where import_id = '${id}'`,
+        `update ${PLANS} set mapping_version = mapping_version - 1 where import_id = '${id}'`,
+        `delete from ${PLANS} where import_id = '${id}'`,
+      ]) {
+        await expect(
+          refusedWith(async () => await db.query(statement)),
+          statement,
+        ).resolves.not.toBe("accepted");
+      }
+    });
+
+    it.each([
+      [
+        "another reason",
+        OTHER_COLUMNS.with(4, { column: 5, field: null, reason: "not_sure" }),
+      ],
+      [
+        "the same field picked by hand",
+        OTHER_COLUMNS.with(1, { column: 2, field: "last_name", chosen: true }),
+      ],
+    ])(
+      "is a new one after %s, and the older plan can't be confirmed",
+      async (_, columns) => {
+        const s = await columnsStage(await makeWorld());
+        const { id } = await checked(s);
+        const earlier = await versionsOf(id);
+        const plans = await planOf(id);
+
+        const again = await confirmWith(s, await readAgain(s, id), columns);
+        expect(again.outcome).toBe("recorded");
+
+        const later = await versionsOf(id);
+        expect(later.slice(0, earlier.length)).toEqual(earlier);
+        expect(later.length).toBeGreaterThan(earlier.length);
+        await expect(planOf(id)).resolves.toEqual(plans);
+        await expect(
+          pressConfirm(s, id, { planRevision: 1 }),
+        ).resolves.toMatchObject({ outcome: "refused" });
+      },
+    );
+  });
+
+  const readAgain = async (
+    s: Awaited<ReturnType<typeof columnsStage>>,
+    id: string,
+  ): Promise<Awaited<ReturnType<typeof named>>> => {
+    const { revision } = await readImport(s, id);
+
+    return Object.assign(await named(s, OTHER_FILE), { id, revision });
+  };
+});

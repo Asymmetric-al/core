@@ -30,6 +30,7 @@ export const RECORDS = [
   "held_rows",
   "row_outcomes",
   "row_duplicates",
+  "left_out_fields",
 ].map((name) => `public.imports_migration_${name}`);
 
 const SWEEP_RECORDS = [

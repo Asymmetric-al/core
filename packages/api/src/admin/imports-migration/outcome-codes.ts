@@ -215,6 +215,16 @@ export const OUTCOMES = {
     reason: "A required field has no column.",
     nextStep: "Make sure each required field has its own column.",
   },
+  field_not_editable: {
+    status: 409,
+    reason: "You can't edit a field that a column goes to.",
+    nextStep: "Choose another field, or leave the column out.",
+  },
+  required_field_not_editable: {
+    status: 409,
+    reason: "You can't edit a field that every person needs.",
+    nextStep: "Ask somebody who can edit it to do this import.",
+  },
   column_refused: {
     status: 409,
     reason: "Asym never takes a column like this.",

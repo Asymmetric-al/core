@@ -8539,6 +8539,55 @@ export type Database = {
           },
         ];
       };
+      imports_migration_left_out_fields: {
+        Row: {
+          environment: string;
+          field_key: string;
+          first_row: number | null;
+          import_id: string;
+          reason_code: string;
+          recorded_at: string;
+          retention_class: Database["public"]["Enums"]["imports_migration_retention_class"];
+          tenant_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          environment: string;
+          field_key: string;
+          first_row?: number | null;
+          import_id: string;
+          reason_code: string;
+          recorded_at?: string;
+          retention_class: Database["public"]["Enums"]["imports_migration_retention_class"];
+          tenant_id: string;
+        };
+        Update: {
+          environment?: string;
+          field_key?: string;
+          first_row?: number | null;
+          import_id?: string;
+          reason_code?: string;
+          recorded_at?: string;
+          retention_class?: Database["public"]["Enums"]["imports_migration_retention_class"];
+          tenant_id?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "imports_migration_left_out_fields_import_fkey";
+            columns: ["tenant_id", "environment", "import_id"];
+            isOneToOne: false;
+            referencedRelation: "imports_migration_imports";
+            referencedColumns: ["tenant_id", "environment", "id"];
+          },
+          {
+            foreignKeyName: "imports_migration_left_out_fields_tenant_id_fkey";
+            columns: ["tenant_id"];
+            isOneToOne: false;
+            referencedRelation: "tenants";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
       imports_migration_mapping_versions: {
         Row: {
           columns: NonNullable<Json>;
@@ -19950,6 +19999,7 @@ export type Database = {
         Args: {
           p_expected_revision: number | null;
           p_import_id: string | null;
+          p_left_out_fields: Json | null;
           p_may_wait: boolean | null;
           p_operation_id: string | null;
           p_plan_revision: number | null;
@@ -24009,6 +24059,14 @@ export type Database = {
         Args: {
           p_dispatch_request_id: string | null;
           p_verdict: string | null;
+        };
+        Returns: Json;
+      };
+      record_import_lost_fields: {
+        Args: {
+          p_dispatch_request_id: string | null;
+          p_fencing_token: number | null;
+          p_fields: Json | null;
         };
         Returns: Json;
       };

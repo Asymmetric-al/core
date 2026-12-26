@@ -12,6 +12,15 @@ import type {
 } from "../../../../packages/lib/import/text";
 import { partsOf } from "./memory-custody";
 
+const cutOff = (cell: string) => {
+  const text = cell.replaceAll(/\s+/gu, " ");
+
+  return text.replace(
+    /^(.{60}).+$/su,
+    (_, start: string) => `${start.trimEnd()}…`,
+  );
+};
+
 const readBelow = async (
   bytes: Uint8Array,
   options: ImportTextOptions,
@@ -96,6 +105,9 @@ export async function readDirectly(
           refused !== undefined || findings.found(ordinal).doubt !== null,
       );
 
+      const isBare = (index: number) =>
+        isProtected[index] === true || (!isEven && isProtected.includes(true));
+
       return {
         row,
         rowCount: read.text.rowCount,
@@ -107,11 +119,17 @@ export async function readDirectly(
               ...column,
               column: ordinal,
               header: kept[index] ?? `Column ${ordinal}`,
-              found:
-                isProtected[index] === true ||
-                (!isEven && isProtected.includes(true))
-                  ? withoutExamples(found)
-                  : found,
+              found: isBare(index) ? withoutExamples(found) : found,
+              examples: isBare(index)
+                ? []
+                : read.rows
+                    .map(({ cells }) => (cells[ordinal - 1] ?? "").trim())
+                    .filter(
+                      (cell) =>
+                        cell !== "" && holdsIdentifier(cell) === undefined,
+                    )
+                    .slice(0, 3)
+                    .map(cutOff),
             };
           },
         ),

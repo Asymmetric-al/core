@@ -166,6 +166,7 @@ interface OwnerAnswers {
   staff?: ((recordId: string) => boolean) | undefined;
   deceased?: ((recordId: string) => boolean) | undefined;
   audit?: ((matches: readonly RestrictedMatch[]) => void) | undefined;
+  mayEdit?: ((field: string, person: string) => boolean) | undefined;
 }
 
 const CHANGED = {
@@ -292,6 +293,13 @@ export function ownerDoubles(bound?: OwnerPorts) {
         policyRevision,
         fields,
       }),
+    mayEditFields: async ({ actingPerson, fields: wanted }) => {
+      await Promise.resolve();
+
+      return wanted.map(
+        (field) => answers.mayEdit?.(field, actingPerson.personId) ?? true,
+      );
+    },
     findPeople: async ({ people: wanted }) => {
       searched.push(...wanted);
       await Promise.resolve();
@@ -685,7 +693,7 @@ export const MATCHES = [
   { column: 1, field: "first_name" },
   { column: 2, field: "last_name" },
   { column: 3, field: "email" },
-  { column: 4, field: null },
+  { column: 4, field: null, reason: "not_needed" },
 ];
 
 export async function toColumns(

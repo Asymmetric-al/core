@@ -8,6 +8,7 @@ import {
   rulesSchema,
 } from "./column-schemas";
 import type { SentRules } from "./column-schemas";
+import { LEFT_OUT_REASONS, PROPOSED_AS } from "./column-labels";
 import { outcomeCode } from "./outcome-codes";
 import type { OutcomeCode } from "./outcome-codes";
 import type { ReviewGroup } from "./plan-groups";
@@ -153,7 +154,11 @@ const columnSchema = z.object({
   empty: z.boolean(),
   refused: refusedColumnSchema.optional(),
   proposed: z.string().nullable(),
+  proposedAs: z.enum(PROPOSED_AS).optional(),
+  examples: z.array(z.string()).readonly().optional(),
   field: z.string().nullable(),
+  chosen: z.boolean().optional(),
+  reason: z.enum(LEFT_OUT_REASONS).optional(),
   fromAddressService: z.boolean().optional(),
   rules: rulesSchema.optional(),
   found: findingsSchema.optional(),
@@ -279,6 +284,19 @@ const foundSchema = z.object({
   people: z.object({ new: count, updates: count }).nullable(),
   check_opened: z.boolean(),
   mapping: mappingSchema.nullable(),
+  left_out_fields: z.array(
+    z.discriminatedUnion("reason_code", [
+      z.object({
+        field_key: z.string(),
+        reason_code: z.literal("confirmer_cannot_edit"),
+      }),
+      z.object({
+        field_key: z.string(),
+        reason_code: z.literal("right_ended"),
+        first_row: z.int().positive(),
+      }),
+    ]),
+  ),
 });
 
 export type FoundImport = Readonly<z.output<typeof foundSchema>>;
@@ -408,6 +426,7 @@ export function createImportRecords(client: RpcClient, tenantId: string) {
       target: EditTarget,
       planRevision: number,
       mayWait: boolean,
+      leftOutFields: readonly string[],
     ) =>
       own(
         answered(
@@ -418,6 +437,7 @@ export function createImportRecords(client: RpcClient, tenantId: string) {
               ...edit(target),
               p_plan_revision: planRevision,
               p_may_wait: mayWait,
+              p_left_out_fields: [...leftOutFields],
             }),
           ),
         ),

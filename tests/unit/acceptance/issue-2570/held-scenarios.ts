@@ -822,7 +822,7 @@ export function describeHeldRows(
         s: Stage,
         id: string,
         content: string | undefined,
-        columns = MATCHES,
+        columns: Json[] = MATCHES,
       ) => {
         const before = await readImport(s, id);
 
@@ -940,10 +940,11 @@ export function describeHeldRows(
           s,
           id,
           undefined,
-          MATCHES.map(({ column, field }) => ({
-            column,
-            field: field === "email" ? null : field,
-          })),
+          MATCHES.map((match) =>
+            match.field === "email"
+              ? { ...match, field: null, reason: "not_needed" }
+              : match,
+          ),
         );
 
         expect(s.reported).toMatchObject(sameRowAndRecord);

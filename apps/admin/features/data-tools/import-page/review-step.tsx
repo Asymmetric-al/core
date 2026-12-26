@@ -15,7 +15,8 @@ import { GroupLink } from "./group-link";
 import { GroupRows } from "./group-rows";
 import { confirmImport } from "./import-api";
 import type { RowGroup } from "./import-api";
-import { SubmitButton, TryAgain } from "./parts";
+import { ColumnsLeftOut, FieldsNotWritten } from "./not-taken";
+import { Notice, SubmitButton, TryAgain } from "./parts";
 import type { ReviewAddress } from "./review-address";
 import type { StepProps } from "./step-props";
 import type { Decisions } from "./use-decisions";
@@ -68,6 +69,10 @@ function NoConfirm({
         </ul>
       </div>
     );
+  }
+
+  if (view.cannotConfirm !== null) {
+    return null;
   }
 
   if (view.confirmUnchecked) {
@@ -198,7 +203,15 @@ export function ReviewStep({
         current={group}
         onOpen={open}
       />
+      <FieldsNotWritten fields={view.notWritten} />
+      <ColumnsLeftOut columns={view.leftOut} />
       <CheckedColumns overrides={view.overrides ?? []} />
+      {view.cannotConfirm === null ? null : (
+        <Notice
+          title={view.cannotConfirm.happened}
+          nextStep={view.cannotConfirm.nextStep}
+        />
+      )}
       {view.confirm === null ? (
         <NoConfirm
           view={view}
@@ -229,6 +242,7 @@ export function ReviewStep({
                         expectedRevision: view.revision,
                       },
                       plan.revision,
+                      view.notWritten.map(({ field }) => field),
                     ),
                 });
               }

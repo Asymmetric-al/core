@@ -6,6 +6,7 @@ import {
 } from "@asym/lib/import/cells";
 import type { ColumnWait } from "@asym/lib/import/cells";
 
+import type { LeftOutReason } from "./column-labels";
 import type { GivenRules, SentRules } from "./column-schemas";
 import { readAs } from "./column-use";
 import type { PeopleField } from "./import-owners";
@@ -25,6 +26,18 @@ export interface ColumnChoice {
   readonly column: number;
   readonly field: string | null;
   readonly rules?: GivenRules | undefined;
+  readonly chosen?: boolean | undefined;
+  readonly reason?: LeftOutReason | undefined;
+}
+
+export interface ColumnsNamed {
+  readonly columns?: readonly number[];
+  readonly fields?: readonly string[];
+}
+
+export interface ColumnsRefused {
+  readonly code: OutcomeCode;
+  readonly present?: ColumnsNamed;
 }
 
 export const findingsOf = ({ found }: Pick<ImportColumn, "found">) =>
@@ -78,14 +91,19 @@ const isOffered = (column: ImportColumn, { dateFormat }: GivenRules) => {
 
 function decidedColumn(
   column: ImportColumn,
-  { field, rules: given = {} }: ColumnChoice,
+  { field, rules: given = {}, chosen = false, reason }: ColumnChoice,
   kind: string | undefined,
 ): GivenColumn | OutcomeCode {
-  const { rules: _, ...known } = column;
+  const { rules: _, chosen: __, reason: ___, ...rest } = column;
 
   if (field === null || kind === undefined) {
-    return { ...known, field };
+    return reason === undefined || column.refused !== undefined
+      ? { ...rest, field }
+      : { ...rest, field, reason };
   }
+
+  const known =
+    chosen || field !== column.proposed ? { ...rest, chosen: true } : rest;
 
   const found = findingsOf(column);
   const rules = usedRules(column, kind, given);
@@ -111,13 +129,84 @@ function decidedColumn(
   return rules === undefined ? { ...known, field } : { ...known, field, rules };
 }
 
+const isUndecided = (
+  { empty, refused }: ImportColumn,
+  choice: ColumnChoice | undefined,
+) =>
+  !empty &&
+  (choice === undefined ||
+    (choice.field === null &&
+      choice.reason === undefined &&
+      refused === undefined));
+
+function whyNotUsable(
+  columns: readonly ImportColumn[],
+  given: ReadonlyMap<number, ColumnChoice>,
+  fields: readonly PeopleField[],
+  editable: ReadonlySet<string>,
+): ColumnsRefused | undefined {
+  const labels = new Map(fields.map(({ key, label }) => [key, label]));
+
+  const undecided = columns.filter((column) =>
+    isUndecided(column, given.get(column.column)),
+  );
+
+  if (undecided.length > 0) {
+    return {
+      code: "columns_not_confirmed",
+      present: { columns: undecided.map(({ column }) => column) },
+    };
+  }
+
+  const matched = columns.flatMap((column) => {
+    const field = given.get(column.column)?.field ?? null;
+
+    return field === null ? [] : [{ ...column, field }];
+  });
+
+  if (matched.some(({ refused }) => refused !== undefined)) {
+    return { code: "column_refused" };
+  }
+
+  const unknown = matched.filter(({ field }) => !labels.has(field));
+
+  if (unknown.length > 0) {
+    return {
+      code: "columns_not_confirmed",
+      present: { columns: unknown.map(({ column }) => column) },
+    };
+  }
+
+  const named = (
+    code: OutcomeCode,
+    found: readonly { readonly column: number; readonly field: string }[],
+  ) => ({
+    code,
+    present: {
+      columns: found.map(({ column }) => column),
+      fields: [...new Set(found.map(({ field }) => labels.get(field) ?? ""))],
+    },
+  });
+
+  const locked = matched.filter(({ field }) => !editable.has(field));
+
+  if (locked.length > 0) {
+    return named("field_not_editable", locked);
+  }
+
+  const shared = matched.filter(({ column, field }) =>
+    matched.some((other) => other.field === field && other.column !== column),
+  );
+
+  return shared.length > 0 ? named("columns_not_confirmed", shared) : undefined;
+}
+
 export function decidedColumns(
   columns: readonly ImportColumn[],
   choices: readonly ColumnChoice[],
   fields: readonly PeopleField[],
-):
-  | { readonly columns: readonly GivenColumn[] }
-  | { readonly code: OutcomeCode } {
+  editable: ReadonlySet<string>,
+): { readonly columns: readonly GivenColumn[] } | ColumnsRefused {
   const given = new Map(choices.map((choice) => [choice.column, choice]));
   const kinds = new Map(fields.map(({ key, kind }) => [key, readAs(kind)]));
   const known = new Set(columns.map(({ column }) => column));
@@ -140,29 +229,24 @@ export function decidedColumns(
     return { code: "reason_not_usable" };
   }
 
+  const refused = whyNotUsable(columns, given, fields, editable);
+
+  if (refused !== undefined) {
+    return refused;
+  }
+
   const decided: GivenColumn[] = [];
 
   for (const column of columns) {
-    const choice = given.get(column.column);
-
-    if (choice === undefined && !column.empty) {
-      return { code: "columns_not_confirmed" };
-    }
-
-    const { field } = choice ?? { field: null };
-
-    if (field !== null && column.refused !== undefined) {
-      return { code: "column_refused" };
-    }
-
-    if (field !== null && field !== column.proposed) {
-      return { code: "columns_not_confirmed" };
-    }
+    const choice = given.get(column.column) ?? {
+      column: column.column,
+      field: null,
+    };
 
     const next = decidedColumn(
       column,
-      choice ?? { column: column.column, field },
-      field === null ? undefined : kinds.get(field),
+      choice,
+      choice.field === null ? undefined : kinds.get(choice.field),
     );
 
     if (!(next instanceof Object)) {

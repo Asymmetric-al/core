@@ -1,0 +1,349 @@
+import type { JsonObject } from "@asym/database/types";
+import { describe, expect, it } from "vitest";
+
+import { saved } from "../issue-2557/harness";
+import {
+  columnsStage,
+  confirmWith,
+  labelsOf,
+  LEAVE_OUT,
+  named,
+  OTHER_COLUMNS,
+  OTHER_FILE,
+  PERSON,
+  preparedOf,
+  TEMPLATE,
+} from "./harness";
+
+const replaced = (column: number, next: JsonObject) =>
+  OTHER_COLUMNS.with(column - 1, { column, ...next });
+
+describe("the proposals", () => {
+  it("matches a template by its keys, custom fields too, and never as Suggested", async () => {
+    const world = await columnsStage();
+    const { id } = await named(world, TEMPLATE);
+
+    expect(labelsOf((await preparedOf(world, id)).columns)).toEqual([
+      ["first_name", "same_name"],
+      ["last_name", "same_name"],
+      ["email", "same_name"],
+      ["birth_date", "same_name"],
+      ["cf_blood_type", "same_name"],
+    ]);
+  });
+
+  it("suggests for other files, and leaves a column nobody knows open", async () => {
+    const world = await columnsStage();
+    const { id } = await named(world);
+
+    expect(labelsOf((await preparedOf(world, id)).columns)).toEqual([
+      ["first_name", "same_name"],
+      ["last_name", "suggested"],
+      ["email", "suggested"],
+      ["cf_blood_type", "suggested"],
+      null,
+      null,
+      null,
+    ]);
+  });
+
+  it("keeps no suggestion for a heading it hides", async () => {
+    const world = await columnsStage();
+
+    const { id } = await named(
+      world,
+      "First name,Last name,Blood type 55501\nAna,Reyes,A",
+    );
+
+    const { columns } = await preparedOf(world, id);
+
+    expect(columns[2]).toMatchObject({ header: "Column 3", proposed: null });
+  });
+});
+
+describe("the example values", () => {
+  it("shows the first three cells that hold something", async () => {
+    const world = await columnsStage();
+    const { id } = await named(world);
+
+    expect(
+      (await preparedOf(world, id)).columns.map(({ examples }) => examples),
+    ).toEqual([
+      ["Ana", "Ben", "Cy"],
+      ["Reyes", "Okoro", "Lindqvist"],
+      ["ana@example.org", "cy@example.org", "di@example.org"],
+      ["A", "O", "B"],
+      ["38", "41", "44"],
+      ["Sings"],
+      [],
+    ]);
+  });
+
+  it("finds them far below the row of names too", async () => {
+    const world = await columnsStage();
+    const blank = Array.from({ length: 40 }, (_, row) => `Ana${row},Reyes,`);
+
+    const { id } = await named(
+      world,
+      ["First name,Last name,Notes", ...blank, "Ben,Okoro,Late"].join("\n"),
+    );
+
+    expect((await preparedOf(world, id)).columns[2]?.examples).toEqual([
+      "Late",
+    ]);
+  });
+
+  it("cuts a long one off where everybody can see it", async () => {
+    const world = await columnsStage();
+
+    const { id } = await named(
+      world,
+      `First name,Last name,Notes\nAna,Reyes,${"long ".repeat(40)}`,
+    );
+
+    const example = (await preparedOf(world, id)).columns[2]?.examples?.[0];
+
+    expect(example).toMatch(/^long .*…$/u);
+    expect(example?.length).toBeLessThanOrEqual(61);
+  });
+
+  it("shows none of a column Asym refuses or doubts", async () => {
+    const world = await columnsStage();
+
+    const { id } = await named(
+      world,
+      [
+        "First name,Last name,SSN,Order",
+        "Ana,Reyes,secret,open",
+        "Ben,Okoro,secret,4111 1111 1111 1111",
+        "Cy,Moss,secret,4111 1111 1111 1111",
+        "Di,Lind,secret,4111 1111 1111 1111",
+      ].join("\n"),
+    );
+
+    const { columns } = await preparedOf(world, id);
+
+    expect(columns.map(({ examples }) => examples)).toEqual([
+      ["Ana", "Ben", "Cy"],
+      ["Reyes", "Okoro", "Moss"],
+      [],
+      [],
+    ]);
+    expect(JSON.stringify(columns)).not.toMatch(/secret|open|4111/u);
+  });
+
+  it("shows no number beside a protected column that may have moved out of it", async () => {
+    const world = await columnsStage();
+
+    const { id } = await named(
+      world,
+      [
+        "First name,SSN,Notes,Order",
+        "Ana,,900456789,17",
+        "Ben,secret,900456780,18",
+        "Cy,secret,Sings,19",
+      ].join("\n"),
+    );
+
+    const { columns } = await preparedOf(world, id);
+
+    expect(columns.map(({ examples }) => examples)).toEqual([
+      ["Ana", "Ben", "Cy"],
+      [],
+      ["Sings"],
+      ["17", "18", "19"],
+    ]);
+  });
+});
+
+describe("the decisions", () => {
+  it("keeps the label a confirmed match had, and says who picked another field", async () => {
+    const world = await columnsStage();
+    const record = await named(world);
+
+    const { id } = saved(
+      await confirmWith(world, record, [
+        { column: 1, field: "first_name" },
+        { column: 2, field: "last_name", chosen: true },
+        { column: 3, field: "email" },
+        { column: 4, field: "no_mail" },
+        { column: 5, ...LEAVE_OUT },
+        { column: 6, field: null, reason: "not_sure" },
+      ]),
+    );
+
+    const { columns } = await preparedOf(world, id);
+
+    expect(
+      columns.map(({ field, chosen, proposedAs, reason }) => [
+        field,
+        chosen === true ? "chosen" : proposedAs,
+        reason,
+      ]),
+    ).toEqual([
+      ["first_name", "same_name", undefined],
+      ["last_name", "chosen", undefined],
+      ["email", "suggested", undefined],
+      ["no_mail", "chosen", undefined],
+      [null, undefined, "not_needed"],
+      [null, undefined, "not_sure"],
+      [null, undefined, undefined],
+    ]);
+  });
+
+  it("uses no suggestion before somebody confirms it", async () => {
+    const world = await columnsStage();
+    const { id } = await named(world);
+
+    expect(
+      (await preparedOf(world, id)).columns.map(({ field }) => field),
+    ).toEqual(Array.from({ length: 7 }, () => null));
+  });
+
+  it("names every column nobody decided about, and never an empty one", async () => {
+    const world = await columnsStage();
+    const record = await named(world);
+
+    await expect(
+      confirmWith(world, record, [
+        ...OTHER_COLUMNS.slice(0, 3),
+        { column: 5, field: null },
+      ]),
+    ).resolves.toEqual({
+      outcome: "refused",
+      code: "columns_not_confirmed",
+      present: { columns: [4, 5, 6] },
+    });
+    await expect(confirmWith(world, record)).resolves.toMatchObject({
+      outcome: "recorded",
+    });
+  });
+
+  it("names both columns on one field", async () => {
+    const world = await columnsStage();
+
+    await expect(
+      confirmWith(
+        world,
+        await named(world),
+        replaced(5, { field: "email", chosen: true }),
+      ),
+    ).resolves.toEqual({
+      outcome: "refused",
+      code: "columns_not_confirmed",
+      present: { columns: [3, 5], fields: ["Email"] },
+    });
+  });
+
+  it("names each required field without a column", async () => {
+    const world = await columnsStage();
+
+    await expect(
+      confirmWith(world, await named(world), replaced(2, LEAVE_OUT)),
+    ).resolves.toEqual({
+      outcome: "refused",
+      code: "required_columns_missing",
+      present: { fields: ["Last name"] },
+    });
+  });
+
+  it("takes no field Asym doesn't have", async () => {
+    const world = await columnsStage();
+
+    await expect(
+      confirmWith(
+        world,
+        await named(world),
+        replaced(5, { field: "shoe_size", chosen: true }),
+      ),
+    ).resolves.toEqual({
+      outcome: "refused",
+      code: "columns_not_confirmed",
+      present: { columns: [5] },
+    });
+  });
+
+  it("takes no reason it doesn't know", async () => {
+    const world = await columnsStage();
+
+    await expect(
+      confirmWith(
+        world,
+        await named(world),
+        replaced(5, { field: null, reason: "Shoes of Ana" }),
+      ),
+    ).resolves.toEqual({ outcome: "refused", code: "request_refused" });
+  });
+});
+
+describe("the fields a person may edit", () => {
+  it("offers and proposes no other field, and the column can still be left out", async () => {
+    const world = await columnsStage();
+    world.answers.mayEdit = (field) => field !== "cf_blood_type";
+
+    const record = await named(world);
+    const { columns, fields } = await preparedOf(world, record.id);
+
+    expect(columns[3]).toMatchObject({ proposed: null });
+    expect(fields.map(({ key }) => key)).toEqual(
+      PERSON.map(({ key }) => key).filter((key) => key !== "cf_blood_type"),
+    );
+    await expect(confirmWith(world, record)).resolves.toEqual({
+      outcome: "refused",
+      code: "field_not_editable",
+      present: { columns: [4], fields: ["Blood type"] },
+    });
+    await expect(
+      confirmWith(world, record, replaced(4, LEAVE_OUT)),
+    ).resolves.toMatchObject({ outcome: "recorded" });
+  });
+
+  it("names a required field the person can't edit", async () => {
+    const world = await columnsStage();
+    world.answers.mayEdit = (field) => field !== "last_name";
+
+    const record = await named(world);
+
+    expect((await preparedOf(world, record.id)).lockedFields).toEqual([
+      "Last name",
+    ]);
+    await expect(
+      confirmWith(world, record, replaced(2, LEAVE_OUT)),
+    ).resolves.toEqual({
+      outcome: "refused",
+      code: "required_field_not_editable",
+      present: { fields: ["Last name"] },
+    });
+  });
+
+  it("trusts no answer that isn't a clear yes for each field", async () => {
+    const world = await columnsStage();
+    const record = await named(world);
+
+    Object.assign(world.owners, {
+      mayEditFields: async () => await Promise.resolve([true]),
+    });
+
+    await expect(preparedOf(world, record.id)).rejects.toThrow(
+      "unexpected_failure",
+    );
+    await expect(confirmWith(world, record)).rejects.toThrow(
+      "unexpected_failure",
+    );
+  });
+
+  it("asks for the person who is looking", async () => {
+    const world = await columnsStage();
+    const people = new Set<string>();
+
+    world.answers.mayEdit = (_, person) => {
+      people.add(person);
+
+      return true;
+    };
+
+    await preparedOf(world, (await named(world, OTHER_FILE)).id);
+
+    expect([...people]).toEqual([world.caller().subject.personId]);
+  });
+});

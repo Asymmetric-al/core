@@ -93,6 +93,7 @@ describe("#2568 what an import can say to the owner of People", () => {
       | "fillInPerson"
       | "findPeople"
       | "keepOptInEvidence"
+      | "mayEditFields"
       | "ministryCountry"
       | "peopleFields"
       | "restrictPerson"
