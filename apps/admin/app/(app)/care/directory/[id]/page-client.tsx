@@ -24,11 +24,11 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from "@asym/ui/components/shadcn/empty";
-import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
 import { Flag, UserX } from "lucide-react";
 import { useParams } from "next/navigation";
 import { useId, useSyncExternalStore } from "react";
 
+import CareProfileLoading from "./loading";
 import { runDetached } from "../../../_lib/route-guards";
 
 import type {
@@ -106,6 +106,8 @@ function useLocalTime(timeZone: string) {
   }
 }
 
+const NBSP = "\u00A0";
+
 function CareFactsCard({
   title,
   rows,
@@ -128,10 +130,12 @@ function CareFactsCard({
             {rows.map(([label, value]) => (
               <div
                 key={label}
-                className="flex items-start justify-between gap-4"
+                className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1"
               >
-                <dt className="text-muted-foreground">{label}</dt>
-                <dd className="text-right">{value}</dd>
+                <dt className="shrink-0 whitespace-nowrap text-muted-foreground">
+                  {label}
+                </dt>
+                <dd className="ml-auto text-right">{value}</dd>
               </div>
             ))}
           </dl>
@@ -160,10 +164,10 @@ function CareDetailsCard({
     ? toCareRequirements(requirements).map((requirement) => (
         <div key={requirement.id}>
           {ACTIVITY_TYPE_LABELS[requirement.activityType]} every{" "}
-          {requirement.intervalDays} days
+          {`${requirement.intervalDays}${NBSP}days`}
         </div>
       ))
-    : `Check-in every ${DEFAULT_ROUTINE_INTERVAL_DAYS} days (default)`;
+    : `Check-in every ${DEFAULT_ROUTINE_INTERVAL_DAYS}${NBSP}days (default)`;
 
   return (
     <CareFactsCard
@@ -194,7 +198,7 @@ function CareDetailsCard({
         [
           "Local time",
           local
-            ? `${local.time} · ${local.workingHours ? "working hours" : "outside working hours"}`
+            ? `${local.time} · ${local.workingHours ? `working${NBSP}hours` : `outside${NBSP}working${NBSP}hours`}`
             : "—",
         ],
       ]}
@@ -228,15 +232,7 @@ function CareProfileContent({ id }: { id: string }) {
   )?.error;
 
   if (profile.isPending) {
-    return (
-      <div className="flex flex-col gap-6 p-4 sm:p-6 lg:p-7" aria-busy="true">
-        <Skeleton className="h-12 w-72" />
-        <div className="grid gap-6 xl:grid-cols-3">
-          <Skeleton className="h-72 rounded-xl xl:col-start-3 xl:row-start-1" />
-          <Skeleton className="h-96 rounded-xl xl:col-span-2 xl:col-start-1 xl:row-start-1" />
-        </div>
-      </div>
-    );
+    return <CareProfileLoading />;
   }
 
   if (unavailable && "status" in unavailable && unavailable.status !== 404) {

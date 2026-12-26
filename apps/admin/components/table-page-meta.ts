@@ -44,6 +44,7 @@ export const SUPPORT_INBOX_PAGE_META = {
 
 export const SUPPORT_TICKETS_PAGE_META: TablePageMeta = {
   title: "Support tickets",
-  description: "Requests for donor care, mobilization and missionary support.",
+  description:
+    "Requests for donor care, mobilization and missionary support. Find email in the Inbox.",
   density: "compact",
 };

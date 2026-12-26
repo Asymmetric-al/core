@@ -9,17 +9,26 @@ import {
   describe,
   expect,
   it,
+  test,
   vi,
 } from "vitest";
 import { z } from "zod";
 
 import { getAuthContext, scopeRefusedHeaders } from "@asym/auth/context";
+import { createAuthMiddleware } from "@asym/auth/middleware";
 
 import { createAuthRequests } from "../../auth/next-auth-request";
+import { POST as reportActivity } from "../../../../packages/api/src/auth/activity";
 import { GET as readAssignment } from "../../../../packages/api/src/auth/assignment";
-import { GET as readNotes } from "../../../../packages/api/src/admin/crm/notes";
+import { GET as readRecord } from "../../../../packages/api/src/admin/crm/detail";
+import {
+  GET as readNotes,
+  POST as saveNote,
+} from "../../../../packages/api/src/admin/crm/notes";
 import { GET as readMemberCare } from "../../../../packages/api/src/admin/member-care/dashboard";
 import { withSupportHubAccess } from "../../../../packages/api/src/admin/support-hub/route-helpers";
+import { listSupportLabels } from "../../../../packages/api/src/admin/support-hub/reads/registry";
+import { GET as readLabels } from "../../../../apps/admin/app/api/admin/support/labels/route";
 import { stubSupabasePublicEnv } from "../../helpers/supabase-public-env";
 
 const ORIGIN = "https://ended-fixture.supabase.co";
@@ -62,6 +71,8 @@ const ACTIVE = {
   session_id: "00000000-0000-4000-8000-0000000000f1",
 };
 
+const LIMIT_REACHED = { state: "expired", reason: "time_limit" };
+
 const PAGE_HEADERS = {
   host: "admin.asymmetric.al",
   "x-asym-role-class": "staff",
@@ -72,7 +83,8 @@ const PAGE_HEADERS = {
 const database = {
   person: PERSON,
   rows: [] as ReturnType<typeof row>[],
-  staffSession: { state: "expired" } as Record<string, string> | null,
+  staffSession: LIMIT_REACHED as Record<string, string> | null,
+  read: null as (() => Response) | null,
 };
 
 const checkSchema = z.strictObject({
@@ -111,6 +123,22 @@ async function answer(input: RequestInfo | URL, init?: RequestInit) {
         : Response.json({ message: "down" }, { status: 500 });
     }
 
+    case "/auth/v1/logout": {
+      return new Response(null, { status: 204 });
+    }
+
+    case "/rest/v1/rpc/staff_donor_activities":
+    case "/rest/v1/donor_merge_candidates": {
+      return Response.json([]);
+    }
+
+    case "/rest/v1/rpc/staff_crm_person_record":
+    case "/rest/v1/support_labels": {
+      assert(database.read);
+
+      return database.read();
+    }
+
     default: {
       throw new Error(`Unexpected request: ${pathname}`);
     }
@@ -130,13 +158,14 @@ function sessionCookie(token = TOKEN) {
 
 type Route = (request: NextRequest) => Promise<Response>;
 
-function ask(route: Route, headers: Record<string, string> = {}) {
-  const request = new NextRequest(
-    "https://admin.asymmetric.al/api/admin/read",
-    {
-      headers: { ...PAGE_HEADERS, cookie: sessionCookie(), ...headers },
-    },
-  );
+function ask(
+  route: Route,
+  headers: Record<string, string> = {},
+  path = "/api/admin/read",
+) {
+  const request = new NextRequest(`https://admin.asymmetric.al${path}`, {
+    headers: { ...PAGE_HEADERS, cookie: sessionCookie(), ...headers },
+  });
 
   return requests.inRequest(request, async () => {
     const response = await route(request);
@@ -185,7 +214,8 @@ const scopeRefused = (reason: string) => ({
 beforeEach(() => {
   database.person = PERSON;
   database.rows = [];
-  database.staffSession = { state: "expired" };
+  database.staffSession = LIMIT_REACHED;
+  database.read = null;
   asked.length = 0;
   vi.stubGlobal("fetch", answer);
 
@@ -269,6 +299,77 @@ describe.each(ROUTES)(
       await expect(toldBy(await ask(route))).resolves.toEqual(
         scopeRefused("not_owned_or_inactive"),
       );
+    });
+  },
+);
+
+const gate = createAuthMiddleware({
+  roleClass: "staff",
+  tenantAddress: true,
+  protectedRoutePrefixes: ["/"],
+  authRoutes: ["/login"],
+  webStudio: { readCookie: async () => ({ kind: "absent" }) },
+});
+
+const throughTheProxy = (path: string) =>
+  gate(
+    new NextRequest(`https://admin.asymmetric.al${path}`, {
+      headers: { ...PAGE_HEADERS, cookie: sessionCookie() },
+    }),
+  );
+
+function refusedByTheRoute(path: string, route: Route) {
+  return async (ended: Record<string, string>) => {
+    database.staffSession = ACTIVE;
+    const admitted = await throughTheProxy(path);
+    expect(admitted.headers.get("x-middleware-next")).toBe("1");
+    database.staffSession = ended;
+
+    return await ask(route);
+  };
+}
+
+describe.each([
+  [
+    "the activity report",
+    refusedByTheRoute("/api/auth/activity", reportActivity),
+  ],
+  ["the assignment read", refusedByTheRoute("/api/assignment", readAssignment)],
+  ["a CRM read", refusedByTheRoute("/api/admin/crm/notes", readNotes)],
+  [
+    "the proxy, once the provider has confirmed the session",
+    async (ended: Record<string, string>) => {
+      database.staffSession = ended;
+
+      return await throughTheProxy("/api/admin/crm/notes");
+    },
+  ],
+])(
+  "%s, when the staff session ends just before its own check (AL-2671, FR-193)",
+  (_name, refusedAfter) => {
+    const markersIn = (response: Response) =>
+      response.headers
+        .getSetCookie()
+        .filter((line) => line.includes("asym-session-end="));
+
+    it("keeps what was typed when Core's own time limit ended it", async () => {
+      const response = await refusedAfter(LIMIT_REACHED);
+
+      expect(response.status).toBe(401);
+      expect(markersIn(response)).toEqual([expect.stringMatching(MARKER)]);
+    });
+
+    it.each([
+      ["it was revoked", { state: "expired" }],
+      [
+        "the answer names another reason",
+        { state: "expired", reason: "revoked" },
+      ],
+    ])("keeps nothing when %s", async (_label, ended) => {
+      const response = await refusedAfter(ended);
+
+      expect(response.status).toBe(401);
+      expect(markersIn(response)).toEqual([]);
     });
   },
 );
@@ -388,4 +489,157 @@ describe("the shared resolver on a refused scope (AL-2671, FR-158)", () => {
       assignmentDenial: "not_owned_or_inactive",
     });
   });
+});
+
+const RECORD = `/api/admin/crm/records/${DONOR_ROW}`;
+const SESSION_CHECK = "/rest/v1/rpc/check_staff_session";
+
+describe.each<[string, Route, string]>([
+  ["a CRM record", readRecord, RECORD],
+  ["the Support Hub's labels", readLabels, "/api/admin/support/labels"],
+])(
+  "%s, refused by the database after the route let it in (AL-2671, FR-197)",
+  (_name, route, path) => {
+    function refusedInTheDatabase(
+      sessionByThen: Record<string, string> | null,
+      headers?: Record<string, string>,
+    ) {
+      database.staffSession = ACTIVE;
+      database.rows = [row(CARE_ROW, TENANT)];
+      database.read = () => {
+        database.staffSession = sessionByThen;
+
+        return Response.json(
+          { code: "42501", message: "active staff assignment required" },
+          { status: 403 },
+        );
+      };
+
+      return ask(route, headers, path);
+    }
+
+    it("says the session ended, and keeps what was typed, when Core's time limit passed during the read", async () => {
+      const response = await refusedInTheDatabase(LIMIT_REACHED);
+
+      expect(response.status).toBe(401);
+      expect(response.headers.has("x-asym-scope-refused")).toBe(false);
+      expect(response.headers.getSetCookie()).toEqual([
+        expect.stringMatching(MARKER),
+      ]);
+      expect(response.headers.get("cache-control")).toContain("no-store");
+      await expect(response.json()).resolves.toMatchObject({
+        code: "SESSION_EXPIRED",
+        error: "Sign in again.",
+      });
+    });
+
+    it.each([
+      ["it was revoked", { state: "expired" }],
+      [
+        "the answer names another reason",
+        { state: "expired", reason: "revoked" },
+      ],
+    ])(
+      "says the session ended and keeps nothing when %s",
+      async (_label, ended) => {
+        await expect(
+          toldBy(await refusedInTheDatabase(ended)),
+        ).resolves.toEqual({
+          status: 401,
+          refused: null,
+          code: "SESSION_EXPIRED",
+          cookies: [],
+        });
+      },
+    );
+
+    it.each([
+      ["the session is live", ACTIVE],
+      ["the person is no longer staff", { state: "unrestricted" }],
+      ["the session cannot be read", null],
+    ])("still says no permission when %s", async (_label, session) => {
+      const response = await refusedInTheDatabase(session);
+
+      expect(response.status).toBe(403);
+      expect(response.headers.getSetCookie()).toEqual([]);
+      expect(asked.filter((asking) => asking === SESSION_CHECK)).toHaveLength(
+        1,
+      );
+    });
+
+    it("never names the browser's session for a token sent beside it", async () => {
+      await expect(
+        toldBy(
+          await refusedInTheDatabase(LIMIT_REACHED, {
+            authorization: `Bearer ${BEARER}`,
+          }),
+        ),
+      ).resolves.toEqual({
+        status: 401,
+        refused: null,
+        code: "SESSION_EXPIRED",
+        cookies: [],
+      });
+    });
+  },
+);
+
+test("asks nothing more about the session when a staff read succeeds", async () => {
+  database.staffSession = ACTIVE;
+  database.rows = [row(CARE_ROW, TENANT)];
+  database.read = () => Response.json([]);
+
+  const response = await ask(readLabels, {}, "/api/admin/support/labels");
+
+  expect(response.status).toBe(200);
+  await expect(response.json()).resolves.toEqual({ labels: [] });
+  expect(asked).not.toContain(SESSION_CHECK);
+});
+
+test("leaves a finished answer alone when one of its reads was refused (AL-2671, FR-197)", async () => {
+  database.staffSession = ACTIVE;
+  database.rows = [row(CARE_ROW, TENANT)];
+  database.read = () => {
+    database.staffSession = LIMIT_REACHED;
+
+    return Response.json({ code: "42501" }, { status: 403 });
+  };
+
+  const response = await ask((request) =>
+    withSupportHubAccess(request, async () => {
+      await listSupportLabels().catch(() => null);
+
+      return Response.json({ finished: true });
+    }),
+  );
+
+  expect(asked).toContain("/rest/v1/support_labels");
+  expect(response.status).toBe(200);
+  await expect(response.json()).resolves.toEqual({ finished: true });
+  expect(response.headers.getSetCookie()).toEqual([]);
+  expect(asked).not.toContain(SESSION_CHECK);
+});
+
+test("asks nothing about the session when the page's own origin is refused", async () => {
+  database.staffSession = LIMIT_REACHED;
+  database.rows = [row(CARE_ROW, TENANT)];
+
+  const request = new NextRequest(
+    "https://admin.asymmetric.al/api/admin/crm/notes",
+    {
+      method: "POST",
+      headers: {
+        ...PAGE_HEADERS,
+        cookie: sessionCookie(),
+        origin: "https://elsewhere.example",
+        "content-type": "application/json",
+      },
+      body: "{}",
+    },
+  );
+
+  const response = await requests.inRequest(request, () => saveNote(request));
+
+  expect(response.status).toBe(403);
+  expect(asked).not.toContain(SESSION_CHECK);
 });

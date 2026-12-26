@@ -7,6 +7,7 @@ import {
   AUTH_MAIL_TENANT_ID,
   createConfirmedUser,
   deleteUser,
+  liveSessionCookies,
   readAuthMailEnv,
   uniqueTestEmail,
   waitForEditableField,
@@ -191,10 +192,7 @@ async function verifyAgedSessionOutcome(
     new URL(originBaseURL).origin,
   );
   expect(new URL(location, originBaseURL).pathname).toBe("/login");
-  const cookies = await page.context().cookies();
-  expect(
-    cookies.some((c) => SESSION.test(c.name) || c.name === "asym-session"),
-  ).toBe(false);
+  expect(await liveSessionCookies(page)).toEqual([]);
 }
 
 function isUsersReadRequest(request: Request): boolean {
@@ -343,14 +341,7 @@ test("a sign-out in a second tab clears the tab signal, and both sign-in pages r
       signedOutNotice(second),
       "sign-in says why, on every surface",
     ).toBeVisible({ timeout: 20_000 });
-    expect(
-      (await page.context().cookies()).some(
-        ({ name, value, expires }) =>
-          (SESSION.test(name) || name === "asym-session") &&
-          value !== "" &&
-          (expires === -1 || expires * 1000 > Date.now()),
-      ),
-    ).toBe(false);
+    expect(await liveSessionCookies(page)).toEqual([]);
 
     await page.bringToFront();
     await page
@@ -708,32 +699,91 @@ async function expireStaffSessions(userId: string) {
   });
 }
 
+type Owner = Parameters<Parameters<typeof withOwner>[1]>[0];
+
+async function holdTable(
+  db: Owner,
+  table: "authz.memberships" | "public.profiles",
+) {
+  await db.query("begin");
+  await db.query(`lock table ${table} in access exclusive mode`);
+}
+
+async function somethingWaitsFor(
+  db: Owner,
+  table: "authz.memberships" | "public.profiles",
+  message: string,
+) {
+  await expect
+    .poll(
+      async () => {
+        const { rows } = await db.query<{ waiting: number }>(
+          "select count(*)::int as waiting from pg_locks where relation=$1::regclass and not granted",
+          [table],
+        );
+
+        return rows[0]?.waiting;
+      },
+      { message },
+    )
+    .toBeGreaterThan(0);
+}
+
 async function endTheSessionWhile(userId: string, send: () => Promise<void>) {
   if (!env) {
     throw new Error("Needs a local Supabase stack.");
   }
 
   await withOwner(env, async (db) => {
-    await db.query("begin");
-
     try {
-      await db.query("lock table public.profiles in access exclusive mode");
+      await holdTable(db, "public.profiles");
       await send();
-      await expect
-        .poll(
-          async () => {
-            const { rows } = await db.query<{ waiting: number }>(
-              "select count(*)::int as waiting from pg_locks where relation='public.profiles'::regclass and not granted",
-            );
-
-            return rows[0]?.waiting;
-          },
-          { message: "the route waits, after the proxy let the request in" },
-        )
-        .toBeGreaterThan(0);
+      await somethingWaitsFor(
+        db,
+        "public.profiles",
+        "the route waits, after the proxy let the request in",
+      );
       await expireStaffSessions(userId);
     } finally {
       await db.query("rollback");
+    }
+  });
+}
+
+async function endTheSessionOnceTheRouteAdmits(
+  userId: string,
+  send: () => Promise<void>,
+) {
+  if (!env) {
+    throw new Error("Needs a local Supabase stack.");
+  }
+
+  const stackEnv = env;
+
+  await withOwner(stackEnv, async (memberships) => {
+    try {
+      await withOwner(stackEnv, async (profiles) => {
+        try {
+          await holdTable(profiles, "public.profiles");
+          await send();
+          await somethingWaitsFor(
+            profiles,
+            "public.profiles",
+            "the route waits, after the proxy let the request in",
+          );
+          await holdTable(memberships, "authz.memberships");
+        } finally {
+          await profiles.query("rollback");
+        }
+      });
+      await somethingWaitsFor(
+        memberships,
+        "authz.memberships",
+        "the route reads the person's memberships while the session is live",
+      );
+      await expireStaffSessions(userId);
+    } finally {
+      await memberships.query("rollback");
     }
   });
 }
@@ -765,6 +815,7 @@ async function comeBackInANewTab(
 test.describe("typed work and an ended session (AL-2671, FR-74)", () => {
   const NOTES = `${TENANT_HOME}/crm/notes`;
   const BODY = "Rang her on Tuesday; she asked for";
+  const RECORD_READ = /\/api\/admin\/crm\/records\/[\da-f-]{36}$/;
   let author: Person | null = null;
   let colleague: Person | null = null;
   let title = "";
@@ -799,7 +850,9 @@ test.describe("typed work and an ended session (AL-2671, FR-74)", () => {
     await warmUpRoutes(project.use.baseURL, [
       "/login",
       NOTES,
+      `${TENANT_HOME}/crm`,
       "/api/admin/crm/notes",
+      `/api/admin/crm/records/${randomUUID()}`,
       "/api/assignment",
     ]);
 
@@ -1043,9 +1096,7 @@ test.describe("typed work and an ended session (AL-2671, FR-74)", () => {
     await heldNotice(page).getByRole("link", { name: "Sign in again" }).focus();
   }
 
-  test("a note typed in the CRM record drawer outlives clicks, keys and Back while the page is covered", async ({
-    page,
-  }) => {
+  async function showTheRecords(page: Page) {
     const { author: person } = requirePeople();
     await signIn(page, person.email, person.password);
     await expect(page).toHaveURL((url) => url.pathname === TENANT_HOME);
@@ -1057,13 +1108,35 @@ test.describe("typed work and an ended session (AL-2671, FR-74)", () => {
     );
     const actions = page.getByRole("button", { name: /^CRM actions for / });
     const record = page.getByRole("row").filter({ has: actions }).first();
-    await record.getByRole("cell").nth(1).click();
-    const drawer = page.getByRole("dialog");
-    const field = drawer.getByPlaceholder("Log a note, call, or meeting…");
-    await expect(field).toBeVisible();
-    await expect(page).toHaveURL((url) => url.searchParams.has("donor"));
+    await expect(record).toBeVisible();
+
+    const field = page
+      .getByRole("dialog")
+      .getByPlaceholder("Log a note, call, or meeting…");
+
+    const typeANote = async () => {
+      await record.getByRole("cell").nth(1).click();
+      await expect(field).toBeVisible();
+      await expect(page).toHaveURL((url) => url.searchParams.has("donor"));
+      await field.fill(BODY);
+    };
+
+    return { person, field, typeANote };
+  }
+
+  const theRecordRead = (page: Page) =>
+    page.waitForResponse((response) =>
+      RECORD_READ.test(new URL(response.url()).pathname),
+    );
+
+  test("a note typed in the CRM record drawer outlives clicks, keys and Back while the page is covered", async ({
+    page,
+  }) => {
+    const { person, field, typeANote } = await showTheRecords(page);
+    const read = theRecordRead(page);
+    await typeANote();
     const address = page.url();
-    await field.pressSequentially(BODY);
+    expect((await read).status()).toBe(200);
     await expireTheSession();
     await expect(heldNotice(page)).toBeVisible();
     await pressBesideTheCover(page);
@@ -1072,6 +1145,28 @@ test.describe("typed work and an ended session (AL-2671, FR-74)", () => {
     await comeBackInANewTab(page, person);
     await expect(field).toBeVisible();
     await expect(field).toHaveValue(BODY);
+    await expect(page).toHaveURL(address);
+  });
+
+  test("a note typed while the CRM record is still being read outlives the end of the session", async ({
+    page,
+  }) => {
+    const { person, field, typeANote } = await showTheRecords(page);
+    const read = theRecordRead(page);
+    await endTheSessionOnceTheRouteAdmits(person.userId, typeANote);
+    const address = page.url();
+    const refused = await read;
+    expect(refused.status()).toBe(401);
+    expect((await refused.allHeaders())["set-cookie"]).toContain(
+      "asym-session-end=expired.",
+    );
+    await expect(heldNotice(page)).toBeVisible();
+    const readAgain = theRecordRead(page);
+    await comeBackInANewTab(page, person);
+    expect((await readAgain).status()).toBe(200);
+    await expect(field).toBeVisible();
+    await expect(field).toHaveValue(BODY);
+    await expect(page.getByText("Couldn't open that record")).toBeHidden();
     await expect(page).toHaveURL(address);
   });
 
@@ -1838,6 +1933,7 @@ test("an update's autosave that met the expiry is not sent again until the missi
   );
 
   try {
+    await page.clock.setFixedTime(new Date());
     await signIn(page, email, SEEDED_PASSWORD);
     await expect(page).toHaveURL((url) => url.pathname !== "/login");
     await stopActivitySignals(page);

@@ -90,6 +90,18 @@ export function callerFetch(
     }
 
     if (
+      url.pathname === "/rest/v1/rpc/check_staff_session" &&
+      !request.headers.has("x-asym-tenant") &&
+      !request.headers.has("x-asym-assignment")
+    ) {
+      return Response.json({
+        state: "active",
+        user_id: caller.userId,
+        session_id: "50000000-0000-4000-8000-000000000001",
+      });
+    }
+
+    if (
       request.headers.get("x-asym-tenant") !== caller.tenantId ||
       request.headers.get("x-asym-assignment") !== caller.assignmentId
     ) {
@@ -700,7 +712,7 @@ export function strictReadFetch(
     const { pathname, searchParams } = postgrestRequestUrl(input);
     const table = z.string().parse(pathname.split("/").at(-1));
 
-    if (table === "staff_contribution_list" && tables.donations) {
+    if (table === "staff_gift_list" && tables.donations) {
       const params = z
         .record(z.string(), z.json())
         .parse(await new Request(input, init).json());

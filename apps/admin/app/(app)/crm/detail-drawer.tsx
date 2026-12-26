@@ -350,34 +350,47 @@ function DetailDrawerIdentity({
   );
 }
 
-/** The fund with the most giving, from the detail read's per-fund totals. */
-function topFundName(
+function topRecipientName(
   detail: CrmDonorDetailResponse | undefined,
 ): string | null {
-  let top: { fundName: string; amountCents: number } | null = null;
+  let top: { name: string; amountCents: number } | null = null;
 
-  for (const fund of detail?.support.byFund ?? []) {
-    if (fund.amountCents > 0 && (!top || fund.amountCents > top.amountCents)) {
-      top = fund;
+  const recipients = [
+    ...(detail?.support.byMissionary ?? [])
+      .filter((row) => row.missionaryId !== null)
+      .map((row) => ({
+        name: row.missionaryName,
+        amountCents: row.amountCents,
+      })),
+    ...(detail?.support.byFund ?? []).map((row) => ({
+      name: row.fundName,
+      amountCents: row.amountCents,
+    })),
+  ].filter((recipient) => recipient.amountCents > 0);
+
+  const currencies = detail?.support.givingByCurrency?.length ?? 0;
+
+  if (currencies > 1 && recipients.length > 1) {
+    return null;
+  }
+
+  for (const recipient of recipients) {
+    if (recipient.amountCents > (top?.amountCents ?? 0)) {
+      top = recipient;
     }
   }
 
-  return top?.fundName ?? null;
+  return top?.name ?? null;
 }
 
-/**
- * Facts the rest of the drawer does not show: the record's notes and the
- * fund it gives most to. Shown only when the data has them, so a missing or
- * failed read never reads as "no notes".
- */
 function DetailDrawerHighlights({
   notes,
-  topFund,
+  topRecipient,
 }: {
   notes: string | null;
-  topFund: string | null;
+  topRecipient: string | null;
 }) {
-  if (!notes && !topFund) {
+  if (!notes && !topRecipient) {
     return null;
   }
 
@@ -397,10 +410,10 @@ function DetailDrawerHighlights({
             <dd className="text-sm">{notes}</dd>
           </div>
         ) : null}
-        {topFund ? (
+        {topRecipient ? (
           <div className="flex flex-col gap-1">
             <dt className="text-xs text-muted-foreground">Gives most to</dt>
-            <dd className="text-sm font-medium">{topFund}</dd>
+            <dd className="text-sm font-medium">{topRecipient}</dd>
           </div>
         ) : null}
       </dl>
@@ -949,6 +962,8 @@ export function RecordDrawer({
   onClosed,
   onOpenGift,
   onRowRefresh,
+  initialNote = "",
+  onNoteChange,
 }: {
   detailQuery: Pick<
     ReturnType<typeof useAdminCrmRecordDetail>,
@@ -967,8 +982,16 @@ export function RecordDrawer({
   onOpenGift: (donationId: string) => void;
   /** Notifies the host after an inline operation refreshes shared row data. */
   onRowRefresh?: () => void;
+  initialNote?: string;
+  onNoteChange?: (body: string) => void;
 }) {
-  const [noteBody, setNoteBody] = useState("");
+  const [noteBody, setNoteBody] = useState(initialNote);
+
+  const changeNote = (body: string) => {
+    setNoteBody(body);
+    onNoteChange?.(body);
+  };
+
   const noteFieldId = useId();
 
   const closeButtonRef = useRef<HTMLButtonElement | null>(null);
@@ -1020,7 +1043,7 @@ export function RecordDrawer({
         title: `Donor care note: ${display}`,
         visibility: "standard",
       });
-      setNoteBody("");
+      changeNote("");
       // Same wording as the CRM notes page.
       toast.success("CRM note saved", {
         description: "Everyone with CRM access can read it now.",
@@ -1074,7 +1097,7 @@ export function RecordDrawer({
               />
               <DetailDrawerHighlights
                 notes={detail?.donor.notesPreview ?? contact.notesPreview}
-                topFund={topFundName(detail)}
+                topRecipient={topRecipientName(detail)}
               />
 
               <Tabs defaultValue="activity">
@@ -1091,7 +1114,7 @@ export function RecordDrawer({
                   isSavingNote={createNoteMutation.isPending}
                   noteBody={noteBody}
                   noteFieldId={noteFieldId}
-                  onNoteBodyChange={setNoteBody}
+                  onNoteBodyChange={changeNote}
                   onOpenGift={onOpenGift}
                   onRefreshGifts={async () => {
                     const refreshed = await detailQuery.refetch();

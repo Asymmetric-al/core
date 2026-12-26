@@ -199,11 +199,13 @@ describe.each(["GET", "POST"] as const)("donor billing %s", (method) => {
       );
       expect(client.calls).toEqual(["from:account_links"]);
       expect(rpc.mock.calls).toEqual([["donor_own_record"]]);
+      const transport: unknown = expect.any(Function);
       expect(state.session).toHaveBeenCalledWith(
         expect.any(String),
         expect.any(String),
         expect.objectContaining({
           global: {
+            fetch: transport,
             headers: {
               Authorization: "Bearer fixture",
               "x-asym-tenant": TENANT,

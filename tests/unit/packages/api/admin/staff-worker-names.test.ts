@@ -295,7 +295,7 @@ const ownWorkers = PEOPLE.flatMap(({ worker }) =>
 
 async function answer(url: URL, request: Request): Promise<Response> {
   const asked = z.string().parse(url.pathname.split("/").at(-1));
-  const giftList = asked === "staff_contribution_list";
+  const giftList = asked === "staff_gift_list";
   const name = giftList ? "donations" : asked;
 
   if (url.pathname.includes("/rpc/") && !giftList) {

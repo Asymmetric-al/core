@@ -76,10 +76,15 @@ export function deriveSharedReceiptDue(input: {
   paymentStatus: SharedContributionPaymentStatus;
   receiptStatus: SharedContributionReceiptStatus;
 }): SharedContributionReceiptDue | undefined {
-  if (
-    !isLineBasedIntake(input.intakeFormat) ||
-    input.receiptStatus !== "pending"
-  ) {
+  if (input.receiptStatus !== "pending") {
+    return undefined;
+  }
+
+  if (input.intakeFormat === "legacy_header") {
+    return "not_due";
+  }
+
+  if (!isLineBasedIntake(input.intakeFormat)) {
     return undefined;
   }
 

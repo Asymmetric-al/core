@@ -40,7 +40,8 @@ function gift({
       amount,
       currency: "usd",
       status: "completed",
-      intake_format: overrides.isLineBasedGift === false ? null : "line_based",
+      intake_format:
+        overrides.isLineBasedGift === false ? "legacy_header" : "line_based",
       gift_date: STARTED,
       refund_amount: 0,
       refunded_at: null,
@@ -244,13 +245,14 @@ describe("AL-2671 FR-68, FR-77, FR-116: a gift's state in CRM gift history", () 
     expect(row.getByText("Needs review")).toBeTruthy();
   });
 
-  it("a gift in the older format looks as it did", () => {
+  it("a gift in the older format has its date and says that no receipt is due (red: Receipt queued)", () => {
     const row = rowOf(gift({ isLineBasedGift: false }));
 
     expect(row.queryByText("Needs review")).toBeNull();
     expect(row.queryByText("No gift date yet")).toBeNull();
     expect(row.getByText("Dec 22, 2026")).toBeTruthy();
-    expect(row.getByText("Receipt queued")).toBeTruthy();
+    expect(row.getByText("Receipt not due")).toBeTruthy();
+    expect(row.queryByText(/queued/i)).toBeNull();
   });
 
   it("the browser's answer check keeps every new fact", () => {

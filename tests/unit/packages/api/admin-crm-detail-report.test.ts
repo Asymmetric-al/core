@@ -1832,7 +1832,6 @@ describe("Phase 5 CRM donor detail and reports", () => {
       ).toEqual([
         ["fund-1", "General Fund", 5000],
         ["fund-lost", "Unnamed fund", 2000],
-        [null, "No fund", 3000],
       ]);
     });
 

@@ -527,6 +527,8 @@ describe("apps/admin/app/(app)/crm gift detail entry", () => {
 
     readGrid.mockReturnValue({
       hasIncompleteRows: false,
+      dataUpdatedAt: 0,
+      listKey: "list",
       isError: false,
       columnFilters: [],
       hasMore: false,
@@ -901,6 +903,8 @@ describe("apps/admin/app/(app)/crm gift detail entry", () => {
     mockSearch = `donor=${DONOR_RECORD_ID}`;
     readGrid.mockReturnValue({
       hasIncompleteRows: false,
+      dataUpdatedAt: 0,
+      listKey: "list",
       isError: false,
       columnFilters: [],
       hasMore: false,

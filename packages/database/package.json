@@ -88,6 +88,10 @@
       "types": "./command-keys.ts",
       "default": "./command-keys.ts"
     },
+    "./partner-gift": {
+      "types": "./partner-gift.ts",
+      "default": "./partner-gift.ts"
+    },
     "./missionary-tasks": {
       "types": "./missionary-tasks.ts",
       "default": "./missionary-tasks.ts"

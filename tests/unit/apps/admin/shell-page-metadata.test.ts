@@ -23,7 +23,7 @@ describe("shell-owned page metadata", () => {
     ["(app)/workers/[assignmentId]/page.tsx", "Worker"],
     ["(app)/settings/integrations/resend/page.tsx", "Email delivery"],
     ["(app)/help/about/page.tsx", "About"],
-    ["(auth)/forgot-password/page.tsx", "Forgot password"],
+    ["(auth)/forgot-password/page.tsx", "Reset your password"],
     ["(auth)/register/page.tsx", "Registration unavailable"],
     ["(auth)/no-access/page.tsx", "No access"],
     ["(auth)/login/page.tsx", "Sign in"],
@@ -36,6 +36,15 @@ describe("shell-owned page metadata", () => {
     expect(metadata).not.toBeNull();
     expect(metadata?.[1]).toContain(`title: "${title}"`);
     expect(source).not.toMatch(/^"use client"/);
+  });
+
+  it("describes the admin sign-in page as Mission Control", () => {
+    const source = readFileSync(
+      new URL("(auth)/login/page.tsx", root),
+      "utf-8",
+    );
+
+    expect(source).toContain('description: "Sign in to Mission Control."');
   });
 
   it("removes the old (app)/admin directory once pages move under (app)/settings", () => {

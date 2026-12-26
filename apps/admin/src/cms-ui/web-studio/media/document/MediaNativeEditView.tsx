@@ -1,6 +1,8 @@
 "use client";
 
+import { Badge } from "@asym/ui/components/shadcn/badge";
 import { useAuth, useDocumentInfo } from "@payloadcms/ui";
+import { useState } from "react";
 
 import {
   isJsonBodyRecord,
@@ -24,7 +26,10 @@ export function canContainMediaAsset(
   return isJsonBodyRecord(user) && user.canPublish === true;
 }
 
-export function MediaNativeEditView(props: DocumentViewClientProps) {
+export function MediaNativeEditView({
+  custody,
+  ...props
+}: DocumentViewClientProps & { custody?: "contained" | "deleted" | null }) {
   const { user } = useAuth();
   const { id, data, docPermissions } = useDocumentInfo();
   const router = useRouter();
@@ -35,25 +40,44 @@ export function MediaNativeEditView(props: DocumentViewClientProps) {
       : null;
 
   const label = alt && alt.trim() ? alt : "This image";
-  const canContain = canContainMediaAsset(user);
+
+  const [confirmed, setConfirmed] = useState<{
+    id: string;
+    status: "contained" | "deleted";
+  } | null>(null);
+
+  const status = confirmed && confirmed.id === id ? confirmed.status : custody;
+  const deleted = custody === "deleted" || status === "deleted";
+  const contained = !deleted && status === "contained";
+  const canContain = !deleted && !contained && canContainMediaAsset(user);
 
   return (
     <NativeCollectionEditView
       {...props}
       studioCollection="media"
+      hideMediaPreview={contained || deleted}
       documentActions={
         isString(id) && docPermissions?.update ? (
           <div className="flex flex-wrap items-center gap-2">
+            {deleted ? <Badge variant="secondary">File deleted</Badge> : null}
+            {contained ? (
+              <Badge variant="secondary">Image contained</Badge>
+            ) : null}
             {canContain ? (
               <MediaContainButton
                 id={id}
                 label={label}
-                onContained={() => router.refresh()}
+                onContained={() => {
+                  setConfirmed({ id, status: "contained" });
+                  router.refresh();
+                }}
               />
             ) : null}
             <MediaDeleteButton
               id={id}
               label={label}
+              fileDeleted={deleted}
+              onFileDeleted={() => setConfirmed({ id, status: "deleted" })}
               onDeleted={() =>
                 router.push(getWebStudioCollectionConfig("media").listPath)
               }
