@@ -378,8 +378,8 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         const newer = readText(source).replace(
-          "'rules_version', 2",
-          "'rules_version', 3",
+          "THEN 3 ELSE 2 END",
+          "THEN 5 ELSE 4 END",
         );
 
         expect(newer).not.toBe(source);

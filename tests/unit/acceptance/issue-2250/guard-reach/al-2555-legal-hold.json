@@ -1,0 +1,17 @@
+{
+  "reasons": [
+    "AL-2555: the Legal hold runs as tenant_guard inside one organization. Its ten postgres-owned tenant_guard helpers run with the guard's own rights, and read and add only rows that name the entered organization: the holds, their releases and the steps of the hold on a stored file. None of them changes or deletes a row, and no other role may call one."
+  ],
+  "entries": [
+    "tenant_guard.artifact_is_held(uuid,text,uuid) EXECUTE",
+    "tenant_guard.describe_legal_holds(uuid,uuid) EXECUTE",
+    "tenant_guard.hold_storage_hold_job(uuid,uuid,bigint) EXECUTE",
+    "tenant_guard.import_stored_files(uuid) EXECUTE",
+    "tenant_guard.lock_legal_holds(uuid,boolean) EXECUTE",
+    "tenant_guard.ministry_is_held(uuid) EXECUTE",
+    "tenant_guard.open_storage_hold(uuid,uuid) EXECUTE",
+    "tenant_guard.place_legal_hold_as(uuid,uuid,text,uuid,text,date,text,uuid) EXECUTE",
+    "tenant_guard.release_legal_hold_as(uuid,uuid,uuid,text,text,uuid) EXECUTE",
+    "tenant_guard.standing_legal_holds(uuid,text,uuid) EXECUTE"
+  ]
+}

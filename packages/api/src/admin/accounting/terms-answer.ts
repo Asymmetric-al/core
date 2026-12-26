@@ -15,7 +15,7 @@ export const HELD_AS = ["own", "agent"] as const;
 
 export const termsKeySchema = z
   .string()
-  .regex(/^(?:no_words_saved|[0-9a-f]{64})$/u);
+  .regex(/^(?:missionary:)?(?:no_words_saved|[0-9a-f]{64})$/u);
 
 export const termsChoicesSchema = z.object({
   donorRestriction: z.enum(DONOR_RESTRICTIONS),
@@ -39,7 +39,7 @@ export type TermsRefusal = z.infer<typeof termsRefusalSchema>;
 
 export const TERMS_REFUSED: Record<TermsRefusal, string> = {
   terms_not_found:
-    "No gift was given under these words. Check what the page shows now.",
+    "No gift waits under these terms for this fund any more. Check what the page shows now.",
   fund_is_a_missionarys:
     "This fund is a missionary’s now, so it can’t be decided here.",
   words_not_shown:
@@ -75,6 +75,7 @@ const donorTermsSetSchema = z.object({
   fundName: z.string().nullable(),
   fundState: z.enum(["open", "closed", "missionary"]),
   termsKey: termsKeySchema,
+  towardMissionaries: z.boolean(),
   words: z.string().nullable(),
   wordsState: z.enum(["shown", "none_saved", "removed"]),
   waiting: z.array(waitingSchema),

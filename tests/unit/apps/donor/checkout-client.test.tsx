@@ -1120,6 +1120,16 @@ describe("AL-2681 PR 2b: the guest checkout page", () => {
       fireEvent.click(button);
     };
 
+    const nextChallenge = () => {
+      const { promise, resolve } = Promise.withResolvers<() => void>();
+      turnstile.onRefresh = resolve;
+
+      return async () => {
+        const deliverChallenge = await promise;
+        await act(async () => deliverChallenge());
+      };
+    };
+
     it("shows each fund's words as information and sends back only their digests", async () => {
       withTerms([WATER, { ...SCHOOLS, fundId: OTHER_FUND }]);
       donateAnswers = [created()];
@@ -1187,6 +1197,7 @@ describe("AL-2681 PR 2b: the guest checkout page", () => {
         });
         const card = screen.getByTestId("payment-element");
         const loads = stripe.loads.length;
+        const challengeArrives = nextChallenge();
         await giveNow(monthly);
         const notice = await alerted();
         expect(notice.textContent).toContain(CHECKOUT_WORDS.termsChanged);
@@ -1214,6 +1225,7 @@ describe("AL-2681 PR 2b: the guest checkout page", () => {
         );
         expect(screen.getByTestId("payment-element")).toBe(card);
         expect(stripe.loads).toHaveLength(loads);
+        await challengeArrives();
         await giveNow(monthly);
         await screen.findByText("Your gift was received.");
         const [first, second] = sent();
@@ -1236,11 +1248,13 @@ describe("AL-2681 PR 2b: the guest checkout page", () => {
       fireEvent.change(await screen.findByLabelText("Email"), {
         target: { value: "gail@example.test" },
       });
+      const challengeArrives = nextChallenge();
       await giveNow();
       const notice = await alerted();
       expect(notice.textContent).toContain(CHECKOUT_WORDS.termsGone);
       expect(screen.queryByRole("group", { name: /gift is for/ })).toBeNull();
       expect(screen.getByText(CHECKOUT_WORDS.toFund)).toBeTruthy();
+      await challengeArrives();
       await giveNow();
       await screen.findByText("Your gift was received.");
       expect(sent()[1]).not.toHaveProperty("fundTerms");
@@ -1257,9 +1271,11 @@ describe("AL-2681 PR 2b: the guest checkout page", () => {
       fireEvent.change(await screen.findByLabelText("Email"), {
         target: { value: "gail@example.test" },
       });
+      const challengeArrives = nextChallenge();
       await giveNow();
       await alerted();
       expect(stripe.confirms).toHaveLength(1);
+      await challengeArrives();
       fireEvent.change(screen.getByLabelText("Amount (USD)"), {
         target: { value: "40" },
       });
@@ -1512,6 +1528,8 @@ describe("AL-2681 PR 2b: the guest checkout page", () => {
 
         expect(notice).toBeTruthy();
         expect(purpose().textContent).toContain(WATER.text);
+        const scroll = vi.fn<Element["scrollIntoView"]>();
+        screen.getByRole("alert").scrollIntoView = scroll;
         fireEvent.change(screen.getByLabelText("Amount (USD)"), {
           target: { value: "40" },
         });
@@ -1519,6 +1537,7 @@ describe("AL-2681 PR 2b: the guest checkout page", () => {
         expect((await alerted()).textContent).toBe(
           CHECKOUT_WORDS.earlierUnconfirmed,
         );
+        expect(scroll).not.toHaveBeenCalled();
         expect(purpose().textContent).toContain(SCHOOLS.text);
         expect(sent()).toHaveLength(1);
       },
@@ -1630,10 +1649,12 @@ describe("AL-2681 PR 2b: the guest checkout page", () => {
 
       try {
         await openAsGail();
+        const challengeArrives = nextChallenge();
         await giveNow();
         await screen.findByText(CHECKOUT_WORDS.termsChanged);
         expect(storedGiftKeys()).toEqual([]);
         full.mockRestore();
+        await challengeArrives();
         await giveNow();
         await screen.findByText("Your gift was received.");
         const [refused, given] = sent();
@@ -1677,11 +1698,14 @@ describe("AL-2681 PR 2b: the guest checkout page", () => {
 
       try {
         await openAsGail();
+        let challengeArrives = nextChallenge();
         await giveNow();
         await alerted();
         const [kept] = storedGiftKeys();
 
         for (const press of [2, 3]) {
+          await challengeArrives();
+          challengeArrives = nextChallenge();
           await giveNow();
           await waitFor(() => expect(sent()).toHaveLength(press));
           await expect(
@@ -3523,7 +3547,7 @@ describe("AL-2681 first real runs N2: the same gift re-sends its key until Give 
   });
 });
 
-describe("AL-2681 the real runs' last list P1: after a gift the thank-you is on screen, holds focus, and is announced once", () => {
+describe("AL-2681: checkout feedback after Give", () => {
   async function withScroll(
     run: (scrolled: ReturnType<typeof vi.fn>) => Promise<void>,
   ) {
@@ -3545,6 +3569,30 @@ describe("AL-2681 the real runs' last list P1: after a gift the thank-you is on 
       }
     }
   }
+
+  it("reveals each new in-form alert without moving focus or scrolling during edits", async () => {
+    await withScroll(async (scrolled) => {
+      stripe.outcomes = ["decline", "decline"];
+      const view = render(<CheckoutPageClient {...props()} />);
+      await fill();
+      expect(scrolled).not.toHaveBeenCalled();
+
+      const give = giveButton();
+      give.focus();
+      fireEvent.click(give);
+      const alert = await alerted();
+      expect(scrolled).toHaveBeenCalledExactlyOnceWith({ block: "nearest" });
+      expect(scrolled.mock.contexts[0]).toBe(alert);
+      expect(document.activeElement).toBe(give);
+
+      fireEvent.click(give);
+      await waitFor(() => expect(scrolled).toHaveBeenCalledTimes(2));
+      expect(scrolled.mock.contexts[1]).toBe(alert);
+      typeInto(screen.getByLabelText("First name"), "Grace");
+      view.rerender(<CheckoutPageClient {...props()} />);
+      expect(scrolled).toHaveBeenCalledTimes(2);
+    });
+  });
 
   it("the thank-you that replaces the form takes focus and is scrolled to the top of the view, and nothing of the form stays above it", async () => {
     await withScroll(async (scrolled) => {
@@ -7796,6 +7844,7 @@ describe("AL-813: a stopped monthly gift starts again as a new one", () => {
     expect(
       hrefOf(screen.getByRole("link", { name: "See your monthly gifts" })),
     ).toBe("/donor-dashboard/pledges");
+    render(<p>the next screen</p>);
     expect(
       getQueryClient().getQueryState(["donor", "recurring", "d-1"])
         ?.isInvalidated,

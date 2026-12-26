@@ -11,6 +11,27 @@ afterEach(() => {
   document.body.replaceChildren();
 });
 
+test("a late draft is hidden without CSS and only the shield's changes are undone", async () => {
+  document.body.innerHTML =
+    '<main data-concealed></main><aside hidden></aside><div class="staff-session-status-portal"></div><div data-staff-session-status></div>';
+
+  const stop = shieldPageWhile(
+    document.querySelector("main"),
+    "data-concealed",
+  );
+
+  const draft = document.createElement("textarea");
+  document.body.append(draft);
+  await Promise.resolve();
+  expect(document.querySelector("main")?.hidden).toBe(true);
+  expect(draft.hidden).toBe(true);
+  expect(document.querySelectorAll("div[hidden]")).toHaveLength(0);
+  stop();
+  expect(draft.hidden).toBe(false);
+  expect(document.querySelector("main")?.hidden).toBe(false);
+  expect(document.querySelector("aside")?.hidden).toBe(true);
+});
+
 test("the cover does not take the focus back once the page is shown again", async () => {
   vi.useFakeTimers();
   document.body.innerHTML =

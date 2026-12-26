@@ -30,7 +30,7 @@ export const UNITS = "private.accounting_coverage_units";
 
 export const TABLES = [INTENTS, LINES, UNITS] as const;
 
-const TERMS_OWNER = `
+export const TERMS_OWNER = `
 CREATE OR REPLACE FUNCTION private.accounting_gift_line_terms(p_tenant_id UUID, p_posted_gift_id UUID)
 RETURNS TABLE (posted_gift_line_id UUID, donor_restriction TEXT, support_condition TEXT, held_as TEXT, terms_key TEXT, terms_version BIGINT)
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = ''
@@ -83,7 +83,30 @@ async function onServer(sql: string) {
 const RELEASED_ELSEWHERE = `
 ALTER TABLE ${INTENTS} DISABLE TRIGGER accounting_posting_intents_released`;
 
+const COPIES_LEFT_BEHIND = `
+SELECT d.datname AS name
+  FROM pg_catalog.pg_database AS d
+ WHERE d.datname ~ '^al1053_[0-9a-f]{12}$'
+   AND (pg_catalog.pg_stat_file('base/' || d.oid::text || '/PG_VERSION', true)).modification
+       < pg_catalog.now() - INTERVAL '1 day'`;
+
+async function removeCopiesLeftBehind() {
+  const db = new Client({ connectionString: databaseOn("template1") });
+  await db.connect();
+
+  try {
+    for (const { name } of readRows(
+      (await db.query(COPIES_LEFT_BEHIND)).rows,
+    )) {
+      await db.query(`DROP DATABASE IF EXISTS ${readText(name)} WITH (FORCE)`);
+    }
+  } finally {
+    await db.end();
+  }
+}
+
 async function copyWith(...owners: string[]) {
+  await removeCopiesLeftBehind();
   const name = `al1053_${randomBytes(6).toString("hex")}`;
   await onServer(
     `CREATE DATABASE ${name} TEMPLATE "${new URL(ADMIN_URL).pathname.slice(1)}"`,
@@ -386,8 +409,12 @@ export async function contentOf(
   lines: JsonObject[],
 ) {
   const row = readRows(
-    (await db.query(CONTENT, [JSON.stringify(facts), JSON.stringify(lines)]))
-      .rows,
+    (
+      await db.query(CONTENT, [
+        JSON.stringify(facts),
+        JSON.stringify(lines.map((line) => ({ missionary_id: null, ...line }))),
+      ])
+    ).rows,
   )[0];
 
   return {

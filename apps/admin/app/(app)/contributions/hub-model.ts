@@ -11,6 +11,7 @@ import {
   SHARED_NO_FUND_LABEL,
   SHARED_UNNAMED_WORKER_NAME,
 } from "@asym/api/admin/contribution-shared";
+import { foldForSearch } from "@asym/lib/search-text";
 
 import { isString } from "../_lib/route-guards";
 
@@ -131,18 +132,20 @@ export function matchesContributionSearch(
   contribution: Contribution,
   query: ContributionSearchQuery,
 ): boolean {
-  const needle = isString(query) ? query.trim().toLowerCase() : "";
+  const needle = isString(query) ? query.trim() : "";
 
   if (!needle) {
     return true;
   }
 
-  if (contribution.id.toLowerCase() === needle) {
+  if (contribution.id.toLowerCase() === needle.toLowerCase()) {
     return true;
   }
 
+  const term = foldForSearch(needle);
+
   return searchableValues(contribution).some((value) =>
-    value ? value.toLowerCase().includes(needle) : false,
+    value ? foldForSearch(value).includes(term) : false,
   );
 }
 

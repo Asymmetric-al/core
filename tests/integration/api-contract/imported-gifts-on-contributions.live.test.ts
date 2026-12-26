@@ -20,6 +20,7 @@ import {
   summarizeAdminContributions,
 } from "../../../packages/api/src/admin/contributions/service";
 import { getAdminCrmDonorDetail } from "../../../packages/api/src/admin/crm/detail/service";
+import { staffAssignment } from "../../../packages/api/tests/fixtures/staff-person-communications";
 import { buildOrganizationFundGifts } from "../../../packages/api/src/admin/funds/gifts";
 import type { JsonObject } from "../../../packages/database/types";
 
@@ -463,6 +464,7 @@ describeLive(
     test("the person record gives an imported gift the same names and correction state", async () => {
       const record = await getAdminCrmDonorDetail({
         sessionClient: await f.session(f.finance),
+        assignment: staffAssignment(f.A.tenant),
         tenantId: f.A.tenant,
         donorId: f.donor.id,
         isTenantAdministrator: false,

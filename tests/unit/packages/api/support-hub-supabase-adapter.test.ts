@@ -230,6 +230,39 @@ describe("supabaseSupportHubAdapter — SQL filters", () => {
       return queries("support_conversations").at(-1) ?? null;
     }
 
+    it("finds a conversation by its contact's name without the accents (FR-76)", async () => {
+      const conversation = (id: string, name: string) => ({
+        id,
+        tenant_id: TENANT,
+        subject: "Question",
+        external_contact_name: name,
+        external_contact_email: `${id}@example.org`,
+        channel: "email",
+        priority: "normal",
+        status: "open",
+        last_message_direction: "inbound",
+        created_at: "2026-05-01T00:00:00.000Z",
+        updated_at: "2026-05-01T00:00:00.000Z",
+      });
+
+      const found = await runWithSupportHubTenant(
+        TENANT,
+        () =>
+          supabaseSupportHubAdapter.conversations.list({
+            status: "all",
+            q: "quinones",
+          }),
+        {
+          conversations: [
+            conversation("match", "Ana Quiñones"),
+            conversation("other", "Ana Quintero"),
+          ],
+        },
+      );
+
+      expect(found.map((row) => row.id)).toEqual(["match"]);
+    });
+
     it("applies eq('status', ...) when status is not 'all'", async () => {
       await runWithSupportHubTenant(TENANT, () =>
         supabaseSupportHubAdapter.conversations.list({ status: "open" }),

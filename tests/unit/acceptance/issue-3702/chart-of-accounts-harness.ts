@@ -260,7 +260,7 @@ export const designate = async (
 export async function addFund(
   db: Client,
   { tenant, entity }: Pick<Org, "tenant" | "entity">,
-) {
+): Promise<string> {
   await role(db, null);
   const fund = randomUUID();
   await db.query(
