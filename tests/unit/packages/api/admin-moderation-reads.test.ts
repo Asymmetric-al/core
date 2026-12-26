@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from "node:util";
 import type { SessionRpc } from "./admin/staff-clients";
-import type { Database } from "@asym/database/types";
+import type { Database, JsonObject } from "@asym/database/types";
 import { createServerClient } from "@supabase/ssr";
 import { AuthClient, SupabaseClient } from "@supabase/supabase-js";
 import { NextRequest } from "next/server";
@@ -14,8 +14,10 @@ import {
 } from "../../../../packages/api/src/admin/posts/index";
 import { GET as onePost } from "../../../../packages/api/src/admin/posts/post";
 import { GET as feed } from "../../../../packages/api/src/posts/index";
+import { strictTableClient } from "../../../../packages/api/tests/fixtures/strict-table-client";
 import {
   administrator,
+  applyReadFilters,
   callerFetch,
   callerHeaders,
   strictReadFetch,
@@ -777,6 +779,93 @@ test.each([
   },
 );
 
+test.each([
+  ["", 7, 3],
+  ["status=flagged", 2, 3],
+  ["status=hidden", 1, 3],
+  ["status=published&reviewState=submitted", 3, 3],
+  ["status=flagged&visibility=public", 1, 4],
+  ["status=published&reviewState=submitted&postType=update", 1, 4],
+  ["status=hidden,flagged", 3, 4],
+  ["status=published,hidden&reviewState=submitted", 3, 4],
+  ["status=published&reviewState=submitted,approved", 4, 4],
+  ["status=published", 4, 4],
+  ["reviewState=submitted", 3, 4],
+  ["status=flagged&reviewState=submitted", 0, 4],
+] as const)(
+  "moderation page '%s' returns %i matches with %i additional exact counts",
+  async (search, total, heads) => {
+    const post = (
+      id: string,
+      status: string,
+      review_state: string | null = null,
+    ) => ({
+      id,
+      tenant_id: staff.tenantId,
+      status,
+      review_state,
+    });
+
+    const tables = strictTableClient<JsonObject>({
+      posts: [
+        { ...post("a", "flagged"), visibility: "public" },
+        post("b", "flagged"),
+        post("c", "hidden"),
+        { ...post("d", "published", "submitted"), post_type: "update" },
+        post("e", "published", "submitted"),
+        post("f", "published", "submitted"),
+        post("g", "published", "approved"),
+        {
+          ...post("h", "hidden"),
+          tenant_id: "00000000-0000-4000-8000-000000000903",
+        },
+      ],
+    });
+
+    const methods: string[] = [];
+    respond = async ({ pathname, searchParams }, request) => {
+      if (
+        pathname === "/rest/v1/rpc/staff_post_authors" &&
+        request.method === "POST"
+      ) {
+        return Response.json([]);
+      }
+
+      if (
+        pathname !== "/rest/v1/posts" ||
+        !request.headers.get("prefer")?.includes("count=exact")
+      ) {
+        throw new Error("Expected an exact post count");
+      }
+
+      methods.push(request.method);
+      const head = request.method === "HEAD";
+      const read = tables.from("posts").select("*", { count: "exact", head });
+      applyReadFilters(read, searchParams);
+      const { data, count } = await read;
+      const headers = { "content-range": `*/${count}` };
+
+      return head
+        ? new Response(null, { headers })
+        : Response.json(data, { headers });
+    };
+
+    const response = await posts(
+      readRequest(`https://core.test/api/admin/posts?limit=1&${search}`),
+    );
+
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toMatchObject({
+      total,
+      stats: { total: 7, flagged: 2, hidden: 1, waiting: 3 },
+    });
+    expect(methods).toEqual([
+      "GET",
+      ...Array.from({ length: heads }, () => "HEAD"),
+    ]);
+  },
+);
+
 test("supports a multi-status review queue and returns its exact filtered count, read on the reviewer's own token", async () => {
   const q = query({
     data: [
@@ -888,27 +977,49 @@ test("reads updates and author public names/photos on the reviewer's own token v
   });
 });
 
-test("fails the read with a sanitized message when a count fails rather than claiming zero (AL-2671)", async () => {
+test("reuses a zero count for an empty hidden queue without looking up authors", async () => {
   const rows = query({ data: [], error: null, count: 0 });
-
-  const failed = query({
-    count: null,
-    error: { message: "Count unavailable" },
-  });
-
-  const rpc = vi.fn().mockResolvedValue({ data: [], error: null });
-  moderation("posts", rows, rpc, failed);
+  const counts = query({ error: null, count: 0 });
+  const rpc = vi.fn<AuthorLookup>();
+  moderation("posts", rows, rpc, counts);
 
   const response = await posts(
-    readRequest("https://core.test/api/admin/posts"),
+    readRequest("https://core.test/api/admin/posts?status=hidden"),
   );
 
-  expect(response.status).toBe(500);
-  await expect(response.json()).resolves.toHaveProperty(
-    "error",
-    "Post counts unavailable",
-  );
+  expect(response.status).toBe(200);
+  await expect(response.json()).resolves.toEqual({
+    posts: [],
+    total: 0,
+    stats: { total: 0, flagged: 0, hidden: 0, waiting: 0 },
+  });
+  expect(counts.select).toHaveBeenCalledTimes(3);
+  expect(rpc).not.toHaveBeenCalled();
 });
+
+test.each([
+  ["a failed statistic", 0, null, { message: "Count unavailable" }],
+  ["a missing statistic", 0, null, null],
+  ["a missing page count", null, 3, null],
+] as const)(
+  "fails the read with a sanitized message for %s rather than claiming zero (AL-2671)",
+  async (_reason, count, statistic, error) => {
+    const rows = query({ data: [], error: null, count });
+    const counts = query({ count: statistic, error });
+    const rpc = vi.fn<AuthorLookup>();
+    moderation("posts", rows, rpc, counts);
+
+    const response = await posts(
+      readRequest("https://core.test/api/admin/posts"),
+    );
+
+    expect(response.status).toBe(500);
+    await expect(response.json()).resolves.toMatchObject({
+      error: "Post counts unavailable",
+    });
+    expect(rpc).not.toHaveBeenCalled();
+  },
+);
 
 test("T5 partners.24 (AL-2680): Mission Control writes no update of its own: its POST answers 403 and opens no client", async () => {
   const response = await createAdminPost(
