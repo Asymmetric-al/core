@@ -87,11 +87,11 @@ const saved = (
   version: versionRow(id, number, templateId),
 });
 
-const command = vi.fn<(name: string, args: JsonObject) => JsonObject | null>(
-  () => {
-    throw new Error("Unexpected template write");
-  },
-);
+const command = vi.fn<
+  (name: string, args: JsonObject) => JsonObject | Response | null
+>(() => {
+  throw new Error("Unexpected template write");
+});
 
 const reads =
   vi.fn<(table: string, tenantId: string, id: string | null) => void>();
@@ -126,7 +126,7 @@ async function serve(url: URL, request: Request) {
 
     const answer = command(name, args);
 
-    return Response.json(answer);
+    return answer instanceof Response ? answer : Response.json(answer);
   }
 
   const table = url.pathname.slice("/rest/v1/".length);
@@ -212,6 +212,25 @@ function templateContext(templateId = "template_1") {
     params: Promise.resolve({ templateId }),
   };
 }
+
+function patchTemplate(body: JsonObject) {
+  return PATCH_TEMPLATE(createJsonRequest(body, "PATCH"), templateContext());
+}
+
+function expectOneTemplateRead() {
+  expect(reads).toHaveBeenCalledExactlyOnceWith(
+    "email_templates",
+    tenant,
+    "eq.template_1",
+  );
+}
+
+const refundMetadata = {
+  contributionCorrection: {
+    family: "refund_notification",
+    variant: "refund_completed",
+  },
+};
 
 function restoreContext(templateId = "template_1", version = "2") {
   return {
@@ -387,6 +406,7 @@ describe("api/email/templates", () => {
       template: template({ id: "template_1", name: "Updated", version: 2 }),
       version: versionRow("version_2", 2),
     });
+    expectOneTemplateRead();
     expect(command).toHaveBeenCalledExactlyOnceWith("update_email_template", {
       p_tenant_id: tenant,
       p_template_id: "template_1",
@@ -402,6 +422,83 @@ describe("api/email/templates", () => {
     });
   });
 
+  it("removes an existing binding with one read for a metadata patch", async () => {
+    current = template({ editor_metadata: refundMetadata, version: 4 });
+    command.mockReturnValueOnce(saved({}, "version_5", 5));
+
+    const response = await patchTemplate({ editorMetadata: {} });
+
+    expect(response.status).toBe(200);
+    expectOneTemplateRead();
+    expect(command).toHaveBeenCalledExactlyOnceWith("update_email_template", {
+      p_tenant_id: tenant,
+      p_template_id: "template_1",
+      p_expected_version: 4,
+      p_patch: { builder: "react_email", editor_metadata: {} },
+      p_binding: null,
+      p_sync_bindings: true,
+    });
+  });
+
+  it("renames without revalidating stored content and keeps the current binding", async () => {
+    current = template({ editor_metadata: refundMetadata, version: 6 });
+    command.mockReturnValueOnce(saved({ name: "Renamed" }, "version_7", 7));
+
+    const response = await patchTemplate({ name: "Renamed" });
+
+    expect(response.status).toBe(200);
+    expectOneTemplateRead();
+    expect(command).toHaveBeenCalledExactlyOnceWith("update_email_template", {
+      p_tenant_id: tenant,
+      p_template_id: "template_1",
+      p_expected_version: 6,
+      p_patch: { builder: "react_email", name: "Renamed" },
+      p_binding: {
+        family_key: "refund_notification",
+        variant_key: "refund_completed",
+        required_merge_tags: expect.arrayContaining(["refund_amount"]),
+      },
+      p_sync_bindings: true,
+    });
+  });
+
+  it("rejects invalid patch tags before looking up a missing template", async () => {
+    current = null;
+
+    const response = await patchTemplate({ textContent: "{{made_up_tag}}" });
+
+    expect(response.status).toBe(400);
+    await expect(response.json()).resolves.toHaveProperty(
+      "error",
+      expect.stringContaining("Unknown merge tag: made_up_tag"),
+    );
+    expect(reads).not.toHaveBeenCalled();
+    expect(command).not.toHaveBeenCalled();
+  });
+
+  it("returns 404 without writing when only another tenant has the template", async () => {
+    current = null;
+
+    const response = await patchTemplate({ isActive: true });
+
+    expect(response.status).toBe(404);
+    await expect(response.json()).resolves.toMatchObject({
+      error: "Email template not found",
+    });
+    expectOneTemplateRead();
+    expect(command).not.toHaveBeenCalled();
+  });
+
+  it("refuses an unreadable version before writing", async () => {
+    current = template({ version: null });
+
+    const response = await patchTemplate({ htmlContent: "<p>Hello</p>" });
+
+    expect(response.status).toBe(500);
+    expectOneTemplateRead();
+    expect(command).not.toHaveBeenCalled();
+  });
+
   it("validates effective contribution correction template state before activation patches", async () => {
     current = template({
       id: "template_1",
@@ -409,26 +506,55 @@ describe("api/email/templates", () => {
       text_content: "Hello {{full_name}}",
       default_subject: "Refund update",
       default_preheader: null,
-      editor_metadata: {
-        contributionCorrection: {
-          family: "refund_notification",
-          variant: "refund_completed",
-        },
-      },
+      editor_metadata: refundMetadata,
       is_active: false,
     });
 
-    const response = await PATCH_TEMPLATE(
-      createJsonRequest({ isActive: true }, "PATCH"),
-      templateContext(),
-    );
+    const response = await patchTemplate({ isActive: true });
 
     expect(response.status).toBe(400);
     await expect(response.json()).resolves.toHaveProperty(
       "error",
       expect.stringContaining("Missing required merge tag"),
     );
+    expectOneTemplateRead();
     expect(command).not.toHaveBeenCalled();
+  });
+
+  it("returns 409 without retrying when another edit replaces the validated version", async () => {
+    current = template({ version: 7 });
+    transport.mockImplementation(
+      sessionRequests(async (url, request) => {
+        const response = await serve(url, request);
+
+        if (url.pathname === "/rest/v1/email_templates") {
+          current = template({ version: 8, editor_metadata: refundMetadata });
+        }
+
+        return response;
+      }),
+    );
+    command.mockImplementationOnce((_, args) =>
+      args.p_expected_version === current?.version
+        ? saved({}, "version_9", 9)
+        : Response.json(
+            { code: "40001", message: "Template changed" },
+            { status: 400 },
+          ),
+    );
+
+    const response = await patchTemplate({ textContent: "Updated" });
+
+    expect(response.status).toBe(409);
+    expectOneTemplateRead();
+    expect(command).toHaveBeenCalledExactlyOnceWith("update_email_template", {
+      p_tenant_id: tenant,
+      p_template_id: "template_1",
+      p_expected_version: 7,
+      p_patch: { builder: "react_email", text_content: "Updated" },
+      p_binding: null,
+      p_sync_bindings: false,
+    });
   });
 
   it("deletes templates through the tenant-scoped store (D-18: AL-2677 WP4b Wave 3: the store runs on the caller's session client)", async () => {
