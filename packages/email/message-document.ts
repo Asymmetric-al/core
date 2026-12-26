@@ -74,8 +74,8 @@ export interface MessageDocument {
 
 const problemCode = z.enum(PROBLEM_CODES).catch("unsupported");
 
-const HIDDEN_CHARACTERS =
-  /[\p{Cc}\p{Cs}\u2028\u2029\u202A-\u202E\u2066-\u2069]|(?<!\u{1F3F4}[\u{E0030}-\u{E007A}]{0,5})[\u{E0000}-\u{E007F}]/u;
+const FLAG_OR_HIDDEN_CHARACTER =
+  /(\u{1F3F4}\u{E0067}\u{E0062}(?:\u{E0065}\u{E006E}\u{E0067}|\u{E0073}\u{E0063}\u{E0074}|\u{E0077}\u{E006C}\u{E0073})\u{E007F})|[\p{Cc}\p{Cs}\u2028\u2029\u202A-\u202E\u2066-\u2069\u{E0000}-\u{E007F}]/gu;
 
 const VISIBLE_CHARACTER =
   /(?![\u115F\u1160\u2800\u3164\uFFA0])[\p{L}\p{N}\p{P}\p{S}]/u;
@@ -84,17 +84,34 @@ const MARKUP = /<[!/?a-z][^>]*>/iu;
 
 const ENDLESS_ACCENTS = /\p{M}{31}/u;
 
+const LONG_LETTER = /[\u{10000}-\u{10FFFF}]/gu;
+
 const PLAIN_MAILTO = /^mailto:([\w.+-]+@[A-Za-z\d-]+(?:\.[A-Za-z\d-]+)+)$/iu;
 
 export function hasVisibleText(value: string): boolean {
   return VISIBLE_CHARACTER.test(value);
 }
 
+export function spaceHiddenCharacters(value: string): string {
+  return value.replaceAll(
+    FLAG_OR_HIDDEN_CHARACTER,
+    (_found, flag?: string) => flag ?? " ",
+  );
+}
+
+function hasHiddenCharacters(value: string): boolean {
+  return spaceHiddenCharacters(value) !== value;
+}
+
+function hasCountableAccents(value: string): boolean {
+  return !ENDLESS_ACCENTS.test(value);
+}
+
 export function normalizeMessageLink(value: string): string | null {
   if (
     value.length > MESSAGE_LIMITS.link ||
     /\s/u.test(value) ||
-    HIDDEN_CHARACTERS.test(value)
+    hasHiddenCharacters(value)
   ) {
     return null;
   }
@@ -116,7 +133,7 @@ export function normalizeMessageLink(value: string): string | null {
     : url.href;
 }
 
-const words = z.string().refine((value) => !HIDDEN_CHARACTERS.test(value), {
+const words = z.string().refine((value) => !hasHiddenCharacters(value), {
   error: "hidden_characters",
   abort: true,
 });
@@ -124,7 +141,9 @@ const words = z.string().refine((value) => !HIDDEN_CHARACTERS.test(value), {
 const line = (limit: number) =>
   words
     .max(limit * 4, { error: "too_long", abort: true })
+    .refine(hasCountableAccents, { error: "unsupported", abort: true })
     .normalize("NFC")
+    .refine(hasCountableAccents, { error: "unsupported", abort: true })
     .regex(new RegExp(`^.{0,${limit}}$`, "su"), "too_long");
 
 const headline = (limit: number) =>
@@ -193,24 +212,28 @@ function joinText(parts: readonly MessageInline[]): MessageInline[] {
   return joined;
 }
 
+export function wordsOf(parts: readonly MessageInline[]): string {
+  return parts
+    .map((part) => (part.type === "text" ? part.text : "\n"))
+    .join("");
+}
+
+const partsHaveCountableAccents = (parts: readonly MessageInline[]) =>
+  hasCountableAccents(wordsOf(parts));
+
 const inlines = z
   .array(inline)
   .default([])
   .transform(joinText)
-  .refine(
-    (parts) =>
-      parts.every(
-        (part) => part.type !== "text" || !ENDLESS_ACCENTS.test(part.text),
-      ),
-    { error: "unsupported", abort: true },
-  )
+  .refine(partsHaveCountableAccents, { error: "unsupported", abort: true })
   .transform((parts) =>
     parts.map((part) =>
       part.type === "text"
         ? { ...part, text: part.text.normalize("NFC") }
         : part,
     ),
-  );
+  )
+  .refine(partsHaveCountableAccents, { error: "unsupported", abort: true });
 
 const paragraph = z.strictObject({
   type: z.literal("paragraph"),
@@ -302,7 +325,7 @@ function sizeOf(part: MessageBlock | MessageInline | MessageListItem) {
   const size = { parts: 1, characters: 0 };
 
   if (part.type === "text") {
-    size.characters = part.text.length;
+    size.characters = part.text.replaceAll(LONG_LETTER, " ").length;
   } else if ("content" in part) {
     for (const child of part.content) {
       const inner = sizeOf(child);

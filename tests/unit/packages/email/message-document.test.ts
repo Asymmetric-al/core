@@ -50,6 +50,13 @@ const listOf = <First, Second>(first?: First, second?: Second) => ({
   ],
 });
 
+const unseen = (value: string) =>
+  Array.from(value, (letter) =>
+    String.fromCodePoint(0xe_00_00 + (letter.codePointAt(0) ?? 0)),
+  ).join("");
+
+const flag = (region: string) => `\u{1F3F4}${unseen(region)}\u{E007F}`;
+
 describe("message document", () => {
   it("accepts every node and mark and keeps their meaning", () => {
     const input = documentWith([
@@ -261,12 +268,7 @@ describe("message document", () => {
   );
 
   it("refuses a message spelled in unseen tag characters, but not a flag", () => {
-    const unseen = (value: string) =>
-      Array.from(value, (letter) =>
-        String.fromCodePoint(0xe_00_00 + (letter.codePointAt(0) ?? 0)),
-      ).join("");
-
-    const scotland = `\u{1F3F4}${unseen("gbsct")}\u{E007F}`;
+    const scotland = flag("gbsct");
 
     expect(codesOf(documentWith([paragraph(`Hi${unseen("wire")}`)]))).toEqual([
       "hidden_characters body.content.0.content.0.text",
@@ -275,6 +277,31 @@ describe("message document", () => {
       codesOf(documentWith([paragraph(`${scotland}${unseen("wire")}`)])),
     ).toEqual(["hidden_characters body.content.0.content.0.text"]);
     expect(codesOf(documentWith([paragraph(scotland)]))).toEqual([]);
+  });
+
+  it.each([
+    ["without its end", `\u{1F3F4}${unseen("wire")}`],
+    ["of Scotland without its end", `\u{1F3F4}${unseen("gbsct")}`],
+    ["that spells a word", flag("wire")],
+  ])("refuses a flag %s", (_name, value) => {
+    expect(codesOf(documentWith([paragraph(value)]))).toEqual([
+      "hidden_characters body.content.0.content.0.text",
+    ]);
+    expect(codesOf(documentWith([], { subject: value }))).toEqual([
+      "hidden_characters subject",
+    ]);
+  });
+
+  it.each(["gbeng", "gbsct", "gbwls"])("keeps the flag %s", (region) => {
+    expect(
+      parsed(documentWith([], { subject: `Hi ${flag(region)}!` })).subject,
+    ).toBe(`Hi ${flag(region)}!`);
+  });
+
+  it("keeps the marks that Hebrew and Arabic text needs", () => {
+    expect(
+      codesOf(documentWith([paragraph("\u05E9\u05DC\u05D5\u05DD!\u200F")])),
+    ).toEqual([]);
   });
 
   it("refuses endless accents quickly, in one piece of text or in many", () => {
@@ -301,6 +328,57 @@ describe("message document", () => {
       ),
     ).toEqual(["unsupported body.content.0.content"]);
     expect(performance.now() - started).toBeLessThan(2000);
+  });
+
+  it("counts the accents on one letter across bold and plain text", () => {
+    const pieces = (between: readonly object[]) =>
+      documentWith([
+        {
+          type: "paragraph",
+          content: [
+            { type: "text", text: `x${"\u0301".repeat(20)}` },
+            ...between,
+            {
+              type: "text",
+              text: "\u0301".repeat(20),
+              marks: [{ type: "bold" }],
+            },
+          ],
+        },
+      ]);
+
+    expect(codesOf(pieces([]))).toEqual(["unsupported body.content.0.content"]);
+    expect(codesOf(pieces([{ type: "hardBreak" }]))).toEqual([]);
+  });
+
+  it("counts the accents in the subject, the preview line and a description", () => {
+    const value = `x${"\u0301".repeat(31)}`;
+
+    const image = {
+      type: "image",
+      attrs: { asset: "a", alt: value, decorative: false },
+    };
+
+    expect(
+      codesOf(documentWith([image], { subject: value, preheader: value })),
+    ).toEqual([
+      "unsupported subject",
+      "unsupported preheader",
+      "unsupported body.content.0.attrs.alt",
+    ]);
+  });
+
+  it("accepts its own result again when an accent is stored as two", () => {
+    const doubled = (count: number) => `x${"\u0344".repeat(count)}`;
+
+    const fits = parsed(
+      documentWith([paragraph(doubled(15))], { subject: doubled(15) }),
+    );
+
+    expect(parsed(fits)).toEqual(fits);
+    expect(
+      codesOf(documentWith([paragraph(doubled(16))], { subject: doubled(16) })),
+    ).toEqual(["unsupported subject", "unsupported body.content.0.content"]);
   });
 
   it("measures a link as it will be stored", () => {
@@ -510,6 +588,14 @@ describe("message document", () => {
     const words = Array.from({ length: 900 }, () => paragraph("a".repeat(50)));
 
     expect(codesOf(documentWith(words))).toEqual([]);
+  });
+
+  it("counts letters, not code units, at the text limit", () => {
+    const words = (letters: number) =>
+      paragraph("a".repeat(letters - 1000) + "👍".repeat(1000));
+
+    expect(codesOf(documentWith([words(50_000)]))).toEqual([]);
+    expect(codesOf(documentWith([words(50_001)]))).toEqual(["too_long body"]);
   });
 
   it("refuses more text or parts than one message may hold", () => {

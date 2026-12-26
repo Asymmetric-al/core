@@ -58,6 +58,15 @@ const { subject, html, text, evidence } = renderMessage({
 });
 ```
 
+Three kinds of characters that a reader cannot see are refused: control
+characters, characters that override the reading direction, and Unicode tag
+characters outside the flags of England, Scotland and Wales, the only standard
+flags spelled with them. The left-to-right and right-to-left marks stay allowed,
+because Hebrew and Arabic text needs them. In the organization's own frame values
+the refused characters become spaces instead. More than 30 accents on one letter
+are refused, counted before and after NFC: NFC takes seconds on endless accents
+and can turn one accent into two.
+
 The same input always gives the same bytes. `evidence` names the renderer and
 frame versions and the SHA-256 of the document, the HTML and the text. A
 change to the output needs a new `MESSAGE_RENDERER` or `MESSAGE_FRAME` value.
