@@ -182,8 +182,12 @@ beforeEach(() => {
   client.setQueryData(supportHubQueryKeys.slaPolicies, [policy]);
   client.setQueryData(supportHubQueryKeys.businessHours, hours);
   client.setQueryData(supportHubQueryKeys.signatures, [signature]);
-  client.setQueryData(getAdminSurfaceQueryKey("locationLinkedEntities"), {
-    missionaries: [{ id: "missionary-1", full_name: "Map worker" }],
+  client.setQueryData(getAdminSurfaceQueryKey("locations"), {
+    locations: [],
+    linkedEntities: {
+      missionaries: [{ id: "missionary-1", full_name: "Map worker" }],
+      projects: [],
+    },
   });
   unexpected.length = 0;
   vi.stubGlobal(

@@ -113,8 +113,9 @@ beforeEach(() => {
   client.setQueryData(supportHubQueryKeys.macros, []);
   client.setQueryData(supportHubQueryKeys.cannedResponses, []);
   client.setQueryData(supportHubQueryKeys.conversations, { conversations: [] });
-  client.setQueryData(getAdminSurfaceQueryKey("locationLinkedEntities"), {
-    missionaries: [],
+  client.setQueryData(getAdminSurfaceQueryKey("locations"), {
+    locations: [],
+    linkedEntities: { missionaries: [], projects: [] },
   });
   unexpected.length = 0;
   vi.stubGlobal(
