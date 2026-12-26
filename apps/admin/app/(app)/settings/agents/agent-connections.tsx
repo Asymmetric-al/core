@@ -115,7 +115,7 @@ function ConnectionRow({
             type="button"
             variant="ghost"
             size="sm"
-            aria-label={`Disconnect ${programHost} everywhere`}
+            aria-label={`Disconnect everywhere: ${programHost}`}
             onClick={(event) =>
               onEnd(disconnectEverywhere(connection), event.currentTarget)
             }

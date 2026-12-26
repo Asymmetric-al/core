@@ -176,7 +176,7 @@ test("shows whose agent it is, what it can do, until when, and what is not usabl
     "not usable now: Ben doesn’t have this right any more.",
   );
   expect(
-    within(letters).queryByRole("button", { name: /Change the rights/ }),
+    within(letters).queryByRole("button", { name: /Change rights/ }),
   ).toBeNull();
   expect(
     within(letters).getByRole("button", { name: "Stop Letters" }),
@@ -253,7 +253,7 @@ test("keeps the same agent when a person has to confirm who they are first", asy
 test("changes the rights of one's own agent against the version it showed", async () => {
   show();
   fireEvent.click(
-    await screen.findByRole("button", { name: "Change the rights of Books" }),
+    await screen.findByRole("button", { name: "Change rights of Books" }),
   );
 
   const right = screen.getByRole("checkbox", {
@@ -364,7 +364,7 @@ test("shows an agent's programs by their host first, and disconnects one or all 
     }),
   );
   await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
-  fireEvent.click(button("Disconnect program.example everywhere"));
+  fireEvent.click(button("Disconnect everywhere: program.example"));
   fireEvent.click(
     within(screen.getByRole("alertdialog")).getByRole("button", {
       name: "Disconnect everywhere",

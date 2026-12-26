@@ -152,7 +152,7 @@ function AgentRow({
               type="button"
               variant="outline"
               size="sm"
-              aria-label={`Change the rights of ${agent.name}`}
+              aria-label={`Change rights of ${agent.name}`}
               onClick={(event) => onChange(agent, event.currentTarget)}
             >
               Change rights
