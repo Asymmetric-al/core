@@ -21,6 +21,7 @@ function loadAfterAppDirectory(
   override?: string,
   compile = false,
   fixtureMode = false,
+  stub = fixtureMode,
 ) {
   const root = mkdtempSync(path.join(os.tmpdir(), "core-workspace-env-"));
   temporaryRoots.push(root);
@@ -34,6 +35,13 @@ function loadAfterAppDirectory(
     path.join(root, ".env.development"),
     "CORE_ENV_DEV_FIXTURE=development-value\n",
   );
+
+  if (fixtureMode) {
+    writeFileSync(
+      path.join(app, ".env.local"),
+      "CORE_APP_ENV_FIXTURE=from-app\n",
+    );
+  }
 
   const loaderPath = path.join(process.cwd(), "scripts/load-workspace-env.mjs");
 
@@ -59,7 +67,7 @@ function loadAfterAppDirectory(
       const {loadWorkspaceEnvironment}=await import(pathToFileURL(loaderPath));
       loadWorkspaceEnvironment(root);
     }
-    console.log(JSON.stringify({value:process.env.CORE_ENV_LOADER_FIXTURE ?? null,development:process.env.CORE_ENV_DEV_FIXTURE ?? null,ambient:process.env.CORE_ENV_AMBIENT_FIXTURE}));
+    console.log(JSON.stringify({appValue:process.env.CORE_APP_ENV_FIXTURE,value:process.env.CORE_ENV_LOADER_FIXTURE ?? null,development:process.env.CORE_ENV_DEV_FIXTURE ?? null,ambient:process.env.CORE_ENV_AMBIENT_FIXTURE}));
   `;
 
   const result = spawnSync(
@@ -84,6 +92,7 @@ function loadAfterAppDirectory(
       env: {
         PATH: process.env.PATH,
         NODE_ENV: "development",
+        E2E_SUPABASE_STUB_URL: stub ? "http://127.0.0.1:24397" : undefined,
         ASYM_USE_CI_ENV_DEFAULTS: fixtureMode ? "1" : undefined,
         CORE_ENV_AMBIENT_FIXTURE: "keep-shell-value",
         CORE_ENV_LOADER_FIXTURE: override || undefined,
@@ -120,10 +129,18 @@ describe("workspace environment loading", () => {
     expect(process.env.CORE_CONFIG_UNIT_PROBE).toBe(before);
   });
 
-  it("keeps both workspace files out when Next compiles a fixture build", () => {
+  it("keeps app and workspace files out when Next compiles a stub build", () => {
     expect(loadAfterAppDirectory(undefined, true, true)).toEqual({
       value: null,
       development: null,
+      ambient: "keep-shell-value",
+    });
+  });
+
+  it("keeps the usual workspace load for wrapped builds without a stub", () => {
+    expect(loadAfterAppDirectory(undefined, true, true, false)).toEqual({
+      value: "from-workspace",
+      development: "development-value",
       ambient: "keep-shell-value",
     });
   });

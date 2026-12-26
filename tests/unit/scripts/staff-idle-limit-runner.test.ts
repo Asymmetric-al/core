@@ -15,6 +15,7 @@ import {
   ADMIN_SURFACE,
   defineBoneyardConfig,
 } from "../../e2e/playwright-shared";
+import { stubAppEnv } from "../../../scripts/e2e/server-env.mjs";
 import { loadLocalEnvFiles } from "../../../scripts/run-with-ci-env.mjs";
 import { loadWorkflowJobs } from "../helpers/workflow-yaml";
 import {
@@ -58,7 +59,8 @@ describe("the staff idle limit runner", () => {
 
       loadLocalEnvFiles({ env, repoRoot });
       expect(env).not.toHaveProperty("LOCAL_ONLY");
-      expect(env.PAYLOAD_DATABASE_URI).toBe(
+      expect(env).not.toHaveProperty("PAYLOAD_DATABASE_URI");
+      expect(stubAppEnv(env).PAYLOAD_DATABASE_URI).toBe(
         "postgresql://127.0.0.1:1/staff_idle_fixture",
       );
       expect(env.PAYLOAD_SECRET).toBe("staff-idle-limit-e2e-payload-secret");

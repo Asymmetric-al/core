@@ -245,7 +245,8 @@ async function triggerSecondTabNavigation(
   }
 }
 
-function verifyRequestsAfterSecondSignIn(
+async function verifySecondSignIn(
+  page: Page,
   after: readonly { tenant?: string; assignment?: string; refused?: boolean }[],
   assignmentId: string,
   staleRequests: readonly string[],
@@ -253,6 +254,13 @@ function verifyRequestsAfterSecondSignIn(
   if (signsInThroughStub) {
     expect(after).toEqual([]);
     expect(staleRequests).toEqual([]);
+    await expect(page).toHaveURL(/\/no-access$/);
+    await expect(
+      page.getByRole("heading", { name: "No access", exact: true }),
+    ).toBeVisible();
+    await expect(
+      page.getByText(/You need permission to view this page/),
+    ).toBeVisible();
 
     return;
   }
@@ -476,7 +484,7 @@ test("two tabs: the second signs in as a person of the other organization, and n
   }
 
   const after = seen.slice(callsBefore);
-  verifyRequestsAfterSecondSignIn(after, first.id, staleRequests);
+  await verifySecondSignIn(page, after, first.id, staleRequests);
 });
 
 async function signedInUser(route: Route): Promise<string | null> {
