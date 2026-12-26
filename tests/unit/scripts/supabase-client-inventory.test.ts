@@ -4,9 +4,12 @@ import path from "node:path";
 
 import { beforeAll, describe, expect, it } from "vitest";
 
+import { git } from "../../../scripts/lib/quality-base.mjs";
 import {
   checkInventory,
   inventory,
+  repositoryInventory,
+  scanInventory,
 } from "../../../scripts/verify/supabase-client-inventory.mts";
 
 const sources = {
@@ -124,7 +127,10 @@ const sources = {
   `,
 };
 
-function scan(files: Record<string, string> = sources) {
+function inFixture<T>(
+  files: Record<string, string>,
+  inspect: (root: string, files: string[]) => T,
+) {
   const root = mkdtempSync(path.join(tmpdir(), "supabase-inventory-"));
 
   try {
@@ -135,11 +141,149 @@ function scan(files: Record<string, string> = sources) {
       writeFileSync(target, source);
     }
 
-    return inventory(root, Object.keys(files));
+    return inspect(root, Object.keys(files));
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
 }
+
+function scan(files: Record<string, string> = sources) {
+  return inFixture(files, inventory);
+}
+
+const record = "tooling/quality/supabase-client-inventory.json";
+
+function commitBase(root: string, files: string[]) {
+  git(root, ["init", "--quiet", "--initial-branch=develop"]);
+  mkdirSync(path.join(root, "tooling/quality"), { recursive: true });
+  writeFileSync(
+    path.join(root, record),
+    JSON.stringify(inventory(root, files.toSorted())),
+  );
+  git(root, ["add", "--all"]);
+  git(root, [
+    "-c",
+    "user.name=Inventory",
+    "-c",
+    "user.email=inventory@example.org",
+    "-c",
+    "commit.gpgsign=false",
+    "commit",
+    "--quiet",
+    "-m",
+    "base",
+  ]);
+  git(root, ["update-ref", "refs/remotes/origin/develop", "HEAD"]);
+}
+
+describe("local Supabase inventory", () => {
+  const factory = `
+    import { createClient } from "@supabase/supabase-js";
+    export const open = () => createClient("", "");
+  `;
+
+  it("reuses the merge base and follows a changed export to new sites through a barrel", () => {
+    inFixture(
+      {
+        "apps/admin/client.ts": factory,
+        "packages/db/open.ts": "export const open = () => null;",
+        "packages/db/index.ts": 'export { open } from "./open";',
+        "apps/admin/read.ts":
+          'import { open } from "../../packages/db"; open();',
+      },
+      (root, files) => {
+        commitBase(root, files);
+        writeFileSync(path.join(root, record), "conflict");
+        writeFileSync(path.join(root, "packages/db/open.ts"), factory);
+        writeFileSync(path.join(root, "packages/db/added.ts"), factory);
+        git(root, ["add", "packages/db/added.ts"]);
+
+        const local = repositoryInventory(root, true, {});
+        const full = repositoryInventory(root, false, {});
+
+        expect(local.partial).toBe(true);
+        expect(full.partial).toBe(false);
+        expect(local.inspected).toBe(4);
+        expect(full.inspected).toBe(5);
+        expect(local.sites).toEqual(full.sites);
+        expect(local.sites).toContainEqual(
+          expect.objectContaining({
+            file: "apps/admin/read.ts",
+            kind: "call",
+            name: "open",
+          }),
+        );
+        expect(() => checkInventory(local.sites, "[]")).toThrow(/inventory/);
+      },
+    );
+  });
+
+  it("removes stale sites from unchanged importers when the last SDK import goes away", () => {
+    inFixture(
+      {
+        "packages/db/open.ts": factory,
+        "apps/admin/read.ts":
+          'import { open } from "../../packages/db/open"; open();',
+      },
+      (root, files) => {
+        commitBase(root, files);
+        writeFileSync(
+          path.join(root, "packages/db/open.ts"),
+          "export const open = () => null;",
+        );
+
+        expect(repositoryInventory(root, true, {})).toMatchObject({
+          partial: true,
+          sites: [],
+        });
+      },
+    );
+  });
+
+  it("drops deleted files by falling back to a full scan", () => {
+    inFixture({ "scripts/db.ts": factory }, (root, files) => {
+      commitBase(root, files);
+      git(root, ["rm", "scripts/db.ts"]);
+
+      expect(repositoryInventory(root, true, {})).toMatchObject({
+        partial: false,
+        sites: [],
+      });
+    });
+  });
+
+  it("keeps CI and missing merge bases on the full scan", () => {
+    inFixture({}, (root, files) => {
+      commitBase(root, files);
+      expect(repositoryInventory(root, true, { CI: "1" }).partial).toBe(false);
+      expect(
+        repositoryInventory(root, true, { GITHUB_ACTIONS: "true" }).partial,
+      ).toBe(false);
+      git(root, ["update-ref", "-d", "refs/remotes/origin/develop"]);
+      expect(repositoryInventory(root, true, {}).partial).toBe(false);
+    });
+  });
+
+  it.each([
+    "bun.lock",
+    "apps/admin/tsconfig.json",
+    "packages/api/package.json",
+    "packages/database/types/supabase.generated.ts",
+    "packages/api/src/shared/types.ts",
+    "tests/global.d.ts",
+    "scripts/verify/supabase-client-inventory.mts",
+  ])("falls back to the full scan for %s", (file) => {
+    inFixture({}, (root, files) => {
+      commitBase(root, files);
+      const target = path.join(root, file);
+
+      mkdirSync(path.dirname(target), { recursive: true });
+      writeFileSync(target, "");
+      git(root, ["add", file]);
+      expect(repositoryInventory(root, true, {}).partial).toBe(false);
+    });
+  });
+});
 
 describe("Supabase source inventory", () => {
   let sites: ReturnType<typeof inventory>;
@@ -215,6 +359,99 @@ describe("Supabase source inventory", () => {
     expect(
       sites.filter((site) => site.file === "scripts/read.mjs"),
     ).toMatchObject([{ kind: "factory", name: "SupabaseClient" }]);
+  });
+
+  it("preserves optional factories, wrapper calls, unions and generic results", () => {
+    const file = "packages/db/optional.ts";
+    const schema = "packages/database/types/supabase.generated.ts";
+
+    const observed = scan({
+      [schema]: sources[schema],
+      [file]: `
+        import { createClient } from "@supabase/supabase-js";
+        import type { Database } from "../database/types/supabase.generated";
+        const open = () => createClient("", "");
+        const typed = () => createClient<Database>("", "");
+        declare const deps: {
+          createClient?: typeof createClient;
+          factory?: { make: typeof createClient };
+          open?: typeof open | null;
+          typed?: typeof typed;
+        };
+        deps.createClient?.<Database>("", "");
+        deps.factory?.make("", "");
+        deps.open?.();
+        deps.typed?.();
+        declare const pick: typeof open | typeof typed;
+        pick();
+        function identity<T>(value: T): T { return value; }
+        const client = identity(open());
+        const result = (await client.rpc("list")).data as string[];
+        function expect(value: unknown) { return { make: open }; }
+        expect(true).make();
+      `,
+    });
+
+    expect(observed).toMatchObject([
+      { kind: "wrapper", name: "open", database: "untyped" },
+      { kind: "factory", name: "createClient", database: "untyped" },
+      { kind: "wrapper", name: "typed", database: "generated" },
+      { kind: "factory", name: "createClient", database: "generated" },
+      {
+        kind: "factory",
+        name: "createClient",
+        generic: "Database",
+        database: "generated",
+      },
+      { kind: "factory", name: "createClient", database: "untyped" },
+      { kind: "call", name: "open", database: "untyped" },
+      { kind: "call", name: "typed", database: "generated" },
+      { kind: "call", name: "open", database: "untyped" },
+      { kind: "call", name: "identity", database: "untyped" },
+      { kind: "call", name: "open", database: "untyped" },
+      { kind: "assertion", name: "as string[]", database: "untyped" },
+      { kind: "call", name: "open", database: "untyped" },
+    ]);
+  });
+
+  it("avoids expanding every RPC signature for spies and unrelated calls", () => {
+    const functions = Array.from(
+      { length: 200 },
+      (_, index) => `rpc_${index}: { Args: { key: string }, Returns: number }`,
+    ).join(";");
+
+    const { sites: observed, instantiations } = inFixture(
+      {
+        "packages/database/types/supabase.generated.ts": `
+          export type Database = { public: {
+            Tables: {}, Views: {}, Functions: { ${functions} }
+          }};
+        `,
+        "tests/read.test.ts": `
+          import { createClient } from "@supabase/supabase-js";
+          import { vi, expect } from "vitest";
+          import type { Database } from "../packages/database/types/supabase.generated";
+          function observe() {
+            const client = createClient<Database>("", "");
+            return { client, rpc: vi.spyOn(client, "rpc") };
+          }
+          const { client, rpc } = observe();
+          const { error } = await client.rpc("unknown");
+          expect(error).not.toBeNull();
+          expect(rpc).toHaveBeenCalled();
+          expect(createClient("", "")).toBeTruthy();
+        `,
+      },
+      scanInventory,
+    );
+
+    expect(observed).toMatchObject([
+      { kind: "wrapper", name: "observe", database: "generated" },
+      { kind: "factory", name: "createClient", database: "generated" },
+      { kind: "call", name: "observe", database: "generated" },
+      { kind: "factory", name: "createClient", database: "untyped" },
+    ]);
+    expect(instantiations).toBeLessThan(100_000);
   });
 
   it("tracks client wrappers, including object returns and renamed calls", () => {
