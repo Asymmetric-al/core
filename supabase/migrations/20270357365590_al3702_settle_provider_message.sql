@@ -46,6 +46,7 @@
 --   out public.contribution_refund_attempts.provider_reference_id: names a refund, on a gift that names the payment
 --   out private.provider_comparison_seen.payment_intent: every payment on the account, also those from outside Core
 --   out private.listed_payment_invoices.payment_intent: listed payments Core has no gift for, also those from outside Core
+--   out private.settlement_components.payment_intent_id: every movement of the account's balance, also of payments from outside Core
 -- End list
 --
 -- private.stopped_provider_message decides both what the list shows and what the command
