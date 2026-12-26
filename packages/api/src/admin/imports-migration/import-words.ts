@@ -181,7 +181,7 @@ export const ADDITION_WORDS = {
 export const EMAIL_LEFT_OUT_WORDS = {
   beforeChoice:
     "If you add this person as new, the email address stays with the person who has it now.",
-  beforeBulkChoice:
+  beforeGroupChoice:
     "If you add someone as new, any email address already in Asym stays with its current holder.",
   beforeConfirm:
     "The email address stays with the person who has it now. This person is added without it.",

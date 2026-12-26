@@ -578,7 +578,7 @@ function reasonsOf(
                   leavesEmailOut(record) &&
                   choicesOf(record).includes("add_as_new"),
               ) && {
-                nextStep: `${REASON_WORDS[code].nextStep} ${EMAIL_LEFT_OUT_WORDS.beforeBulkChoice}`,
+                nextStep: `${REASON_WORDS[code].nextStep} ${EMAIL_LEFT_OUT_WORDS.beforeGroupChoice}`,
               }),
             rows: count(found),
             address:
