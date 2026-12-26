@@ -112,7 +112,7 @@ beforeEach(() => {
   client.setQueryData(supportHubQueryKeys.labels, []);
   client.setQueryData(supportHubQueryKeys.macros, []);
   client.setQueryData(supportHubQueryKeys.cannedResponses, []);
-  client.setQueryData(supportHubQueryKeys.conversations, []);
+  client.setQueryData(supportHubQueryKeys.conversations, { conversations: [] });
   client.setQueryData(getAdminSurfaceQueryKey("locationLinkedEntities"), {
     missionaries: [],
   });

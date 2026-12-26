@@ -216,13 +216,13 @@ describe("Email Studio header pending focus", () => {
     const view = render(<Header {...props} />);
     expect(
       screen
-        .getByRole("button", { name: "Fullscreen" })
+        .getByRole("button", { name: "Full screen" })
         .hasAttribute("aria-keyshortcuts"),
     ).toBe(false);
     view.rerender(<Header {...props} isFullscreen />);
     expect(
       screen
-        .getByRole("button", { name: "Exit fullscreen" })
+        .getByRole("button", { name: "Exit full screen" })
         .getAttribute("aria-keyshortcuts"),
     ).toBe("Escape");
   });

@@ -168,10 +168,20 @@ function CrmNoteMobileRow({
 function CrmNotesCount({
   count,
   searching,
+  updating,
 }: {
   count: number;
   searching: boolean;
+  updating: boolean;
 }) {
+  if (updating) {
+    return (
+      <p role="status" className="text-xs text-muted-foreground">
+        Updating notes…
+      </p>
+    );
+  }
+
   if (count === 0) {
     return null;
   }
@@ -494,10 +504,13 @@ export function CrmNotesWorkspace({
   const {
     configured,
     createNote,
+    dataUpdatedAt,
     hasMore,
     isCreatingNote,
     isFetchingMore,
     isLoading,
+    isUpdating,
+    listKey,
     loadMore,
     missing,
     mode,
@@ -651,7 +664,7 @@ export function CrmNotesWorkspace({
               table={table}
               recordCount={notes.length}
               label="CRM notes"
-              isLoading={isLoading}
+              isLoading={isLoading || (isUpdating && notes.length === 0)}
               tableLayout={{ width: "fixed" }}
               // Long lists scroll inside the panel and load the next page
               // near the end; phones get a "Load more" button.
@@ -661,6 +674,8 @@ export function CrmNotesWorkspace({
                 hasMore,
                 isFetchingMore,
                 loadMore,
+                listKey,
+                dataUpdatedAt,
                 noun: ["note", "notes"],
                 allowance: virtualAllowance,
               })}
@@ -706,7 +721,7 @@ export function CrmNotesWorkspace({
                       {searchBox}
                       <CrmRefreshButton
                         compact
-                        refreshing={isLoading}
+                        refreshing={isLoading || isUpdating}
                         onRefresh={onRefresh}
                       />
                     </div>
@@ -724,7 +739,7 @@ export function CrmNotesWorkspace({
                     <DataGridToolbarSpacer />
                     <div className="ms-auto flex items-center gap-2">
                       <CrmRefreshButton
-                        refreshing={isLoading}
+                        refreshing={isLoading || isUpdating}
                         onRefresh={onRefresh}
                       />
                       {/* Columns only exist in the table layout. */}
@@ -741,6 +756,7 @@ export function CrmNotesWorkspace({
                     <CrmNotesCount
                       count={totalCount ?? notes.length}
                       searching={searching}
+                      updating={isUpdating}
                     />
                     {/* Provenance only when it needs attention. */}
                     {configured ? null : (

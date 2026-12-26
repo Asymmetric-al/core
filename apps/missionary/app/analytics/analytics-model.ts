@@ -6,16 +6,7 @@
 
 import { summarizeMoney } from "@asym/missionary/components/money-units";
 
-export type AnalyticsGift = {
-  amountCents: number;
-  currency: string | null;
-  /** ISO timestamp of the gift. */
-  date: string;
-  /** Null for gifts that can't be tied to a partner. */
-  donorId: string | null;
-  type: string | null;
-  status: string | null;
-};
+import type { GivingDay, GivingLastYear } from "@asym/lib/hooks";
 
 const MONTH_LABEL = new Intl.DateTimeFormat("en-US", { month: "short" });
 const MONTH_NAME = new Intl.DateTimeFormat("en-US", { month: "long" });
@@ -49,56 +40,36 @@ function monthKey(date: Date): string {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}`;
 }
 
-function completed(gifts: AnalyticsGift[]) {
-  return gifts.filter((gift) => gift.status === "completed");
+function completed(days: GivingDay[]) {
+  return days.filter((gift) => gift.status === "completed");
 }
 
 /** Gifts dated in [from, to). */
-function between(gifts: AnalyticsGift[], from: Date, to: Date) {
-  return gifts.filter((gift) => {
+function between(days: GivingDay[], from: Date, to: Date) {
+  return days.filter((gift) => {
     const date = new Date(gift.date);
 
     return date >= from && date < to;
   });
 }
 
-function sum(gifts: AnalyticsGift[]) {
-  return gifts.reduce((total, gift) => total + gift.amountCents, 0);
+function sum(days: GivingDay[]) {
+  return days.reduce((total, gift) => total + gift.amountCents, 0);
 }
 
-function median(values: number[]): number | null {
-  if (values.length === 0) {
-    return null;
-  }
-
-  const sorted = [...values].sort((a, b) => a - b);
-  const middle = Math.floor(sorted.length / 2);
-  const middleValue = sorted[middle];
-
-  if (middleValue === undefined) {
-    return null;
-  }
-
-  if (sorted.length % 2 === 1) {
-    return middleValue;
-  }
-
-  const previousValue = sorted[middle - 1];
-
-  return previousValue === undefined
-    ? null
-    : Math.round((previousValue + middleValue) / 2);
-}
-
-export function hasGiftsToReport(gifts: AnalyticsGift[], now: Date): boolean {
+export function hasGiftsToReport(days: GivingDay[], now: Date): boolean {
   const { priorStart, end } = periods(now);
 
-  return between(completed(gifts), priorStart, end).length > 0;
+  return between(completed(days), priorStart, end).length > 0;
 }
 
 /** The last 12 months of giving against the 12 months before. */
-export function givingYear(gifts: AnalyticsGift[], now: Date) {
-  const done = completed(gifts);
+export function givingYear(
+  days: GivingDay[],
+  { giftCount, medianGiftCents }: GivingLastYear,
+  now: Date,
+) {
+  const done = completed(days);
   const { priorStart, lastStart, end } = periods(now);
   const last = between(done, lastStart, end);
   const prior = between(done, priorStart, lastStart);
@@ -114,15 +85,13 @@ export function givingYear(gifts: AnalyticsGift[], now: Date) {
       last12Cents !== null && prior12Cents !== null && prior12Cents > 0
         ? Math.round(((last12Cents - prior12Cents) / prior12Cents) * 100)
         : null,
-    giftCount: last.length,
+    giftCount,
     averageGiftCents:
-      last12Cents !== null && last.length > 0
-        ? Math.round(last12Cents / last.length)
+      last12Cents !== null && giftCount > 0
+        ? Math.round(last12Cents / giftCount)
         : null,
     // The typical gift: one large gift can't pull it up the way it can an average.
-    medianGiftCents: currency
-      ? median(last.map((gift) => gift.amountCents))
-      : null,
+    medianGiftCents: currency ? medianGiftCents : null,
   };
 }
 
@@ -130,32 +99,24 @@ export function givingYear(gifts: AnalyticsGift[], now: Date) {
  * Of the partners who gave in the 12 months before the last 12, the share
  * who gave again in the last 12. Gifts without a partner are left out.
  */
-export function partnerRetention(gifts: AnalyticsGift[], now: Date) {
-  const done = completed(gifts).filter((gift) => gift.donorId);
-  const { priorStart, lastStart, end } = periods(now);
-
-  const prior = new Set(
-    between(done, priorStart, lastStart).map((gift) => gift.donorId),
-  );
-
-  const recent = new Set(
-    between(done, lastStart, end).map((gift) => gift.donorId),
-  );
-
-  const retainedPartners = [...prior].filter((id) => recent.has(id)).length;
-
+export function partnerRetention({
+  priorPartners,
+  retainedPartners,
+}: GivingLastYear) {
   return {
-    priorPartners: prior.size,
+    priorPartners,
     retainedPartners,
     ratePct:
-      prior.size > 0 ? Math.round((retainedPartners / prior.size) * 100) : null,
+      priorPartners > 0
+        ? Math.round((retainedPartners / priorPartners) * 100)
+        : null,
   };
 }
 
 /** Each of the last 12 months beside the same month a year earlier. */
-export function monthlyYearOverYear(gifts: AnalyticsGift[], now: Date) {
+export function monthlyYearOverYear(days: GivingDay[], now: Date) {
   const { priorStart, end } = periods(now);
-  const done = between(completed(gifts), priorStart, end);
+  const done = between(completed(days), priorStart, end);
 
   if (!summarizeMoney(done).currency) {
     return [];
@@ -219,9 +180,9 @@ export function yearOverYearTable(months: YearOverYearMonth[]) {
 }
 
 /** The last 12 months of giving by how people gave. */
-export function givingMix(gifts: AnalyticsGift[], now: Date) {
+export function givingMix(days: GivingDay[], now: Date) {
   const { lastStart, end } = periods(now);
-  const last = between(completed(gifts), lastStart, end);
+  const last = between(completed(days), lastStart, end);
   const { currency } = summarizeMoney(last);
 
   const byType = (type: "recurring" | "one_time" | "offline") =>

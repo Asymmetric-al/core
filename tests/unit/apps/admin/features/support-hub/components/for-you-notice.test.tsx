@@ -40,7 +40,7 @@ function renderNotice(
   vi.setSystemTime(new Date(NOW));
   const { client, staffWrapper } = supportQueries();
   client.setQueryData(keys.agents, [me]);
-  client.setQueryData(keys.conversations, conversations);
+  client.setQueryData(keys.conversations, { conversations });
   client.setQueryData(keys.notificationPreferences, {
     access: { agentId: me.id, canManageAll: false },
     preferences: preferences

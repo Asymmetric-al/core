@@ -1041,18 +1041,140 @@ describe("follower requests", () => {
     expect(toast.success).toHaveBeenCalledWith("Request declined");
   });
 
-  it("puts the request back and says so when the server refuses", async () => {
-    serve(500);
+  function serveDecision(
+    decide: (id: string) => Promise<Response>,
+    readAgain: () => Promise<Response>,
+    waiting = [request],
+  ) {
+    let reads = 0;
+
+    fetchMock.mockImplementation(async (url, init) => {
+      if (url.startsWith("/api/posts")) {
+        return jsonResponse(200, { posts: [] });
+      }
+
+      if (url.startsWith("/api/follower-requests?")) {
+        reads += 1;
+
+        return reads === 1
+          ? jsonResponse(200, { requests: waiting })
+          : await readAgain();
+      }
+
+      if (init?.method === "PATCH") {
+        return await decide(url.replace("/api/follower-requests/", ""));
+      }
+
+      unexpected.push(url);
+
+      throw new Error(`unexpected fetch ${url}`);
+    });
+
+    return () => reads;
+  }
+
+  async function decideAfterLoad() {
     const { result } = renderHook(() => useWorkerFeedPageView());
     await waitFor(() => expect(result.current.pendingRequests).toHaveLength(1));
     await act(async () => {
       await result.current.handleResolveRequest("req-1", true);
     });
-    expect(result.current.pendingRequests).toHaveLength(1);
     expect(toast.success).not.toHaveBeenCalled();
+
+    return result;
+  }
+
+  it("AL-3339 ISM-11: a refused decision reads the pending list again and shows the server's row, not the old copy", async () => {
+    const current = { ...request, name: "Logan Rivera-Cole" };
+
+    const reads = serveDecision(
+      async () => jsonResponse(500, { error: "nope" }),
+      async () => jsonResponse(200, { requests: [current] }),
+    );
+
+    const result = await decideAfterLoad();
+
+    expect(reads()).toBe(2);
+    expect(result.current.pendingRequests).toEqual([current]);
+    expect(result.current.requestsError).toBe(false);
     expect(toast.error).toHaveBeenCalledWith(
       "Couldn’t update that request. Try again.",
     );
+  });
+
+  it.each([
+    {
+      failure: "another decision came first",
+      decide: async () => jsonResponse(404, { error: "Request not found" }),
+    },
+    {
+      failure: "the reply was lost after the server recorded it",
+      decide: async (): Promise<Response> => {
+        throw new TypeError("Failed to fetch");
+      },
+    },
+  ])(
+    "AL-3339 ISM-11: a failed decision on a request that is gone says it was already answered and does not offer it again ($failure)",
+    async ({ decide }) => {
+      const reads = serveDecision(decide, async () =>
+        jsonResponse(200, { requests: [] }),
+      );
+
+      const result = await decideAfterLoad();
+
+      expect(reads()).toBe(2);
+      expect(result.current.pendingRequests).toHaveLength(0);
+      expect(result.current.requestsError).toBe(false);
+      expect(toast.info).toHaveBeenCalledWith(
+        "That request was already answered.",
+      );
+      expect(toast.error).not.toHaveBeenCalled();
+    },
+  );
+
+  it("AL-3339 ISM-11: when the pending list can't be read again either, it is shown as not loaded, without the old copy", async () => {
+    const reads = serveDecision(
+      async () => jsonResponse(500, { error: "nope" }),
+      async () => jsonResponse(500, { error: "down" }),
+    );
+
+    const result = await decideAfterLoad();
+
+    expect(reads()).toBe(2);
+    expect(result.current.pendingRequests).toHaveLength(0);
+    expect(result.current.requestsError).toBe(true);
+    expect(toast.info).not.toHaveBeenCalled();
+  });
+
+  it("AL-3339 ISM-11: the list read after one failed decision does not offer a request whose own decision is still on its way", async () => {
+    const other = { ...request, id: "req-2", name: "Ada Quist" };
+    const answer = pendingResponse();
+
+    serveDecision(
+      async (id) =>
+        id === "req-2"
+          ? await answer.promise
+          : jsonResponse(500, { error: "nope" }),
+      async () => jsonResponse(200, { requests: [request, other] }),
+      [request, other],
+    );
+
+    const { result } = renderHook(() => useWorkerFeedPageView());
+    await waitFor(() => expect(result.current.pendingRequests).toHaveLength(2));
+
+    let accepting = Promise.resolve();
+    act(() => {
+      accepting = result.current.handleResolveRequest("req-2", true);
+    });
+    await act(() => result.current.handleResolveRequest("req-1", true));
+    expect(result.current.pendingRequests).toEqual([request]);
+
+    await act(async () => {
+      answer.resolve(jsonResponse(200, { request: other }));
+      await accepting;
+    });
+    expect(result.current.pendingRequests).toEqual([request]);
+    expect(toast.success).toHaveBeenCalledWith("Request accepted");
   });
 });
 
@@ -1347,6 +1469,264 @@ describe("withdrawing one's own update (AL-2680, WP7 pull request 1)", () => {
   });
 });
 
+describe("saving a new update again after an unconfirmed save (AL-3339 ISM-06)", () => {
+  const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+  const CHANGED =
+    "This update changed while you were editing. Reload it before saving again.";
+
+  const other = {
+    id: "other",
+    content: "<p>Another update</p>",
+    post_type: "Update",
+    visibility: "public",
+    status: "published",
+    updated_at: "2026-11-29T07:00:00.000Z",
+  };
+
+  type Answer = () => Response | Promise<Response>;
+
+  const lost: Answer = () => new Response('{"post":', { status: 201 });
+
+  const created =
+    (id: string, content: string, revision: string): Answer =>
+    () =>
+      jsonResponse(201, {
+        post: { id, content, status: "published", updated_at: revision },
+        revision,
+      });
+
+  const changed =
+    (id: string): Answer =>
+    () =>
+      jsonResponse(409, { error: CHANGED, id });
+
+  function serveCreates(answers: readonly Answer[]) {
+    const keys: (string | null)[] = [];
+    const remaining = [...answers];
+
+    fetchMock.mockImplementation(async (url, init) => {
+      if (url === "/api/posts" && init?.method === "POST") {
+        keys.push(new Headers(init.headers).get("Idempotency-Key"));
+        const answer = remaining.shift();
+        assert.isDefined(answer);
+
+        return await answer();
+      }
+
+      if (init?.method === "DELETE") {
+        return jsonResponse(200, { success: true });
+      }
+
+      if (url.startsWith("/api/posts?")) {
+        return jsonResponse(200, {
+          posts: url.includes("status=published") ? [other] : [],
+        });
+      }
+
+      return jsonResponse(200, { requests: [] });
+    });
+
+    return keys;
+  }
+
+  async function openPage() {
+    const { result } = renderHook(() => useWorkerFeedPageView());
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+    await waitFor(() => expect(result.current.isLoadingDrafts).toBe(false));
+
+    return result;
+  }
+
+  it("sends the same key when the save is sent again, changed words included, and a fresh one for the next new update", async () => {
+    const keys = serveCreates([
+      lost,
+      lost,
+      created("post-1", "<p>Rainy season</p>", "2026-11-29T08:01:00.000Z"),
+      created("post-2", "<p>Second update</p>", "2026-11-29T08:02:00.000Z"),
+    ]);
+
+    const result = await openPage();
+    act(() => result.current.setPostContent("<p>Rainy</p>"));
+    await act(() => result.current.handlePost("published"));
+    expect(result.current.editingPostId).toBeNull();
+    expect(result.current.postContent).toBe("<p>Rainy</p>");
+
+    await act(() => result.current.handlePost("published"));
+    act(() => result.current.setPostContent("<p>Rainy season</p>"));
+    await act(() => result.current.handlePost("published"));
+    expect(result.current.postContent).toBe("");
+
+    act(() => result.current.setPostContent("<p>Second update</p>"));
+    await act(() => result.current.handlePost("published"));
+
+    expect(keys).toHaveLength(4);
+    expect(keys[0]).toMatch(UUID);
+    expect(keys[1]).toBe(keys[0]);
+    expect(keys[2]).toBe(keys[0]);
+    expect(keys[3]).toMatch(UUID);
+    expect(keys[3]).not.toBe(keys[0]);
+  });
+
+  it("keeps the key when another update is deleted in between", async () => {
+    const keys = serveCreates([lost, lost]);
+    const result = await openPage();
+    act(() => result.current.setPostContent("<p>Rainy season</p>"));
+    await act(() => result.current.handlePost("published"));
+
+    act(() => result.current.requestDeletePost("other"));
+    await act(() => result.current.confirmDeletePost());
+    expect(result.current.posts).toEqual([]);
+
+    await act(() => result.current.handlePost("published"));
+
+    expect(keys).toHaveLength(2);
+    expect(keys[0]).toMatch(UUID);
+    expect(keys[1]).toBe(keys[0]);
+  });
+
+  it.each([
+    [
+      "discards it",
+      (page: ReturnType<typeof useWorkerFeedPageView>) => page.cancelEditing(),
+    ],
+    [
+      "opens another update",
+      (page: ReturnType<typeof useWorkerFeedPageView>) => {
+        page.handleEditDraft(firstDraft(page.posts));
+        page.cancelEditing();
+      },
+    ],
+    [
+      "clears the words but keeps the chosen type",
+      (page: ReturnType<typeof useWorkerFeedPageView>) => {
+        page.setPostType("Story");
+        page.setPostContent("<p></p>");
+      },
+    ],
+  ])(
+    "takes a fresh key once the missionary %s",
+    async (_name, leaveTheWords) => {
+      vi.spyOn(window, "scrollTo").mockReturnValue(undefined);
+      const keys = serveCreates([lost, lost]);
+      const result = await openPage();
+      act(() => result.current.setPostContent("<p>First words</p>"));
+      await act(() => result.current.handlePost("published"));
+
+      act(() => leaveTheWords(result.current));
+      act(() => result.current.setPostContent("<p>Unrelated words</p>"));
+      await act(() => result.current.handlePost("published"));
+
+      expect(keys).toHaveLength(2);
+      expect(keys[0]).toMatch(UUID);
+      expect(keys[1]).toMatch(UUID);
+      expect(keys[1]).not.toBe(keys[0]);
+    },
+  );
+
+  it.each([
+    ["after that save ended", false],
+    ["before that save ended", true],
+  ])(
+    "takes a fresh key when the composer was emptied during a save that failed, and new words were typed %s",
+    async (_name, typedDuringSave) => {
+      const saving = pendingResponse();
+      const keys = serveCreates([() => saving.promise, lost]);
+      const result = await openPage();
+      act(() => result.current.setPostContent("<p>First words</p>"));
+
+      let first = Promise.resolve();
+      act(() => {
+        first = result.current.handlePost("published");
+      });
+      act(() => result.current.setPostContent(""));
+
+      if (typedDuringSave) {
+        act(() => result.current.setPostContent("<p>Unrelated words</p>"));
+      }
+
+      await act(async () => {
+        saving.resolve(await lost());
+        await first;
+      });
+
+      if (!typedDuringSave) {
+        act(() => result.current.setPostContent("<p>Unrelated words</p>"));
+      }
+
+      await act(() => result.current.handlePost("published"));
+
+      expect(keys).toHaveLength(2);
+      expect(keys[0]).toMatch(UUID);
+      expect(keys[1]).toMatch(UUID);
+      expect(keys[1]).not.toBe(keys[0]);
+    },
+  );
+
+  it("points the composer at the update its key created when that changed elsewhere, and keeps the typed words", async () => {
+    const keys = serveCreates([lost, changed("post-1")]);
+    const result = await openPage();
+    act(() => result.current.setPostContent("<p>First words</p>"));
+    await act(() => result.current.handlePost("published"));
+    act(() => result.current.setPostContent("<p>Better words</p>"));
+    await act(() => result.current.handlePost("published"));
+
+    expect(keys[1]).toBe(keys[0]);
+    expect(result.current.editingPostId).toBe("post-1");
+    expect(result.current.postContent).toBe("<p>Better words</p>");
+    expect(result.current.hasUnsavedWriting).toBe(true);
+    expect(result.current.saveHold).toEqual({
+      message: CHANGED,
+      refreshing: false,
+      changed: true,
+    });
+    expect(toast.error).toHaveBeenLastCalledWith(CHANGED);
+
+    await act(() => result.current.handlePost("published"));
+    expect(keys).toHaveLength(2);
+  });
+
+  it("keeps words typed while the changed answer was on its way", async () => {
+    const saving = pendingResponse();
+    serveCreates([() => saving.promise]);
+    const result = await openPage();
+    act(() => result.current.setPostContent("<p>Sent words</p>"));
+
+    let save = Promise.resolve();
+    act(() => {
+      save = result.current.handlePost("published");
+    });
+    act(() => result.current.setPostContent("<p>Later words</p>"));
+    await act(async () => {
+      saving.resolve(await changed("post-1")());
+      await save;
+    });
+
+    expect(result.current.editingPostId).toBe("post-1");
+    expect(result.current.postContent).toBe("<p>Later words</p>");
+  });
+
+  it("leaves an emptied composer alone when the changed answer arrives", async () => {
+    const saving = pendingResponse();
+    serveCreates([() => saving.promise]);
+    const result = await openPage();
+    act(() => result.current.setPostContent("<p>Sent words</p>"));
+
+    let save = Promise.resolve();
+    act(() => {
+      save = result.current.handlePost("published");
+    });
+    act(() => result.current.setPostContent(""));
+    await act(async () => {
+      saving.resolve(await changed("post-1")());
+      await save;
+    });
+
+    expect(result.current.editingPostId).toBeNull();
+    expect(result.current.saveHold).toBeNull();
+  });
+});
+
 describe("what the page says after a save (AL-2680, round 2, G2)", () => {
   const NOT_LINKED =
     "Your worker record is not linked to your sign-in yet: ask your organization’s staff.";
@@ -1563,6 +1943,24 @@ describe("fix round C5: the not-set-up answer anywhere on Updates switches the p
     await act(() => result.current.handleResolveRequest("req-1", true));
     expect(result.current.notSetUp).toBe(true);
     expect(toast.error).not.toHaveBeenCalled();
+  });
+
+  it("AL-3339 ISM-11: a follower decision it answers keeps no old copy; the list read before the notice goes away brings the request back", async () => {
+    serve(
+      (url, method) =>
+        url === "/api/follower-requests/req-1" && method === "PATCH",
+    );
+    const { result } = renderHook(() => useWorkerFeedPageView());
+    await waitFor(() => expect(result.current.pendingRequests).toHaveLength(1));
+    await act(() => result.current.handleResolveRequest("req-1", true));
+    expect(result.current.notSetUp).toBe(true);
+    expect(result.current.pendingRequests).toHaveLength(0);
+
+    act(() => {
+      window.dispatchEvent(new Event("focus"));
+    });
+    await waitFor(() => expect(result.current.notSetUp).toBe(false));
+    expect(result.current.pendingRequests).toHaveLength(1);
   });
 });
 

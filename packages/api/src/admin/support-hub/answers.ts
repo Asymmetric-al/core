@@ -149,8 +149,14 @@ const settingsAccess = z.object({
   canManageAll: z.boolean(),
 });
 
+const conversationWindow = {
+  truncated: z.boolean().optional(),
+  limit: z.number().int().positive().optional(),
+};
+
 export const supportConversationsAnswer = z.object({
   conversations: z.array(conversationRow),
+  ...conversationWindow,
 });
 
 export const supportConversationAnswer = z.object({
@@ -177,6 +183,7 @@ export const SUPPORT_SENT_DELIVERY_STATES: readonly SupportMessageDeliveryState[
 export const supportReportsAnswer = z.object({
   conversations: z.array(conversationRow),
   messages: z.array(messageRow),
+  ...conversationWindow,
 });
 
 export const supportAgentsAnswer = z.object({

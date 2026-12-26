@@ -11,7 +11,7 @@ import {
 } from "../shared/phase-30-sources";
 import type { Sources } from "../shared/phase-30-sources";
 
-const READER = "packages/lib/import/text/";
+const READERS = ["packages/lib/import/text/", "packages/lib/import/xlsx/"];
 const PROFILES = "packages/lib/import/profiles/";
 
 const SEAM = "packages/lib/import/";
@@ -24,6 +24,32 @@ const LIMIT_NAMES = new Set([
   "maxRowBytes",
   "maxRows",
   "maxSlots",
+]);
+
+const WORKBOOK_LIMIT_NAMES = new Set([
+  "maxExpandedBytes",
+  "maxExpansionRatio",
+  "maxFilledSlots",
+  "maxFormatLength",
+  "maxFormulaAreas",
+  "maxHeldBytes",
+  "maxMembers",
+  "maxMergedAreas",
+  "maxNameLength",
+  "maxRowBytes",
+  "maxTextBytes",
+  "maxXmlAttributes",
+  "maxXmlDepth",
+  "maxXmlPrefixes",
+]);
+
+const PROFILE_POSITIONS = new Map([
+  ["readText", 2],
+  ["readTextInParts", 2],
+  ["readFirstRows", 2],
+  ["readWorkbookInParts", 2],
+  ["readFirstWorkbookRows", 2],
+  ["readWorkbookSheets", 1],
 ]);
 
 const CHECK_RESULTS = new Set(["ImportFileAccepted", "ImportFileCheck"]);
@@ -101,7 +127,9 @@ export function limitProblems(
   );
 
   const files = new Set([
-    ...[...sources.keys()].filter(inFolder(READER)),
+    ...READERS.flatMap((folder) =>
+      [...sources.keys()].filter(inFolder(folder)),
+    ),
     ...phase30Files(sources).modules,
   ]);
 
@@ -198,7 +226,7 @@ function limitSet(node: ts.Node): string | undefined {
     : node.name;
 
   return (ts.isIdentifier(name) || ts.isStringLiteralLike(name)) &&
-    LIMIT_NAMES.has(name.text)
+    (LIMIT_NAMES.has(name.text) || WORKBOOK_LIMIT_NAMES.has(name.text))
     ? name.text
     : undefined;
 }
@@ -206,11 +234,11 @@ function limitSet(node: ts.Node): string | undefined {
 function callerFileProblems(file: string, text: string): string[] {
   const tree = parse(file, text);
 
-  const readers = new Set([
-    ...localNames(tree, "readText"),
-    ...localNames(tree, "readTextInParts"),
-    ...localNames(tree, "readFirstRows"),
-  ]);
+  const readers = new Map(
+    [...PROFILE_POSITIONS].flatMap(([exported, position]) =>
+      [...localNames(tree, exported)].map((name) => [name, position] as const),
+    ),
+  );
 
   const proposers = new Set([
     ...localNames(tree, "proposeSeparator"),
@@ -242,7 +270,12 @@ function callerFileProblems(file: string, text: string): string[] {
     if (ts.isCallExpression(node)) {
       const called = calledName(node.expression);
 
-      if (readers.has(called) && !isFromCheck(node.arguments[2], "target")) {
+      const position = readers.get(called);
+
+      if (
+        position !== undefined &&
+        !isFromCheck(node.arguments[position], "target")
+      ) {
         problems.add("reads a file with a profile that no check handed out");
       }
 

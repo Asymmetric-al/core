@@ -122,7 +122,7 @@ describe.skipIf(!ADMIN_URL)(
         ).resolves.toEqual({ rows: 1, agents: 0, tokens: 0, owners: 0 });
       }));
 
-    it("can be read by the organization's staff, and by nobody else", () =>
+    it("can be read by the server only, not by a signed-in person of any kind", () =>
       inTx(db, async () => {
         const north = await organization(db);
         const south = await organization(db);
@@ -140,14 +140,11 @@ describe.skipIf(!ADMIN_URL)(
           ok: true,
         });
 
-        const read = (who: typeof north.owner) =>
-          asCaller(
-            db,
-            who,
-            "SELECT acted_by_agent, token_id, human_owner_id FROM public.audit_logs WHERE action = 'al2310.tried'",
-          );
+        const sql =
+          "SELECT acted_by_agent, token_id, human_owner_id FROM public.audit_logs WHERE action = 'al2310.tried'";
 
-        await expect(read(north.owner)).resolves.toEqual({
+        await enterAs(db, "service_role", north.tenant);
+        await expect(attempt(db, sql)).resolves.toEqual({
           ok: true,
           rows: [
             {
@@ -158,8 +155,16 @@ describe.skipIf(!ADMIN_URL)(
           ],
         });
 
-        for (const who of [south.admin, donor, missionary]) {
-          await expect(read(who)).resolves.toEqual({ ok: true, rows: [] });
+        for (const who of [
+          north.owner,
+          north.admin,
+          south.admin,
+          donor,
+          missionary,
+        ]) {
+          await expect(asCaller(db, who, sql)).resolves.toMatchObject({
+            code: "42501",
+          });
         }
 
         await enterAs(db, "anon", north.tenant);

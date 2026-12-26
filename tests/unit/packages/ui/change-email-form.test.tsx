@@ -21,7 +21,7 @@ import {
 import { ChangeEmailForm } from "../../../../packages/ui/components/auth/change-email-form";
 
 const SENT =
-  "We’ve sent a link to your current address and one to the new address. Open both to change your sign-in e-mail.";
+  "Request received. Check both inboxes and confirm both links to change your sign-in email.";
 
 const changeRoute = vi.fn<(body: unknown) => Promise<Response>>();
 
@@ -59,9 +59,7 @@ const fill = (label: string, value: string) =>
   fireEvent.change(screen.getByLabelText(label), { target: { value } });
 
 const submit = () =>
-  fireEvent.click(
-    screen.getByRole("button", { name: "Send confirmation links" }),
-  );
+  fireEvent.click(screen.getByRole("button", { name: "Request email change" }));
 
 const refusal = (status: number, code: string, error: string) =>
   Response.json({ ok: false, code, error }, { status });
@@ -70,17 +68,28 @@ describe.each([
   ["on", "1"],
   ["off", ""],
 ] as const)(
-  "AL-2671 N4 2c (ruling D3): the change of sign-in e-mail form, with the switch %s",
+  "AL-2671 N4 2c (ruling D3): the change of sign-in email form, with the switch %s",
   (_mode, value) => {
     beforeEach(() => {
       vi.stubEnv("CORE_SERVE_UNDER_PATHS", value);
+    });
+
+    it("explains that both addresses must be confirmed before the change takes effect", () => {
+      render(<ChangeEmailForm />);
+      const email = screen.getByRole("textbox", { name: "New sign-in email" });
+
+      const help = screen.getByText(
+        "You’ll need to confirm the change at both your current and new email addresses.",
+      );
+
+      expect(email.getAttribute("aria-describedby")).toBe(help.id);
     });
 
     it("asks Core for both links with the new address and the current password, never the provider, and announces the answer", async () => {
       render(<ChangeEmailForm />);
       const status = screen.getByRole("status");
       expect(status.textContent).toBe("");
-      fill("New sign-in e-mail", " next@example.test ");
+      fill("New sign-in email", " next@example.test ");
       fill("Current password", "the current phrase");
       submit();
       await waitFor(() => expect(status.textContent).toBe(SENT));
@@ -98,10 +107,10 @@ describe.each([
       submit();
       expect(screen.getByText("Enter the new address.")).toBeTruthy();
       expect(screen.getByText("Enter your current password.")).toBeTruthy();
-      fill("New sign-in e-mail", "not an address");
+      fill("New sign-in email", "not an address");
       fill("Current password", "the current phrase");
       submit();
-      expect(screen.getByText("Enter a full e-mail address.")).toBeTruthy();
+      expect(screen.getByText("Enter a full email address.")).toBeTruthy();
       expect(changeRoute).not.toHaveBeenCalled();
     });
 
@@ -110,7 +119,7 @@ describe.each([
 
       const ask = async (answer: Response, text: string) => {
         changeRoute.mockResolvedValueOnce(answer);
-        fill("New sign-in e-mail", "next@example.test");
+        fill("New sign-in email", "next@example.test");
         fill("Current password", "the current phrase");
         submit();
 
@@ -146,31 +155,25 @@ describe.each([
     it("puts no refusal on the address field, since the route answers every new address alike: an unknown code is the form's (R3)", async () => {
       render(<ChangeEmailForm />);
       changeRoute.mockResolvedValueOnce(
-        refusal(
-          400,
-          "EMAIL_CHANGE_SAME",
-          "That’s already your sign-in e-mail.",
-        ),
+        refusal(400, "EMAIL_CHANGE_SAME", "That’s already your sign-in email."),
       );
-      fill("New sign-in e-mail", "next@example.test");
+      fill("New sign-in email", "next@example.test");
       fill("Current password", "the current phrase");
       submit();
 
       const shown = await screen.findByText(
-        "That’s already your sign-in e-mail.",
+        "That’s already your sign-in email.",
       );
 
       expect(shown.closest('[role="alert"]')).not.toBeNull();
       expect(
-        screen
-          .getByLabelText("New sign-in e-mail")
-          .getAttribute("aria-invalid"),
+        screen.getByLabelText("New sign-in email").getAttribute("aria-invalid"),
       ).not.toBe("true");
     });
   },
 );
 
-describe("ISM-06: the change of sign-in e-mail form while a send is in flight", () => {
+describe("ISM-06: the change of sign-in email form while a send is in flight", () => {
   const holdAnswer = () => {
     let finish: (value: Response) => void = () => undefined;
     changeRoute.mockReturnValue(
@@ -184,7 +187,7 @@ describe("ISM-06: the change of sign-in e-mail form while a send is in flight", 
 
   const formOf = () => {
     const form = screen
-      .getByRole("button", { name: "Send confirmation links" })
+      .getByRole("button", { name: "Request email change" })
       .closest("form");
 
     assert.isNotNull(form);
@@ -195,7 +198,7 @@ describe("ISM-06: the change of sign-in e-mail form while a send is in flight", 
   it("asks Core once when two submits reach the form before React re-renders", async () => {
     const finish = holdAnswer();
     render(<ChangeEmailForm />);
-    fill("New sign-in e-mail", "next@example.test");
+    fill("New sign-in email", "next@example.test");
     fill("Current password", "the current phrase");
     const form = formOf();
 
@@ -214,7 +217,7 @@ describe("ISM-06: the change of sign-in e-mail form while a send is in flight", 
   it("asks Core once for two ordinary submits, and lets a later send through once the first has settled", async () => {
     const finish = holdAnswer();
     render(<ChangeEmailForm />);
-    fill("New sign-in e-mail", "next@example.test");
+    fill("New sign-in email", "next@example.test");
     fill("Current password", "the current phrase");
     const form = formOf();
 
@@ -223,7 +226,7 @@ describe("ISM-06: the change of sign-in e-mail form while a send is in flight", 
 
     expect(
       screen
-        .getByRole("button", { name: "Sending links…" })
+        .getByRole("button", { name: "Requesting change…" })
         .hasAttribute("disabled"),
     ).toBe(true);
     finish(Response.json({ ok: true, message: SENT }));
@@ -235,7 +238,7 @@ describe("ISM-06: the change of sign-in e-mail form while a send is in flight", 
     changeRoute.mockResolvedValueOnce(
       Response.json({ ok: true, message: SENT }),
     );
-    fill("New sign-in e-mail", "other@example.test");
+    fill("New sign-in email", "other@example.test");
     fill("Current password", "the current phrase");
     submit();
     await waitFor(() => expect(changeRoute).toHaveBeenCalledTimes(2));

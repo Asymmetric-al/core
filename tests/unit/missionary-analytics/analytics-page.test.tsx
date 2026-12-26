@@ -18,6 +18,7 @@ import {
   vi,
 } from "vitest";
 import AnalyticsPage from "../../../apps/missionary/app/analytics/page-client";
+import { givingLastYear, metricsPath } from "../../fixtures/missionary-metrics";
 
 vi.hoisted(() => {
   vi.stubEnv("NEXT_PUBLIC_VIEW_TRANSITIONS_ENABLED", "false");
@@ -56,11 +57,11 @@ function giving(gifts: Gift[]) {
   return Promise.resolve(
     Response.json({
       currency: "USD",
+      lastYear: givingLastYear(gifts, new Date()),
       donations: gifts.map((entry, index) => ({
         id: String(index),
         amount: entry.amountCents,
         currency: entry.currency,
-        donor_id: entry.donorId,
         created_at: entry.date,
         status: entry.status,
         donation_type: entry.type,
@@ -77,7 +78,7 @@ const transport = vi.fn(async (path: string, init: RequestInit) => {
       return readingSession ? await waiting.promise : session("m-1");
     }
 
-    if (path === "/api/missionaries/m-1/metrics?months=25") {
+    if (path === metricsPath("m-1")) {
       return await metrics;
     }
   }
@@ -201,10 +202,10 @@ describe("missionary analytics", () => {
     ).toBeTruthy();
   });
 
-  it("asks for two years of gifts for the signed-in missionary", async () => {
+  it("asks for two years up to this month for the signed-in missionary", async () => {
     await showAnalytics();
     expect(transport).toHaveBeenCalledWith(
-      "/api/missionaries/m-1/metrics?months=25",
+      metricsPath("m-1"),
       expect.anything(),
     );
     expect(
@@ -463,10 +464,15 @@ describe("missionary analytics", () => {
     ).toBeTruthy();
   });
 
-  it("reports a failed load with a way forward", async () => {
-    metrics = Promise.resolve(
-      Response.json({ error: "offline" }, { status: 503 }),
-    );
+  it.each([
+    ["a failed load", { error: "offline" }, 503],
+    [
+      "an answer without the last year",
+      { currency: "USD", donations: [] },
+      200,
+    ],
+  ])("reports %s with a way forward", async (_label, answer, status) => {
+    metrics = Promise.resolve(Response.json(answer, { status }));
     await showAnalytics();
     expect(screen.getByRole("alert").textContent).toContain(
       "We couldn’t load your giving history.",

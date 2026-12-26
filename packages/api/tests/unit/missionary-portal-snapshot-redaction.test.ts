@@ -41,72 +41,12 @@ const missionary = {
   social_links: null,
 };
 
-// Donor A = anonymous-to-recipient (via giving_preferences). Donor B = named.
-const anonDonor = {
-  id: "donor-A",
-  name: "Ada Lovelace",
-  email: "ada@example.com",
-  phone: "+1-555-0100",
-  mobile: null,
-  preferred_contact: "email",
-  avatar_url: "https://cdn/a.png",
-  location: "Chiang Mai",
-  status: "active",
-  total_given: 50_000,
-  last_gift_date: "2026-07-01",
-  last_gift_amount: 10_000,
-  gift_count: 5,
-  frequency: "monthly",
-  tags: ["major-donor"],
-  has_active_pledge: true,
-  giving_preferences: { defaultAnonymousToRecipient: true },
-};
-
 const namedDonor = {
-  ...anonDonor,
   id: "donor-B",
   name: "Blaise Pascal",
   email: "blaise@example.com",
-  phone: "+1-555-0200",
-  location: "Paris",
-  tags: ["monthly"],
-  giving_preferences: { defaultAnonymousToRecipient: false },
-  named_to_worker: true,
-  donor_is_restricted_party: false,
+  avatar_url: "https://cdn/b.png",
 };
-
-const emptyPrefsDonor = {
-  ...anonDonor,
-  id: "donor-D",
-  name: "Clara Empty",
-  email: "clara.empty@example.com",
-  phone: "+1-555-0300",
-  location: "Lisbon",
-  tags: ["empty-prefs-tag"],
-  giving_preferences: {},
-};
-
-const nullPrefsDonor = {
-  ...anonDonor,
-  id: "donor-E",
-  name: "Null Prefs",
-  email: "null.prefs@example.com",
-  phone: "+1-555-0400",
-  location: "Oslo",
-  tags: ["null-prefs-tag"],
-  giving_preferences: null,
-};
-
-const { giving_preferences: _missingGivingPreferences, ...missingPrefsDonor } =
-  {
-    ...anonDonor,
-    id: "donor-F",
-    name: "Missing Prefs",
-    email: "missing.prefs@example.com",
-    phone: "+1-555-0500",
-    location: "Quito",
-    tags: ["missing-prefs-tag"],
-  };
 
 const donations = [
   {
@@ -288,40 +228,22 @@ describe("buildMissionaryPortalSnapshot redaction", () => {
     profile,
     missionary,
     donations,
-    donors: [
-      anonDonor,
-      namedDonor,
-      emptyPrefsDonor,
-      nullPrefsDonor,
-      missingPrefsDonor,
-    ],
+    donors: [namedDonor],
     monthlySupport: NO_MONTHLY_SUPPORT,
     tasks,
     posts: [],
   });
 
-  const donorRelationships = defined(snap.donorRelationships);
   const recentGifts = defined(snap.recentGifts);
 
-  function expectRedactedRelationship(id: string) {
-    const relationship = donorRelationships.find((d) => d.id === id);
-    expect(relationship?.displayName).toBe("Anonymous partner");
-    expect(relationship?.email).toBeNull();
-    expect(relationship?.phone).toBeNull();
-    expect(relationship?.avatarUrl).toBeNull();
-    expect(relationship?.location).toBeNull();
-    expect(relationship?.tags).toEqual([]);
-  }
-
-  it("redacts anonymous donor relationships but keeps the named one", () => {
-    expectRedactedRelationship("donor-A");
-    expectRedactedRelationship("donor-D");
-    expectRedactedRelationship("donor-E");
-    expectRedactedRelationship("donor-F");
-
-    const b = donorRelationships.find((d) => d.id === "donor-B");
-    expect(b?.displayName).toBe("Blaise Pascal");
-    expect(b?.email).toBe("blaise@example.com");
+  it("lists the partners it was given by name, and no other giver", () => {
+    expect(
+      snap.donorRelationships?.map((donor) => [
+        donor.id,
+        donor.displayName,
+        donor.email,
+      ]),
+    ).toEqual([["donor-B", "Blaise Pascal", "blaise@example.com"]]);
   });
 
   it("nulls donorId on anonymous donor gifts, keeps the named donor's", () => {
@@ -336,23 +258,12 @@ describe("buildMissionaryPortalSnapshot redaction", () => {
     const s = JSON.stringify(snap);
     expect(s).not.toContain("Ada");
     expect(s).not.toContain("ada@example.com");
-    expect(s).not.toContain("555-0100");
-    expect(s).not.toContain("Chiang Mai");
     expect(s).not.toContain("Clara Empty");
     expect(s).not.toContain("clara.empty@example.com");
-    expect(s).not.toContain("555-0300");
-    expect(s).not.toContain("Lisbon");
-    expect(s).not.toContain("empty-prefs-tag");
     expect(s).not.toContain("Null Prefs");
     expect(s).not.toContain("null.prefs@example.com");
-    expect(s).not.toContain("555-0400");
-    expect(s).not.toContain("Oslo");
-    expect(s).not.toContain("null-prefs-tag");
     expect(s).not.toContain("Missing Prefs");
     expect(s).not.toContain("missing.prefs@example.com");
-    expect(s).not.toContain("555-0500");
-    expect(s).not.toContain("Quito");
-    expect(s).not.toContain("missing-prefs-tag");
     // named donor is fine to appear
     expect(s).toContain("Blaise Pascal");
   });

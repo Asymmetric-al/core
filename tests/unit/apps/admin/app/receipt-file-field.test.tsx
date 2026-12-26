@@ -309,6 +309,47 @@ describe("AL-2681 P4a staff receipt-file field", () => {
     expect(source).not.toMatch(/#[0-9a-f]{3,6}\b|bg-(red|green|blue|yellow)-/i);
   });
 
+  it("distinguishes the receipt email identifier from the selected provider evidence", () => {
+    const view = render(
+      <QueryProvider>
+        <LinkedReceiptResendForm
+          contributionId={CONTRIBUTION}
+          stagedGiftId="00000000-0000-4000-8000-000000000102"
+          parentId="00000000-0000-4000-8000-000000000103"
+          sourceSurface="contribution_hub"
+          disabled={false}
+        />
+      </QueryProvider>,
+    );
+
+    fireEvent.click(view.getByRole("button", { name: "Review linked resend" }));
+
+    const identifier = view.getByRole("textbox", {
+      name: "Provider message ID or submission key",
+      description: /email provider.*receipt email.*email administrator/i,
+    });
+
+    const reference = view.getByRole("textbox", {
+      name: "Evidence reference",
+      description: /case number.*confirmed/i,
+    });
+
+    fireEvent.change(identifier, { target: { value: "msg-409" } });
+    fireEvent.click(view.getByRole("radio", { name: "Provider event" }));
+    const submit = view.getByRole("button", { name: "Authorize one resend" });
+    fireEvent.change(reference, { target: { value: "event 41" } });
+    expect(submit).toHaveProperty("disabled", true);
+    expect(
+      view.getByRole("textbox", {
+        name: "Evidence reference",
+        description:
+          /event ID.*failure.*bounce.*suppression.*2–160.*letter or digit/i,
+      }),
+    ).toHaveProperty("value", "event 41");
+    fireEvent.change(reference, { target: { value: "event-41" } });
+    expect(submit).toHaveProperty("disabled", false);
+  });
+
   it("refreshes gift detail on 409 stale-revision while keeping evidence and idempotencyKey, and renders a scrollable dialog (T2/T3)", async () => {
     const STAGED = "00000000-0000-4000-8000-000000000102";
     const PARENT = "00000000-0000-4000-8000-000000000103";

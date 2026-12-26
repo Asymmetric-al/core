@@ -110,6 +110,13 @@ function recordingSession(who: Who, answer: Answer) {
         return Response.json(answer.data === null ? [] : [answer.data]);
       }
 
+      if (
+        path === "/rest/v1/publication_policies" &&
+        url.searchParams.has("id")
+      ) {
+        return Response.json([]);
+      }
+
       return Response.json(answer.data);
     },
   );
@@ -401,6 +408,8 @@ describe("users list: tenant_member_directory read on the caller's token", () =>
   });
 });
 
+const policyId = "00000000-0000-4000-8000-00000000d0d1";
+
 const policyRow = {
   ministry_assignment_id: MISSIONARY,
   path: "profile",
@@ -419,7 +428,10 @@ describe("publication policies: publication_policies read on the reviewer's toke
     };
 
     const calls = recordingSession("staff", {
-      data: [policyRow, automatic],
+      data: [
+        { id: "00000000-0000-4000-8000-00000000d0d0", ...automatic },
+        { id: policyId, ...policyRow },
+      ],
       error: null,
     });
 
@@ -429,18 +441,20 @@ describe("publication policies: publication_policies read on the reviewer's toke
 
     expect(response.status).toBe(200);
     expect(response.headers.get("cache-control")).toBe("private, no-store");
-    expect(calls).toStrictEqual([
-      {
+    expect(calls).toStrictEqual(
+      [[], [["id", `gt.${policyId}`]]].map((after) => ({
         method: "GET",
         path: "/rest/v1/publication_policies",
         query: [
-          ["select", "ministry_assignment_id,path,mode,reason,set_at"],
+          ["select", "id,ministry_assignment_id,path,mode,reason,set_at"],
           ["tenant_id", `eq.${TENANT}`],
-          ["order", "set_at.desc"],
+          ["order", "id.asc"],
+          ["limit", "500"],
+          ...after,
         ],
         body: null,
-      },
-    ]);
+      })),
+    );
     await expect(response.json()).resolves.toStrictEqual({
       policies: [policyRow, automatic],
     });

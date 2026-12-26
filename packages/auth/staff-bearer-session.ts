@@ -1,6 +1,7 @@
 import { getSupabasePublicConfig } from "@asym/database/supabase/config";
 import { createClient } from "@supabase/supabase-js";
 
+import { withinPublicReadDeadline } from "./release-admission";
 import { readStaffSession } from "./staff-session";
 import type { Database } from "@asym/database/types";
 import type { StaffSessionState } from "./staff-session";
@@ -15,7 +16,13 @@ function bearerClient(token: string) {
 
 export async function hasNeverBeenStaff(token: string): Promise<boolean> {
   try {
-    const answer = await bearerClient(token)?.rpc("current_user_never_staff");
+    const client = bearerClient(token);
+
+    const answer =
+      client &&
+      (await withinPublicReadDeadline((signal) =>
+        client.rpc("current_user_never_staff").abortSignal(signal),
+      ));
 
     return answer?.data === true;
   } catch {

@@ -2,7 +2,6 @@ import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
 import {
   buildNeedsYou,
-  monthlyPartnerCount,
   recentGifts,
 } from "../../../packages/missionary/components/home/home-model";
 
@@ -418,12 +417,6 @@ describe("recentGifts", () => {
         recurring: false,
       },
     ]);
-  });
-});
-
-describe("monthlyPartnerCount", () => {
-  it("counts partners with an active recurring gift", () => {
-    expect(monthlyPartnerCount(snapshot())).toBe(3);
   });
 });
 

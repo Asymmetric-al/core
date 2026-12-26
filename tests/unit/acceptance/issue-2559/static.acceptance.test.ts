@@ -71,6 +71,16 @@ const WITH_A_REASON = [
     rules: "a date or an identifier",
     why: "It recognizes a row of totals by its amounts and reads no cell for a field.",
   },
+  {
+    file: `${SHARED}xlsx/formats.ts`,
+    rules: "a shortened number, leading zeros",
+    why: "It reads the number format of a workbook and counts the digits of a stored number for the marks beside a cell. The value of the cell stays as the file holds it.",
+  },
+  {
+    file: `${SHARED}xlsx/sheet.ts`,
+    rules: "a date or an identifier, a shortened number",
+    why: "It checks that a number cell of a workbook holds a number, and decides nothing about a field.",
+  },
 ] as const;
 
 describe("#2559 one place decides how a cell is read", () => {

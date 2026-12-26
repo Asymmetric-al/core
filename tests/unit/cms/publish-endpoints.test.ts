@@ -1084,6 +1084,92 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
   });
 });
 
+describe("AL-3339 ISM-03: a publish that would lose content answers 400 with the reason", () => {
+  async function publish(
+    page: { layout: Record<string, string>[] } | null,
+    navigation: { items: { label: string; href: string }[] } | null,
+  ): Promise<Response> {
+    mocks.readPublishDocuments.mockResolvedValue({
+      ok: true,
+      pageVersion: page && {
+        id: PAGE_VER,
+        updatedAt: PAGE_SAVED_AT,
+        parent: PAGE_DOC,
+        version: {
+          id: PAGE_DOC,
+          tenant: TENANT,
+          site: SITE,
+          family: "standard",
+          title: "About",
+          slug: "about",
+          ...page,
+        },
+      },
+      navigationDoc: navigation && {
+        id: NAV_DOC,
+        tenant: TENANT,
+        site: SITE,
+        label: "Main",
+        updatedAt: PAGE_SAVED_AT,
+        ...navigation,
+      },
+      sitePageSubjects: new Map(),
+      sitePagePaths: new Map([[PAGE_DOC, "/about"]]),
+      mediaAltById: new Map(),
+    });
+
+    return await webStudioPublishEndpoint.handler(
+      await makeReq(
+        "https://admin.test/web-studio/api/web-studio/publish",
+        "POST",
+        {
+          siteId: SITE,
+          ...(page && { page: { docId: PAGE_DOC, versionId: PAGE_VER } }),
+          ...(navigation && {
+            navigation: { docId: NAV_DOC, updatedAt: PAGE_SAVED_AT },
+          }),
+          reach: "listed",
+        },
+      ),
+    );
+  }
+
+  it.each([
+    [
+      "a call to action nobody can open",
+      {
+        layout: [
+          {
+            blockType: "call-to-action",
+            headline: "Help us build",
+            buttonLabel: "Give",
+            buttonHref: "example.org/give",
+          },
+        ],
+      },
+      null,
+      'Call-to-action block "Give" has a button link visitors cannot open: example.org/give. Write a page address such as /about-us, or a full https:// address.',
+    ],
+    [
+      "a menu of 13 links",
+      null,
+      {
+        items: Array.from({ length: 13 }, (_, index) => ({
+          label: `Page ${index}`,
+          href: `https://partner.example/${index}`,
+        })),
+      },
+      "A menu shows at most 12 links. Remove some.",
+    ],
+  ])("refuses %s", async (_case, page, navigation, error) => {
+    const response = await publish(page, navigation);
+
+    expect(response.status).toBe(400);
+    await expect(response.json()).resolves.toEqual({ error });
+    expect(mocks.rpc).not.toHaveBeenCalled();
+  });
+});
+
 describe("FR-80: before a publish, the heads answer names the pages this page links to that nobody can open", () => {
   const OTHER_PAGE = randomUUID();
 
@@ -1108,14 +1194,18 @@ describe("FR-80: before a publish, the heads answer names the pages this page li
     }),
     docKind = "page",
     staffRole = "development",
+    keepAnswers = false,
   }: {
     version?: object;
     versions?: () => Promise<{ docs: object[] }>;
     docKind?: "page" | "navigation";
     staffRole?: string;
+    keepAnswers?: boolean;
   } = {}) {
-    mocks.rpc.mockResolvedValue({ data: [], error: null });
-    mocks.from.mockResolvedValue({ data: null, error: null });
+    if (!keepAnswers) {
+      mocks.rpc.mockResolvedValue({ data: [], error: null });
+      mocks.from.mockResolvedValue({ data: null, error: null });
+    }
 
     const req = await makeReq(
       `https://admin.test/web-studio/api/web-studio/heads?docKind=${docKind}&docId=${PAGE_DOC}&siteId=${SITE}`,
@@ -1313,6 +1403,174 @@ describe("FR-80: before a publish, the heads answer names the pages this page li
         version: draft([button("/%6fperators"), button("/login-help")]),
       }),
     ).resolves.toMatchObject({ missingPagePaths: [] });
+  });
+
+  it.each([
+    ["/help", "/help"],
+    ["/help/contact", "/help/contact"],
+    ["/give/monthly", "/give/monthly"],
+    ["/Privacy", "/Privacy"],
+    ["/checkout/now", "/checkout/now"],
+    ["/about_us", "/about_us"],
+    ["/team%2Fstaff", "/team/staff"],
+    ["/workers/anna", "/workers/anna"],
+    ["https://hope.example/help", "/help"],
+  ])(
+    "AL-2671 FR-181: names %s, where this Site has neither a page nor a screen of its own",
+    async (href, address) => {
+      await expect(
+        heads({ version: draft([button(href)]) }),
+      ).resolves.toMatchObject({ missingPagePaths: [address] });
+    },
+  );
+
+  it.each([
+    "/checkout?fund_id=1",
+    "/checkout/",
+    "/cookies",
+    "/help/about",
+    "/privacy#rights",
+    "/terms",
+    "/api/media/file",
+    "/og-image.png",
+    "mailto:office@hope.example",
+    "https://partner.example/help",
+  ])(
+    "AL-2671 FR-181: says nothing about %s, a screen, a file or another website",
+    async (href) => {
+      await expect(
+        heads({ version: draft([button(href)]) }),
+      ).resolves.toMatchObject({ missingPagePaths: [] });
+    },
+  );
+
+  describe("AL-2671 FR-181: a linked page that is live but that visitors do not get", () => {
+    const LIVE_RELEASE = randomUUID();
+
+    const live = (served: boolean | "down", docId = OTHER_PAGE, path = "/") => {
+      mocks.livePages.mockReturnValue([{ doc_id: docId, path }]);
+      mocks.from.mockImplementation(async (_table, columns) => ({
+        data:
+          {
+            "doc_id,status,release_id,withdrawal_cause": [
+              {
+                doc_id: docId,
+                status: "live",
+                release_id: LIVE_RELEASE,
+                withdrawal_cause: null,
+              },
+            ],
+            "id,reach,doc_version_id,doc_updated_at,published_at": [
+              {
+                id: LIVE_RELEASE,
+                reach: "listed",
+                doc_version_id: randomUUID(),
+                doc_updated_at: "2026-12-01T06:00:00.000Z",
+                published_at: "2026-12-01T06:00:00.000Z",
+              },
+            ],
+          }[columns.replaceAll(/\s/g, "")] ?? null,
+        error: null,
+      }));
+      mocks.rpc.mockImplementation(async (command) =>
+        command === "web_studio_release_standing" && served !== "down"
+          ? {
+              data: [
+                {
+                  release_id: LIVE_RELEASE,
+                  served,
+                  fund_unavailable: false,
+                  giving_list_empty: false,
+                  subject_giving_off: false,
+                },
+              ],
+              error: null,
+            }
+          : { data: [], error: null },
+      );
+    };
+
+    const answer = async (href: string) =>
+      await heads({ version: draft([button(href)]), keepAnswers: true });
+
+    it.each([
+      [false, ["/"]],
+      [true, []],
+      ["down", []],
+    ] as const)(
+      "is named only when Core says so (served: %s)",
+      async (served, hidden) => {
+        live(served);
+
+        for (const href of ["/", "https://hope.example/home"]) {
+          await expect(answer(href)).resolves.toMatchObject({
+            missingPagePaths: [],
+            hiddenPagePaths: hidden,
+          });
+        }
+      },
+    );
+
+    it("is not named when it is the page being published", async () => {
+      live(false, PAGE_DOC, "/about");
+      await expect(answer("/about")).resolves.toMatchObject({
+        missingPagePaths: [],
+        hiddenPagePaths: [],
+      });
+    });
+
+    it("asks about no page that this one does not link to", async () => {
+      live(false);
+      await expect(answer("/checkout")).resolves.toMatchObject({
+        hiddenPagePaths: [],
+      });
+      expect(mocks.rpc).not.toHaveBeenCalledWith(
+        "web_studio_release_standing",
+        expect.anything(),
+      );
+    });
+  });
+
+  describe("AL-2671 FR-181: a menu gets the same check of its links", () => {
+    const menu = (items: Record<string, string>[]) => {
+      mocks.actorFind.mockImplementation(async (_req, { collection }) =>
+        collection === "navigation"
+          ? [{ id: PAGE_DOC, label: "Main menu", items }]
+          : [],
+      );
+    };
+
+    it("names the addresses nobody can open, and an empty giving list", async () => {
+      menu([
+        { label: "About", href: "https://hope.example/about-us" },
+        { label: "Help", href: "https://hope.example/help" },
+        { label: "Partner", href: "https://partner.example/x" },
+        {
+          label: "Give",
+          href: "https://hope.example/#support-our-ministry",
+        },
+      ]);
+      mocks.livePages.mockReturnValue([{ doc_id: OTHER_PAGE, path: "/" }]);
+      mocks.givingFund.mockReturnValue([{ fund_id: null }]);
+
+      await expect(heads({ docKind: "navigation" })).resolves.toMatchObject({
+        missingPagePaths: ["/about-us", "/help"],
+        linksToEmptyGivingList: true,
+      });
+      expect(mocks.actorFind).toHaveBeenCalledWith(expect.anything(), {
+        collection: "navigation",
+        where: {
+          and: [{ id: { equals: PAGE_DOC } }, { site: { equals: SITE } }],
+        },
+      });
+    });
+
+    it("says it could not check when the menu cannot be read", async () => {
+      menu([{ label: "" }]);
+      await expect(heads({ docKind: "navigation" })).resolves.toMatchObject({
+        missingPagePaths: null,
+      });
+    });
   });
 
   it("AL-2671: asks no Site question for a page without a full link to the organization's names", async () => {
@@ -1520,13 +1778,13 @@ describe("FR-80: before a publish, the heads answer names the pages this page li
     },
   );
 
-  it("checks only for someone who can publish a page", async () => {
-    await expect(heads({ staffRole: "finance" })).resolves.not.toHaveProperty(
-      "missingPagePaths",
-    );
-    await expect(heads({ docKind: "navigation" })).resolves.not.toHaveProperty(
-      "missingPagePaths",
-    );
+  it("checks only for someone who can publish", async () => {
+    for (const docKind of ["page", "navigation"] as const) {
+      await expect(
+        heads({ docKind, staffRole: "finance" }),
+      ).resolves.not.toHaveProperty("missingPagePaths");
+    }
+
     expect(mocks.livePages).not.toHaveBeenCalled();
   });
 });

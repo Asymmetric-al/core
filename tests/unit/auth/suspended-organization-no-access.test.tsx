@@ -39,7 +39,7 @@ const MISSIONARY = {
   metadata: async () => missionaryMetadata,
   role: "missionary",
   told: "Your organization is suspended or closed, so this workspace is not available to it.",
-  generic: "Your account does not have permission to view this portal.",
+  generic: "You need permission to view this page.",
 } as const;
 
 const DONOR = {

@@ -399,7 +399,7 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     describe.runIf(MEASURE)(
-      "timing, only with MEASURE_GIVING_MONTH_BACKFILL_TIME=1 on a local database and never in CI: one organization keeps 3,000 posted gifts, and nothing in the schema changes",
+      "timing, only with MEASURE_GIVING_MONTH_BACKFILL_TIME=1 on a local database and never in CI: one organization keeps 3,000 posted gifts, and nothing in the schema changes @manual",
       { timeout: 1_800_000 },
       () => {
         it("reports calls, total time and slowest call of the --months mode at batch sizes 1 and 16 for one organization of 3,000 posted gifts in one currency over 12 months and all 16 shards, and asserts no duration", async () => {

@@ -199,8 +199,6 @@ describe.skipIf(!ADMIN_URL)("the stable code of a fund", () => {
     it("is on the starter funds, a fund staff create, and every other kind of fund, and comes only from the fund's ID", () =>
       inTx(db, async () => {
         const { A, admin } = await world();
-        const missionary = await protectedWorker(A, "Janet Doe");
-        await role(db, null);
 
         const starter = readRow(
           (
@@ -219,6 +217,8 @@ describe.skipIf(!ADMIN_URL)("the stable code of a fund", () => {
         );
 
         expect(created.ok, created.message).toBe(true);
+        await role(db, null);
+        const missionary = await protectedWorker(A, "Janet Doe");
 
         const funds = [
           readText(starter.fee_cover_fund_id),

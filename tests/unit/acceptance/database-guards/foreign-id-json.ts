@@ -194,6 +194,7 @@ const jsonArguments = {
     namesNoRow: "Model names and limits checked by their shape",
     value: {},
   },
+  "create_ministry_update.media": { names: uploadedImage },
   "create_pdf_template.payload": {
     names: (organization) => ({
       name: "Sweep template",

@@ -12,6 +12,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import { assert, afterEach, expect, test, vi } from "vitest";
 
@@ -118,4 +119,25 @@ test("groups the weekly chart below follow-ups with a consistent card gap", asyn
   expect(
     column.contains(screen.getByRole("heading", { name: "Recent activity" })),
   ).toBe(false);
+});
+
+test("keeps the check-in window's number with its unit when the label wraps on phones", async () => {
+  showDashboard(async () =>
+    Response.json({
+      personnel: [],
+      personnelTotal: 0,
+      goals: [],
+      activities: [],
+      requirements: [],
+      lastContacts: {},
+    }),
+  );
+
+  const summary = await screen.findByRole("region", {
+    name: "Member Care summary",
+  });
+
+  const label = within(summary).getByText("Check-ins, last 30 days");
+
+  expect(label.textContent).toBe("Check-ins, last 30\u00A0days");
 });

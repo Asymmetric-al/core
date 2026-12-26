@@ -30,13 +30,13 @@ export default function GlobalError({
   return (
     <html lang="en">
       <body className="m-0 bg-background font-sans text-foreground">
-        <title>Missionary dashboard error</title>
+        <title>Missionary Workspace error</title>
         <main className="flex min-h-dvh items-center justify-center p-6">
           <div className="w-full max-w-110 text-center">
             <Card>
               <CardHeader>
                 <p className="text-sm font-medium text-muted-foreground">
-                  Missionary Dashboard
+                  Missionary Workspace
                 </p>
                 <CardTitle>
                   <h1 className="text-2xl font-semibold tracking-tight">

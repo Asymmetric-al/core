@@ -83,6 +83,14 @@ stops only the GitHub ones. If the runtime itself must be isolated, disable the
 Vercel deployment or detach the GitHub App trigger. Dismiss an incorrect bot
 review in GitHub; no #430 path can merge or modify PR state.
 
+Eve reads this saved state before it starts to publish a review. It reads the
+state again after it has searched the earlier reviews, right before it sends the
+new one. The second read also covers `production_writes`. If either read finds a
+stop, or cannot read the state, Eve sends no review and records a `blocked`
+audit event with the reason. A review that has already passed its second read
+can still reach GitHub, because Eve may still fetch an installation token and
+GitHub has to answer. Check the pull request after you set a stop.
+
 Webhooks skipped while a stop is set are not replayed when you clear it. For
 each pull request that still needs a review, mention Eve on it or push a new
 commit.

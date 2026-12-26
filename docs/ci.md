@@ -12,10 +12,10 @@ on every push to `production`, and on the GitHub merge queue's
 `develop` runs only the second of them (see
 [After a commit lands](#after-a-commit-lands)):
 
-| Workflow          | File                                   | Branches                                                       | Jobs                                                                                                                                               | Target time                                          |
-| ----------------- | -------------------------------------- | -------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------- |
-| Fast checks       | `.github/workflows/ci.yml`             | all PR bases; pushes on `production`; `merge_group`            | `format`, `integrity`, `lint`, `typecheck`, `build`, `affected-tests`, `affected-database`, `test-unit` (3 shards), `acceptance-tests` → `ci-gate` | ~5 min on a pull request; ~13 min in the merge queue |
-| Integration + E2E | `.github/workflows/ci-integration.yml` | all PR bases; pushes on `develop`, `production`; `merge_group` | `migrate → smoke`; `test-e2e-smoke → test-e2e`; `instant-nav`                                                                                      | ~5–25 min                                            |
+| Workflow          | File                                   | Branches                                                       | Jobs                                                                                                                                                               | Target time                                                                              |
+| ----------------- | -------------------------------------- | -------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------- |
+| Fast checks       | `.github/workflows/ci.yml`             | all PR bases; pushes on `production`; `merge_group`            | `format`, `integrity`, `lint`, `typecheck`, `build`, `affected-tests`, `affected-database`, `affected-cms`, `test-unit` (3 shards), `acceptance-tests` → `ci-gate` | ~5 min on a pull request, ~20 min when it changes Web Studio; ~13 min in the merge queue |
+| Integration + E2E | `.github/workflows/ci-integration.yml` | all PR bases; pushes on `develop`, `production`; `merge_group` | `migrate → smoke`; `test-e2e-smoke → test-e2e`; `instant-nav`; `tenant-address-production`                                                                         | ~5–25 min                                                                                |
 
 The local operator MFA and auth-mail jobs exercise real authentication against local Supabase. Domain and session tests cover website-only admission and refusal of signed-in routes on organization names. CI cannot attest to the assigned domains, surface mappings, key presence or response headers of a hosted environment. The release operator records those checks against the actual release. See [Release 11 domain preflight and read-back](ops/release-job.md#release-11-domain-preflight-and-read-back).
 
@@ -43,9 +43,10 @@ the commit that lands (AL-3450). The push to `develop` does not start
 The fast checks are `format`, `integrity`, `lint`, `typecheck`, the build a
 change calls for and, only on the pull requests that leave the long tests to
 the queue, [`affected-tests`](#affected-tests) and, for a change to the
-database, [`affected-database`](#affected-database). The long tests are `test-unit`, `acceptance-tests`, every
+database, [`affected-database`](#affected-database), and for a change to Web Studio,
+[`affected-cms`](#affected-cms). The long tests are `test-unit`, `acceptance-tests`, every
 job of `ci-integration.yml` except `instant-nav` and the production-only
-`e2e-gate`, `api-contract`, and every job of `local-supabase.yml`.
+`tenant-address-production` and `e2e-gate`, `api-contract`, and every job of `local-supabase.yml`.
 
 GitHub counts a job that its own `if:` skips as a passing required check, so
 the pull request can join the queue. The merge queue asks for the same eight
@@ -54,8 +55,8 @@ unfiltered: a workflow that a trigger filter leaves out never reports, and the
 pull request would wait for it. `ci-gate` accepts the skip only when
 `compilation-plan` reports `tests-deferred=true`, both `test-unit` and
 `acceptance-tests` were skipped, and `affected-tests` succeeded. It accepts a
-skipped `affected-database` only when the plan said no database check was
-needed. `tests/unit/workflows/tests-once-in-merge-queue.test.ts` and
+skipped `affected-database` or `affected-cms` only when the plan said that
+check was not needed. `tests/unit/workflows/tests-once-in-merge-queue.test.ts` and
 `tests/unit/workflows/required-ci-checks.test.ts` hold these rules.
 
 The queue is now the only place these tests block a merge. Before anyone turns
@@ -81,9 +82,12 @@ required check.
   `develop` does. When pushes follow each other closely, a newer push replaces
   a report that is still waiting, never one that is running.
 - `queue-proof` reads the jobs of the merge queue's runs on the pushed commit.
-  It passes when all eight required checks succeeded there. If one is missing,
-  failed or skipped, or GitHub does not answer, it starts `ci.yml`,
-  `local-supabase.yml` and `api-contract.yml` on `develop` and fails.
+  It passes when all eight required checks succeeded there. GitHub can list a
+  run some seconds after it finished, and a read can fail, so when a check is
+  missing it asks again, up to four more times 15 seconds apart. A failed read
+  proves nothing. If a check is still missing, failed or skipped after the last
+  try, it starts `ci.yml`, `local-supabase.yml` and `api-contract.yml` on
+  `develop` and fails.
   `ci-integration.yml` has already started on the push. It waits for no other
   push, so every landed commit gets its own result.
 
@@ -251,9 +255,10 @@ check once, before the change lands. The pull request itself runs only the fast
 checks, the build of the apps a change calls for (every app on a pull
 request into `production`) and the unit tests that name a changed file
 ([`affected-tests`](#affected-tests)), and for a change to the database a short
-set of database suites ([`affected-database`](#affected-database)). So a
-handback or a push needs the checks the change itself calls for: no browser
-spec, and no other database suite, runs again before the queue. The rule and its six items are in
+set of database suites ([`affected-database`](#affected-database)), and for a
+change to Web Studio its browser specs ([`affected-cms`](#affected-cms)). So a
+handback or a push needs the checks the change itself calls for: no other
+browser spec, and no other database suite, runs again before the queue. The rule and its six items are in
 `docs/ai/rules/general.md` (CI gate). Two of the items are searches.
 
 **Every test file that names a file the branch changed.** A helper changed
@@ -351,8 +356,10 @@ Use the owning CI script’s runner, project, workers and filters. The Support H
 them (`tests/e2e/README.md`; `docs/ai/rules/testing.md`, "Working in parallel
 checkouts"). Run the spec files that drive what you changed, not the whole
 browser suite, and say in the handback which you ran. The full browser job
-(`test-e2e`) does not block a merge into `develop`, so a spec that nobody ran
-before the handback is otherwise first read after the merge.
+(`test-e2e`) does not block a merge into `develop`. Of its specs a pull request
+runs only the Web Studio ones, and only when it changes Web Studio
+([`affected-cms`](#affected-cms)), so any other spec that nobody ran before the
+handback is first read after the merge.
 
 ### Full profile
 
@@ -378,7 +385,7 @@ production-targeting push always select full mode:
 12. `verify:migration-file-rules` (each migration newer than its cut-off that runs its own transaction carries the runbook's "Recovery." paragraph, and each bounds its lock waits with a `lock_timeout` of at most five seconds)
 13. `verify:supabase-client-inventory` (every Supabase client factory, wrapper and call site matches the committed inventory)
 14. `verify:module-mocks` (design L6; what it reads and refuses, with the lint rule and the `verify:eslint` refusal beside it, is under the [`integrity` job](#integrity))
-15. `verify:typescript-programs` compares native compiler membership with `tooling/quality/program-inventory.json`. Every tracked config and file must be accounted for. Each uncompiled scope records exact paths so even an equal-count replacement requires review. Active central tests have one checked root each. It also fails for a tracked test file that no runner collects. The [integrity job](#integrity) describes the checks and how to refresh the inventory.
+15. `verify:typescript-programs` compares native compiler membership with `tooling/quality/program-inventory.json`. Every tracked config and file must be accounted for. Each uncompiled scope records exact paths so even an equal-count replacement requires review. Active central tests have one checked root each. It also fails for a tracked test file that no runner collects, and for a test that [every CI run skips](ai/rules/testing.md#a-test-that-every-ci-run-skips). The [integrity job](#integrity) describes the checks and how to refresh the inventory.
 16. `lint` (typed Oxlint with unused directive errors, then the three ESLint bridges in parallel)
 17. `verify:comments` (no new source comment text or additional copies of an existing comment in a file, and `tooling/eslint-config/comment-baseline.json` matches the tree)
 18. `verify:ui-suppressions` (the shadcn allowance for each file and rule cannot grow)
@@ -794,6 +801,18 @@ workspace.
 - _Keeping the list:_ Add a suite when it reads the whole catalog, needs no other suite to run first and takes a few seconds. A slower one must earn its place: `wp8a-part1` takes about 20 seconds and is listed because it failed in the queue for a migration that had not edited it. A suite missing from the list is still run by the merge queue. `tests/unit/scripts/database-suites-for-change.test.ts` fails when a listed suite is gone or no queue job runs it.
 - _Debug locally:_ Commit the change, set `DATABASE_URL`, `TENANT_GUARD_IT_ADMIN_DATABASE_URL` and `RELEASE_IT_ADMIN_DATABASE_URL` to a migrated and seeded throwaway database, and run `node scripts/verify/database-suites-for-change.mjs --base origin/develop`. It refuses a database that is not marked `disposable`, because the suites change rows outside their own fixtures. It compares commits, so it does not see an edit you have not committed.
 
+### `affected-cms`
+
+- _What it checks:_ The two Web Studio browser steps of [`test-e2e`](#test-e2e-needs-test-e2e-smoke), with the same seeds, servers and variables: `Run Playwright CMS E2E` (`bun run test:e2e:cms --project=chromium`) and `Web Studio tenant (admin app)` (`bun run test:e2e:web-studio-tenant`, no retries). The second runs after a failure of the first, so one run reports both.
+- _When it runs:_ On a same-repository pull request that leaves the long tests to the merge queue and changes a file in `CMS_BROWSER_INPUTS` (`scripts/verify/cms-browser-scope.mjs`): Web Studio and its Payload configuration, patches and migrations, the CMS code in `packages/`, the donor pages that show CMS content, the specs with their helpers and seeds, what starts the servers and the browser, and this job. `compilation-plan` decides, and asks for the job when it cannot read the change. The job is skipped everywhere else.
+- _Gate:_ `ci-gate` needs it. When the plan asked for it, or gave no clear answer, any result but `success` fails `ci-gate`, so the change cannot join the queue.
+- _Why it exists:_ The merge queue does not run `test-e2e`, so these specs ran only after a merge. Between 11 and 25 December 2026, 36 of about 43 red `CI Integration` runs on `develop` came from two pull requests that broke them, #3371 and #3731 (AL-3618). Both change files on the list.
+- _Share and time:_ 32 of the 200 merges up to 25 December 2026 change a file on the list, about one in six. Its first run, on 25 December 2026, took 17 minutes: 2.5 for the setup, 3.5 for the first step and 11 for the second, and no test needed a retry. On `develop` the same two steps take 4 to 5 and 12 to 15 minutes. The limit is 45 minutes.
+- _What it does not cover:_ Code that Web Studio shares with the rest of Mission Control: `proxy.ts`, the tenant and session code in `packages/auth` and `packages/database`, `next.config.ts` and `bun.lock`. Listing the proxy, tenant and session files would run the job on 6 more of those 200 merges. The push to `develop` still runs both steps on every merge.
+- _Keeping it right:_ `tests/unit/scripts/cms-browser-scope.test.ts` fails when a `@cms` spec, or a test file it loads, is not on the list. No test checks the app and package files: when you add code outside the listed folders that only Web Studio or the CMS pages use, add it to the list. `tests/unit/workflows/tests-once-in-merge-queue.test.ts` fails when a step here differs from the step of the same name in `test-e2e`.
+- _On failure:_ Also when the job is cancelled or reaches its limit, it prints the end of both server logs and uploads `affected-cms-report` (the Playwright reports, `test-results/` and the logs), kept 7 days.
+- _Debug locally:_ `bun run test:e2e:cms:local`, or the spec by path as in [Local checks before a handback](#local-checks-before-a-handback).
+
 ### `test-unit`
 
 - _What it checks:_ Runs `bun run test:unit --no-coverage` (Vitest, targets `tests/unit/**/*.test.ts(x)`, `environment: "node"`), excluding `tests/unit/acceptance/`, which runs once in `acceptance-tests`. Each event that runs the long tests runs all of these files. Fork pull requests skip this job, a same-repository pull request leaves it to the merge queue, and there is no changed-path filter.
@@ -897,7 +916,7 @@ All six jobs start independently. Each rejects forks, builds the same Postgres s
 ### `test-e2e` (needs: `test-e2e-smoke`)
 
 - _What it does:_ Re-applies SQL migrations against a fresh Postgres container through `node scripts/verify/supabase-migrations.mjs`, runs Payload migrations + status checks, then applies seed data, starts `apps/donor` on port 3005 and `apps/admin` on port 3030, points donor CMS reads at that admin server (`CMS_BASE_URL=http://127.0.0.1:3030`), enables deterministic test auth mode (`E2E_AUTH_BYPASS=true`, with `E2E_AUTH_TENANT_ID` set to the seed's demo organization; a missing or malformed value makes the demo login answer `503`) against the placeholder Supabase datasource (`example.supabase.co`, `ASYM_E2E_REQUIRE_HERMETIC_SUPABASE=1`, no hosted secrets) for Playwright web servers, and sets `PLAYWRIGHT_REUSE_EXISTING_SERVER=1` so Playwright reuses the already-started servers instead of trying to bind those ports again. It executes demo-auth preflight (`bun run test:e2e:auth-preflight`), then runs bounded production-release suites, among them the three below; the job's other steps run the tenant-address, request-scope, layout-stability and Web Studio tenant specs (`.github/workflows/ci-integration.yml` lists every step):
-  1. `bun run test:e2e:production-gate` (donor usability, donation, home, giving-history and Wallet layout, admin Support Hub smoke, shared dialog-dismissal/dialog-containment/popover-positioning/primitive-contrast and table-control accessibility coverage, missionary dashboard/chart/loading geometry, the missionary workspace skip link, the retired public sample addresses and UI SDK controls)
+  1. `bun run test:e2e:production-gate` (donor usability, donation, home, giving-history and Wallet layout, admin Support Hub smoke, shared dialog-dismissal/dialog-containment/popover-positioning/combobox-list-end/primitive-contrast and table-control accessibility coverage, missionary dashboard/chart/loading geometry, the missionary workspace skip link, the retired public sample addresses and UI SDK controls)
   2. `bun run test:e2e:boneyard:admin` and `bun run test:e2e:boneyard:missionary`. Each check looks for the capture heading, which may be hidden on the missionary route, and verifies that the page loaded and its `[data-boneyard]` root has the overlay position style or bone markers. Neither check compares screenshots. AL-2676 removed the donor capture route, its script and the donor smoke step. AL-3337 removed the remaining donor snapshots and registry.
      The Missionary command also runs the standalone account-frame regressions.
   3. `bun run test:e2e:cms --project=chromium` (portable CMS/admin suite tagged `@cms`, excluding `@manual` and local-seed-only `@cms-local`; CI reuses the same donor/admin servers)
@@ -933,7 +952,7 @@ All six jobs start independently. Each rejects forks, builds the same Postgres s
   job still runs; `migrate` and `smoke` are required checks in their own right
   on `develop` and on `production`, so a failed migration still blocks the
   merge and the release.
-- _Branch behavior:_ On `develop`, this job runs only on pushes, after the merge, so it blocks nothing. A failure fails the run (until AL-3537 `continue-on-error` hid it). On `production`, `e2e-gate` requires both this job and the deterministic `instant-nav` job (`--retries=0`) to succeed.
+- _Branch behavior:_ On `develop`, this job runs only on pushes, after the merge, so it blocks nothing. A failure fails the run (until AL-3537 `continue-on-error` hid it). A pull request that changes Web Studio runs the job's two Web Studio steps before the merge, in [`affected-cms`](#affected-cms). On `production`, `e2e-gate` requires both this job and the deterministic `instant-nav` job (`--retries=0`) to succeed.
 - _Donor-only default projects:_ When a local or CI caller sets
   `PLAYWRIGHT_INCLUDE_ADMIN=0`, `playwright.config.ts` omits the admin web
   server and the default `chromium`/`mobile-chrome` projects ignore specs that
@@ -958,15 +977,22 @@ All six jobs start independently. Each rejects forks, builds the same Postgres s
 
 ### `instant-nav`
 
-- _What it does:_ Builds donor in production mode with the Next.js testing API exposed (`VERCEL_ENV=preview`, `EXPOSE_TESTING_API=1`), starts it on port 3006 and runs the `instant()` navigation guards in `tests/e2e/instant-navigation.spec.ts` with `--retries=0`. See `instant-nav.rig.md`. On its own scope decision (below) it then runs `bun run test:e2e:staff-idle-limit:production`: it builds Mission Control in production mode against the Supabase stub (no testing API) and runs the staff idle limit spec, `tests/e2e/staff-idle-limit.spec.ts`, with `--retries=0` and its own 20-minute cap. The job's cap is 35 minutes.
+- _What it does:_ Builds donor in production mode with the Next.js testing API exposed (`VERCEL_ENV=preview`, `EXPOSE_TESTING_API=1`), starts it on port 3006 and runs the `instant()` navigation guards in `tests/e2e/instant-navigation.spec.ts` with `--retries=0`. See `instant-nav.rig.md`. On its own scope decision (below) it then runs `bun run test:e2e:staff-idle-limit:production`: it builds Mission Control in production mode against the Supabase stub (no testing API) and runs the staff idle limit spec, `tests/e2e/staff-idle-limit.spec.ts`, then on the same build Mission Control's tenant-address spec, `tests/e2e/admin-tenant-address.spec.ts`, with `--retries=0` and one 20-minute cap. That second spec proves, among other things, that a link prefetched before a person's access is revoked shows no row of that organization. The job's cap is 35 minutes.
 - _When it runs:_ Production PRs and pushes, manual dispatch, and same-repository PRs into `develop`. On `develop` PRs a first step, `node scripts/verify/instant-navigation-scope.mjs`, makes two decisions from the change set and logs the reason for each. `run=` says whether the change can affect donor or the guards (donor, shared packages, tooling, vendored packages, root scripts, `tests/e2e/**`, Playwright configuration, root manifests, lockfile, Turbo and TypeScript configuration, or this workflow); if not, the donor build, server and guards are skipped. `idle=` says whether it can affect the staff idle limit spec (Mission Control, any app's `proxy.ts`, and the same shared inputs except the donor app; `packages/**` covers the reporter and its request reader in `packages/ui`, `packages/database/session-activity.ts`, `packages/auth/**` and `packages/api/src/auth/**`); if not, that step is skipped. The shared setup (canvas prebuild, Bun, dependencies, Chromium) is skipped only when both say no. So a PR that changes only a Mission Control screen builds Mission Control and runs the spec without the donor build and guards, and one that changes only a donor screen runs the guards without the spec. An unknown change set runs both. That step runs only on `develop` PRs, so production PRs and pushes and dispatch never depend on it. Only a `develop` PR for which it wrote exactly `run=false` or `idle=false` skips that half; when it wrote nothing both run, and when it fails the job fails.
 - _Branch behavior:_ On `develop` it is a visible, non-required check: no gate needs it and it has no `continue-on-error`, so a failure shows red without blocking a merge. On `production`, `e2e-gate` requires it to succeed.
 - _Debug locally:_ Follow `instant-nav.rig.md`; `next dev` cannot produce a valid verdict for these guards.
 
+### `tenant-address-production`
+
+- _What it does:_ Applies the SQL and Payload migrations to a fresh Postgres container, then runs `bun run test:e2e:tenant-address:production`: it builds Mission Control and the missionary app in production mode against the Supabase stub, and runs their tenant-address specs and the one Web Studio case that needs the stub's session refresh, with `--retries=0`.
+- _Why it matters:_ The production blocks of these specs skip on the development servers of `test-e2e`. `instant-nav` runs most of Mission Control's block; the missionary block, the `instant()` case and the two Web Studio cases run only here.
+- _Branch behavior:_ Runs on production PRs and pushes and on manual dispatch, about six minutes. It compiles two apps, so it never runs on a `develop` PR or push or in the merge queue. No gate needs it and it has no `continue-on-error`, so a failure shows red and blocks nothing.
+- _Debug locally:_ See [the tenant-address specs on production builds](ai/rules/testing.md#the-tenant-address-specs-on-production-builds). On failure the job uploads `test-results/` (traces, screenshots, video) for 7 days.
+
 ### Service container images
 
-- Fourteen jobs run one `postgres` service each: the six database jobs, `smoke`, `test-e2e-smoke`
-  and `test-e2e` here, `affected-database` (`ci.yml`), `api-contract` (`api-contract.yml`), `local-supabase`
+- Sixteen jobs run one `postgres` service each: the six database jobs, `smoke`, `test-e2e-smoke`,
+  `test-e2e` and `tenant-address-production` here, `affected-database` and `affected-cms` (`ci.yml`), `api-contract` (`api-contract.yml`), `local-supabase`
   (`local-supabase.yml`), `preview-database` (`qa-smoke-preview-deploy.yml`)
   and `release-database` (`release.yml`). Each pulls
   `ghcr.io/asymmetric-al/core-ci-postgres:17.11-alpine@sha256:b0f9560a2de083e2cc7382e75f808c7381a32852a7ec49117deedb300e552b24`,
@@ -977,7 +1003,7 @@ All six jobs start independently. Each rejects forks, builds the same Postgres s
   `public.ecr.aws/supabase/postgrest:v16.4`.
 - The pull uses the workflow's own token: each service sets `credentials:` to
   `github.actor` and `github.token`, and each of the six workflows grants
-  `packages: read`. The runner uses those credentials itself, before the first
+  `packages: read`, `ci.yml` to its two jobs alone. The runner uses those credentials itself, before the first
   step, and hands them to no step (the `api-contract` job's own login step,
   below, is given the token separately). No repository secret is needed. There is no
   fallback to a public registry: a digest the mirror does not hold fails the
@@ -992,10 +1018,10 @@ All six jobs start independently. Each rejects forks, builds the same Postgres s
   `tests/unit/workflows/ci-image-pulls.test.ts` fails if that order or the
   logout changes, or if `stack.mjs` pulls.
 - _Fork pull requests:_ a job's services start before its first step. Nine of
-  the fourteen jobs can start for a fork's pull request: the six database jobs, `smoke`,
+  the sixteen jobs can start for a fork's pull request: the six database jobs, `smoke`,
   `local-supabase` and `api-contract`. Each pulls its service image and then
-  fails at its first step, "Reject fork pull requests". `affected-database`, `test-e2e-smoke` and
-  `test-e2e` skip forks in their job condition; `preview-database` needs the
+  fails at its first step, "Reject fork pull requests". `affected-database`, `affected-cms`, `test-e2e-smoke`,
+  `test-e2e` and `tenant-address-production` skip forks in their job condition; `preview-database` needs the
   preview `deploy` job, which skips a fork's pull request; `release-database`
   never runs on a pull request. GitHub turns every write permission of a
   fork's run into read, so such a run can at most read these two packages and
@@ -1010,7 +1036,7 @@ All six jobs start independently. Each rejects forks, builds the same Postgres s
   workflow, or an image of `stack.mjs`, names a digest that
   `.github/ci-images.json` does not list, or names the public registry again.
 - _Bump:_ add the new digest to `.github/ci-images.json`, merge, and dispatch
-  the mirror (§ Mirror CI images workflow); then update the fourteen `image:`
+  the mirror (§ Mirror CI images workflow); then update the sixteen `image:`
   lines and `POSTGRES_IMAGE` (or `POSTGREST_IMAGE`) in `stack.mjs` together.
 - _Local runs:_ `bun run test:api-contract:up` does not pull. Run
   `docker pull` for the two mirrored images first, after `docker login ghcr.io`
@@ -1181,7 +1207,7 @@ The mail specs are divided by measured minutes, not by count. Give a new spec to
   even if a preceding suite fails, unless the job is cancelled. Missing stack values fail the proof.
 - Each job first reserves ports 54320-54329, where the stack listens. Without that, Linux can give one of them to an outgoing download, and the stack cannot start while that connection is open or lingers after it closes. The runner's own connections are older than the job and can hold one of these ports too, so the step then closes any active connection on them; the runner opens another.
 - Each job uses the repository's pinned Supabase CLI and the same three-attempt stack start. The first job compares the seeded stack with plain Postgres before any suite writes. The mail jobs install Chromium and pass their file lists to `bun run test:e2e:auth-mail`.
-- `scripts/github/run-local-stack-suites.mjs` finds `*.postgrest.acceptance.test.ts` and `*.localstack.test.ts` in the acceptance tree. Each issue’s `local-stack.json` selects its existing environment profile by suffix, with filename overrides for exceptions and extra plain-database suites that also run on the stack. A new file using an existing profile is picked up automatically. An unmapped fixture fails discovery. The operator MFA suite retains its own launcher.
+- `scripts/github/run-local-stack-suites.mjs` finds `*.postgrest.acceptance.test.ts` and `*.localstack.test.ts` in the acceptance tree. Each issue’s `local-stack.json` selects its existing environment profile by suffix, with filename overrides for exceptions and extra plain-database suites that also run on the stack. A new file using an existing profile is picked up automatically. An unmapped fixture fails discovery. The run also fails when a file reports no passing test, or when the stack skipped a test whose title has neither `(fails, never skips)` nor `@manual`. A `*.realstack.acceptance.test.ts` file runs only when its `local-stack.json` names it. It must pass like the others, but the check on skipped titles leaves it out, because its other tests run in the database jobs. The operator MFA suite retains its own launcher.
 - _Auth-mail case limit:_ Each case gets four minutes and one attempt. Across 20 green Local Supabase Stack runs sampled on 2 December 2026, including seven with #2927 merged, the longest passing case took about 108 seconds (Playwright displayed 1.8 minutes). Twice that duration rounds up to four minutes. The job summary names each failed case and gives the command to rerun it against a running local Supabase stack. If a healthy case times out twice in a week, use the new timings to raise the limit.
 - After setup, proofs run when the stack and PostgreSQL client succeeded and the job is still active. Browser journeys also require a successful Chromium install. The suite runner uses one Vitest worker and continues after a failed invocation, then returns failure if any suite failed. Each job keeps its failure logs and uploads its own artifact.
 - _Run it locally:_ `tests/e2e/README.md`, "Auth email round trips".
@@ -1266,10 +1292,10 @@ Verified through the GitHub branch-protection API on 2026-12-19:
   that event, a condition may read only what that event fixes (the event
   name, the repository, the base ref, a pull request's head repository, the
   ref only on a push), and only the exact two-line fork reject, `failure()`
-  diagnostics and the named affected/full typecheck pair may be skipped by
+  or `failure() || cancelled()` diagnostics and the named affected/full typecheck pair may be skipped by
   design. `docs/ai/rules/testing.md` lists the rules and the guard's known
   limits (its run-line scan is a denylist, and work under exactly
-  `failure()` is accepted).
+  one of those two conditions is accepted).
 - `develop` merges through GitHub's merge queue, read back on 2026-12-19.
   The classic rule no longer asks a branch to be up to date
   (`required_status_checks.strict` is `false`); the repository ruleset

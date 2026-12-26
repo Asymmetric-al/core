@@ -152,11 +152,15 @@ interface MonitorRunSummary {
   findingCount: number;
 }
 
+export const EVE_ENGINEERING_FINDINGS_VIEW_LIMIT = 50;
+
 export interface EveEngineeringMonitorAdminView {
   configs: (EveEngineeringMonitorConfig & {
     lastRun: MonitorRunSummary | null;
   })[];
   findings: EveEngineeringFinding[];
+  findingsOffset: number;
+  findingsTotal: number;
   recentRuns: (MonitorRunSummary & {
     id: string;
     monitorId: string;

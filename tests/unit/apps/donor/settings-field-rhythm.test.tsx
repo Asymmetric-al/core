@@ -128,7 +128,7 @@ test.each([
   ["on", "1"],
   ["off", ""],
 ])(
-  "offers the change of sign-in e-mail under Security with the switch %s, and says so beside the address (AL-2671 N4 2c, ruling D3)",
+  "offers the change of sign-in email under Security with the switch %s, and says so beside the address (AL-2671 N4 2c, ruling D3)",
   async (_mode, value) => {
     vi.stubEnv("CORE_SERVE_UNDER_PATHS", value);
 
@@ -141,8 +141,11 @@ test.each([
       );
       fireEvent.click(screen.getByRole("tab", { name: /security/i }));
       await expect(
-        screen.findByRole("form", { name: "Change sign-in e-mail" }),
+        screen.findByRole("form", { name: "Change sign-in email" }),
       ).resolves.toBeTruthy();
+      expect(
+        screen.getByRole("heading", { name: "Sign-in email" }),
+      ).toBeTruthy();
     } finally {
       vi.unstubAllEnvs();
     }

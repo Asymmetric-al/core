@@ -1,6 +1,5 @@
 "use client";
 
-import { useLiveQuery } from "@tanstack/react-db";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import type { QueryFunctionContext, QueryKey } from "@tanstack/react-query";
 import * as React from "react";
@@ -14,7 +13,7 @@ import { readLoadFailure, useListLoadOptions } from "../load-failure";
 
 import { ADMIN_CRM_RECORDS_QUERY_KEY } from "./admin-crm-detail";
 import { readListFilter, readTextFilter } from "./column-filters";
-import { useGridStaging } from "./use-grid-staging";
+import { useShownListKey } from "./use-shown-list-key";
 
 import type { CrmGridRow } from "@asym/database/types";
 import type { ColumnFiltersState, SortingState } from "@tanstack/react-table";
@@ -68,11 +67,7 @@ const pageSchema = z.looseObject({
 
 const CRM_QUERY_KEY = [...ADMIN_CRM_RECORDS_QUERY_KEY, "infinite"] as const;
 
-type CrmLoadedRow = {
-  id: string;
-  record: Pick<CrmGridRow, "id"> & Partial<CrmGridRow>;
-  sortPosition: number;
-};
+type CrmLoadedRow = Pick<CrmGridRow, "id"> & Partial<CrmGridRow>;
 
 function useDebouncedValue<T>(value: T, delayMs: number) {
   const [debouncedValue, setDebouncedValue] = React.useState(value);
@@ -243,25 +238,11 @@ export function useAdminCrmRecordsInfiniteGrid(
 
   const debouncedFilters = useDebouncedValue(columnFilters, 250);
 
-  const collectionFingerprint = React.useMemo(
-    () => JSON.stringify({ filters: debouncedFilters, sorting }),
-    [debouncedFilters, sorting],
-  );
-
-  // While useLiveQuery stays mounted, one Collection ID may name only one
-  // Collection, so clearing back to an earlier fingerprint needs a fresh ID.
-  const loadedCollection = useGridStaging<CrmLoadedRow>(collectionFingerprint);
-
-  const loadedRowsQuery = useLiveQuery((q) =>
-    q
-      .from({ row: loadedCollection })
-      .select(({ row }) => row)
-      .orderBy(({ row }) => row.sortPosition, "asc"),
-  );
+  const queryKey = [...CRM_QUERY_KEY, { filters: debouncedFilters, sorting }];
 
   const infiniteQuery = useInfiniteQuery({
     ...useListLoadOptions(ADMIN_CRM_RECORDS_QUERY_KEY),
-    queryKey: [...CRM_QUERY_KEY, { filters: debouncedFilters, sorting }],
+    queryKey,
     initialPageParam: null,
     queryFn: ({
       pageParam,
@@ -278,92 +259,66 @@ export function useAdminCrmRecordsInfiniteGrid(
     gcTime: 5 * 60 * 1000,
     refetchOnWindowFocus: false,
     placeholderData: (previousData) => previousData,
-    maxPages: 8,
   });
 
-  const flattenedRows = React.useMemo(() => {
-    let offset = 0;
-
-    return (infiniteQuery.data?.pages ?? []).flatMap((page) => {
-      const mappedRows = page.rows.map((row, index) => ({
-        id: row.id,
-        record: row,
-        sortPosition: offset + index,
-      }));
-
-      offset += page.rows.length;
-
-      return mappedRows;
-    });
-  }, [infiniteQuery.data?.pages]);
-
-  React.useEffect(() => {
-    // Reconcile against the Collection itself, not a rendered snapshot, so a
-    // replayed effect (StrictMode, remount over cached pages) stays harmless.
-    const nextIds = new Set(flattenedRows.map((row) => row.id));
-
-    const removedIds = [...loadedCollection.keys()].filter(
-      (id) => !nextIds.has(id),
-    );
-
-    if (removedIds.length > 0) {
-      loadedCollection.delete(removedIds);
-    }
-
-    for (const nextRow of flattenedRows) {
-      if (!loadedCollection.has(nextRow.id)) {
-        loadedCollection.insert(nextRow);
-        continue;
-      }
-
-      loadedCollection.update(nextRow.id, (draft) => {
-        Object.assign(draft, nextRow);
-      });
-    }
-  }, [flattenedRows, loadedCollection]);
+  const listKey = useShownListKey(queryKey, infiniteQuery.isPlaceholderData);
+  const loadedPages = infiniteQuery.data?.pages;
 
   const grid = React.useMemo(() => {
-    const rows = (loadedRowsQuery.data ?? []).map(
-      ({ id: _id, sortPosition: _sortPosition, record, ...metadata }) => ({
-        ...record,
-        ...metadata,
-      }),
-    );
+    const rowsById = new Map<string, CrmLoadedRow>();
 
+    for (const row of (loadedPages ?? []).flatMap((page) => page.rows)) {
+      if (!rowsById.has(row.id)) {
+        rowsById.set(row.id, row);
+      }
+    }
+
+    const rows = [...rowsById.values()];
     const complete = recordsSchema.safeParse(rows);
 
     return complete.success
       ? { rows: complete.data, hasIncompleteRows: false as const }
       : { rows, hasIncompleteRows: true as const };
-  }, [loadedRowsQuery.data]);
+  }, [loadedPages]);
 
   const failure = readLoadFailure(infiniteQuery.error, {
-    hasRows: flattenedRows.length > 0,
+    hasRows: grid.rows.length > 0,
   });
 
-  const shownGrid =
-    failure.blocking || !infiniteQuery.data
-      ? { rows: NO_CRM_ROWS, hasIncompleteRows: false as const }
-      : grid;
+  const shownGrid = failure.blocking
+    ? { rows: NO_CRM_ROWS, hasIncompleteRows: false as const }
+    : grid;
 
-  const { refetch: refetchRecords } = infiniteQuery;
+  const {
+    fetchNextPage,
+    hasNextPage,
+    isFetchingNextPage,
+    isRefetching,
+    refetch: refetchRecords,
+  } = infiniteQuery;
 
   const refresh = React.useCallback(async () => {
     await refetchRecords();
   }, [refetchRecords]);
 
+  const isUpdating =
+    infiniteQuery.isPlaceholderData || columnFilters !== debouncedFilters;
+
   const loadMore = () => {
-    if (infiniteQuery.hasNextPage && !infiniteQuery.isFetchingNextPage) {
-      runDetached(infiniteQuery.fetchNextPage());
+    if (hasNextPage && !isFetchingNextPage && !isRefetching && !isUpdating) {
+      runDetached(fetchNextPage());
     }
   };
 
   return {
     columnFilters,
-    hasMore: infiniteQuery.hasNextPage ?? false,
+    dataUpdatedAt: infiniteQuery.dataUpdatedAt,
+    hasMore: hasNextPage,
     isError: failure.blocking !== null,
-    isFetchingMore: infiniteQuery.isFetchingNextPage,
+    isFetchingMore: isFetchingNextPage,
     isLoading: infiniteQuery.isPending && shownGrid.rows.length === 0,
+    isUpdating,
+    listKey,
     loadMore,
     onFiltersChange: setColumnFilters,
     onRefresh: refresh,

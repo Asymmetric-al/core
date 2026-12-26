@@ -6,10 +6,12 @@ import * as React from "react";
 import { useSupportReport } from "../../../hooks/use-support-reports";
 import { useSupportReportRouteState } from "../../../lib/report-state";
 import { useReportStatus } from "../../../lib/report-status";
+import { ConversationWindowNotice } from "../../alerts/ConversationWindowNotice";
 import { ReportExportMenu } from "../ReportExportMenu";
 import { ReportFilters } from "../ReportFilters";
 import { ReportLineChart } from "../ReportLineChart";
 import { ReportLoadError } from "../ReportLoadError";
+import { ReportRefreshNotice } from "../ReportRefreshNotice";
 import { ReportSummaryCards } from "../ReportSummaryCards";
 import { ReportTable } from "../ReportTable";
 
@@ -106,6 +108,11 @@ export function InboxReport() {
       <ReportFilters
         {...inboxScope}
         trailing={<ReportExportMenu items={exports} />}
+      />
+      <ReportRefreshNotice {...reportStatus} />
+      <ConversationWindowNotice
+        surface="report"
+        truncatedAt={received.truncatedAt}
       />
       <ReportSummaryCards
         cards={cards.slice(0, 3)}

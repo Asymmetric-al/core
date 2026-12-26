@@ -110,6 +110,22 @@ describe("public CMS page contract", () => {
       },
     );
 
+    it.each(["missionary", "project"] as const)(
+      "AL-2671 FR-181: takes a space around Give, or a slash after /give, for the same untouched button on a %s page",
+      (family) => {
+        for (const [label, rawHref] of [
+          ["Give ", "/give"],
+          ["Give", "/give/"],
+          [" Give", " /give/ "],
+        ] as const) {
+          expect(
+            resolvePublicCmsCtaHref({ ...pages[family], label, rawHref }),
+            `${label} ${rawHref}`,
+          ).toBe(checkout[family]);
+        }
+      },
+    );
+
     it.each(["missionary", "project", "standard"] as const)(
       "keeps the name and address an editor chose on a %s page",
       (family) => {
@@ -118,6 +134,7 @@ describe("public CMS page contract", () => {
           ["Donate", "/give", "/give"],
           ["Give monthly", "/give", "/give"],
           ["Give", "/give/monthly", "/give/monthly"],
+          ["give", "/give", "/give"],
           ["Give", "/give?fund_id=1", "/give?fund_id=1"],
           ["Give", "https://example.org/give", "https://example.org/give"],
           [null, "/give", "/give"],

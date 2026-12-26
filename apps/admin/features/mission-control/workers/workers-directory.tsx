@@ -23,6 +23,11 @@ import { useSearchParams } from "next/navigation";
 import { useMemo } from "react";
 import type { ReactNode } from "react";
 
+import {
+  FundNamesCheckFailed,
+  FundNamesList,
+  FundNamesSummary,
+} from "./fund-names";
 import { AliasCheckFailed, AliasWarningsSummary } from "./worker-alias";
 import { CreateWorkerDialog } from "./worker-dialogs";
 import { WorkerBadges } from "./worker-display";
@@ -32,6 +37,7 @@ import {
   SAFETY_CAPABILITY,
   isUnreviewed,
   useAliasWarnings,
+  useFundNames,
   useWorkers,
 } from "./workers-api";
 import type { Worker } from "./workers-api";
@@ -42,12 +48,14 @@ const VIEW_LABELS: Record<WorkerView, string> = {
   all: "Workers",
   unreviewed: "Unreviewed workers",
   alias: "Workers who need a different public alias",
+  funds: "Funds that show a worker’s withheld name",
 };
 
 const VIEW_EMPTY: Record<WorkerView, string> = {
   all: "No workers yet.",
   unreviewed: "No worker's security level is waiting for review.",
   alias: "No worker needs a different public alias.",
+  funds: "No fund shows a worker’s withheld name.",
 };
 
 function workerColumns(view: WorkerView): ColumnDef<Worker>[] {
@@ -153,18 +161,23 @@ const FILTER_LABELS: Record<WorkerView, string> = {
   all: "All workers",
   unreviewed: "Unreviewed",
   alias: "Alias to change",
+  funds: "Funds to change",
 };
 
 function ReviewFilter({
   view,
-  offersAlias,
+  offered,
 }: {
   view: WorkerView;
-  offersAlias: boolean;
+  offered: { alias: boolean; funds: boolean };
 }) {
-  const views: WorkerView[] = offersAlias
-    ? ["all", "unreviewed", "alias"]
-    : ["all", "unreviewed"];
+  const views: WorkerView[] = ["all", "unreviewed"];
+
+  for (const option of ["alias", "funds"] as const) {
+    if (offered[option] || view === option) {
+      views.push(option);
+    }
+  }
 
   return (
     <nav aria-label="Filter workers" className="flex flex-wrap gap-2">
@@ -188,17 +201,21 @@ function ReviewFilter({
 export function WorkersDirectory() {
   const { capabilities } = useMC();
   const canChange = capabilities.includes(SAFETY_CAPABILITY);
-  const asked = workerViewOf(useSearchParams().get("review"));
-  const view = asked === "alias" && !canChange ? "all" : asked;
+  const view = workerViewOf(useSearchParams().get("review"), canChange);
+
   const columns = useMemo(() => workerColumns(view), [view]);
   const workers = useWorkers();
   const warnings = useAliasWarnings(canChange);
+  const fundNames = useFundNames(canChange);
+  const funds = fundNames.data ?? [];
+  const openFunds = funds.filter((fund) => fund.isActive).length;
   const warned = new Set(warnings.data?.map((item) => item.assignmentId));
 
   const isShown: Record<WorkerView, (worker: Worker) => boolean> = {
     all: () => true,
     unreviewed: isUnreviewed,
     alias: (worker) => warned.has(worker.assignmentId),
+    funds: () => false,
   };
 
   const shown = (workers.data ?? []).filter(isShown[view]);
@@ -243,15 +260,24 @@ export function WorkersDirectory() {
         </Button>
       </div>
     );
-  } else if (view === "alias" && warnings.isError) {
+  } else if (
+    (view === "alias" && warnings.isError) ||
+    (view === "funds" && fundNames.isError)
+  ) {
     listArea = null;
-  } else if (workers.isPending || (view === "alias" && warnings.isPending)) {
+  } else if (
+    workers.isPending ||
+    (view === "alias" && warnings.isPending) ||
+    (view === "funds" && fundNames.isPending)
+  ) {
     listArea = (
       <div className="flex flex-col gap-2" aria-hidden="true">
         <Skeleton className="h-10 w-full" />
         <Skeleton className="h-10 w-full" />
       </div>
     );
+  } else if (view === "funds" && funds.length > 0) {
+    listArea = <FundNamesList funds={funds} workers={workers.data} />;
   } else if (shown.length === 0) {
     listArea = (
       <Empty>
@@ -280,9 +306,19 @@ export function WorkersDirectory() {
         {!warnings.isError && warned.size > 0 && view !== "alias" ? (
           <AliasWarningsSummary count={warned.size} />
         ) : null}
+        {fundNames.isError ? (
+          <FundNamesCheckFailed
+            onRetry={() => {
+              fundNames.refetch().catch(globalThis.reportError);
+            }}
+          />
+        ) : null}
+        {!fundNames.isError && openFunds > 0 && view !== "funds" ? (
+          <FundNamesSummary count={openFunds} />
+        ) : null}
         <ReviewFilter
           view={view}
-          offersAlias={view === "alias" || warned.size > 0}
+          offered={{ alias: warned.size > 0, funds: funds.length > 0 }}
         />
         {listArea}
       </div>

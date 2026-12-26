@@ -41,7 +41,7 @@ function requireEnv() {
 async function reopenCreateDialogIfClosed(page: Page, create: Locator) {
   if (!(await create.isVisible())) {
     await page
-      .getByRole("region", { name: "Sites" })
+      .getByRole("region", { name: "All Sites", exact: true })
       .getByRole("button", { name: "Create Site" })
       .click();
   }
@@ -215,7 +215,7 @@ test.describe("Mission Control's Sites settings on real sessions (AL-2676 WP3b p
       ).toHaveValue(originalBrand ?? "");
 
       await page
-        .getByRole("region", { name: "Sites" })
+        .getByRole("region", { name: "All Sites", exact: true })
         .getByRole("button", { name: "Create Site" })
         .click();
       const create = page.getByRole("dialog", { name: "Create a Site" });
@@ -322,7 +322,7 @@ test.describe("Mission Control's Sites settings on real sessions (AL-2676 WP3b p
     expect(await seriousViolations(page)).toEqual([]);
 
     await page
-      .getByRole("region", { name: "Sites" })
+      .getByRole("region", { name: "All Sites", exact: true })
       .getByRole("button", { name: "Create Site" })
       .click();
     const create = page.getByRole("dialog", { name: "Create a Site" });
@@ -355,11 +355,14 @@ test.describe("Mission Control's Sites settings on real sessions (AL-2676 WP3b p
     await openSites(page, DEMO);
 
     const createButton = page
-      .getByRole("region", { name: "Sites" })
+      .getByRole("region", { name: "All Sites", exact: true })
       .getByRole("button", { name: "Create Site" });
 
     await expect(createButton).toBeVisible();
-    await page.getByRole("textbox", { name: "Donor account name" }).focus();
+    await page.getByText("Donor account name", { exact: true }).click();
+    await expect(
+      page.getByRole("textbox", { name: "Donor account name" }),
+    ).toBeFocused();
     await tabUntilFocused(page, createButton);
     await page.keyboard.press("Enter");
     const create = page.getByRole("dialog", { name: "Create a Site" });
@@ -396,7 +399,7 @@ test.describe("Mission Control's Sites settings on real sessions (AL-2676 WP3b p
     await signIn(page, SEEDED.owner.email, SEEDED_PASSWORD);
     await openSites(page, DEMO);
 
-    const region = page.getByRole("region", { name: "Sites" });
+    const region = page.getByRole("region", { name: "All Sites", exact: true });
 
     const table = region.getByRole("table", {
       name: "Sites in this organization",

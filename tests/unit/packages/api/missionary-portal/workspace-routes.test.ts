@@ -119,6 +119,7 @@ const RELEASED = [
 ];
 
 const COMMANDS = new Set([
+  "create_ministry_update",
   "save_ministry_update",
   "withdraw_own_ministry_update",
   "add_partner",
@@ -128,6 +129,7 @@ const WORKER_RPCS = new Set([
   "missionary_own_workspace_record",
   "missionary_own_legacy_gifts",
   "missionary_own_partners",
+  "missionary_recent_gifts",
   "missionary_own_donor_activities",
   "missionary_own_pledge_rows",
   "missionary_monthly_support",
@@ -423,7 +425,7 @@ beforeEach(() => {
         return query(null, COMMAND_NOT_SET_UP, true);
       }
 
-      if (fn === "save_ministry_update") {
+      if (fn === "save_ministry_update" || fn === "create_ministry_update") {
         return query(
           { id: ID, revision: "2026-11-11T12:00:01.000Z" },
           null,
@@ -736,7 +738,7 @@ describe("AL-2678 WP5 rest part C: the workspace routes", () => {
       .filter(([fn]) => fn === "missionary_monthly_support")
       .map(([, callArgs]) => callArgs);
 
-  it("the dashboard reads partners through missionary_own_partners, legacy gifts through missionary_own_legacy_gifts and monthly support through missionary_monthly_support with no id from the caller, and updates by the worker row, never by the caller's profile id (never-1)", async () => {
+  it("the dashboard reads gifts through missionary_recent_gifts and missionary_own_legacy_gifts and monthly support through missionary_monthly_support with no id from the caller, and updates by the worker row, never by the caller's profile id (never-1)", async () => {
     expect((await portal.GET(request("GET"))).status).toBe(200);
 
     const by = (table: string) =>
@@ -744,9 +746,11 @@ describe("AL-2678 WP5 rest part C: the workspace routes", () => {
         .filter(([t, kind]) => t === table && kind === "eq")
         .map((filter) => [filter[2], filter[3]]);
 
-    expect(observed.rpc.mock.calls.map(([fn]) => fn)).toContain(
-      "missionary_own_partners",
-    );
+    expect(
+      observed.rpc.mock.calls.filter(
+        ([fn]) => fn === "missionary_recent_gifts",
+      ),
+    ).toEqual([["missionary_recent_gifts"]]);
     expect(by("posts")).toContainEqual(["ministry_assignment_id", WORKER]);
     expect(
       observed.rpc.mock.calls.filter(
@@ -911,6 +915,69 @@ describe("AL-2678 WP5 rest part C: the workspace routes", () => {
     ]);
     expect(observed.from).not.toHaveBeenCalledWith("donors");
   });
+
+  const activityWithKey = (key: string | null) => {
+    const headers = new Headers({
+      authorization: "Bearer caller-token",
+      "x-asym-role-class": fake.role,
+      "sec-fetch-site": "same-origin",
+      "content-type": "application/json",
+    });
+
+    if (key !== null) {
+      headers.set("idempotency-key", key);
+    }
+
+    return new NextRequest("https://app.test/x", {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ activityType: "note", note: "Met" }),
+    });
+  };
+
+  it("a partner activity forwards its Idempotency-Key as p_idempotency_key, sends null without one, and refuses a key that is not a UUID before any call (ISM-06, #3339)", async () => {
+    const statusFor = async (key: string | null) =>
+      (await POST_ACTIVITY(activityWithKey(key), params)).status;
+
+    await expect(
+      statusFor("AAAAAAAA-AAAA-4AAA-8AAA-AAAAAAAAAAAA"),
+    ).resolves.toBe(201);
+    await expect(statusFor(null)).resolves.toBe(201);
+    await expect(statusFor("not-a-key")).resolves.toBe(400);
+    expect(
+      fake.rpcReply.mock.calls
+        .filter(([fn]) => fn === "record_missionary_partner_activity")
+        .map(([, args]) => args),
+    ).toEqual([
+      expect.objectContaining({
+        p_idempotency_key: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      }),
+      expect.objectContaining({ p_idempotency_key: null }),
+    ]);
+  });
+
+  it.each([
+    [
+      "partner_activity_key",
+      {
+        code: "idempotency_conflict",
+        error: "An earlier version of this note was already saved.",
+      },
+    ],
+    [null, { error: "Conflict with an existing record." }],
+  ])(
+    "a partner activity refused with 23505 and the hint %s answers 409 with its own words only for the used key (ISM-06, #3339)",
+    async (hint, body) => {
+      fake.rpcReply.mockReturnValue(
+        query(null, { code: "23505", message: "duplicate", hint }),
+      );
+
+      const response = await POST_ACTIVITY(activityWithKey(ID), params);
+
+      expect(response.status).toBe(409);
+      await expect(response.json()).resolves.toMatchObject(body);
+    },
+  );
 
   it.each([
     [WORKER, 200],

@@ -286,7 +286,9 @@ describeLive(
             rows.filter((row) => holds(row, gift) && holds(row, giver)),
           );
 
-          expect(together, name).toContain("audit_logs");
+          expect(together.includes("audit_logs"), name).toBe(
+            name === "relinkedFrom" || name === "relinkedTo",
+          );
           expect(together.includes("donations"), name).toBe(
             name !== "relinkedFrom",
           );

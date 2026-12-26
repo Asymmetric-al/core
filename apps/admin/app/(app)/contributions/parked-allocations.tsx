@@ -96,7 +96,10 @@ async function eligiblePage(
   const page = await directory(kind, offset, signal);
   const next = page.length === 100 ? offset + 100 : undefined;
 
-  if (!page.length || !decision.evidenceEventId) {
+  if (
+    !page.length ||
+    (decision.kind !== "event_case" && !decision.evidenceEventId)
+  ) {
     return { items: [], next };
   }
 
@@ -104,10 +107,13 @@ async function eligiblePage(
     kind: decision.kind,
     id: decision.id,
     generation: String(decision.generation),
-    event: decision.evidenceEventId,
     target: kind,
     candidates: page.map((row) => row.value).join(","),
   });
+
+  if (decision.evidenceEventId) {
+    query.set("event", decision.evidenceEventId);
+  }
 
   const response = await ownApiFetch(
     `/api/admin/contribution-operations/parked?${query}`,
