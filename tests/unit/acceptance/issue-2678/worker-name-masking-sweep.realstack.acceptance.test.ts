@@ -885,6 +885,8 @@ const SERVES_NO_WORKER_NAME = {
   "tenant_guard.pin_organization_fund(uuid,uuid)": "fund ids",
   "tenant_guard.list_payment_legal_entities(uuid)": "legal entities' names",
   "tenant_guard.deductibility_defaults(uuid)": "legal entities' names",
+  "tenant_guard.read_data_imports(uuid,boolean,text,text,uuid,date,date,integer,integer)":
+    "imports by name, status and counts, and the login name of the staff member who started each, never of one whose own record is restricted or high risk; ministry administrators only (AL-2562)",
   "tenant_guard.read_accounting_books(uuid,uuid)":
     "the preparations of a legal entity's books and the login names of the staff members who prepared and decided each (AL-3702, to be decided with FR-124)",
   "tenant_guard.read_accounting_chart(uuid,uuid)":
