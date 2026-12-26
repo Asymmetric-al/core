@@ -4,12 +4,18 @@ import { provesRollback } from "../shared/command-outcome";
 import {
   SUPPORT_ASSIGNMENT_LABEL_LIMIT,
   fieldAccountsBlockSchema,
+  supportAssociationEndReasonSchema,
 } from "./answer";
 import {
   creationRow,
   missingRow,
   supportAssignmentsRow,
 } from "./support-assignment-rows";
+import {
+  ownSupportAccountsRow,
+  supportPeopleRow,
+  supportPersonRow,
+} from "./support-people-rows";
 import { supportSourceOperations } from "./support-source-operations";
 
 import type { Json } from "@asym/database/types";
@@ -18,7 +24,9 @@ import type {
   FieldAccountsBlock,
   FieldAccountsDoorway,
   SupportAssignmentsAnswer,
+  SupportPeopleAnswer,
 } from "./answer";
+import type { OwnSupportAccounts } from "./own-answer";
 
 export interface FieldAccountsContext {
   readonly tenantId: string;
@@ -49,6 +57,21 @@ export type CreateSupportAssignmentResult =
   | Unavailable
   | Unconfirmed;
 
+export type SupportPeopleResult =
+  | { readonly outcome: "found"; readonly page: SupportPeopleAnswer }
+  | NotFound
+  | Unavailable;
+
+export type SaveSupportPersonResult =
+  | Readonly<z.infer<typeof supportPersonRow>>
+  | Unavailable
+  | Unconfirmed;
+
+export type OwnSupportAccountsResult =
+  | { readonly outcome: "found"; readonly answer: OwnSupportAccounts }
+  | NotFound
+  | Unavailable;
+
 const NOT_FOUND: NotFound = { outcome: "not_permitted_or_not_found" };
 
 const scopeSchema = z.strictObject({ legalEntityId: z.guid().optional() });
@@ -75,6 +98,86 @@ const creationSchema = z
   .refine(
     (command) => !command.confirmCurrency || command.currencyVersion === 0,
   );
+
+const peoplePageSchema = z.strictObject({
+  supportAssignmentId: z.guid(),
+  before: z.guid().optional(),
+});
+
+const personScopeSchema = z.discriminatedUnion("action", [
+  z.strictObject({
+    action: z.literal("add"),
+    supportAssignmentId: z.guid(),
+    workerId: z.guid(),
+  }),
+  z.strictObject({
+    action: z.literal("end_association"),
+    supportAssignmentId: z.guid(),
+    participantId: z.guid(),
+  }),
+  z.strictObject({
+    action: z.literal("withdraw_access"),
+    supportAssignmentId: z.guid(),
+    membershipId: z.guid(),
+  }),
+]);
+
+const personCommandSchema = z.discriminatedUnion("action", [
+  z
+    .strictObject({
+      action: z.literal("add"),
+      supportAssignmentId: z.guid(),
+      workerId: z.guid(),
+      associate: z.boolean(),
+      giveAccess: z.boolean(),
+      startsAt: z.iso.datetime({ offset: true }).optional(),
+      commandId: z.uuid(),
+    })
+    .refine(
+      ({ associate, giveAccess, startsAt }) =>
+        associate || (giveAccess && startsAt === undefined),
+    ),
+  z.strictObject({
+    action: z.literal("end_association"),
+    supportAssignmentId: z.guid(),
+    participantId: z.guid(),
+    reason: supportAssociationEndReasonSchema,
+    endsAt: z.iso.datetime({ offset: true }).optional(),
+    commandId: z.uuid(),
+  }),
+  z.strictObject({
+    action: z.literal("withdraw_access"),
+    supportAssignmentId: z.guid(),
+    membershipId: z.guid(),
+    commandId: z.uuid(),
+  }),
+]);
+
+function personRequest(command: z.infer<typeof personCommandSchema>) {
+  const scope = {
+    action: command.action,
+    support_assignment_id: command.supportAssignmentId,
+  };
+
+  if (command.action === "add") {
+    return {
+      ...scope,
+      worker_id: command.workerId,
+      associate: command.associate,
+      give_access: command.giveAccess,
+      starts_at: command.startsAt ?? null,
+    };
+  }
+
+  return command.action === "end_association"
+    ? {
+        ...scope,
+        participant_id: command.participantId,
+        reason: command.reason,
+        ends_at: command.endsAt ?? null,
+      }
+    : { ...scope, membership_id: command.membershipId };
+}
 
 const isRefused = (error: { code: string; hint: string }) =>
   error.code === "42501" && !error.hint;
@@ -246,6 +349,110 @@ export function createFieldAccountOperationsService(
       return answer.success
         ? answer.data
         : { outcome: "unconfirmed", cause: answer.error };
+    },
+
+    async listSupportPeople(input: Json): Promise<SupportPeopleResult> {
+      const scope = peoplePageSchema.safeParse(input);
+
+      if (!scope.success) {
+        return NOT_FOUND;
+      }
+
+      const { data, error } = await database.rpc("read_field_support_people", {
+        p_tenant_id: context.tenantId,
+        p_support_id: scope.data.supportAssignmentId,
+        p_before: scope.data.before ?? null,
+      });
+
+      if (error) {
+        return isRefused(error)
+          ? NOT_FOUND
+          : { outcome: "unavailable", cause: error };
+      }
+
+      if (missingRow.safeParse(data).success) {
+        return NOT_FOUND;
+      }
+
+      const page = supportPeopleRow.safeParse(data);
+
+      return page.success
+        ? { outcome: "found", page: page.data }
+        : { outcome: "unavailable", cause: page.error };
+    },
+
+    async saveSupportPerson(input: Json): Promise<SaveSupportPersonResult> {
+      const body = recordSchema.safeParse(input);
+
+      if (!body.success) {
+        return { outcome: "invalid" };
+      }
+
+      const {
+        commandId: _commandId,
+        associate: _associate,
+        giveAccess: _giveAccess,
+        startsAt: _startsAt,
+        reason: _reason,
+        endsAt: _endsAt,
+        ...rest
+      } = body.data;
+
+      if (!personScopeSchema.safeParse(rest).success) {
+        return NOT_FOUND;
+      }
+
+      const command = personCommandSchema.safeParse(body.data);
+
+      if (!command.success) {
+        return { outcome: "invalid" };
+      }
+
+      const { data, error } = await database.rpc("save_field_support_person", {
+        p_tenant_id: context.tenantId,
+        p_request: personRequest(command.data),
+        p_command_id: command.data.commandId,
+        p_correlation_id: context.correlationId,
+      });
+
+      if (error) {
+        if (isRefused(error)) {
+          return NOT_FOUND;
+        }
+
+        return {
+          outcome: provesRollback(error.code) ? "unavailable" : "unconfirmed",
+          cause: error,
+        };
+      }
+
+      const answer = supportPersonRow.safeParse(data);
+
+      return answer.success
+        ? answer.data
+        : { outcome: "unconfirmed", cause: answer.error };
+    },
+
+    async listOwnSupportAccounts(): Promise<OwnSupportAccountsResult> {
+      const { data, error } = await database.rpc("read_own_support_accounts", {
+        p_tenant_id: context.tenantId,
+      });
+
+      if (error) {
+        return isRefused(error)
+          ? NOT_FOUND
+          : { outcome: "unavailable", cause: error };
+      }
+
+      if (missingRow.safeParse(data).success) {
+        return NOT_FOUND;
+      }
+
+      const own = ownSupportAccountsRow.safeParse(data);
+
+      return own.success
+        ? { outcome: "found", answer: own.data }
+        : { outcome: "unavailable", cause: own.error };
     },
   };
 }

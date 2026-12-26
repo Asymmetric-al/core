@@ -16,6 +16,18 @@ const MIGRATION =
 const ASSIGNMENTS_MIGRATION =
   "supabase/migrations/20270357270000_al1136_support_assignments.sql";
 
+const PEOPLE_MIGRATION =
+  "supabase/migrations/20270357396000_al1137_people_and_access.sql";
+
+const MISSIONARY_SUPPORT = [
+  "apps/missionary/app/api/missionary/support/route.ts",
+  "apps/missionary/app/support/page-client.tsx",
+  "apps/missionary/components/own-support-data.ts",
+];
+
+const ACCEPTED_WORDS =
+  /this support balance|No balance moves\. No closed history changes\./gu;
+
 const SOURCES_MIGRATION =
   "supabase/migrations/20270357365582_al1144_support_sources.sql";
 
@@ -47,6 +59,15 @@ const assignments = (() => {
   );
 })();
 
+const people = (() => {
+  const migration = read(PEOPLE_MIGRATION);
+
+  return migration.slice(
+    migration.indexOf("CREATE FUNCTION tenant_guard.read_field_support_people"),
+    migration.indexOf("CREATE OR REPLACE FUNCTION authz."),
+  );
+})();
+
 const sources = (() => {
   const migration = read(SOURCES_MIGRATION);
 
@@ -55,10 +76,12 @@ const sources = (() => {
   );
 })();
 
-describe("AL-1134 and AL-1136: one way in to Field Accounts", () => {
+describe("AL-1134, AL-1136, AL-1137 and AL-1144: one way in to Field Accounts", () => {
   it("names the database functions in the service alone, besides the generated types", () => {
     expect(
-      filesNaming("read_field_accounts_doorway|field_support_assignment"),
+      filesNaming(
+        "read_field_accounts_doorway|field_support_(assignment|pe|participant)|read_own_support_accounts",
+      ),
     ).toStrictEqual([
       `${API}/service.ts`,
       "packages/database/types/supabase.generated.ts",
@@ -86,7 +109,7 @@ describe("AL-1134 and AL-1136: one way in to Field Accounts", () => {
     );
   });
 
-  it("has two queries, one command and no table read", () => {
+  it("has four queries, two commands and no table read", () => {
     const service = read(`${API}/service.ts`);
     expect(
       [...service.matchAll(/\.rpc\(\s*"([a-z_]+)"/gu)].map(([, name]) => name),
@@ -94,17 +117,23 @@ describe("AL-1134 and AL-1136: one way in to Field Accounts", () => {
       "read_field_accounts_doorway",
       "read_field_support_assignments",
       "create_field_support_assignment",
+      "read_field_support_people",
+      "save_field_support_person",
+      "read_own_support_accounts",
     ]);
-    expect(service.match(/\.rpc\(/gu)).toHaveLength(3);
+    expect(service.match(/\.rpc\(/gu)).toHaveLength(6);
     expect(
       [...service.matchAll(/^ {4}async (\w+)/gmu)].map(([, name]) => name),
     ).toStrictEqual([
       "getDoorway",
       "listSupportAssignments",
       "createSupportAssignment",
+      "listSupportPeople",
+      "saveSupportPerson",
+      "listOwnSupportAccounts",
     ]);
     expect(sourcesOf(API)).not.toContain(".from(");
-    expect(sourcesOf(API).match(/\.rpc\(/gu)).toHaveLength(5);
+    expect(sourcesOf(API).match(/\.rpc\(/gu)).toHaveLength(8);
     expect(
       read("apps/admin/app/api/admin/field-accounts/route.ts").trim(),
     ).toBe('export { GET } from "@asym/api/field-accounts";');
@@ -115,6 +144,12 @@ describe("AL-1134 and AL-1136: one way in to Field Accounts", () => {
     ).toBe(
       'export { GET, POST } from "@asym/api/field-accounts/support-assignments";',
     );
+    expect(
+      read("apps/admin/app/api/admin/field-accounts/people/route.ts").trim(),
+    ).toBe('export { GET, POST } from "@asym/api/field-accounts/people";');
+    expect(
+      read("apps/missionary/app/api/missionary/support/route.ts").trim(),
+    ).toBe('export { GET } from "@asym/api/field-accounts/own-accounts";');
   });
 
   it("reads no gift, fund or stored balance on the way to its answer", () => {
@@ -139,8 +174,15 @@ describe("AL-1134 and AL-1136: one way in to Field Accounts", () => {
 
     expect(reader).not.toMatch(/currency/iu);
 
-    for (const text of [reader, assignments, sourcesOf(API), sourcesOf(PAGE)]) {
-      expect(text).not.toMatch(
+    for (const text of [
+      reader,
+      assignments,
+      people,
+      sourcesOf(API),
+      sourcesOf(PAGE),
+      MISSIONARY_SUPPORT.map(read).join("\n"),
+    ]) {
+      expect(text.replaceAll(ACCEPTED_WORDS, "")).not.toMatch(
         /current_funding|current_amount|donations?\b|posted_gift|amount|balance|\bsum\(|\btotal/iu,
       );
     }
@@ -162,6 +204,50 @@ describe("AL-1134 and AL-1136: one way in to Field Accounts", () => {
         "authz.assignment_legal_entities",
         "public.read_field_support_assignments",
         "public.create_field_support_assignment",
+      ]),
+    );
+  });
+
+  it("asks for access in one place, and reads no team, role name, contact detail or Support Hub record for it", () => {
+    expect(
+      new Set(people.match(/\b(?:public|private|authz|platform)\.[a-z_]+/gu)),
+    ).toStrictEqual(
+      new Set([
+        "private.field_support_assignments",
+        "private.field_support_participants",
+        "private.field_support_participant_ends",
+        "private.field_support_effective_end",
+        "private.field_accounts",
+        "private.require_fresh_staff_proof",
+        "private.caller_profile_id",
+        "authz.assignment_legal_entities",
+        "authz.assignment_support_grants",
+        "authz.assignment_support_assignments",
+        "authz.memberships",
+        "public.account_links",
+        "public.audit_logs",
+        "public.crm_command_logs",
+        "public.legal_entities",
+        "public.missionaries",
+        "public.parties",
+        "public.read_field_support_people",
+        "public.save_field_support_person",
+        "public.read_own_support_accounts",
+      ]),
+    );
+
+    const own = people.slice(
+      people.indexOf("CREATE FUNCTION tenant_guard.read_own_support_accounts"),
+      people.indexOf("CREATE FUNCTION public."),
+    );
+
+    expect(
+      new Set(own.match(/\b(?:public|private|authz|platform)\.[a-z_]+/gu)),
+    ).toStrictEqual(
+      new Set([
+        "authz.assignment_support_assignments",
+        "private.field_accounts",
+        "public.legal_entities",
       ]),
     );
   });
@@ -203,11 +289,11 @@ describe("AL-1134 and AL-1136: one way in to Field Accounts", () => {
     );
   });
 
-  it("leaves no trace in the missionary and donor apps", () => {
+  it("leaves no trace in the donor app, and in the missionary app only its own support page", () => {
     expect(
       filesNaming("field[ _-]?account").filter((file) =>
         /^(?:apps\/(?:missionary|donor)|packages\/missionary)\//u.test(file),
       ),
-    ).toStrictEqual([]);
+    ).toStrictEqual(MISSIONARY_SUPPORT);
   });
 });

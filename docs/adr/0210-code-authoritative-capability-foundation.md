@@ -94,6 +94,14 @@ evidence. Publication of this record does not complete those qualification tasks
   Data Tools module will grant them (Phase 30 decision 24). `imports.commit`
   keeps its holder and is not one of them.
 
+### 2026-12-25: People on a support assignment (AL-1137)
+
+- `field_accounts.view_own` (`member:missionary`, bundle `missionary_support`)
+  opens the missionary's support page. It shows an account only with a live
+  grant for that Support Assignment; neither gives the other.
+- `field_accounts.manage_people` (the finance sub-role) records who takes part
+  and gives or withdraws that access.
+
 ## Related contracts
 
 - [Amended Phase 3 PRD](../prds/sitestacker-parity/phase-03-minimum-permission-role-scoped-projection-foundation.md)
