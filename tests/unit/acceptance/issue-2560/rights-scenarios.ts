@@ -262,35 +262,17 @@ export function describeRights(
         });
       });
 
-      it.each([true, false])(
-        "counts people by the IDs still usable at Confirm (locked %s)",
-        async (locked) => {
-          const bindings = boundSources();
-          s = stage(world, undefined, bindings);
-          s.offer(SOURCE_FIELDS);
-          directory(s);
+      const withDirectory = () => {
+        const bindings = boundSources();
+        s = stage(world, undefined, bindings);
+        s.offer(SOURCE_FIELDS);
 
-          const { id } = await toReview(
-            s,
-            fileOf(
-              "John,Smith,office@example.org,1001",
-              "John,Smith,office@example.org,1002",
-            ),
-            1,
-            COLUMNS,
-            { name: "SiteStacker" },
-          );
-
-          const { groups } = await view(id);
-          await s.handToColleague();
-          const omitted = locked ? [SOURCE_FIELD] : [];
-          s.answers.mayEdit = locking(...omitted);
-          const reviewed = await view(id);
-          expect.soft(reviewed).toMatchObject({
-            plan: { rows: 2, new: 2 },
-            groups,
-            confirm: locked ? "Add 1 person" : "Add 2 people",
+        const review = async (...lines: string[]) =>
+          await toReview(s, fileOf(...lines), 1, COLUMNS, {
+            name: "SiteStacker",
           });
+
+        const importPeople = async (id: string, omitted: string[] = []) => {
           const confirmed = await confirm(id, omitted);
 
           if (confirmed.outcome === "refused" || confirmed.job === undefined) {
@@ -308,8 +290,218 @@ export function describeRights(
             }),
             s.planBox,
           );
+        };
+
+        const decideNew = async (importId: string, row: number) =>
+          saved(
+            await s.commands.decideRow(s.caller(), {
+              operationId: randomUUID(),
+              importId,
+              planRevision: 1,
+              row,
+              seenDecision: null,
+              choice: "add_as_new",
+            }),
+          );
+
+        return {
+          bindings,
+          known: directory(s),
+          review,
+          decideNew,
+          importPeople,
+        };
+      };
+
+      it("can add a decided New row that originally matched nobody", async () => {
+        const { review, decideNew, importPeople } = withDirectory();
+        s.answers.find = () => ({ found: "shared_mailbox", records: [] });
+        const { id } = await review("Cy,Lind,cy@example.org,");
+        await decideNew(id, 2);
+        await s.handToColleague();
+        await expect(view(id)).resolves.toMatchObject({
+          confirm: "Add 1 person",
+        });
+        await importPeople(id);
+        await expect(stored(id)).resolves.toEqual([[2, "added", null]]);
+      });
+
+      it.each([
+        ["only", false],
+        ["second", false],
+        ["second", true],
+      ] as const)(
+        "checks the %s original match before adding a decided New row (mixed file %s)",
+        async (hidden, mixed) => {
+          const { known, review, decideNew, importPeople } = withDirectory();
+          const first = known.add("Benedict", "ben@example.org");
+
+          const other =
+            hidden === "only" ? first : known.add("Bennet", "ben@example.org");
+
+          const ben = "Ben,Okoro,ben@example.org,";
+
+          const { id } = mixed
+            ? await review(
+                "Ana,Reyes,ana@example.org,D-1",
+                `${ben}D-2`,
+                "Cy,Lind,cy@example.org,",
+              )
+            : await review(ben);
+
+          await decideNew(id, mixed ? 3 : 2);
+          const before = await view(id);
+          expect(before.confirm).toBe(mixed ? "Add 3 people" : "Add 1 person");
+          await s.handToColleague();
+          const colleague = s.caller().subject.personId;
+          const { sight } = s.answers;
+          s.answers.sight = (person, viewer) =>
+            person === other && viewer === colleague
+              ? { sight: "hidden" }
+              : (sight?.(person, viewer) ?? { sight: "hidden" });
+
+          const reviewed = await view(id);
+          expect.soft(reviewed).toMatchObject({
+            groups: before.groups,
+            plan: { rows: mixed ? 3 : 1, new: mixed ? 3 : 1, updates: 0 },
+            confirm: mixed ? "Add or update people you can access" : undefined,
+            confirmNote: undefined,
+            cannotConfirm: mixed
+              ? undefined
+              : { happened: "There are no rows you can write." },
+          });
+          const rows = await rowsIn(id, "new");
+          expect(JSON.stringify([reviewed, rows])).not.toContain(other);
+
+          if (hidden === "only") {
+            expect(rows).toEqual([]);
+          } else {
+            expect(
+              rows.find(({ row }) => row === (mixed ? 3 : 2))?.match?.record,
+            ).toBe(`Person ${first}`);
+          }
+
+          expect(rows.every(({ fits }) => fits === undefined)).toBe(true);
+
+          if (!mixed) {
+            const requests = await world.work.requests();
+            expect
+              .soft(await confirm(id))
+              .toEqual({ outcome: "refused", code: "no_writable_rows" });
+            expect.soft((await view(id)).confirmed).toBe(false);
+            await expect(world.work.requests()).resolves.toEqual(requests);
+
+            return;
+          }
+
+          await importPeople(id);
+          expect(s.asked.map(({ origin }) => origin.row)).toEqual([2, 4]);
+          expect(s.filed).toEqual([]);
+          await expect(stored(id)).resolves.toEqual([
+            [2, "added", null],
+            [3, "not_added", "changed_since_check"],
+            [4, "added", null],
+          ]);
+        },
+      );
+
+      it.each([
+        ["Smith", true],
+        ["Smith", false],
+        ["Brown", true],
+        ["Brown", false],
+      ] as const)(
+        "counts people by the IDs still usable at Confirm (second surname %s, locked %s)",
+        async (last, locked) => {
+          const { bindings, review, importPeople } = withDirectory();
+
+          const { id } = await review(
+            "John,Smith,office@example.org,1001",
+            `John,${last},office@example.org,1002`,
+          );
+
+          const { groups } = await view(id);
+          await s.handToColleague();
+          const omitted = locked ? [SOURCE_FIELD] : [];
+          s.answers.mayEdit = locking(...omitted);
+          const reviewed = await view(id);
+          expect.soft(reviewed).toMatchObject({
+            plan: { rows: 2, new: 2 },
+            groups,
+            confirm: locked ? "Add 1 person" : "Add 2 people",
+          });
+          await importPeople(id, omitted);
           expect(new Set(s.people.values()).size).toBe(locked ? 1 : 2);
-          expect(bindings.saved()).toHaveLength(locked ? 0 : 2);
+          expect(bindings.saved().map(({ sourceId }) => sourceId)).toEqual(
+            locked ? [] : ["1001", "1002"],
+          );
+          await expect(stored(id)).resolves.toEqual([
+            [2, "added", null],
+            locked
+              ? [3, "not_added", "changed_since_check"]
+              : [3, "added", null],
+          ]);
+        },
+      );
+
+      it("avoids an exact count when one ID spans two people and one also has an unbound row", async () => {
+        const { bindings, review, importPeople } = withDirectory();
+
+        const { id } = await review(
+          "Jane,Smith,jane@example.org,1001",
+          "John,Brown,office@example.org,1001",
+          "John,Smith,office@example.org,",
+        );
+
+        expect.soft(await view(id)).toMatchObject({
+          plan: { new: 3, rows: 3 },
+          confirm: "Add or update people you can access",
+        });
+        await importPeople(id);
+        await expect(stored(id)).resolves.toEqual([
+          [2, "added", null],
+          [3, "not_added", "changed_since_check"],
+          [4, "added", null],
+        ]);
+        expect(bindings.saved().map(({ sourceId }) => sourceId)).toEqual([
+          "1001",
+        ]);
+        expect(new Set(s.people.values()).size).toBe(2);
+      });
+
+      it.each([
+        ["", "\u00A0JOHN\t,Brown,OFFICE@example.org,", true],
+        ["", "Jane,Brown,office@example.org,", false],
+        ["", "John,Brown,other@example.org,", false],
+        ["", "John,Brown,,", false],
+        ["", "John,Brown,office@example.org,1002", true],
+        ["1001", "John,Brown,office@example.org,", true],
+      ] as const)(
+        "counts additions by first name and email without two IDs (%s, %s)",
+        async (firstId, second, same) => {
+          const { bindings, review, importPeople } = withDirectory();
+
+          const { id } = await review(
+            `John,Smith,office@example.org,${firstId}`,
+            second,
+          );
+
+          const { groups } = await view(id);
+          await s.handToColleague();
+          expect.soft(await view(id)).toMatchObject({
+            groups,
+            plan: { rows: 2, new: 2 },
+            confirm: same ? "Add 1 person" : "Add 2 people",
+          });
+          await importPeople(id);
+          expect(new Set(s.people.values()).size).toBe(same ? 1 : 2);
+          expect(bindings.saved().map(({ sourceId }) => sourceId)).toEqual(
+            firstId ? [firstId] : [],
+          );
+          await expect(stored(id)).resolves.toEqual([
+            [2, "added", null],
+            same ? [3, "not_added", "changed_since_check"] : [3, "added", null],
+          ]);
         },
       );
 

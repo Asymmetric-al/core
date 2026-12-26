@@ -293,44 +293,55 @@ export function peopleIn(
     ),
   );
 
-  const omitted = fields.some(({ key }) => isLeftOut(key));
-  const kinds = new Map(fields.map(({ key, kind }) => [key, kind]));
+  const keysBySource = new Map<string, Set<string>>();
+  const withoutSource = new Set<string>();
+  const firstByKey = new Map<string, string | null>();
 
-  const isKnownBy = ({ content }: StagedRow) =>
-    content.effects.some(({ field }) => emails.has(text.parse(field)));
+  for (const {
+    content: { effects, ordinal },
+    source_id: id,
+  } of added) {
+    const first = effects.find(
+      ({ field }) => field === "first_name" && !isLeftOut(field),
+    );
 
-  const keyOf = (staged: StagedRow) => {
-    if (!omitted) {
-      return staged.content_key;
+    const email = effects.find(({ field }) => emails.has(text.parse(field)));
+
+    const key =
+      first === undefined || email === undefined
+        ? String(ordinal)
+        : JSON.stringify([
+            first.value.trim().toLowerCase(),
+            email.value.trim().toLowerCase(),
+          ]);
+
+    const source = bindsSource ? id : null;
+
+    if (!firstByKey.has(key)) {
+      firstByKey.set(key, source);
     }
 
-    const effects = staged.content.effects.filter(
-      ({ field }) => !isLeftOut(text.parse(field)),
-    );
+    if (source === null) {
+      withoutSource.add(key);
+    } else {
+      const keys = keysBySource.get(source) ?? new Set<string>();
+      keys.add(key);
+      keysBySource.set(source, keys);
+    }
+  }
 
-    const alone =
-      householdRows(plan, staged) < 2 &&
-      !effects.some(
-        ({ field }) => kinds.get(text.parse(field)) === "household_person",
-      );
+  const sources = [...keysBySource.values()];
 
-    return effects.flatMap(({ field, value, date, country }) =>
-      alone && kinds.get(text.parse(field)) === "household_id"
-        ? []
-        : [[field, value, date, country]],
-    );
-  };
+  const uncertain = sources.some(
+    (keys) => keys.size > 1 && [...keys].some((key) => withoutSource.has(key)),
+  );
 
   return {
-    new: new Set(
-      added.map((staged) =>
-        JSON.stringify(
-          staged.source_id === null || !bindsSource
-            ? [isKnownBy(staged) ? keyOf(staged) : staged.content.ordinal]
-            : ["source", staged.source_id],
-        ),
-      ),
-    ).size,
+    new:
+      sources.filter((keys) =>
+        [...keys].some((key) => firstByKey.get(key) !== null),
+      ).length + [...firstByKey.values()].filter((id) => id === null).length,
+    ...(uncertain && { uncertain: true }),
     updates: new Set(
       rows.flatMap((staged) =>
         writesToMatch(staged) ? [staged.record_id] : [],

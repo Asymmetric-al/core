@@ -30,7 +30,12 @@ import { createFileRecords } from "./import-file-records";
 import type { StoredFile } from "./import-file-records";
 import { openCleanFile, readFileStart } from "./import-files";
 import type { FileStart } from "./import-files";
-import { blockingFields, lockedAmong, visibleWrites } from "./field-rights";
+import {
+  blockingFields,
+  lockedAmong,
+  visibleFits,
+  visibleWrites,
+} from "./field-rights";
 import { LIVE_IMPORT_OWNERS, MATCH_REASONS } from "./import-owners";
 import type {
   MatchReason,
@@ -103,7 +108,6 @@ import {
   isListed,
   readDuplicateSights,
   readGroupSight,
-  readSights,
   reviewPages,
   seesMatch,
 } from "./record-sight";
@@ -993,6 +997,11 @@ function outcomeRow(
   };
 }
 
+const confirmWords = (people: NonNullable<FoundImport["people"]>) =>
+  people.uncertain
+    ? IMPORT_WORDS.writeAccessible
+    : startWords(people.new, people.updates);
+
 export function createImportQueries({
   owners = LIVE_IMPORT_OWNERS,
   access,
@@ -1152,53 +1161,6 @@ export function createImportQueries({
     return found.outcome === "refused" ? found : found.waiting;
   };
 
-  const fittingIn = async (
-    { subject, assignment }: ReviewCaller,
-    { importId, planRevision }: Pick<RowsWanted, "importId" | "planRevision">,
-    listed: readonly { readonly row: ReviewRow }[],
-  ): Promise<ReadonlyMap<number, number> | Refused> => {
-    const rows = listed.flatMap(({ row: { row, reason_code: reason } }) =>
-      reason === null ? [] : [row],
-    );
-
-    if (rows.length === 0) {
-      return new Map();
-    }
-
-    const found = await createReviewRecords(
-      openReview(assignment),
-      subject.tenantId,
-    ).readDuplicates(importId, rows);
-
-    if (found.outcome === "refused") {
-      return found;
-    }
-
-    if (found.plan_revision !== planRevision) {
-      return refuse("changed_elsewhere");
-    }
-
-    const several = found.fitted.filter(
-      ({ record_ids: ids }) => ids.length > 1,
-    );
-
-    const sights = await readSights(
-      owners,
-      subject,
-      several.flatMap(({ record_ids: ids }) =>
-        ids.map((id) => ({ record_id: id })),
-      ),
-    );
-
-    return new Map(
-      several.flatMap(({ row, record_ids: ids }) =>
-        ids.every((id) => seesMatch({ record_id: id }, sights))
-          ? [[row, ids.length] as const]
-          : [],
-      ),
-    );
-  };
-
   const duplicatesOf = async (
     { subject, assignment }: ReviewCaller,
     importId: string,
@@ -1269,7 +1231,7 @@ export function createImportQueries({
     }
 
     if (locked.length === 0) {
-      return { ...nothing, confirm: startWords(people.new, people.updates) };
+      return { ...nothing, confirm: confirmWords(people) };
     }
 
     const counted = await createImportRecords(
@@ -1293,7 +1255,7 @@ export function createImportQueries({
         }
       : {
           ...nothing,
-          confirm: startWords(added, updates),
+          confirm: confirmWords(counted.people),
           confirmNote: left === 0 ? undefined : rowsNotWritten(left),
         };
   };
@@ -1796,7 +1758,15 @@ export function createImportQueries({
       const protectedColumns =
         mapping === null ? [] : protectedIn(mapping, hidden);
 
-      const fitting = await fittingIn(caller, request.data, found.listed);
+      const fitting = await visibleFits(
+        createReviewRecords(openReview(caller.assignment), subject.tenantId),
+        owners,
+        subject,
+        request.data,
+        found.listed.flatMap(({ row }) =>
+          row.reason_code === null ? [] : [row.row],
+        ),
+      );
 
       if ("outcome" in fitting) {
         return fitting;
