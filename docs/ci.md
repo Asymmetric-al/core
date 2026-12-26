@@ -318,8 +318,10 @@ on standard error the count for each changed file. A file is named:
 A changed JavaScript or TypeScript source file under `apps/` or `packages/`
 also prints the tests in `SOURCE_GUARDS`, which scan that source, or pin a part
 of it, without naming the file. A changed TypeScript file under `tests/e2e`
-prints those in `BROWSER_SPEC_GUARDS`, which scan every browser spec. Add a new
-test of either kind to its list.
+prints those in `BROWSER_SPEC_GUARDS`, which scan every browser spec. A changed
+file under `.github/`, `apps/`, `packages/`, `scripts/` or `tests/` prints
+those in `REPOSITORY_GUARDS`, which scan scripts, tests and workflows beside
+that source. Add a new test of any of these kinds to its list.
 
 `--run` passes the files of the root Vitest configuration to Vitest, started
 as `node` with Vitest's own entry file and no shell, so a path with a space
@@ -330,7 +332,7 @@ a runner of its own) under "not run here" and does not run it: run each of
 those with its own runner, a browser spec as the next search shows. The
 search cannot see a path that a test builds piece by piece
 (`join("scripts", "release", name)`) or a folder a test outside
-`SOURCE_GUARDS` reads whole; the pins, item 4 of the rule, cover those.
+these lists reads whole; the pins, item 4 of the rule, cover those.
 
 **The browser spec that drives a screen you changed.** A browser spec names
 routes and words on the screen, not source files, so the search above does not
@@ -775,10 +777,10 @@ workspace.
 
 ### `affected-tests`
 
-- _What it checks:_ Runs `node scripts/verify/tests-naming-changes.mjs --base origin/<base branch> --run`: the tests the pull request changed, every root Vitest file and oracle file that names a file it changed, and the tests that scan app and package source or pin a part of it without naming the file (`SOURCE_GUARDS` in the script) when it changes such a source file, or every browser spec (`BROWSER_SPEC_GUARDS`) when it changes one. It is the search in [Local checks before a handback](#local-checks-before-a-handback).
+- _What it checks:_ Runs `node scripts/verify/tests-naming-changes.mjs --base origin/<base branch> --run`: the tests the pull request changed, every root Vitest file and oracle file that names a file it changed, and the tests that scan app and package source or pin a part of it without naming the file (`SOURCE_GUARDS` in the script) when it changes such a source file, every browser spec (`BROWSER_SPEC_GUARDS`) when it changes one, or scripts, tests and workflows beside that source (`REPOSITORY_GUARDS`) when it changes a file in one of those folders. It is the search in [Local checks before a handback](#local-checks-before-a-handback).
 - _When it runs:_ Only on a same-repository pull request that leaves the long tests to the merge queue. Everywhere else the whole suites run and this job is skipped.
 - _Gate:_ `ci-gate` needs it. On those pull requests any result but `success` fails `ci-gate`, so the change cannot join the queue.
-- _Why it exists:_ On 22 and 23 December 2026 several changes entered the queue with a failing unit test that named a file they had changed, or that scans the source. Each removed itself from the queue about 10 to 15 minutes later and restarted the changes behind it (AL-3450).
+- _Why it exists:_ On 22 and 23 December 2026 several changes entered the queue with a failing unit test that named a file they had changed, or that scans the source. Each removed itself from the queue about 10 to 15 minutes later and restarted the changes behind it (AL-3450). On 26 December one more entered with a test that scans tests and scripts as well. The queue built it three times, and nine merge groups failed on that test.
 - _Time:_ In its first six hours, 72 runs took a median of 2.3 minutes and at most 6.6. The limit is 45 minutes, because a change that touches most of the repository selects most of the unit suite, and one job runs all of it.
 - _What it does not cover:_ Browser specs, database suites and the API contract check, a test that reaches a changed file only through other files, and a clash with a change that landed after the branch was last updated. The merge queue covers those.
 - _Debug locally:_ `node scripts/verify/tests-naming-changes.mjs --run`.
@@ -789,9 +791,9 @@ workspace.
 - _When it runs:_ On a same-repository pull request that leaves the long tests to the merge queue and changes `supabase/migrations/`, `supabase/seed.sql`, the Payload migrations in `apps/admin/src/migrations/` or a `*.realstack*.test.ts` file. `compilation-plan` decides, and asks for the job when it cannot read the change; the job then runs the schema-wide suites only. The job is skipped everywhere else.
 - _Gate:_ `ci-gate` needs it. When the plan asked for it, or gave no clear answer, any result but `success` fails `ci-gate`, so the change cannot join the queue.
 - _Why it exists:_ In the week to 23 December 2026, all 29 failed merge queue runs of `ci-integration.yml` failed in a database job. This check would have stopped 18 of them on the pull request. Most came from a new function or table missing from a list that a schema-wide suite keeps (AL-3450).
-- _Time:_ Preparing the database takes about two minutes and the 23 schema-wide suites a little over a minute on GitHub (estimated from their times in the merge queue). In its first ten hours, 78 runs took a median of 3.7 minutes. The longest took 24, of which one edited suite, `schema-fingerprint.realstack`, took 12. That suite is in `SLOW_SUITES` and is left to the merge queue. So are the edited suites of a change that edits more than 40.
+- _Time:_ Preparing the database takes about two minutes and the 25 schema-wide suites a little over a minute on GitHub (estimated from their times in the merge queue). In its first ten hours, 78 runs took a median of 3.7 minutes. The longest took 24, of which one edited suite, `schema-fingerprint.realstack`, took 12. That suite is in `SLOW_SUITES` and is left to the merge queue. So are the edited suites of a change that edits more than 40.
 - _What it does not cover:_ Suites the change does not edit, a change only to a helper or script that a suite reads, and one suite that leaves rows for another. The merge queue runs every suite.
-- _Keeping the list:_ Add a suite when it reads the whole catalog, needs no other suite to run first and takes a few seconds. A slower one must earn its place: `wp8a-part1` takes about 20 seconds and is listed because it failed in the queue for a migration that had not edited it. A suite missing from the list is still run by the merge queue. `tests/unit/scripts/database-suites-for-change.test.ts` fails when a listed suite is gone or no queue job runs it.
+- _Keeping the list:_ Add a suite when it reads the whole catalog, needs no other suite to run first and takes a few seconds. A slower one must earn its place: `wp8a-part1` takes about 20 seconds and is listed because it failed in the queue for a migration that had not edited it. `al695-signup-terms` and `do-not-publish-targets` each undo a migration, apply it again and compare every function in three schemas, so a later migration that changes one of those functions fails them. They take about six seconds each and are listed because both failed in the queue on 26 December 2026 for a migration that had not edited them. A suite missing from the list is still run by the merge queue. `tests/unit/scripts/database-suites-for-change.test.ts` fails when a listed suite is gone or no queue job runs it.
 - _Debug locally:_ Commit the change, set `DATABASE_URL`, `TENANT_GUARD_IT_ADMIN_DATABASE_URL` and `RELEASE_IT_ADMIN_DATABASE_URL` to a migrated and seeded throwaway database, and run `node scripts/verify/database-suites-for-change.mjs --base origin/develop`. It refuses a database that is not marked `disposable`, because the suites change rows outside their own fixtures. It compares commits, so it does not see an edit you have not committed.
 
 ### `affected-cms`

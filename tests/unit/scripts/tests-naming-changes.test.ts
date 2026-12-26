@@ -27,6 +27,7 @@ import {
   ROOT_VITEST_INCLUDE,
   searchFor,
   BROWSER_SPEC_GUARDS,
+  REPOSITORY_GUARDS,
   SOURCE_GUARDS,
   vitestCommand,
 } from "../../../scripts/verify/tests-naming-changes.mjs";
@@ -224,6 +225,54 @@ describe("the search for the tests that name a changed file (AL-2671, D1)", () =
     }
   });
 
+  it("adds the tests that scan scripts, tests and workflows beside app and package source when a file in one of those folders changes, and only then", () => {
+    const testFiles = [
+      ...REPOSITORY_GUARDS,
+      ...BROWSER_SPEC_GUARDS,
+      ...SOURCE_GUARDS,
+    ];
+
+    const search = (changed: string[]) =>
+      findTests({
+        changed,
+        tracked: TRACKED,
+        testFiles,
+        read: () => "scan();",
+      });
+
+    for (const file of [
+      "tests/unit/acceptance/issue-1/a-new-suite.realstack.acceptance.test.ts",
+      "tests/unit/acceptance/issue-1/a-harness.ts",
+      "scripts/release/a-new-script.mjs",
+      "scripts/sql/a-new-bootstrap.sql",
+      ".github/workflows/a-new-workflow.yml",
+    ]) {
+      expect(search([file]).files, file).toEqual([...REPOSITORY_GUARDS]);
+    }
+
+    for (const file of [
+      "packages/api/src/a-new-module.ts",
+      "apps/admin/app/a-new-screen.tsx",
+    ]) {
+      expect(search([file]).files, file).toEqual(
+        [...REPOSITORY_GUARDS, ...SOURCE_GUARDS].sort(),
+      );
+    }
+
+    expect(search(["tests/e2e/a-new-journey.spec.ts"]).files).toEqual(
+      [...REPOSITORY_GUARDS, ...BROWSER_SPEC_GUARDS].sort(),
+    );
+
+    for (const file of [
+      "docs/ci.md",
+      "supabase/migrations/20270101000000_a_new_table.sql",
+      "openspec/project.md",
+      "tooling/quality/supabase-client-inventory.json",
+    ]) {
+      expect(search([file]).files, file).toEqual([]);
+    }
+  });
+
   it("lists the tests that failed in the merge queue on 24 and 25 December 2026 for a change they do not name (AL-3450)", () => {
     expect(SOURCE_GUARDS).toEqual(
       expect.arrayContaining([
@@ -238,10 +287,25 @@ describe("the search for the tests that name a changed file (AL-2671, D1)", () =
     ]);
   });
 
+  it("lists the tests that failed in the merge queue on 26 December 2026 for a change they do not name (AL-3450)", () => {
+    expect(SOURCE_GUARDS).toEqual(
+      expect.arrayContaining([
+        "tests/unit/acceptance/issue-2258/rpc-contract.acceptance.test.ts",
+      ]),
+    );
+    expect(REPOSITORY_GUARDS).toEqual([
+      "tests/unit/scripts/release/hosted-default-privileges.test.ts",
+    ]);
+  });
+
   it("names source guards that exist and that the root Vitest configuration runs", () => {
     expect(SOURCE_GUARDS.length).toBeGreaterThan(0);
 
-    for (const guard of [...SOURCE_GUARDS, ...BROWSER_SPEC_GUARDS]) {
+    for (const guard of [
+      ...SOURCE_GUARDS,
+      ...BROWSER_SPEC_GUARDS,
+      ...REPOSITORY_GUARDS,
+    ]) {
       expect(existsSync(guard), guard).toBe(true);
       expect(inRootVitest(guard), guard).toBe(true);
     }

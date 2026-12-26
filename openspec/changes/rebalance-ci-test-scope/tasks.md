@@ -252,6 +252,11 @@
       queue themselves, and none had run the failing test on its pull request.
       Add the seven tests that scan the source, the browser specs or the schema
       and that would have stopped seven of the twelve.
+- [x] 14.9 Red first: on 26 December 2026, up to 21:00 UTC, eight changes
+      broke the queue themselves on a commit whose pull request checks had
+      passed, and 43 of the 69 groups that failed did so with them. Add the
+      four tests that scan the source, the repository or the schema and that
+      would have stopped three of the eight.
 
 ## 15. The slow mail job split (AL-3450)
 

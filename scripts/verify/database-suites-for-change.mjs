@@ -30,6 +30,8 @@ export const SCHEMA_WIDE_SUITES = Object.freeze([
   "tests/unit/acceptance/issue-2681/wp8a-rest2a-tenant-gate.realstack.acceptance.test.ts",
   "tests/unit/acceptance/issue-2681/wp8c2-foreign-key-orphans.realstack.acceptance.test.ts",
   "tests/unit/acceptance/issue-2681/wp8d-1-allocation-writers.realstack.acceptance.test.ts",
+  "tests/unit/acceptance/issue-2685/al695-signup-terms.realstack.acceptance.test.ts",
+  "tests/unit/acceptance/issue-694/do-not-publish-targets.realstack.acceptance.test.ts",
   "tests/unit/cms/cms-database-roles.realstack.test.ts",
 ]);
 
