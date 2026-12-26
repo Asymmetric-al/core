@@ -44,7 +44,10 @@ import type {
   WorkerFeedUiState,
 } from "./feed-model";
 import type { MediaItem } from "@asym/database/types";
-import type { FetchFailure } from "@asym/lib/http/fetch-result";
+import type {
+  FetchFailure,
+  FetchJsonResult,
+} from "@asym/lib/http/fetch-result";
 import type { SetStateAction } from "react";
 
 /** Keep console output an Error instance regardless of the failure kind. */
@@ -63,6 +66,42 @@ function fetchFollowerRequests() {
     "/api/follower-requests?status=pending",
     (body) => followerResponse.parse(body),
   );
+}
+
+const OWN_POSTS_PAGE_SIZE = 100;
+
+async function fetchOwnPosts(
+  status: PostStatus,
+  wanted: () => boolean,
+): Promise<FetchJsonResult<{ posts: Post[] }>> {
+  const posts: Post[] = [];
+  const seen = new Set<string>();
+  let offset = 0;
+
+  for (;;) {
+    const result = await fetchDecodedJsonResult(
+      `/api/posts?status=${status}&scope=own&limit=${OWN_POSTS_PAGE_SIZE}&offset=${offset}`,
+      (body) => postsResponse.parse(body),
+    );
+
+    if (!result.ok) {
+      return result;
+    }
+
+    const page = result.data.posts ?? [];
+    offset += page.length;
+
+    for (const post of page) {
+      if (!seen.has(post.id)) {
+        seen.add(post.id);
+        posts.push(post);
+      }
+    }
+
+    if (page.length < OWN_POSTS_PAGE_SIZE || !wanted()) {
+      return { ...result, data: { posts } };
+    }
+  }
 }
 
 type ReadStatus = Post["status"];
@@ -672,19 +711,16 @@ export function useWorkerFeedPageView(): WorkerFeedPageViewModel {
         setFeedError(null);
       }
 
-      const result = await fetchDecodedJsonResult(
-        `/api/posts?status=${status}&scope=own`,
-        (body) => postsResponse.parse(body),
-      );
-
-      const stale =
-        !isCurrent() ||
-        requestSequence !==
+      const wanted = () =>
+        isCurrent() &&
+        requestSequence ===
           (status === "published"
             ? publishedRequestSequenceRef.current
             : draftReadRef.current);
 
-      if (stale) {
+      const result = await fetchOwnPosts(status, wanted);
+
+      if (!wanted()) {
         if (status === "draft") {
           endDraftRead();
         }
@@ -694,10 +730,10 @@ export function useWorkerFeedPageView(): WorkerFeedPageViewModel {
 
       if (result.ok) {
         if (status === "published") {
-          setPosts(result.data.posts ?? []);
+          setPosts(result.data.posts);
           setFeedError(null);
         } else {
-          setDrafts(receiveDrafts(result.data.posts ?? [], requestSequence));
+          setDrafts(receiveDrafts(result.data.posts, requestSequence));
           setDraftsError(false);
         }
       } else {
@@ -1042,19 +1078,17 @@ export function useWorkerFeedPageView(): WorkerFeedPageViewModel {
           ? ++publishedRequestSequenceRef.current
           : beginDraftRead();
 
-      const result = await fetchDecodedJsonResult(
-        `/api/posts?status=${status}&scope=own`,
-        (body) => postsResponse.parse(body),
-      );
-
-      if (
-        cancelled ||
-        !isCurrent() ||
-        requestSequence !==
+      const wanted = () =>
+        !cancelled &&
+        isCurrent() &&
+        requestSequence ===
           (status === "published"
             ? publishedRequestSequenceRef.current
-            : draftReadRef.current)
-      ) {
+            : draftReadRef.current);
+
+      const result = await fetchOwnPosts(status, wanted);
+
+      if (!wanted()) {
         if (status === "draft") {
           endDraftRead();
         }
@@ -1064,10 +1098,10 @@ export function useWorkerFeedPageView(): WorkerFeedPageViewModel {
 
       if (result.ok) {
         if (status === "published") {
-          setPosts(result.data.posts ?? []);
+          setPosts(result.data.posts);
           setFeedError(null);
         } else {
-          setDrafts(receiveDrafts(result.data.posts ?? [], requestSequence));
+          setDrafts(receiveDrafts(result.data.posts, requestSequence));
           setDraftsError(false);
         }
       } else {
