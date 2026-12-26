@@ -2036,7 +2036,7 @@
   "tooling/quality/eslint-query.config.mjs": 1,
   "tooling/quality/lint.mts": 9,
   "vitest.config.mts": 13,
-  "vitest.per-importer-alias.mts": 11,
+  "vitest.per-importer-alias.mts": 6,
   "vitest.per-importer-alias.ts": 2,
   "vitest.pin-workspace-packages.mts": 3,
   "vitest.pin-workspace-packages.ts": 2
