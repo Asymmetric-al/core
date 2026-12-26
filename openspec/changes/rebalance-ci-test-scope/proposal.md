@@ -99,9 +99,10 @@ assigned by the program's gap check (issue #2711).
   now fails that push's CI Integration run, and `develop-alert.yml` reports
   failed runs on `develop` in one GitHub issue.
 - **The slow mail job split (AL-3450).** `local-supabase-auth-mail-b` had grown
-  to a median of about 30 minutes and was close to its limit. Two parallel jobs
-  now run its specs, and the required name stays as a gate that fails unless
-  both succeeded (`design.md` §11).
+  to a median of about 30 minutes and was close to its limit. The first split
+  left three mail jobs taking about 20 minutes. Divide the suite across five
+  stacks. Keep `-a` as a required job and `-b` as the required gate over the
+  other four, each of which must succeed (`design.md` §11).
 - **Web Studio's browser tests before the queue (AL-3618).** A pull request that
   changes Web Studio runs the two browser suites that until now ran only after
   a merge, and `ci-gate` requires them. `queue-proof` asks again when GitHub

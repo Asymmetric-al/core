@@ -62,6 +62,8 @@ const LONG_TESTS = {
     "local-supabase-auth-mail-a",
     "local-supabase-auth-mail-b-1",
     "local-supabase-auth-mail-b-2",
+    "local-supabase-auth-mail-b-3",
+    "local-supabase-auth-mail-b-4",
     "local-supabase-auth-mail-b",
   ],
 };
