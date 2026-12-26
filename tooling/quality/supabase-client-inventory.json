@@ -12199,7 +12199,7 @@
   {
     "file": "tests/unit/acceptance/issue-2682/receipt-worker.ts",
     "scope": "test",
-    "line": 18,
+    "line": 20,
     "column": 10,
     "kind": "call",
     "name": "createFakeSupabaseClient",
