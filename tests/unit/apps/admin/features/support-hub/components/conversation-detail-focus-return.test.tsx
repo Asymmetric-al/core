@@ -34,7 +34,7 @@ function renderInbox(inbox: React.ReactElement) {
 
   client.setQueryData(keys.agents, []);
   client.setQueryData(keys.inboxSettings, []);
-  client.setQueryData(keys.conversations, conversations);
+  client.setQueryData(keys.conversations, { conversations });
   client.setQueryData(keys.labels, []);
   client.setQueryData(keys.teams, []);
   client.setQueryData(keys.notificationPreferences, {

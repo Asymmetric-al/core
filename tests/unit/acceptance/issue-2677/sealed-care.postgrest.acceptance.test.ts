@@ -226,24 +226,6 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
       return result.answer;
     }
 
-    async function auditRows(name: Name) {
-      const caller = actor(name);
-
-      const response = await fetch(
-        `${url}/rest/v1/audit_logs?select=*&order=id`,
-        {
-          headers: {
-            apikey: key,
-            Authorization: `Bearer ${caller.token}`,
-            "x-asym-tenant": tenant,
-            "x-asym-assignment": caller.assignment,
-          },
-        },
-      );
-
-      return { status: response.status, body: await response.text() };
-    }
-
     async function everythingSeenBy(name: Name) {
       return new Map<string, object>([
         ["dashboard", await ask(name, getDashboard)],
@@ -268,7 +250,6 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
         ["missionaries", await ask(name, getMissionaries)],
         ["workers", await ask(name, getWorkers)],
         ["worker record", await ask(name, getWorker)],
-        ["audit log", await auditRows(name)],
       ]);
     }
 
@@ -364,7 +345,7 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
       await db.end();
     }, 60_000);
 
-    it("answers every care, worker, CRM, search and audit read the same before and after a case, and shows only its participants the case", async () => {
+    it("answers every care, worker, CRM and search read the same before and after a case, adds no row to the shared logs, and shows only its participants the case", async () => {
       const outside = ["outsider", "administrator"] as const;
       const before = new Map<Name, Map<string, object>>();
 

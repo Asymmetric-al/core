@@ -133,3 +133,18 @@ export function readLoadFailure(
 
   return { blocking: error, retained: null };
 }
+
+export function readKeptLoad<T>(query: {
+  data: T | undefined;
+  error: Error | null;
+}) {
+  const { blocking, retained } = readLoadFailure(query.error, {
+    hasRows: query.data !== undefined,
+  });
+
+  return {
+    data: blocking ? undefined : query.data,
+    loadError: blocking,
+    refreshError: retained,
+  };
+}

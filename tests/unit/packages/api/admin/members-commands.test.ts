@@ -994,12 +994,10 @@ describe("AL-2676: GET /api/admin/members/invitations expand-only reader and rol
     );
 
     expect(res.status).toBe(200);
-    expect(rpc).toHaveBeenCalledExactlyOnceWith(
-      "tenant_membership_invitations_list",
-      {
-        p_tenant_id: TENANT,
-      },
-    );
+    expect(rpc.mock.calls).toEqual([
+      ["tenant_membership_invitations_list", { p_tenant_id: TENANT }],
+      ["tenant_membership_invitations_list", { p_tenant_id: TENANT }],
+    ]);
     await expect(res.json()).resolves.toEqual({
       invitations: [
         expect.objectContaining({
@@ -1025,7 +1023,7 @@ describe("AL-2676: GET /api/admin/members/invitations expand-only reader and rol
             message: "Could not find the function in the schema cache",
           },
         })
-        .mockResolvedValueOnce({
+        .mockResolvedValue({
           data: [
             {
               id: INV_ID,
@@ -1060,12 +1058,58 @@ describe("AL-2676: GET /api/admin/members/invitations expand-only reader and rol
         "tenant_membership_invitations_list",
         { p_tenant_id: TENANT },
       );
-      expect(rpc).toHaveBeenNthCalledWith(2, "tenant_membership_invitations", {
-        p_tenant_id: TENANT,
-      });
+      expect(rpc.mock.calls.slice(1)).toEqual([
+        ["tenant_membership_invitations", { p_tenant_id: TENANT }],
+        ["tenant_membership_invitations", { p_tenant_id: TENANT }],
+      ]);
       expect(
         membershipInvitationListSchema.parse(await res.json()).invitations,
       ).toHaveLength(1);
+    },
+  );
+
+  it.each([
+    [
+      { code: "42501", message: "Sign in", hint: "SESSION_EXPIRED" },
+      401,
+      "Sign in again.",
+    ],
+    [{ code: "42501", message: "Not yours" }, 403, "Not yours"],
+    [
+      { code: "57014", message: "canceling statement" },
+      500,
+      "Could not load invitations",
+    ],
+    [
+      { code: "PGRST202", message: "Could not find the function" },
+      500,
+      "Could not load invitations",
+    ],
+  ])(
+    "keeps the code of an error on the second page (%j answers %i) and never falls back or answers a partial list",
+    async (refusal, status, text) => {
+      const rpc = vi
+        .fn<(name: string, args: unknown) => MemberReply>()
+        .mockResolvedValueOnce({ data: [{ id: INV_ID }], error: null })
+        .mockResolvedValue({ data: null, error: refusal });
+
+      h.session.mockResolvedValue({ rpc });
+
+      const res = await invitationsGET(
+        new NextRequest(
+          "https://admin.example.test/api/admin/members/invitations",
+          { headers: memberHeaders() },
+        ),
+      );
+
+      expect(res.status).toBe(status);
+      const answer = z.looseObject({}).parse(await res.json());
+      expect(answer).toHaveProperty("error", text);
+      expect(answer).not.toHaveProperty("invitations");
+      expect(rpc.mock.calls.map(([name]) => name)).toEqual([
+        "tenant_membership_invitations_list",
+        "tenant_membership_invitations_list",
+      ]);
     },
   );
 

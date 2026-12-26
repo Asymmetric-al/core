@@ -11,6 +11,8 @@ import { linkOrigin } from "../../auth/link-request";
 import { handOffMemberInvitation } from "../../identity/auth-mail-store";
 import { databaseStaffRefusal } from "../../identity/staff-refusal";
 import { ApiHttpError, ensureJsonBody } from "../../shared/http-errors";
+import { newestFirst } from "../../shared/newest-first";
+import { readAllAfterId } from "../../shared/read-all-pages";
 import { withOperation } from "../../shared/with-operation";
 
 const STAFF_SUBROLES = [
@@ -79,9 +81,15 @@ const preparedInvitation = z.discriminatedUnion("outcome", [
   }),
 ]);
 
-type InvitationListRows =
-  | Database["public"]["Functions"]["tenant_membership_invitations_list"]["Returns"]
-  | Database["public"]["Functions"]["tenant_membership_invitations"]["Returns"];
+type InvitationListRow =
+  | Database["public"]["Functions"]["tenant_membership_invitations_list"]["Returns"][number]
+  | Database["public"]["Functions"]["tenant_membership_invitations"]["Returns"][number];
+
+type InvitationReadError = { code?: string; message: string };
+
+type InvitationReader =
+  | "tenant_membership_invitations_list"
+  | "tenant_membership_invitations";
 
 const INVITATION_RESPONSE_HEADERS = {
   "Cache-Control": "private, no-store, no-transform, max-age=0",
@@ -113,29 +121,79 @@ function createInvitationErrorStatus(code: string | undefined): number {
   return 503;
 }
 
-export const GET = withOperation(
-  async ({ auth: ctx, sessionClient }) => {
-    const primary = await sessionClient.rpc(
-      "tenant_membership_invitations_list",
-      {
-        p_tenant_id: ctx.tenantId,
-      },
+async function readInvitationPage(
+  client: RequestSessionClient,
+  reader: InvitationReader,
+  tenantId: string,
+  afterId: string | null,
+  pageSize: number,
+): Promise<{
+  data: InvitationListRow[] | null;
+  error: InvitationReadError | null;
+}> {
+  const query = client
+    .rpc(reader, { p_tenant_id: tenantId })
+    .order("id", { ascending: true })
+    .limit(pageSize);
+
+  return await (afterId === null ? query : query.gt("id", afterId));
+}
+
+async function readInvitations(
+  client: RequestSessionClient,
+  tenantId: string,
+): Promise<
+  | { invitations: InvitationListRow[]; error: null }
+  | { invitations: null; error: InvitationReadError }
+> {
+  let reader: InvitationReader = "tenant_membership_invitations_list";
+  let failed: InvitationReadError | null = null;
+
+  const rows = await readAllAfterId(async (afterId, pageSize) => {
+    let page = await readInvitationPage(
+      client,
+      reader,
+      tenantId,
+      afterId,
+      pageSize,
     );
 
-    let data: InvitationListRows | null = primary.data;
-    let error: { code?: string; message?: string } | null = primary.error;
-
-    if (error && isMissingInvitationListReader(error)) {
-      const fallback = await sessionClient.rpc(
-        "tenant_membership_invitations",
-        {
-          p_tenant_id: ctx.tenantId,
-        },
+    if (
+      afterId === null &&
+      page.error &&
+      isMissingInvitationListReader(page.error)
+    ) {
+      reader = "tenant_membership_invitations";
+      page = await readInvitationPage(
+        client,
+        reader,
+        tenantId,
+        afterId,
+        pageSize,
       );
-
-      data = fallback.data;
-      error = fallback.error;
     }
+
+    failed = page.error;
+
+    return page;
+  }).catch(() => null);
+
+  if (rows === null) {
+    return {
+      invitations: null,
+      error: failed ?? { message: `${reader} page` },
+    };
+  }
+
+  return { invitations: rows.sort(newestFirst("created_at")), error: null };
+}
+
+export const GET = withOperation(
+  async ({ auth: ctx, sessionClient }) => {
+    const { invitations, error } = await readInvitations(
+      sessionClient,
+      ctx.tenantId,
+    );
 
     if (error) {
       const staffRefusal = databaseStaffRefusal(error);
@@ -161,7 +219,7 @@ export const GET = withOperation(
     }
 
     return NextResponse.json(
-      { invitations: data ?? [] },
+      { invitations },
       { status: 200, headers: INVITATION_RESPONSE_HEADERS },
     );
   },

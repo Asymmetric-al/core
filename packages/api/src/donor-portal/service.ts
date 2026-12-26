@@ -337,7 +337,10 @@ const donorPortalDonationRowSchema: z.ZodType<DonorPortalDonationRow> = z
       .transform((value) => value ?? null),
     intake_format: z.string().nullable().optional(),
     staged_gift: z
-      .object({ status: nullableString })
+      .object({
+        status: nullableString,
+        gift_date: z.string().nullable().optional(),
+      })
       .loose()
       .nullable()
       .optional(),

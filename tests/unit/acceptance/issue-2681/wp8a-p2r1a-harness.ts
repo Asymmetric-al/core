@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 
 import type { Json } from "@asym/database/types";
 import type pg from "pg";
@@ -36,6 +36,12 @@ const RECEIPT_DISCLOSURES =
 const RECEIPT_DISCLOSURES_ROLLBACK =
   "supabase/migrations/rollback_20270357210000_al578_receipt_disclosures.sql";
 
+const RETURNED_GIFT_REASON =
+  "supabase/migrations/20270357364720_al2671_returned_gift_reason.sql";
+
+const RETURNED_GIFT_REASON_ROLLBACK =
+  "supabase/migrations/rollback_20270357364720_al2671_returned_gift_reason.sql";
+
 function transactionBody(file: string) {
   const sql = readFileSync(file, "utf-8");
 
@@ -45,7 +51,16 @@ function transactionBody(file: string) {
   );
 }
 
+export async function unwindImportedGiftCorrections(db: pg.Client) {
+  const rollback = readdirSync("supabase/migrations").find((name) =>
+    /^rollback_\d+_al2671_r66_imported_gift_corrections\.sql$/.test(name),
+  );
+
+  await db.query(transactionBody(`supabase/migrations/${rollback}`));
+}
+
 export async function unwindGiftDateAtPayment(db: pg.Client) {
+  await db.query(transactionBody(RETURNED_GIFT_REASON_ROLLBACK));
   await db.query(transactionBody(RECEIPT_DISCLOSURES_ROLLBACK));
   await db.query(transactionBody(FAIR_QUEUES_ROLLBACK));
   await db.query(transactionBody(GIFT_DATE_AT_PAYMENT_ROLLBACK));
@@ -55,6 +70,7 @@ export async function reapplyGiftDateAtPayment(db: pg.Client) {
   await db.query(transactionBody(GIFT_DATE_AT_PAYMENT));
   await db.query(transactionBody(FAIR_QUEUES));
   await db.query(transactionBody(RECEIPT_DISCLOSURES));
+  await db.query(transactionBody(RETURNED_GIFT_REASON));
 }
 
 export type Row = ReturnType<typeof readRow>;
