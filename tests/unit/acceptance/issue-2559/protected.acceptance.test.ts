@@ -386,8 +386,12 @@ describe("rule 1: a column that the headings around it refuse", () => {
     const world = await stagedImport(cells);
     const content = "Name,Bank account 123 456 78,Gift 2025\nAnn,1,Rome";
     const record = await toColumns(world, content, 1);
-    const { mapping } = await shownImport(world, record.id);
 
+    const {
+      mapping: { fileId, ...mapping },
+    } = await shownImport(world, record.id);
+
+    expect(fileId).toBe(record.file?.id);
     expect(mapping.columns.map(({ header }) => header)).toEqual([
       "Name",
       "Column 2",
