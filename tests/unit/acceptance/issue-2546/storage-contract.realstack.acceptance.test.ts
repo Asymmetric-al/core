@@ -47,6 +47,7 @@ const RETENTION_SWEEP = "20270357364610_al2555_retention_sweep.sql";
 const MATCHING = "20270357364650_al2569_matching.sql";
 const ADD_ONLY = "20270357364660_al2568_add_only.sql";
 const IMPORT_FILES = "20270357364670_al2558_import_files.sql";
+const XLSX_FILES = "20270357413000_al2564_xlsx_files.sql";
 const LOG = `public.${PHASE_30_TABLE_PREFIX}deletion_log`;
 
 const A = randomUUID();
@@ -1411,6 +1412,7 @@ describe.skipIf(!ADMIN_URL)("#2546 Phase 30 storage contract", () => {
 
     it("the rollback removes the contract, and the migration restores it", async () => {
       const before = await definition();
+      await db.query(batch(`rollback_${XLSX_FILES}`));
       await db.query(batch(`rollback_${IMPORT_FILES}`));
       await db.query(batch(`rollback_${ADD_ONLY}`));
       await db.query(batch(`rollback_${MATCHING}`));
@@ -1460,6 +1462,7 @@ describe.skipIf(!ADMIN_URL)("#2546 Phase 30 storage contract", () => {
       await db.query(batch(MATCHING));
       await db.query(batch(ADD_ONLY));
       await db.query(batch(IMPORT_FILES));
+      await db.query(batch(XLSX_FILES));
       await db.query("reset search_path");
       await expect(definition()).resolves.toEqual(before);
     }, 120_000);

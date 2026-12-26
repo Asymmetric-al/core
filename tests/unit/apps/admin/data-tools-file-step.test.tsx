@@ -317,12 +317,13 @@ describe("#2558 before a file is chosen", () => {
     Object.defineProperty(file, "size", { value: 50_000_000 });
     await giveFile(file);
 
-    expect(requests("POST file").map(({ body }) => JSON.parse(body))).toEqual([
-      expect.objectContaining({
-        fileName: "gifts.xlsx",
-        sizeBytes: 50_000_000,
-      }),
-    ]);
+    const [sent, ...others] = requests("POST file");
+
+    expect(others).toEqual([]);
+    expect(JSON.parse(sent?.body ?? "{}")).toMatchObject({
+      fileName: "gifts.xlsx",
+      sizeBytes: 50_000_000,
+    });
   });
 });
 

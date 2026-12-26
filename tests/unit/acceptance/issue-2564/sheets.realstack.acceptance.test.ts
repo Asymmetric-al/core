@@ -287,11 +287,10 @@ describe.skipIf(!ADMIN_URL)("#2564 Excel files on a real database", () => {
     await undone(async () => {
       const mine = await asked(db, member, "read_data_import_first_rows", args);
 
-      expect(mine).toMatchObject({
-        outcome: "found",
-        rows: expect.arrayContaining([
-          { row: 1, cells: ["Members of the mission"] },
-        ]),
+      expect(mine.outcome).toBe("found");
+      expect(mine.rows).toContainEqual({
+        row: 1,
+        cells: ["Members of the mission"],
       });
       expect(mine.rows).toHaveLength(10);
 

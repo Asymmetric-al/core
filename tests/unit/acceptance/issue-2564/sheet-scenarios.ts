@@ -207,17 +207,13 @@ export function describeSheets(
         { hidden: false },
       );
 
-      expect(rows).toMatchObject({
-        rows: expect.arrayContaining([
-          expect.objectContaining({
-            row: 4,
-            cells: expect.arrayContaining([
-              expect.objectContaining({ value: "Reyes 😀" }),
-            ]),
-          }),
-        ]),
-      });
       expect(rows).toHaveProperty("rows.0.row", 4);
+      expect(rows).toHaveProperty(
+        "rows.0.cells",
+        expect.arrayContaining([
+          expect.objectContaining({ value: "Reyes 😀" }),
+        ]),
+      );
     });
 
     it("reads another sheet as another reading, and forgets the columns and the check", async () => {

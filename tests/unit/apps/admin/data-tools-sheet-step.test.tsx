@@ -119,6 +119,8 @@ const choose = async (name: string) => {
   await pass();
 };
 
+const ANY_ID: unknown = expect.any(String);
+
 const sent = (address: string) =>
   asked
     .filter((request) => request.address === address)
@@ -228,7 +230,7 @@ describe("#2564 the sheet picker", () => {
         uploadId: view.prepared?.file?.id,
         sheet: 3,
         expectedRevision: 4,
-        operationId: expect.any(String),
+        operationId: ANY_ID,
       },
     ]);
   });
@@ -358,7 +360,7 @@ describe("#2564 the sheet that was read", () => {
         headerRow: 3,
         sheet: 3,
         expectedRevision: 4,
-        operationId: expect.any(String),
+        operationId: ANY_ID,
       },
     ]);
   });

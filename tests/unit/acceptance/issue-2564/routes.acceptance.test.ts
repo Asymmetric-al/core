@@ -162,15 +162,17 @@ describe("#2564 the routes of an Excel file", () => {
     const read = await view(importId);
     const calls = [...s.calls];
 
-    expect(
-      fileStartAnswer.parse(await bodyOf(readStart, get(`/${importId}/file`))),
-    ).toMatchObject({
-      separator: null,
-      rows: expect.arrayContaining([
+    const first = fileStartAnswer.parse(
+      await bodyOf(readStart, get(`/${importId}/file`)),
+    );
+
+    expect(first.separator).toBeNull();
+    expect(first.rows).toEqual(
+      expect.arrayContaining([
         { row: 1, cells: ["Members of the mission"], count: 1 },
         { row: 3, cells: NAMES, count: 3 },
       ]),
-    });
+    );
     expect(s.calls.slice(calls.length)).not.toContain("read");
 
     await bodyOf(

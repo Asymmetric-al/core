@@ -174,7 +174,7 @@ describe("#2564 before an Excel file is opened", () => {
   it.each([
     ["another byte", changed],
     ["a byte more", Uint8Array.from([...BYTES, 0])],
-    ["a byte less", BYTES.slice(0, -1)],
+    ["a byte less", BYTES.subarray(0, -1)],
     ["no byte", new Uint8Array()],
   ])("gives the reader nothing of a file with %s", async (_, bytes) => {
     await expect(readStored({ bytes })).resolves.toEqual({
