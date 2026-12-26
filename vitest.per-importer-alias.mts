@@ -67,6 +67,12 @@ function readAtAliasTarget(tsconfigPath: string): string | undefined {
   try {
     config = JSON.parse(tsconfigText);
   } catch {
+    config = undefined;
+  }
+
+  let parsed = TsconfigAtAliasSchema.safeParse(config);
+
+  if (!parsed.success) {
     const compiler: unknown = loadFromRoot("typescript");
 
     if (!isConfigParser(compiler)) {
@@ -89,10 +95,8 @@ function readAtAliasTarget(tsconfigPath: string): string | undefined {
       );
     }
 
-    config = result.config;
+    parsed = TsconfigAtAliasSchema.safeParse(result.config);
   }
-
-  const parsed = TsconfigAtAliasSchema.safeParse(config);
 
   if (!parsed.success) {
     return undefined;

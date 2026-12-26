@@ -145,6 +145,17 @@ describe("discoverAtAliasWorkspaces", () => {
     );
   });
 
+  it.each(['[{"compilerOptions":{"paths":{"@/*":["./*"]}}}]', '"@/*"'])(
+    "preserves the compiler diagnostic for a non-object root %s",
+    (config) => {
+      const fixtureRoot = makeFixtureRoot({ "apps/broken": config });
+
+      expect(() => discoverAtAliasWorkspaces(fixtureRoot)).toThrow(
+        /Cannot parse .*root value .* must be an object/,
+      );
+    },
+  );
+
   it("fails loudly when a tsconfig declaring @/* cannot be parsed", () => {
     const fixtureRoot = makeFixtureRoot({
       "apps/broken": '{ "compilerOptions": { "paths": { "@/*": ["./*"] }',
