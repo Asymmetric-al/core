@@ -1,4 +1,4 @@
--- Down for 20270357369010_al3339_drift_task_recovery.sql. Restores the previous
+-- Down for 20270357366460_al3339_drift_task_recovery.sql. Restores the previous
 -- text of tenant_guard.reconcile_payment_account, with the same owner and
 -- grants. Tasks a matching reading completed stay completed: they are history,
 -- and the next mismatch opens its own task. After this, a matching reading

@@ -33,8 +33,8 @@
 --   'A matching reading ends the mismatch') > 0 AS committed;
 -- Check ends
 -- Then follow docs/ops/release-job.md, "If the migration committed but its
--- ledger row is missing", with this check and version 20270357369010.
--- Down: rollback_20270357369010_al3339_drift_task_recovery.sql
+-- ledger row is missing", with this check and version 20270357366460.
+-- Down: rollback_20270357366460_al3339_drift_task_recovery.sql
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 SET LOCAL search_path = '';
