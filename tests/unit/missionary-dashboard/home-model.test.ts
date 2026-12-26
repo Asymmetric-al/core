@@ -9,7 +9,7 @@ import type { MissionaryPortalSnapshot } from "../../../packages/database/hooks/
 
 type HomeFields = Pick<
   MissionaryPortalSnapshot,
-  "donorRelationships" | "recentGifts"
+  "donorRelationships" | "recentGifts" | "giftHistoryComplete"
 >;
 
 const NONE_OVERDUE = { overdue: 0, oldest_overdue: null };
@@ -197,6 +197,7 @@ describe("buildNeedsYou", () => {
   it("thanks one-time gifts and first monthly gifts, not routine monthly charges", () => {
     const items = buildNeedsYou({
       snapshot: snapshot({
+        giftHistoryComplete: true,
         recentGifts: [
           // Taylor's routine monthly gift: an earlier monthly gift exists.
           {
@@ -237,7 +238,40 @@ describe("buildNeedsYou", () => {
     ]);
   });
 
-  it("doesn't call a monthly gift the first when older gifts may be cut off", () => {
+  it("doesn't call a monthly gift the first when the server says older gifts may be cut off", () => {
+    const items = buildNeedsYou({
+      snapshot: snapshot({
+        giftHistoryComplete: false,
+        recentGifts: [
+          {
+            id: "c1",
+            donorId: "old",
+            amountCents: 2500,
+            currency: "USD",
+            date: "2026-11-08T09:00:00.000Z",
+            type: "Recurring",
+          },
+          ...Array.from({ length: 248 }, (_, index) => ({
+            id: `a${index}`,
+            donorId: null,
+            amountCents: 1000,
+            currency: "USD",
+            date: "2026-11-01T09:00:00.000Z",
+            type: "One-Time" as const,
+          })),
+        ],
+      }),
+      tasks: NONE_OVERDUE,
+      followRequestCount: 0,
+      now: NOW,
+    });
+
+    expect(
+      items.filter((item) => item.kind === "thank").map((item) => item.title),
+    ).toEqual(["Thank Casey Brooks for their monthly gift of $25.00"]);
+  });
+
+  it("doesn't call a monthly gift the first when the server does not say the history is complete (old server answer)", () => {
     const items = buildNeedsYou({
       snapshot: snapshot({
         recentGifts: [
@@ -249,14 +283,6 @@ describe("buildNeedsYou", () => {
             date: "2026-11-08T09:00:00.000Z",
             type: "Recurring",
           },
-          ...Array.from({ length: 249 }, (_, index) => ({
-            id: `a${index}`,
-            donorId: null,
-            amountCents: 1000,
-            currency: "USD",
-            date: "2026-11-01T09:00:00.000Z",
-            type: "One-Time" as const,
-          })),
         ],
       }),
       tasks: NONE_OVERDUE,
