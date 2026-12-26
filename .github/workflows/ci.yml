@@ -52,7 +52,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0
+          fetch-depth: 1
           persist-credentials: false
       - name: Stage verified canvas prebuild
         run: bash scripts/github/canvas-prebuild.sh stage
@@ -68,6 +68,7 @@ jobs:
       - name: Verify installed canvas prebuild
         run: bash scripts/github/canvas-prebuild.sh verify
       - run: bun run format:check
+      - run: bun run verify:supabase-client-inventory
 
   integrity:
     timeout-minutes: 10
@@ -110,7 +111,6 @@ jobs:
         run: bun run verify:migration-expand-only -- --require-base
       - name: Check new migrations name their recovery and bound their lock waits
         run: bun run verify:migration-file-rules
-      - run: bun run verify:supabase-client-inventory
       - run: bun run verify:module-mocks
       - run: bun run verify:typescript-programs
       - name: Check out the Phase 24 proof candidate

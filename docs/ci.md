@@ -488,7 +488,7 @@ the merge, the unit, acceptance and oracle tests in the merge queue:
 | Left out of the fast profile       | Why                                             | Covered by                                          |
 | ---------------------------------- | ----------------------------------------------- | --------------------------------------------------- |
 | `skills:verify`                    | 183 s alone on a loaded Windows host            | `integrity` job (required through `ci-gate`)        |
-| `verify:supabase-client-inventory` | 65 s alone on the same host                     | `integrity` job (required through `ci-gate`)        |
+| `verify:supabase-client-inventory` | 65 s alone on the same host                     | `format` job (required through `ci-gate`)           |
 | Standalone `verify:eslint`         | Runs inside lint on ignore or suppression edits | `lint` job (required through `ci-gate`)             |
 | `verify:comments`                  | 15 s; reads the whole repository                | `lint` job (required through `ci-gate`)             |
 | Compilation                        | Minutes per app                                 | `build` job when the compilation plan selects apps  |
@@ -639,9 +639,9 @@ bun run openspec:validate
 
 ### `format`
 
-- _What it checks:_ Runs `bun run format:check` (Oxfmt from the root, with nested configs disabled).
-- _Why it exists:_ Reports formatting problems as formatting problems.
-- _Debug locally:_ Run `bun run format:check`; to repair selected files use `bun run format -- <paths>`.
+- _What it checks:_ Runs `bun run format:check` (Oxfmt from the root, with nested configs disabled), then `bun run verify:supabase-client-inventory`. The inventory compares every Supabase client factory, wrapper and call site in `apps/`, `packages/`, `scripts/` and `tests/` with `tooling/quality/supabase-client-inventory.json`.
+- _Why they share a job:_ Both checks need the same checkout and dependencies. The inventory runs in parallel with `integrity` without starting another runner. Either failure blocks `ci-gate`.
+- _Debug locally:_ Run the command from the failing step. To repair formatting use `bun run format -- <paths>`. To refresh the inventory use `node scripts/verify/supabase-client-inventory.mts --write` and review the diff.
 
 ### `integrity`
 
@@ -656,11 +656,7 @@ bun run openspec:validate
   `bun run verify:migration-expand-only -- --require-base`,
   `bun run verify:migration-file-rules` (each new migration that runs its own
   transaction names its recovery, and each bounds its lock waits),
-  `bun run verify:supabase-client-inventory` (every Supabase client factory,
-  wrapper and call site in `apps/`, `packages/`, `scripts/` and `tests/`
-  matches `tooling/quality/supabase-client-inventory.json`; regenerate it with
-  `node scripts/verify/supabase-client-inventory.mts --write`
-  and review the diff), `bun run verify:module-mocks` (design L6) and
+  `bun run verify:module-mocks` (design L6) and
   `bun run verify:typescript-programs` (design L9, described below). On a
   pull request and in the merge queue the `verify:oracles` step sets
   `ORACLE_REVIEW_BASE`, and the check prints a notice on
