@@ -545,12 +545,52 @@ describe("CRM record drawer", () => {
     const truncated = renderDrawer();
     fireEvent.click(within(truncated).getByRole("tab", { name: "Properties" }));
     await expect(
-      within(truncated).findByText("Ruth Okafor"),
+      within(
+        await within(truncated).findByRole("tabpanel", { name: "Properties" }),
+      ).findByText("Ruth Okafor"),
     ).resolves.toBeTruthy();
     expect(
       within(truncated).queryByText("From the most recent 100 gifts"),
     ).toBeNull();
   });
+
+  it.each([
+    ["a worker", 9000, 4000, "Ruth Okafor"],
+    ["a fund", 4000, 9000, "Clean Water"],
+  ])(
+    "names %s when most of the money went there, and never the lack of a fund",
+    (_kind, toWorker, toFund, name) => {
+      hooks.detail.mockReturnValue(
+        query(
+          detailWith({
+            support: {
+              ...detailWith().support,
+              byFund: [
+                { fundId: null, fundName: "No fund", amountCents: 100 },
+                { fundId: "f-1", fundName: "Clean Water", amountCents: toFund },
+              ],
+              byMissionary: [
+                {
+                  missionaryId: null,
+                  missionaryName: "No missionary",
+                  amountCents: 99_000,
+                },
+                {
+                  missionaryId: "m-1",
+                  missionaryName: "Ruth Okafor",
+                  amountCents: toWorker,
+                },
+              ],
+            },
+          }),
+        ),
+      );
+
+      const label = within(renderDrawer()).getByText("Gives most to");
+
+      expect(label.nextElementSibling?.textContent).toBe(name);
+    },
+  );
 
   it("says how much lifetime giving comes from outside the gift list", () => {
     const listedGift = (
@@ -717,6 +757,42 @@ describe("CRM record drawer", () => {
     type Giving = NonNullable<
       CrmDonorDetailResponse["support"]["givingByCurrency"]
     >;
+
+    const inTwoCurrencies: Giving = ["USD", "CAD"].map((currencyCode) => ({
+      currencyCode,
+      lifetimeCents: 9000,
+      unlistedCents: 0,
+    }));
+
+    it.each([
+      ["ranks no recipient above another", 9000, null],
+      ["still names the only one", 0, "Ruth Okafor"],
+    ])("%s", (_rule, toFund, name) => {
+      hooks.detail.mockReturnValue(
+        query(
+          detailWith({
+            support: {
+              ...detailWith().support,
+              givingByCurrency: inTwoCurrencies,
+              byFund: [
+                { fundId: "f-1", fundName: "Clean Water", amountCents: toFund },
+              ],
+              byMissionary: [
+                {
+                  missionaryId: "m-1",
+                  missionaryName: "Ruth Okafor",
+                  amountCents: 10_000,
+                },
+              ],
+            },
+          }),
+        ),
+      );
+
+      const label = within(renderDrawer()).queryByText("Gives most to");
+
+      expect(label?.nextElementSibling?.textContent ?? null).toBe(name);
+    });
 
     function lifetimeStat(givingByCurrency: Giving) {
       hooks.detail.mockReturnValue(
@@ -1617,6 +1693,8 @@ describe("CRM record owner", () => {
 
     const grid = {
       hasIncompleteRows: false as const,
+      dataUpdatedAt: 0,
+      listKey: "list",
       isError: false,
       isLoading: false,
       isFetchingMore: false,
@@ -1691,7 +1769,10 @@ describe("CRM record owner", () => {
       );
 
       expectOwner("Priya Nair");
-      expect(within(dialog).getAllByText("Priya Nair")).toHaveLength(2);
+      expect(
+        within(dialog).getByText("Gives most to").nextElementSibling
+          ?.textContent,
+      ).toBe("Priya Nair");
 
       const properties = within(dialog).getByRole("tabpanel", {
         name: "Properties",

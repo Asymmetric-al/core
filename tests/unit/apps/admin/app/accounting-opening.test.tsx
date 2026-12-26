@@ -2249,6 +2249,46 @@ describe("AL-3702: what the page says about an opening", () => {
     },
   );
 
+  it("says that the opening waits for a dispute of a payment without a gift, beside what else is missing", async () => {
+    keep(COMPLETE);
+    world.review = {
+      findings: [
+        finding("lines_missing"),
+        finding("dispute_not_recorded"),
+        notCarried,
+      ],
+      openDisputes: [
+        disputeOn({
+          giftId: null,
+          reference: null,
+          giftDate: null,
+          amount: null,
+          unrecorded: true,
+          parts: [],
+        }),
+        disputeOn(),
+      ],
+    };
+    const view = await opening();
+    expect(view.getByText("3 things are still missing")).toBeTruthy();
+    expect(view.getByRole("link", { name: "Add the balances." })).toBeTruthy();
+    fireEvent.click(
+      view.getByRole("link", {
+        name: "The payment provider reported a dispute that Asym hasn’t finished recording. These books can open once it has.",
+      }),
+    );
+    await focused(/^Payments Asym can’t match to a gift/u);
+    expect(view.getByText("Amount not known yet")).toBeTruthy();
+    expect(
+      view.getByText(
+        /once Asym has recorded the dispute\. If the payment was taken outside Asym, they can open only with an opening date after the day the dispute ended\./u,
+      ),
+    ).toBeTruthy();
+    expect(view.queryByText(/Review parked payments/u)).toBeNull();
+    expect(view.queryByText(/dispute of this gift/u)).toBeNull();
+    expect(view.queryByText(/null/u)).toBeNull();
+  });
+
   it("says at a line that names two disputed gifts that it counts for neither", async () => {
     keep({ lines: [{ ...BANK, giftReference: "Two gifts" }] });
     world.review = { findings: [finding("gifts_on_one_line", { line: 1 })] };
@@ -2314,12 +2354,12 @@ describe("AL-3702: what the page says about an opening", () => {
     const view = await opening();
     expect(
       view.getAllByText(
-        /Asym hasn’t finished recording a refund or a dispute of this gift/u,
+        /A refund or a dispute of this gift isn’t finished\. Until it is/u,
       ).length,
     ).toBeGreaterThan(0);
   });
 
-  it("says that the books wait for a refund that Asym hasn't finished recording", async () => {
+  it("says that the books wait for a refund that isn't finished, and where it may need a person", async () => {
     keep(COMPLETE, { attested: true });
     const now = booksNow();
     world.books = {
@@ -2331,7 +2371,7 @@ describe("AL-3702: what the page says about an opening", () => {
     const view = await opening();
     expect(
       view.getByText(
-        "Asym knows of a refund or a dispute that it hasn’t finished recording. These books can open once it has.",
+        "A refund or a dispute isn’t finished: the payment provider is still working on it, or Asym hasn’t recorded it yet. These books can open once that is done. If Asym found a difference with the provider, someone with the right to use provider actions can settle it under “Review parked payments” in Contributions. Asym can’t settle anything else by hand yet.",
       ),
     ).toBeTruthy();
   });

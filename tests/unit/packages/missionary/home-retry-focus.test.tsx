@@ -20,6 +20,7 @@ import {
   taskCountsAnswer,
 } from "../../apps/missionary/task-server";
 import { SupportCard } from "../../../../packages/missionary/components/home/home-cards";
+import { metricsPath } from "../../../fixtures/missionary-metrics";
 
 const mocks = { refetch: vi.fn<() => void>() };
 const unexpected: string[] = [];
@@ -76,9 +77,7 @@ async function failedHome() {
   vi.stubGlobal("fetch", async (path: string, init?: RequestInit) => {
     const request = `${init?.method ?? "GET"} ${path}`;
 
-    if (
-      request === "GET /api/missionaries/explicit-fixture/metrics?months=25"
-    ) {
+    if (request === `GET ${metricsPath("explicit-fixture")}`) {
       return Response.json({ currency: "USD", donations: [] });
     }
 

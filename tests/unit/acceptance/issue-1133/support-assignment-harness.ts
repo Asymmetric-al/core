@@ -30,7 +30,7 @@ export const creation = (entity: string, changes: JsonObject = {}) => ({
 });
 
 export const creationArguments = (
-  org: Pick<Org, "tenant" | "entity">,
+  org: { tenant: string; entity: string },
   changes: JsonObject = {},
 ) => ({
   p_tenant_id: org.tenant,

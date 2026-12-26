@@ -342,7 +342,7 @@ file applied and not recorded, and the next run applies it again (see
    `20270152000100`–`20270152000500`, `20270155010000`, `20270157010000`,
    `20270207010000`, `20270260010000`–`20270260050000`, `20270328010000`,
    `20270332010000`, `20270347510000`, `20270347520000`, `20270356005000`,
-   `20270357105000`, and `20270357336000`
+   `20270357105000`, `20270357336000`, and `20270357365545`
    apply this way) and nothing later in the file can
    roll it back. A build that
    fails, as a unique build over duplicate rows does, leaves the index in place
@@ -438,6 +438,13 @@ file applied and not recorded, and the next run applies it again (see
    `SHARE UPDATE EXCLUSIVE` on the table: payment events still arrive and are
    processed, while other DDL, `VACUUM` and `ANALYZE` on it wait. Recover an
    interrupted build as above.
+   `20270357365545` (AL-3702) builds
+   `public.stripe_connect_events_reversal_messages_idx` on
+   `public.stripe_connect_events` the same way. The index holds only the
+   messages about refunds and disputes, but the build reads the whole table
+   twice. While it runs it holds `SHARE UPDATE EXCLUSIVE` on the table: payment
+   events still arrive and are processed, while other DDL, `VACUUM` and
+   `ANALYZE` on it wait. Recover an interrupted build as above.
    `20270357336000` (AL-2671, foundation review FR-52) builds
    `public.recurring_groups_tenant_donor_idx` on `public.recurring_groups` the
    same way. While it runs it holds `SHARE UPDATE EXCLUSIVE` on the table:
@@ -1379,6 +1386,7 @@ For each row that reads `f`, run, outside any transaction, `DROP INDEX CONCURREN
 - **`20270347510000` and `20270347520000` (AL-2671, FR-41) are idempotent on direct fresh dispatch** in the same way: each drops its one index (`public.posted_gift_lines_report_idx`, `public.posted_gifts_report_idx`) with `DROP INDEX CONCURRENTLY IF EXISTS`, valid or invalid, and builds it again concurrently. Resolve any blocking cause (for example a long transaction or lock contention on `public.posted_gift_lines` or `public.posted_gifts`) and start a fresh dispatch; never mark either applied while its index has `indisvalid = false`.
 - **`20270356005000` (AL-2671, FR-54) is idempotent on direct fresh dispatch** in the same way: it drops `public.stripe_connect_events_card_updates` with `DROP INDEX CONCURRENTLY IF EXISTS`, valid or invalid, and builds it again concurrently. Resolve any blocking cause (for example a long transaction or lock contention on `public.stripe_connect_events`) and start a fresh dispatch; never mark it applied while the index has `indisvalid = false`.
 - **`20270357105000` (AL-3702) is idempotent on direct fresh dispatch** in the same way: it drops `public.stripe_connect_events_unapplied_payment_idx` with `DROP INDEX CONCURRENTLY IF EXISTS`, valid or invalid, and builds it again concurrently. Resolve any blocking cause (for example a long transaction or lock contention on `public.stripe_connect_events`) and start a fresh dispatch; never mark it applied while the index has `indisvalid = false`.
+- **`20270357365545` (AL-3702) is idempotent on direct fresh dispatch** in the same way: it drops `public.stripe_connect_events_reversal_messages_idx` with `DROP INDEX CONCURRENTLY IF EXISTS`, valid or invalid, and builds it again concurrently. Resolve any blocking cause (for example a long transaction or lock contention on `public.stripe_connect_events`) and start a fresh dispatch; never mark it applied while the index has `indisvalid = false`.
 - **`20270357336000` (AL-2671, FR-52) is idempotent on direct fresh dispatch** in the same way: it drops `public.recurring_groups_tenant_donor_idx` with `DROP INDEX CONCURRENTLY IF EXISTS`, valid or invalid, and builds it again concurrently. Resolve any blocking cause (for example a long transaction or lock contention on `public.recurring_groups`) and start a fresh dispatch; never mark it applied while the index has `indisvalid = false`.
 - **`20270326010000` (AL-2671, worker alias rule) requires a committed-check before ledger repair.** It runs in one transaction and starts by comparing the functions it replaces with the text it expects, so a second run after a commit-before-ledger-write gap fails at that first statement (`P0001`, "Unexpected definition of private.withheld_folded_names_for_parties") and changes nothing. Run the read-only check in its header, under "Recovery.", first: it reads `false`, never an error, before the file has committed and `true` after. Repair with `supabase migration repair --status applied 20270326010000` only when it reads `true`; when it reads `false`, resolve the blocking cause and start a fresh dispatch.
 - **`20270357348200` (AL-2671, pages a restriction takes down) requires a committed-check before ledger repair.** It runs in one transaction and starts by comparing the functions it replaces with the text it expects, so a second run after a commit-before-ledger-write gap fails at that first statement (`P0001`, "Unexpected definition of private.withheld_folded_names_for_parties(uuid,uuid[])") and changes nothing. Run the read-only check in its header, under "Recovery.", first: it reads `false`, never an error, before the file has committed and `true` after. Repair with `supabase migration repair --status applied 20270357348200` only when it reads `true`; when it reads `false`, resolve the blocking cause and start a fresh dispatch.
@@ -3898,6 +3906,56 @@ only when a comparison has read the account's payments to the end.
 `reconciled_at` moves whenever an account has had its turn, even when Stripe
 could not be read, so do not use it to judge whether payments were compared.
 
+### When a settlement schedule run fails (AL-1080)
+
+`settlement-schedule` reads the balance movements and payouts of connected
+test-mode accounts while `SETTLEMENT_EVIDENCE_ENABLED` is `true`. It fails only
+in the ticks of every other half hour, as `money-schedule` does, and logs
+`[settlement-schedule] run_failed` in both. The error reads
+`settlement_evidence_failed` and names each reason once. One account's failure
+does not stop the others. What was kept stays kept, and the next run goes on
+from the last page the database holds.
+
+| Reason            | What happened                                                                                         | What to do                                                                                    |
+| ----------------- | ----------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| `key_refused`     | Stripe answered 401 to the platform's key. The run stopped, as all share it                           | Check the test key of the `admin` project                                                     |
+| `access_refused`  | Stripe answered 403 for an account that still has its connection. A second such account stops the run | One account: look at its permissions at Stripe. Two or more: check the permissions of the key |
+| `rate_limited`    | Stripe answered 429                                                                                   | Nothing if the next run passes                                                                |
+| `no_answer`       | Stripe did not answer in ten seconds                                                                  | Nothing if the next run passes                                                                |
+| `read_failed`     | Stripe answered with another error                                                                    | Look at the Stripe status page and the account                                                |
+| `malformed`       | An object from Stripe lacks a fact Core needs, or has it in another form                              | Compare the API version in `packages/api/src/stripe/api-version.ts` with Stripe's changes     |
+| `page_refused`    | The database refused a page: another order, window, account or live mode                              | Nothing was written. Report it with the account; do not change the checkpoint by hand         |
+| `arithmetic`      | A movement's amount less its fee is not its net. Its page was not kept                                | Read `last_failure_object_id` in `private.settlement_accounts` and look it up at Stripe       |
+| `database_failed` | A command could not be reached or gave an answer the job does not know                                | Look at the database first                                                                    |
+
+One payout that can't be read doesn't keep the rest. Core goes past it and names
+it in `unread_payouts` of `private.settlement_accounts`, with the reason, and
+asks for it once in every pass. The run counts as failed until it can be read,
+and `payouts_complete_until` stays where it is. A balance movement that can't be
+read is different: the balance stops before its page, because `complete_until`
+promises that nothing is missing. `last_failure_object_id` names the object.
+While the balance of an account is stopped, its payouts wait too. If Stripe
+refuses the cursor of the balance itself, the account stays on that page. The
+way out is a change of the code. Never edit the checkpoint.
+
+Going past a payout on the list needs its ID and its time of creation. If one of
+them is missing or has another form, Core can't tell where the list goes on, so
+the whole page fails as `malformed` without an object. Each pass then stops at
+that page. The balance is still read, but no payout after that page is kept, and
+none is asked for by its ID. Look at the payouts of the account at Stripe for
+those dates and compare the API version. Here too the way out is a change of the
+code.
+
+`unread_payouts` also names a payout that Core kept, or named as unread before,
+and that Stripe no longer knows, with the class `missing`. That is no failure of
+the run. Core asks again after an
+hour, two, four and so on up to 30 days, or sooner when an event names it.
+
+An account whose access is lost or whose binding is disconnected is no failure
+of the run. Its reading stops with the next page. A page that was read before the
+disconnection and is being saved at that moment is still kept. `complete_until` in
+`private.settlement_accounts` says up to when its balance is known.
+
 ### Donor giving backfill
 
 `20270196010000_al2681_donor_giving_backfill.sql` adds the owner-only check
@@ -4421,7 +4479,7 @@ below follow those decisions.
    5. In the release window, Vercel shows no other deployment of the candidate. Distinguish any earlier development checkpoint of the same SHA.
    6. Run `bun run verify:vercel-production -- --commit <sha>`. Keep its actual exit status. At switch-on it returned BLOCKED (1): CLI 66.6.0 wrote `[SENSITIVE]` for values it could not read and the verifier checked that literal as a value. Since #2758 the verifier accepts the marker, in either letter case, for a variable whose type is sensitive, and reports it only where the type is not sensitive or cannot be confirmed; it returned READY (0) at the release of 24 November 2026 (`aac2b6c0f`). Still require matching READY deployments, normal and detailed health and protected runtime validation, and check both Inngest names separately. Never waive a failure or report the verifier as READY when it is not.
    7. In Web Studio choose the organization and read its pages and media lists; an empty list can be a successful scoped read. Production checks that write demonstration rows (such as uploading/deleting a Web Studio image or creating a Site or page draft) require owner leave when avoiding production writes.
-   8. When registration is enabled, check the production Inngest app, sync, functions and schedules from Inngest itself. Since release 11, `packages/api/src/workflows/serve.ts` declares nine functions, one in each file of `packages/api/src/workflows/functions`: `workflow-smoke`, `inbound-email-processing`, `workflow-dispatch-recovery-scan`, `money-schedule`, `mail-schedule`, `member-invitation-dispatch`, `receipt-file-schedule`, `media-purge` and `website-recheck`, plus two SDK failure handlers (of `inbound-email-processing` and `member-invitation-dispatch`). Four run every half hour (`workflow-dispatch-recovery-scan`, `money-schedule`, `mail-schedule` and `receipt-file-schedule`), `website-recheck` on `0 */6 * * *` and `media-purge` on `0 4 * * *`; the other three run on events. Release 11 adds `mail-schedule`, `member-invitation-dispatch`, `receipt-file-schedule`, `media-purge` and `website-recheck` to the four functions plus one SDK failure handler of releases 9 and 10 (#2891, #2892), whose two half-hour schedules were `workflow-dispatch-recovery-scan` and `money-schedule`. The first release with #2437 adds `file-cleanup`, every half hour: it deletes the bytes of refused and abandoned private uploads, never those of a kept file. Earlier, at release 7 (`#2860`, `money-schedule`), it declared eight functions plus two SDK failure handlers with four half-hour schedules, and at switch-on seven declared plus two SDK failure handlers with three half-hour recovery schedules. An unsigned serve request answers 401, a sync (`PUT`) included, unless it carries the release's proof.
+   8. When registration is enabled, check the production Inngest app, sync, functions and schedules from Inngest itself. Since release 11, `packages/api/src/workflows/serve.ts` declares nine functions, one in each file of `packages/api/src/workflows/functions`: `workflow-smoke`, `inbound-email-processing`, `workflow-dispatch-recovery-scan`, `money-schedule`, `mail-schedule`, `member-invitation-dispatch`, `receipt-file-schedule`, `media-purge` and `website-recheck`, plus two SDK failure handlers (of `inbound-email-processing` and `member-invitation-dispatch`). Four run every half hour (`workflow-dispatch-recovery-scan`, `money-schedule`, `mail-schedule` and `receipt-file-schedule`), `website-recheck` on `0 */6 * * *` and `media-purge` on `0 4 * * *`; the other three run on events. Release 11 adds `mail-schedule`, `member-invitation-dispatch`, `receipt-file-schedule`, `media-purge` and `website-recheck` to the four functions plus one SDK failure handler of releases 9 and 10 (#2891, #2892), whose two half-hour schedules were `workflow-dispatch-recovery-scan` and `money-schedule`. The first release with #2437 adds `file-cleanup`, every half hour: it deletes the bytes of refused and abandoned private uploads, never those of a kept file. The first release with #1080 adds `settlement-schedule`, every half hour: it returns at once while `SETTLEMENT_EVIDENCE_ENABLED` is not `true`. Earlier, at release 7 (`#2860`, `money-schedule`), it declared eight functions plus two SDK failure handlers with four half-hour schedules, and at switch-on seven declared plus two SDK failure handlers with three half-hour recovery schedules. An unsigned serve request answers 401, a sync (`PUT`) included, unless it carries the release's proof.
    9. While Production reads disposable demo data, check Stripe’s **test** publishable mode in its delivered bundles. That does not reveal the secret key’s mode.
    10. Check that the signed-in staff header shows no assistant and that `/settings/eve` is inaccessible on the staff host. Check Eve's session endpoint separately. For each row below, sign in on the indicated host as the indicated caller. Use an account whose only live staff assignment is a tenant administrator membership in each case: the probe names no assignment, and Eve's session check (`packages/api/src/eve/session-ownership/identity.ts`) refuses an account with a second live staff assignment as ambiguous before the operator check, so the last row would fail for a reason that is not the operator's. Run this in that tab's browser console so the request carries the session cookie and uses the same origin. Keep the JSON body empty so the probe cannot start a conversation.
 

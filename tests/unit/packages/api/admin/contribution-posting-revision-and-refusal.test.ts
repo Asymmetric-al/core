@@ -134,7 +134,7 @@ function tableTransport(options: {
       return Response.json(donationRow);
     }
 
-    if (table === "rpc/staff_contribution_list") {
+    if (table === "rpc/staff_gift_list") {
       return Response.json(contributionListRows([donationRow])[0]);
     }
 
@@ -381,7 +381,7 @@ function useSession(
             !pathname.startsWith("/rest/v1/rpc/") ||
             pathname === "/rest/v1/rpc/line_based_gift_lines" ||
             pathname === "/rest/v1/rpc/staff_gift_command_history" ||
-            pathname === "/rest/v1/rpc/staff_contribution_list"
+            pathname === "/rest/v1/rpc/staff_gift_list"
           ) {
             return await tables(request, {
               method: request.method,

@@ -150,8 +150,8 @@ export const openingReviewRow = z
       z
         .object({
           gift_id: z.string().nullable(),
-          reference: z.string(),
-          gift_date: z.string(),
+          reference: z.string().nullable(),
+          gift_date: z.string().nullable(),
           amount: z.number().nullable(),
           beyond: z.number(),
           unrecorded: z.boolean(),

@@ -1,4 +1,4 @@
--- Rollback of 20270357364780_al3702_openings.sql. Operator use only; the migration
+-- Rollback of 20270357365550_al3702_openings.sql. Operator use only; the migration
 -- runner never applies it. Run it only while that migration is the newest applied and
 -- after the application that prepares an opening package is rolled back. It refuses
 -- while an opening package, an evidence file (kept or being uploaded) or an entry
@@ -1425,11 +1425,16 @@ DROP FUNCTION private.native_books_path_refusal(UUID, UUID, BOOLEAN);
 DROP FUNCTION private.native_entry_request_within(JSONB, INTEGER);
 DROP FUNCTION private.accounting_staged_gifts_left(UUID, UUID, DATE, UUID[]);
 DROP FUNCTION private.accounting_gifts_left(UUID, UUID, DATE, UUID[]);
-DROP FUNCTION private.accounting_gift_changes_unfinished(UUID, UUID);
+DROP FUNCTION private.accounting_gift_changes_unfinished(UUID, UUID, DATE, UUID[]);
 DROP FUNCTION private.accounting_gift_changes_since(UUID, UUID, DATE);
 DROP FUNCTION private.gift_change_happened_at(public.posted_gift_entries);
+DROP FUNCTION private.gift_refund_failed_at(private.gift_refunds);
 DROP FUNCTION private.gift_refund_made_at(private.gift_refunds);
-DROP FUNCTION private.accounting_gift_disputes(UUID, UUID);
+DROP FUNCTION private.gift_refund_answers(private.gift_refunds);
+DROP FUNCTION private.accounting_gift_disputes(UUID, UUID, DATE);
+DROP FUNCTION private.gift_dispute_days(public.gift_disputes);
+DROP FUNCTION private.provider_dispute_days(UUID, TEXT, BOOLEAN, TEXT);
+DROP FUNCTION private.provider_time(JSONB);
 DROP FUNCTION private.accounting_gifts_held(UUID, UUID, DATE, DATE);
 
 DROP TABLE private.accounting_opening_files;

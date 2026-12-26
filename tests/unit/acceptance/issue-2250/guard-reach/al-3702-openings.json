@@ -4,8 +4,8 @@
   ],
   "entries": [
     "private.accounting_gift_changes_since(uuid,uuid,date) EXECUTE",
-    "private.accounting_gift_changes_unfinished(uuid,uuid) EXECUTE",
-    "private.accounting_gift_disputes(uuid,uuid) EXECUTE",
+    "private.accounting_gift_changes_unfinished(uuid,uuid,date,uuid[]) EXECUTE",
+    "private.accounting_gift_disputes(uuid,uuid,date) EXECUTE",
     "private.accounting_gifts_held(uuid,uuid,date,date) EXECUTE",
     "private.accounting_gifts_left(uuid,uuid,date,uuid[]) EXECUTE",
     "private.accounting_staged_gifts_left(uuid,uuid,date,uuid[]) EXECUTE",
