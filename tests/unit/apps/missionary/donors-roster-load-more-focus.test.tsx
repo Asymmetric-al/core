@@ -19,13 +19,13 @@ import type { Donor } from "../../../../apps/missionary/app/donors/donor-types";
 
 const fixture = vi.hoisted<{
   rows: Donor[];
-  error: Error | null;
+  failure: { message: string; status: number } | null;
   loadMore: Mock;
   wide: boolean;
 }>(() => ({
   rows: [],
 
-  error: null,
+  failure: null,
   loadMore: vi.fn(),
   // Phone width unless a test widens the screen.
   wide: false,
@@ -96,7 +96,7 @@ beforeEach(() => {
     throw new Error(`Unexpected partner request ${path}`);
   });
 
-  fixture.error = null;
+  fixture.failure = null;
   fixture.wide = false;
   fixture.loadMore.mockClear();
   // Phone width: the roster lists partner cards without a measured scroll box.
@@ -167,8 +167,11 @@ async function arrive(
   const donors = rows.filter((row) => !known.has(row.id));
   await act(async () => {
     nextPage.resolve(
-      fixture.error
-        ? Response.json({ error: fixture.error.message }, { status: 500 })
+      fixture.failure
+        ? Response.json(
+            { error: fixture.failure.message },
+            { status: fixture.failure.status },
+          )
         : Response.json({ donors, hasMore, nextOffset: hasMore ? 100 : null }),
     );
   });
@@ -240,16 +243,50 @@ test("does not count a partner the filters hid before Load more as newly loaded"
   );
 });
 
-test("moves focus to Try again when the next page fails to load", async () => {
+test("keeps focus on Load more and the partners in place when the next page fails to load", async () => {
   const { view, button } = await startLoadingMore();
-  // The failed page puts the list in error: the error view replaces the
-  // partners and Load more, so focus would otherwise drop to the page.
-  fixture.error = new Error("Partners could not be loaded");
+  fixture.failure = { message: "Partners could not be loaded", status: 500 };
+  await arrive(view, [avery], true);
+  expect(screen.getByRole("alert").textContent).toContain(
+    "Couldn’t load more partners",
+  );
+  expect(screen.getByRole("button", { name: /Avery Stone/ })).toBeTruthy();
+  expect(button.isConnected).toBe(true);
+  expect(document.activeElement).toBe(button);
+});
+
+test.each([
+  ["more pages are left", true],
+  ["the last page removes the button", false],
+])(
+  "moves focus to the first new partner when Retry loads the failed page and %s",
+  async (_case, hasMore) => {
+    const { view } = await startLoadingMore();
+    fixture.failure = { message: "Partners could not be loaded", status: 500 };
+    await arrive(view, [avery], true);
+
+    fixture.failure = null;
+    nextPage = Promise.withResolvers<Response>();
+    const retry = screen.getByRole("button", { name: "Retry" });
+    retry.focus();
+    fireEvent.click(retry);
+    await waitFor(() => expect(fixture.loadMore).toHaveBeenCalledTimes(2));
+    fireEvent.click(screen.getByRole("button", { name: "Trying again…" }));
+    expect(fixture.loadMore).toHaveBeenCalledTimes(2);
+    await arrive(view, [avery, blake, casey], hasMore);
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(document.activeElement).toBe(
+      screen.getByRole("button", { name: /Casey Reed/ }),
+    );
+  },
+);
+
+test("moves focus to Try again when the next page is refused", async () => {
+  const { view, button } = await startLoadingMore();
+  fixture.failure = { message: "Not your partners", status: 403 };
   await arrive(view, [avery], true);
   expect(button.isConnected).toBe(false);
-  expect(screen.getByRole("alert").textContent).toContain(
-    "Partners could not be loaded",
-  );
+  expect(screen.getByRole("alert").textContent).toContain("Not your partners");
   expect(document.activeElement).toBe(
     screen.getByRole("button", { name: "Try again" }),
   );

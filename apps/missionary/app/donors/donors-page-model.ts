@@ -33,7 +33,7 @@ export function nextPartnerLinkStep(
     isLoadingMore: boolean;
   },
 ): PartnerLinkStep {
-  if (list.isLoading || list.hasError) {
+  if (list.isLoading) {
     return "wait";
   }
 
@@ -41,7 +41,7 @@ export function nextPartnerLinkStep(
     return "open";
   }
 
-  if (list.isLoadingMore) {
+  if (list.hasError || list.isLoadingMore) {
     return "wait";
   }
 

@@ -28,14 +28,15 @@ export function PartnerLink({
   const pathname = usePathname();
   const partnerId = searchParams.get("partner");
   const { all, hasMore, isLoadingMore, loadMore, selectById } = view.donors;
-  const { isLoading, error, notSetUp } = view.status;
+  const { isLoading, error, outdatedAfter, notSetUp } = view.status;
+  const failed = Boolean(error) || outdatedAfter !== null;
   const loadedIds = React.useMemo(() => all.map((donor) => donor.id), [all]);
 
   const step =
     partnerId && !notSetUp
       ? nextPartnerLinkStep(partnerId, loadedIds, {
           isLoading,
-          hasError: Boolean(error),
+          hasError: failed,
           hasMore,
           isLoadingMore,
         })
@@ -46,8 +47,6 @@ export function PartnerLink({
   // re-renders before the cleared URL lands.
   const requestedAtCountRef = React.useRef<number | null>(null);
   const handledLinkRef = React.useRef<string | null>(null);
-
-  const failed = Boolean(error);
 
   React.useEffect(() => {
     if (notSetUp || failed) {

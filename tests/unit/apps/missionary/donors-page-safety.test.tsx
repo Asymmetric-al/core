@@ -23,6 +23,11 @@ import {
 
 import type { Donor } from "../../../../apps/missionary/app/donors/donor-types";
 
+const NOT_SET_UP = {
+  error: "Your sign-in isn’t connected to a worker record yet.",
+  code: "WORKER_RECORD_NOT_SET_UP",
+};
+
 function session(id: string) {
   const email = "staff@example.test";
 
@@ -41,9 +46,18 @@ function session(id: string) {
 }
 
 let rows: Donor[];
+let readPartners: ((offset: number) => Response | Promise<Response>) | null;
 let client: ReturnType<typeof getQueryClient>;
 
 const transport = vi.fn(async (path: string, init: RequestInit) => {
+  const offset = /^\/api\/missionary\/donors\?limit=50&offset=(\d+)$/.exec(
+    path,
+  )?.[1];
+
+  if (readPartners && offset && (init.method ?? "GET") === "GET") {
+    return await readPartners(Number(offset));
+  }
+
   if (
     (init.method ?? "GET") === "GET" &&
     path === "/api/auth/session?profile=1"
@@ -157,6 +171,7 @@ beforeEach(() => {
   client.clear();
   vi.stubGlobal("fetch", transport);
   rows = [donor(1)];
+  readPartners = null;
   vi.stubGlobal(
     "matchMedia",
     vi.fn((query: string) => ({
@@ -613,5 +628,425 @@ describe("Partner detail header", () => {
     await waitFor(() => {
       expect(reportErrorSpy).toHaveBeenCalledWith(clipboardError);
     });
+  });
+});
+
+describe("Partners already loaded when a later read fails (AL-3339, ISM-04)", () => {
+  const key = ["donors", "missionary", "missionary-1", "redacted"];
+
+  const unavailable = () =>
+    Response.json({ error: "Partners are unavailable" }, { status: 500 });
+
+  const refused = () =>
+    Response.json({ error: "Not your partners" }, { status: 403 });
+
+  const firstPage = (hasMore = false) =>
+    Response.json({
+      donors: [donor(1)],
+      hasMore,
+      nextOffset: hasMore ? 50 : null,
+    });
+
+  beforeEach(() => {
+    const defaults = client.getQueryDefaults(key);
+    client.setQueryDefaults(key, { ...defaults, retry: false });
+  });
+
+  afterEach(() => client.setQueryDefaults(key, { retry: undefined }));
+
+  async function renderRoster() {
+    await mount(
+      <QueryProvider>
+        <DonorsPageViewProvider>
+          <ActionsProbe />
+          <DonorsPageRoster />
+          <DonorsPageDetailOverview />
+        </DonorsPageViewProvider>
+      </QueryProvider>,
+    );
+    await screen.findByText("Partner 01");
+  }
+
+  async function refresh() {
+    await act(async () => {
+      await client.refetchQueries({ queryKey: key });
+      await new Promise<void>((resolve) => {
+        setTimeout(resolve, 0);
+      });
+    });
+  }
+
+  it.each([
+    ["the server fails", unavailable],
+    ["the server is busy", () => Response.json({}, { status: 429 })],
+    ["the answer is not JSON", () => new Response("<html>")],
+    ["the answer has another shape", () => Response.json({ donors: "none" })],
+  ])(
+    "keeps them beside a Retry that works when %s during a refresh",
+    async (_case, failure) => {
+      await renderRoster();
+      readPartners = failure;
+      await refresh();
+
+      expect(screen.getByRole("alert").textContent).toContain(
+        "may be out of date",
+      );
+      expect(screen.getByText("Partner 01")).toBeTruthy();
+      expect(screen.queryByText("Something went wrong")).toBeNull();
+
+      readPartners = null;
+      rows = [donor(1), donor(2)];
+      const retry = screen.getByRole("button", { name: "Retry" });
+      retry.focus();
+      fireEvent.click(retry);
+      await expect(screen.findByText("Partner 02")).resolves.toBeTruthy();
+      await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+      expect(document.activeElement).toBe(
+        screen.getByRole("heading", { name: /All partners/ }),
+      );
+    },
+  );
+
+  it.each(["refresh", "load more"])(
+    "shares overlapping Retry clicks after a failed %s so a refusal is kept",
+    async (source) => {
+      readPartners = () => firstPage(true);
+      await renderRoster();
+      readPartners = unavailable;
+
+      if (source === "refresh") {
+        await refresh();
+      } else {
+        fireEvent.click(
+          screen.getByRole("button", { name: "Load more partners" }),
+        );
+      }
+
+      await screen.findByRole("alert");
+      const retry = screen.getByRole("button", { name: "Retry" });
+      const answer = vi.fn(unavailable).mockImplementationOnce(refused);
+      readPartners = answer;
+      act(() => {
+        fireEvent.click(retry);
+        fireEvent.click(retry);
+      });
+      await waitFor(() => expect(client.isFetching({ queryKey: key })).toBe(0));
+      expect(answer).toHaveBeenCalledOnce();
+      await expect(
+        screen.findByText("Not your partners"),
+      ).resolves.toBeTruthy();
+      expect(screen.queryByText("Partner 01")).toBeNull();
+      expect(client.getQueryData(key)).toBeUndefined();
+    },
+  );
+
+  it("keeps them when the connection drops during a refresh", async () => {
+    await renderRoster();
+    vi.stubGlobal("fetch", () =>
+      Promise.reject(new TypeError("Failed to fetch")),
+    );
+    await refresh();
+
+    expect(screen.getByRole("alert").textContent).toContain(
+      "may be out of date",
+    );
+    expect(screen.getByText("Partner 01")).toBeTruthy();
+  });
+
+  it("explains an unreadable first answer in plain words", async () => {
+    readPartners = () => Response.json({ donors: "none" });
+    render(
+      <QueryProvider>
+        <DonorsPageViewProvider>
+          <DonorsPageRoster />
+        </DonorsPageViewProvider>
+      </QueryProvider>,
+    );
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain("Could not read your partners.");
+    expect(screen.queryByText(/may be out of date/)).toBeNull();
+  });
+
+  it("keeps the first page when Load more fails, and Retry loads the next one", async () => {
+    const offsets: number[] = [];
+    let failing = true;
+    readPartners = (offset) => {
+      offsets.push(offset);
+
+      if (offset === 0) {
+        return firstPage(true);
+      }
+
+      return failing
+        ? unavailable()
+        : Response.json({
+            donors: [donor(2)],
+            hasMore: false,
+            nextOffset: null,
+          });
+    };
+
+    await renderRoster();
+    fireEvent.click(screen.getByRole("button", { name: "Load more partners" }));
+
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain("Couldn’t load more partners");
+    expect(alert.textContent).toContain("may be out of date");
+    expect(screen.getByText("Partner 01")).toBeTruthy();
+    expect(screen.queryByText("Something went wrong")).toBeNull();
+
+    failing = false;
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await expect(screen.findByText("Partner 02")).resolves.toBeTruthy();
+    expect(screen.getByText("Partner 01")).toBeTruthy();
+    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+    expect(offsets).toEqual([0, 50, 50]);
+  });
+
+  it.each([
+    ["a refresh", false],
+    ["Load more", true],
+  ])(
+    "removes them when %s is refused, and a later failure does not bring them back",
+    async (_case, more) => {
+      readPartners = () => firstPage(more);
+      await renderRoster();
+      readPartners = refused;
+
+      if (more) {
+        fireEvent.click(
+          screen.getByRole("button", { name: "Load more partners" }),
+        );
+      } else {
+        await refresh();
+      }
+
+      await expect(
+        screen.findByText("Not your partners"),
+      ).resolves.toBeTruthy();
+      expect(screen.queryByText("Partner 01")).toBeNull();
+      expect(client.getQueryData(key)).toBeUndefined();
+
+      readPartners = unavailable;
+      await refresh();
+      await expect(
+        screen.findByText("Partners are unavailable"),
+      ).resolves.toBeTruthy();
+      expect(screen.queryByText("Partner 01")).toBeNull();
+      expect(screen.queryByText(/may be out of date/)).toBeNull();
+    },
+  );
+
+  it.each(["roster", "action"])(
+    "does not show old partners after setup refusal during %s, a failed check and a remount",
+    async (source) => {
+      function VisibleRoster() {
+        const { status } = useDonorsPageViewFields();
+
+        return status.notSetUp ? (
+          <p>Setup required</p>
+        ) : (
+          <>
+            <button type="button" onClick={status.refusedNotSetUp}>
+              Refuse action
+            </button>
+            <DonorsPageRoster />
+          </>
+        );
+      }
+
+      const page = (
+        <QueryProvider>
+          <DonorsPageViewProvider>
+            <VisibleRoster />
+          </DonorsPageViewProvider>
+        </QueryProvider>
+      );
+
+      const view = await mount(page);
+      await screen.findByText("Partner 01");
+
+      if (source === "roster") {
+        readPartners = () => Response.json(NOT_SET_UP, { status: 409 });
+        await refresh();
+      } else {
+        readPartners = unavailable;
+        fireEvent.click(screen.getByRole("button", { name: "Refuse action" }));
+      }
+
+      await screen.findByText("Setup required");
+
+      readPartners = unavailable;
+      await refresh();
+      expect(screen.getByText("Setup required")).toBeTruthy();
+      view.unmount();
+      render(page);
+      await refresh();
+      expect(screen.queryByText("Partner 01")).toBeNull();
+      expect(screen.queryByText(/may be out of date/)).toBeNull();
+      expect(client.getQueryData(key)).toBeUndefined();
+
+      readPartners = null;
+      rows = [donor(2)];
+      await refresh();
+      await screen.findByText("Partner 02");
+      expect(screen.queryByText("Partner 01")).toBeNull();
+    },
+  );
+
+  it("does not read an earlier setup refusal into a later 403", async () => {
+    function SetupProbe() {
+      const { status } = useDonorsPageViewFields();
+
+      return (
+        <>
+          <button type="button" onClick={status.refusedNotSetUp}>
+            Refuse
+          </button>
+          <output data-testid="set-up">{status.notSetUp ? "no" : "yes"}</output>
+        </>
+      );
+    }
+
+    await mount(
+      <QueryProvider>
+        <DonorsPageViewProvider>
+          <SetupProbe />
+          <DonorsPageRoster />
+        </DonorsPageViewProvider>
+      </QueryProvider>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Refuse" }));
+    expect(screen.getByTestId("set-up").textContent).toBe("no");
+    await act(async () => {
+      await new Promise<void>((resolve) => {
+        setTimeout(resolve, 5);
+      });
+    });
+    await refresh();
+    await waitFor(() =>
+      expect(screen.getByTestId("set-up").textContent).toBe("yes"),
+    );
+
+    readPartners = refused;
+    await refresh();
+    await expect(screen.findByText("Not your partners")).resolves.toBeTruthy();
+    expect(screen.getByTestId("set-up").textContent).toBe("yes");
+  });
+
+  function NoteProbe() {
+    const { donors, noteComposer, status } = useDonorsPageViewFields();
+
+    return (
+      <>
+        <button type="button" onClick={status.refusedNotSetUp}>
+          Refuse action
+        </button>
+        <button
+          type="button"
+          onClick={() => noteComposer.setNoteInput("Called today")}
+        >
+          Type note
+        </button>
+        <output data-testid="note">
+          {`${donors.selected?.id ?? "none"}: ${noteComposer.noteInput}`}
+        </output>
+        <output data-testid="set-up">{status.notSetUp ? "no" : "yes"}</output>
+      </>
+    );
+  }
+
+  async function pauseDraft(page: number, source = "roster") {
+    const loaded = (offset: number) => {
+      const current = offset / 50 + 1;
+
+      return Response.json({
+        donors: [donor(current)],
+        hasMore: current < page,
+        nextOffset: current < page ? offset + 50 : null,
+      });
+    };
+
+    readPartners = loaded;
+
+    await mount(
+      <QueryProvider>
+        <DonorsPageViewProvider>
+          <NoteProbe />
+          <DonorsPageRoster />
+        </DonorsPageViewProvider>
+      </QueryProvider>,
+    );
+
+    for (let next = 2; next <= page; next += 1) {
+      fireEvent.click(
+        await screen.findByRole("button", { name: "Load more partners" }),
+      );
+      await screen.findByText(`Partner 0${next}`);
+    }
+
+    fireEvent.click(await screen.findByText(`Partner 0${page}`));
+    fireEvent.click(screen.getByRole("button", { name: "Type note" }));
+    const note = `donor-${page}: Called today`;
+    expect(screen.getByTestId("note").textContent).toBe(note);
+
+    if (source === "action") {
+      readPartners = unavailable;
+      fireEvent.click(screen.getByRole("button", { name: "Refuse action" }));
+    } else {
+      readPartners = () => Response.json(NOT_SET_UP, { status: 409 });
+      await refresh();
+    }
+
+    await waitFor(() => expect(client.isFetching({ queryKey: key })).toBe(0));
+    expect(screen.getByTestId("set-up").textContent).toBe("no");
+    expect(screen.getByTestId("note").textContent).toBe(note);
+    expect(client.getQueryData(key)).toBeUndefined();
+
+    return { loaded, note };
+  }
+
+  it.each([
+    ["roster", 1],
+    ["roster", 2],
+    ["action", 2],
+    ["refresh", 2],
+    ["refresh", 3],
+  ] as const)(
+    "keeps the open partner and draft through setup recovery (%s, page %i)",
+    async (source, page) => {
+      const { loaded, note } = await pauseDraft(page, source);
+      readPartners = loaded;
+
+      if (source === "refresh") {
+        await refresh();
+      } else {
+        fireEvent.focus(window);
+      }
+
+      await waitFor(() =>
+        expect(screen.getByTestId("set-up").textContent).toBe("yes"),
+      );
+      expect(screen.getByTestId("note").textContent).toBe(note);
+    },
+  );
+
+  it("drops the draft if the repaired roster ends before the selected partner", async () => {
+    await pauseDraft(2);
+    readPartners = () => firstPage();
+    fireEvent.focus(window);
+    await waitFor(() =>
+      expect(screen.getByTestId("set-up").textContent).toBe("yes"),
+    );
+    expect(screen.getByTestId("note").textContent).toBe("none: ");
+  });
+
+  it("drops the hidden draft if a setup check denies access", async () => {
+    await pauseDraft(2);
+    readPartners = refused;
+    await refresh();
+    expect(screen.queryByText("Partner 02")).toBeNull();
+    expect(screen.getByTestId("note").textContent).toBe("none: ");
+    expect(client.getQueryData(key)).toBeUndefined();
   });
 });
