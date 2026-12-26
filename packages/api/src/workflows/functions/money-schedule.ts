@@ -61,6 +61,8 @@ const statusText = z.string().min(1);
 
 const listedText = z.coerce.string();
 
+const invoiceId = z.string().regex(/^in_[A-Za-z0-9]+$/);
+
 const listedMore = z.literal(true);
 
 const unexpandedCharge = z.string().nullish();
@@ -135,6 +137,20 @@ function listedPaidAt(intent: Stripe.PaymentIntent): number | null {
   return charge.data.created;
 }
 
+function statedInvoice(
+  intent: Stripe.PaymentIntent,
+): Pick<ProviderPayment, "invoice_reference"> {
+  const named = invoiceId.safeParse(intent.payment_details?.order_reference);
+
+  if (named.success) {
+    return { invoice_reference: named.data };
+  }
+
+  return intent.customer === null && !intent.customer_account
+    ? { invoice_reference: null }
+    : {};
+}
+
 function providerPayment(intent: Stripe.PaymentIntent): ProviderPayment {
   return {
     id: listedText.parse(intent.id),
@@ -146,6 +162,7 @@ function providerPayment(intent: Stripe.PaymentIntent): ProviderPayment {
     livemode: intent.livemode,
     created: listedNumber.parse(intent.created),
     paid_at: listedPaidAt(intent),
+    ...statedInvoice(intent),
   };
 }
 
@@ -160,6 +177,7 @@ function listedPayment(intent: Stripe.PaymentIntent): ProviderPayment {
     livemode: listedMode(intent),
     created: listedCreated(intent),
     paid_at: listedPaidAt(intent),
+    ...statedInvoice(intent),
   };
 }
 

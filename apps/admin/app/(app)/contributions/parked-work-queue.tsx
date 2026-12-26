@@ -82,7 +82,8 @@ function caseCanBeDismissed(item: ParkedProviderWorkItem): boolean {
     item.kind === "event_case" &&
     !item.decisionOperationId &&
     (item.provenance === "reconciliation" ||
-      item.state === "payment_contradiction")
+      item.state === "payment_contradiction" ||
+      item.canDismiss === true)
   );
 }
 
@@ -118,6 +119,7 @@ const parkedProviderWorkItemSchema = z.looseObject({
     .optional(),
   refundCanRetry: z.boolean().optional(),
   refundCanAbandon: z.boolean().optional(),
+  canDismiss: z.boolean().optional(),
   refundCheck: z
     .enum([
       "scheduled",
@@ -375,12 +377,14 @@ function DecisionForm({
   cancel,
   saved,
   stale,
+  waiting,
 }: {
   item: ParkedProviderWorkItem;
   action: Action;
   cancel: () => void;
   saved: (action: Action) => void;
   stale: (code: string) => void;
+  waiting: (message: string) => void;
 }) {
   const [reason, setReason] = useState("");
   const [confirmed, setConfirmed] = useState(false);
@@ -430,6 +434,14 @@ function DecisionForm({
             result?.code === "PARKED_ALREADY_DECIDED")
         ) {
           stale(result.code);
+        }
+
+        if (
+          response.status === 409 &&
+          result?.code === "PARKED_PAYMENT_AWAITS_INVOICE" &&
+          result.error
+        ) {
+          waiting(result.error);
         }
 
         throw new Error(result?.error ?? "Could not save the decision.");
@@ -515,10 +527,12 @@ function ParkedItem({
   item,
   saved,
   stale,
+  waiting,
 }: {
   item: ParkedProviderWorkItem;
   saved: (action: Action, item: ParkedProviderWorkItem) => void;
   stale: (code: string) => void;
+  waiting: (message: string) => void;
 }) {
   const [action, setAction] = useState<Action | null>(null);
   const [left, setLeft] = useState<Action | null>(null);
@@ -551,8 +565,9 @@ function ParkedItem({
     item.kind !== "event" &&
     !item.decisionOperationId &&
     item.evidenceStatus === "succeeded" &&
-    item.evidenceEventId &&
-    (item.kind === "operation" || adoptableCaseKinds.has(item.state))
+    (item.kind === "operation"
+      ? Boolean(item.evidenceEventId)
+      : adoptableCaseKinds.has(item.state))
   ) {
     actions.push("adopt");
   } else if (item.kind === "operation") {
@@ -622,6 +637,10 @@ function ParkedItem({
             setChanged(true);
             setAction(null);
             stale(code);
+          }}
+          waiting={(message) => {
+            setAction(null);
+            waiting(message);
           }}
           saved={(choice) => {
             setAction(null);
@@ -781,6 +800,10 @@ export function ParkedWorkQueue() {
                     ? "Someone already decided on this message. The list shows its latest state."
                     : "This payment changed. Review its latest details before deciding.",
                 );
+                runDetached(client.invalidateQueries({ queryKey: key }));
+              }}
+              waiting={(message) => {
+                tell(message);
                 runDetached(client.invalidateQueries({ queryKey: key }));
               }}
             />
