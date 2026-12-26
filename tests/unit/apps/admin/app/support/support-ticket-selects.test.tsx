@@ -22,9 +22,10 @@ import {
 } from "vitest";
 import { z } from "zod";
 
+import { resolveAsyncElement } from "../../../../helpers/resolve-async-element";
 import { NewTicketForm } from "../../../../../../apps/admin/app/(app)/support/tickets/new/new-ticket-form";
+import NewSupportTicketPage from "../../../../../../apps/admin/app/(app)/support/tickets/new/page";
 import SupportTicketsPage from "../../../../../../apps/admin/app/(app)/support/tickets/page";
-import { READ_FAILED_TOO } from "../../../../../../apps/admin/features/mission-control/unconfirmed-write-alert";
 import { forgetUnconfirmedWrites } from "../../../../../../apps/admin/features/mission-control/use-reread-after-unknown";
 
 const contacts = [
@@ -182,6 +183,41 @@ async function fillIntake() {
 }
 
 describe("support ticket intake", () => {
+  it("keeps the three track descriptions without repeating the routing instructions", async () => {
+    const session = supportSession((request) => {
+      assert.equal(request.method, "GET");
+      assert.equal(new URL(request.url).pathname, "/rest/v1/support_contacts");
+
+      return Response.json([]);
+    });
+
+    await session.inRequest(
+      session.request("/support/tickets/new"),
+      async () => {
+        render(await resolveAsyncElement(NewSupportTicketPage()));
+
+        return new Response(null);
+      },
+    );
+
+    expect(
+      screen.getByRole("heading", { name: "New support ticket" }),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("combobox", { name: "Support track" }),
+    ).toBeTruthy();
+    expect(screen.getByText(/giving, receipts/i)).toBeTruthy();
+    expect(screen.getByText(/candidate, church partner/i)).toBeTruthy();
+    expect(
+      screen.getByText(/requests from current missionaries/i),
+    ).toBeTruthy();
+    expect(
+      screen.queryAllByText(
+        /ticket intake|route .*support track|route the first touch/i,
+      ),
+    ).toHaveLength(0);
+  });
+
   it("offers Someone new alongside saved contacts and never posts its sentinel as a contact id", async () => {
     const fetchMock = vi
       .fn<typeof fetch>()
@@ -338,9 +374,6 @@ describe("support ticket intake", () => {
 });
 
 describe("The new ticket form reads the create's answer through its route's schema, and an unknown outcome holds Create (rule A)", () => {
-  const UNKNOWN_CREATE =
-    "The ticket may have been created, but its answer couldn’t be read. Check the support tickets before you create it again.";
-
   async function submitAnswered(answer: () => Promise<Response>) {
     const fetchMock = vi.fn<typeof fetch>(answer);
     vi.stubGlobal("fetch", fetchMock);
@@ -352,10 +385,13 @@ describe("The new ticket form reads the create's answer through its route's sche
   }
 
   async function expectCreateHeld(form: HTMLFormElement) {
-    await expect(
-      screen.findByText("The ticket may have been created"),
-    ).resolves.toBeTruthy();
-    expect(screen.getByText(UNKNOWN_CREATE)).toBeTruthy();
+    const warning = await screen.findByRole("alert");
+    expect(
+      warning.textContent?.match(/the ticket may have been created/gi),
+    ).toHaveLength(1);
+    expect(warning.textContent).toContain(
+      "Check the ticket list before trying again.",
+    );
     expect(
       screen.getByRole("link", { name: "View tickets" }).getAttribute("href"),
     ).toBe("/support/tickets");
@@ -425,7 +461,7 @@ describe("The new ticket form reads the create's answer through its route's sche
     await expect(
       screen.findByText("Unable to create support ticket."),
     ).resolves.toBeTruthy();
-    expect(screen.queryByText("The ticket may have been created")).toBeNull();
+    expect(screen.queryByText(/the ticket may have been created/i)).toBeNull();
     expect(
       screen
         .getByRole("button", { name: "Create ticket" })
@@ -508,6 +544,30 @@ describe("an unconfirmed ticket create stays held until a read of the support ti
     ).toBe(false);
   });
 
+  it("reloads the ticket list without resubmitting the draft after a failed check", async () => {
+    const routes = serve([
+      async () => Response.json({ error: "Unavailable" }, { status: 503 }),
+      async () => Response.json([ticketBody("ticket-8")]),
+    ]);
+
+    const form = intake();
+    await fillIntake();
+    fireEvent.submit(form);
+
+    const reload = await screen.findByRole("button", {
+      name: "Reload ticket list",
+    });
+
+    expect(screen.getByText("We couldn’t load the ticket list.")).toBeTruthy();
+    fireEvent.click(reload);
+
+    await expect(
+      screen.findByRole("link", { name: "View ticket" }),
+    ).resolves.toHaveProperty("pathname", "/support/tickets/ticket-8");
+    expect(new FormData(form).get("subject")).toBe("  Receipt help  ");
+    expect(routes.posts()).toBe(1);
+  });
+
   it("keeps Create held when the form is left and opened again before any read succeeded, and reads again there", async () => {
     const second = heldRead();
     serve([
@@ -517,12 +577,14 @@ describe("an unconfirmed ticket create stays held until a read of the support ti
     const first = render(<NewTicketForm contacts={contacts} queues={queues} />);
     await fillIntake();
     fireEvent.submit(getForm(first.container));
-    await expect(screen.findByText(READ_FAILED_TOO)).resolves.toBeTruthy();
+    await expect(
+      screen.findByText("We couldn’t load the ticket list."),
+    ).resolves.toBeTruthy();
     first.unmount();
 
     render(<NewTicketForm contacts={contacts} queues={queues} />);
 
-    expect(screen.getByText("The ticket may have been created")).toBeTruthy();
+    expect(screen.getByText(/the ticket may have been created/i)).toBeTruthy();
     expect(
       screen
         .getByRole("button", { name: "Create ticket" })
