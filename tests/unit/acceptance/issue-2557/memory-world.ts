@@ -1649,6 +1649,10 @@ export function memoryWorld(
             [...plans.values()].flatMap(({ held }) => held),
           ),
       ),
+    loseUpload: async (importId) => {
+      files.lose(importId);
+      await Promise.resolve();
+    },
     agePlan: async (importId, hours) => {
       for (const stored of imports.values()) {
         const { row } = stored;

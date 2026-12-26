@@ -28,6 +28,7 @@ import {
   GROUP_WORDS,
   RESULT_WORDS,
   rowsFinished,
+  notStarted,
 } from "../../../../packages/api/src/admin/imports-migration/import-words";
 import type { OutcomeCode } from "../../../../packages/api/src/admin/imports-migration/outcome-codes";
 import { OUTCOMES } from "../../../../packages/api/src/admin/imports-migration/outcome-codes";
@@ -784,4 +785,18 @@ describe("#2571 an import that waits for its turn", () => {
 
     expect(timesAsked("GET")).toBe(before);
   });
+
+  it.each(["file_infected", "upload_out_of_date"] as const)(
+    "names only a way on that it has when it stopped for %s",
+    async (code) => {
+      const notice = notStarted(code, OUTCOMES[code], true);
+      shows({ ...STOPPED, notice });
+      await open();
+
+      expect(screen.getByText(notice)).toBeDefined();
+      expect(notice).toContain("Start a new import with another file.");
+      expect(screen.queryByText(/choose another file/iu)).toBeNull();
+      expect(screen.queryByText(/choose the file again/iu)).toBeNull();
+    },
+  );
 });

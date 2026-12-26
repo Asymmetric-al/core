@@ -540,6 +540,10 @@ export function memoryFiles(
 
       return file === undefined ? null : { ...file, header_reads: undefined };
     },
+    lose: (importId: string) => {
+      const kept = files.filter(({ import_id: owner }) => owner !== importId);
+      files.splice(0, files.length, ...kept);
+    },
     recorded: () => files.map((file) => ({ ...file })),
   };
 }

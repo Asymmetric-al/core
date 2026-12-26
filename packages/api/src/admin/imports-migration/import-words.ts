@@ -272,6 +272,28 @@ export const NOT_STARTED_WORDS = {
   askForNew: "Ask a person who prepares imports to start a new one.",
 } as const;
 
+const NEEDS_OTHER_FILE: ReadonlySet<string> = new Set([
+  "file_not_safe",
+  "file_infected",
+  "upload_out_of_date",
+]);
+
+export function notStarted(
+  code: string,
+  { reason, nextStep }: { readonly reason: string; readonly nextStep: string },
+  mayPrepare: boolean,
+): string {
+  const { happened, nothingAdded, askForNew, otherFile } = NOT_STARTED_WORDS;
+  const own = new Map<string, string>(Object.entries(happened)).get(code);
+  let next = own === undefined ? nextStep : NOT_STARTED_WORDS.nextStep;
+
+  if (NEEDS_OTHER_FILE.has(code)) {
+    next = otherFile;
+  }
+
+  return `${own ?? reason} ${nothingAdded} ${mayPrepare ? next : askForNew}`;
+}
+
 export const REFUSAL_WORDS: Readonly<
   Record<RowReason, { readonly happened: string; readonly nextStep: string }>
 > = {

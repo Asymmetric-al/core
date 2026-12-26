@@ -603,6 +603,25 @@ export function describeOneHeavyJob(
             await Promise.resolve();
           },
         ],
+        [
+          "something harmful was found in the file",
+          "file_infected",
+          OUTCOMES.file_infected.reason,
+          "Start a new import with another file.",
+          async ({ s }) => {
+            s.say("infected");
+            await Promise.resolve();
+          },
+        ],
+        [
+          "its upload is gone",
+          "changed_elsewhere",
+          NOT_STARTED_WORDS.happened.changed_elsewhere,
+          NOT_STARTED_WORDS.nextStep,
+          async (_all, two) => {
+            await world.loseUpload(two);
+          },
+        ],
       ];
 
       it.each(stops)(

@@ -245,8 +245,21 @@ STABLE
 SECURITY INVOKER
 SET search_path = ''
 AS $$
-  WITH planned AS MATERIALIZED (
-    SELECT r.row_number, r.planned, r.record_id, r.file_source_id, r.content_key
+  WITH emails AS MATERIALIZED (
+    SELECT pg_catalog.array_agg(pg_catalog.jsonb_build_array(
+             pg_catalog.jsonb_build_object('field', f.item -> 'key'))) AS effects
+      FROM public.imports_migration_plan_revisions AS p
+     CROSS JOIN LATERAL pg_catalog.jsonb_array_elements(p.content::jsonb #> '{use,fields}') AS f (item)
+     WHERE p.tenant_id = p_import.tenant_id
+       AND p.environment = p_import.environment
+       AND p.import_id = p_import.id
+       AND p.revision = p_import.plan_revision
+       AND f.item ->> 'kind' = 'email'
+  ), planned AS MATERIALIZED (
+    SELECT r.row_number, r.planned, r.record_id, r.file_source_id,
+           CASE WHEN r.planned = 'new' AND r.file_source_id IS NULL
+                     AND r.content -> 'effects' @> ANY ((SELECT e.effects FROM emails AS e)::jsonb[])
+                THEN r.content_key END AS same_values
       FROM public.imports_migration_staged_rows AS r
      WHERE r.tenant_id = p_import.tenant_id
        AND r.environment = p_import.environment
@@ -254,34 +267,14 @@ AS $$
        AND r.plan_revision = p_import.plan_revision
        AND (r.planned IN ('new', 'fill_in')
             OR (r.planned = 'kept' AND r.changes @> '[{"kept": false}]'::jsonb))
-  ), alike AS (
-    SELECT pg_catalog.min(d.row_number) AS first_row, pg_catalog.count(*) AS found
-      FROM planned AS d
-     WHERE d.planned = 'new'
-       AND d.file_source_id IS NULL
-     GROUP BY coalesce(d.content_key, d.row_number::text)
   )
   SELECT pg_catalog.jsonb_build_object(
-    'new', (SELECT pg_catalog.count(DISTINCT d.file_source_id) FROM planned AS d WHERE d.planned = 'new')
-           + coalesce((
-      SELECT pg_catalog.sum(CASE WHEN g.found > 1 AND EXISTS (
-               SELECT
-                 FROM public.imports_migration_staged_rows AS r
-                 JOIN public.imports_migration_plan_revisions AS p
-                   ON p.tenant_id = r.tenant_id
-                  AND p.environment = r.environment
-                  AND p.import_id = r.import_id
-                  AND p.revision = r.plan_revision
-                CROSS JOIN LATERAL pg_catalog.jsonb_array_elements(r.content -> 'effects') AS e (item)
-                CROSS JOIN LATERAL pg_catalog.jsonb_array_elements(p.content::jsonb #> '{use,fields}') AS f (item)
-                WHERE r.tenant_id = p_import.tenant_id
-                  AND r.environment = p_import.environment
-                  AND r.import_id = p_import.id
-                  AND r.plan_revision = p_import.plan_revision
-                  AND r.row_number = g.first_row
-                  AND f.item ->> 'kind' = 'email'
-                  AND f.item ->> 'key' = e.item ->> 'field') THEN 1 ELSE g.found END)
-        FROM alike AS g), 0),
+    'new', (SELECT pg_catalog.count(*) FROM (
+      SELECT
+        FROM planned AS d
+       WHERE d.planned = 'new'
+       GROUP BY d.file_source_id, d.same_values,
+                CASE WHEN d.file_source_id IS NULL AND d.same_values IS NULL THEN d.row_number END) AS g),
     'updates', (SELECT pg_catalog.count(DISTINCT d.record_id) FROM planned AS d WHERE d.planned <> 'new'));
 $$;
 
