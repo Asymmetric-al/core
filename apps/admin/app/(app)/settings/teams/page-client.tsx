@@ -13,6 +13,7 @@ import { useDocumentScope } from "@asym/database/document-scope";
 import { readKeptLoad, useListLoadOptions } from "@asym/database/load-failure";
 import { ownApiFetch } from "@asym/database/own-api";
 import { useMC } from "@asym/lib/mission-control/context";
+import { foldForSearch } from "@asym/lib/search-text";
 import {
   DataGridPanel,
   DataGridRefreshNotice,
@@ -1653,10 +1654,12 @@ function MembersDirectory({
     [canManage, isCurrentRow, isOwnRow, memberHolds, membersHeld],
   );
 
+  const term = foldForSearch(search);
+
   const rows = (peopleKept.data ?? []).filter((account) =>
-    `${staffName(account)} ${account.email ?? ""} ${staffRoleLabel(account)} ${account.staff_role ? staffSubroleLabel(account.staff_role) : ""}`
-      .toLowerCase()
-      .includes(search.toLowerCase()),
+    foldForSearch(
+      `${staffName(account)} ${account.email ?? ""} ${staffRoleLabel(account)} ${account.staff_role ? staffSubroleLabel(account.staff_role) : ""}`,
+    ).includes(term),
   );
 
   const table = useTable({
