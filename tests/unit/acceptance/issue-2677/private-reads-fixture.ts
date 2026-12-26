@@ -62,6 +62,7 @@ const ids = {
   replay: randomUUID(),
   bankAccount: randomUUID(),
   bankActivity: randomUUID(),
+  message: randomUUID(),
 };
 
 export type FixtureId = keyof typeof ids;
@@ -542,6 +543,25 @@ async function seedReceipts(db: pg.Client) {
     recipient_id: quoted("donorRecord"),
     consent: "'{}'::jsonb",
     request_digest: "repeat('a', 64)",
+  });
+  await insertRow(db, "communication_events", {
+    ...tenant,
+    id: quoted("message"),
+    recipient_kind: "'party'",
+    recipient_party_id: `(select party_id from public.donors where id = ${quoted("donorRecord")})`,
+    direction: "'outbound'",
+    channel: "'email'",
+    kind: "'receipt'",
+    status: "'delivered'",
+    retention_class: "'official'",
+    actor_kind: "'system'",
+    idempotency_key: "'al561-reveal-receipt'",
+  });
+  await insertRow(db, "communication_event_relations", {
+    ...tenant,
+    event_id: quoted("message"),
+    related_type: "'gift'",
+    related_id: quoted("staged"),
   });
 }
 

@@ -28,8 +28,6 @@ describe("missionary portal model", () => {
         },
         bio: "Serving locally.",
         mission_field: "Training",
-        funding_goal: 600_000,
-        current_funding: 450_000,
         tagline: "Equipping leaders",
         location: "Chiang Mai",
         phone: "+15555550100",

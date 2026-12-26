@@ -4,6 +4,7 @@ import { createImportedGiftsFixture } from "./imported-gifts-fixture";
 import type { ImportedGiftsFixture } from "./imported-gifts-fixture";
 import { describeLive } from "./live-stack";
 import { getAdminCrmDonorDetail } from "../../../packages/api/src/admin/crm/detail/service";
+import { staffAssignment } from "../../../packages/api/tests/fixtures/staff-person-communications";
 
 describeLive(
   "R66: corrections of gifts recorded outside Asym on the person record",
@@ -22,6 +23,7 @@ describeLive(
       const { giftHistory } = await getAdminCrmDonorDetail({
         sessionClient: await f.session(f[who]),
         tenantId: f.A.tenant,
+        assignment: staffAssignment(f.A.tenant),
         donorId: f.donor.id,
         isTenantAdministrator: false,
         viewerCapabilities: [],
