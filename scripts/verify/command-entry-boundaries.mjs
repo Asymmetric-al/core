@@ -334,12 +334,17 @@ const NAMES_AGENT_OPENING = /\bbegin_agent_command\b/i;
 
 const NAMES_AGENT_TOKENS = /\bagent_tokens\b/i;
 
+const bareName = (command) =>
+  command.function
+    .slice(command.function.indexOf(".") + 1, command.function.indexOf("("))
+    .replaceAll("$", String.raw`\$`);
+
 const keepsItsLimits = (limits, settings) =>
   limits.because === undefined
     ? ["statement_timeout", "lock_timeout"].every(
         (name) =>
           /^[1-9]\d*(?:ms|s)$/.test(limits[name] ?? "") &&
-          settings.includes(`${name}=${limits[name]}`),
+          settings?.includes(`${name}=${limits[name]}`),
       )
     : limits.because.trim() !== "";
 
@@ -489,17 +494,39 @@ export function agentOpeningExceptions(
     }
   }
 
-  for (const reader of tokenReaders) {
-    if (!names(reader, NAMES_AGENT_TOKENS)) {
-      continue;
-    }
+  const agentEntries = commands.filter(
+    (command) =>
+      command.function !== signature &&
+      (names(command, NAMES_AGENT_OPENING) ||
+        (command.service_role && names(command, NAMES_AGENT_TOKENS))),
+  );
 
+  const namesAgentEntry =
+    agentEntries.length > 0
+      ? new RegExp(
+          String.raw`(?<![\w$])(?:${agentEntries.map(bareName).join("|")})(?![\w$])`,
+          "i",
+        )
+      : null;
+
+  const reviewedReaders = new Map(
+    [
+      ...tokenReaders.filter((row) => names(row, NAMES_AGENT_TOKENS)),
+      ...(namesAgentEntry
+        ? [...commands, ...wrappers].filter((row) =>
+            names(row, namesAgentEntry),
+          )
+        : []),
+    ].map((row) => [row.function, row]),
+  );
+
+  for (const reader of reviewedReaders.values()) {
     if (!Object.hasOwn(readers, reader.function)) {
       failures.push({
         code: "AGENT_TOKEN_READER",
         function: reader.function,
         detail:
-          "service_role may run it and it names authz.agent_tokens: only the functions in AGENT_TOKEN_READERS find a request's organization by its token",
+          "it names authz.agent_tokens and service_role may run it, or it calls an agent's entry: only the functions in AGENT_TOKEN_READERS find a request's organization and carry its limits",
       });
     } else if (!keepsItsLimits(readers[reader.function], reader.settings)) {
       failures.push({
@@ -512,16 +539,12 @@ export function agentOpeningExceptions(
   }
 
   for (const reader of Object.keys(readers)) {
-    if (
-      tokenReaders.length > 0 &&
-      !tokenReaders.some(
-        (row) => row.function === reader && names(row, NAMES_AGENT_TOKENS),
-      )
-    ) {
+    if (tokenReaders.length > 0 && !reviewedReaders.has(reader)) {
       failures.push({
         code: "AGENT_TOKEN_READER_STALE",
         function: reader,
-        detail: "AGENT_TOKEN_READERS names a function that reads no token",
+        detail:
+          "AGENT_TOKEN_READERS names a function that reads no token and calls no agent's entry",
       });
     }
   }

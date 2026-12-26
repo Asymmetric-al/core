@@ -262,6 +262,7 @@ describe("AL-2898: the server's reads for an agent", () => {
         [fails(`42501 ${TOKEN}`), says(null), null],
         [says({ outcome: TOKEN }), says(null), null],
         [says({ outcome: "wait" }), says(null), null],
+        [says({ outcome: "wait", retry_after_seconds: 0 }), says(null), null],
         [says(null), says(null), null],
         [ADMITTED, lost, null],
         [ADMITTED, fails("42501"), "42501"],
@@ -288,6 +289,66 @@ describe("AL-2898: the server's reads for an agent", () => {
       expect(inspect(written, { depth: Infinity })).not.toContain(TOKEN);
       expect(inspect(written, { depth: Infinity })).not.toContain(DIGEST);
     });
+  });
+
+  it.each(READS)(
+    "$name: ends a call that nobody answers after six seconds, the count and the read",
+    async ({ rpc, asked, read }) => {
+      const limits: number[] = [];
+      const short = AbortSignal.timeout.bind(AbortSignal);
+      vi.spyOn(AbortSignal, "timeout").mockImplementation((milliseconds) => {
+        limits.push(milliseconds);
+
+        return short(20);
+      });
+
+      const answering = globalThis.fetch;
+
+      for (const [silent, calledBefore] of [
+        ["take_agent_request", 1],
+        [rpc, 2],
+      ] as const) {
+        limits.splice(0);
+        answers(ADMITTED);
+        vi.stubGlobal("fetch", async (url: string | URL, init?: RequestInit) =>
+          String(url).endsWith(`/rpc/${silent}`)
+            ? await new Promise((_resolve, reject) => {
+                init?.signal?.addEventListener("abort", () => {
+                  reject(
+                    new DOMException(
+                      "The operation timed out.",
+                      "TimeoutError",
+                    ),
+                  );
+                });
+              })
+            : await answering(url, init),
+        );
+
+        const error = await thrownBy(() => read(REQUEST, asked));
+        expect(error).toBeInstanceOf(AgentReadsUnavailableError);
+        expect(error).toMatchObject({ code: null });
+        expect(everythingIn(error)).not.toContain(TOKEN);
+        expect(limits).toEqual(
+          Array.from({ length: calledBefore }, () => 6000),
+        );
+      }
+    },
+  );
+
+  it("hashes a token as UTF-8", async () => {
+    answers(refusal("credential"));
+    await readReportForAgent({ ...REQUEST, token: "tökén-✓" }, {});
+    expect(calls).toEqual([
+      [
+        "take_agent_request",
+        {
+          p_access_digest:
+            "\\x72672f0b396b6ad2ebe98058b95b23bb55a2264e56b84991b09c9ef694144290",
+          p_address: "a.example",
+        },
+      ],
+    ]);
   });
 
   it("keeps what the client itself throws to itself", async () => {

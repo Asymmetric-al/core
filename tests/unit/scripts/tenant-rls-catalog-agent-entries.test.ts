@@ -1,4 +1,6 @@
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 
 import { describe, expect, it } from "vitest";
 
@@ -11,6 +13,7 @@ import {
   entryStatement,
   evaluateTenantRlsCatalog,
   outerBlockHasHandler,
+  runTenantRlsCatalogGate,
   stripComments,
 } from "../../../scripts/verify/tenant-rls-catalog.mjs";
 
@@ -487,5 +490,155 @@ describe("AL-2898: service_role finds a token through the listed functions only"
         ],
       }),
     ).toEqual(["AGENT_TOKEN_RELATION public.tokens_seen"]);
+  });
+
+  describe("whoever calls an agent's entry, however it finds the organization", () => {
+    const BY_SLUG = "public.read_by_slug(p_slug text)";
+
+    const SLUG_BODY =
+      "BEGIN RETURN tenant_guard.agent_read_example((SELECT t.id FROM public.tenants AS t WHERE t.slug = p_slug), p_access_digest, p_address); END;";
+
+    const NO_LIMITS = ['search_path=""'];
+
+    const caller = (settings: string[], body = SLUG_BODY) => ({
+      ...wrapper(body),
+      function: BY_SLUG,
+      settings,
+    });
+
+    const judged = (
+      wrappers: object[],
+      readers: typeof AGENT_TOKEN_READERS = {},
+      commands: object[] = [opening(), entry()],
+    ) =>
+      agentOpeningExceptions(
+        { commands, wrappers, tokenReaders: [] },
+        { readers, stripComments, entryStatement, outerBlockHasHandler },
+      ).failures.map(
+        (failure: { code: string; function?: string }) =>
+          `${failure.code} ${failure.function}`,
+      );
+
+    it("fails a wrapper that stands in no list, with and without limits", () => {
+      for (const settings of [NO_LIMITS, reader.settings]) {
+        expect(judged([caller(settings)])).toEqual([
+          `AGENT_TOKEN_READER ${BY_SLUG}`,
+        ]);
+      }
+    });
+
+    it("fails a listed wrapper without its limits, and passes it with them", () => {
+      expect(judged([caller(NO_LIMITS)], { [BY_SLUG]: LIMITS })).toEqual([
+        `AGENT_TOKEN_READER_LIMIT ${BY_SLUG}`,
+      ]);
+      expect(judged([caller(reader.settings)], { [BY_SLUG]: LIMITS })).toEqual(
+        [],
+      );
+    });
+
+    it("asks the same of a caller of the limit, and of a quoted or unqualified name", () => {
+      const limit = entry({
+        function:
+          "tenant_guard.count_example(p_tenant_id uuid, p_access_digest bytea)",
+        body: READER_BODY,
+      });
+
+      const counts = SLUG_BODY.replace("agent_read_example", "count_example");
+
+      expect(judged([caller(NO_LIMITS, counts)], {}, [limit])).toEqual([
+        `AGENT_TOKEN_READER ${BY_SLUG}`,
+      ]);
+
+      for (const name of [
+        '"tenant_guard" . "agent_read_example"',
+        "agent_read_example",
+      ]) {
+        expect(
+          judged([
+            caller(
+              NO_LIMITS,
+              SLUG_BODY.replace("tenant_guard.agent_read_example", name),
+            ),
+          ]),
+        ).toEqual([`AGENT_TOKEN_READER ${BY_SLUG}`]);
+      }
+    });
+
+    it("fails a function of the command schemas that calls an entry", () => {
+      const inner = entry({
+        function: "tenant_guard.read_by_slug(p_slug text)",
+        body: SLUG_BODY,
+      });
+
+      expect(judged([], {}, [opening(), entry(), inner])).toEqual([
+        `AGENT_TOKEN_READER ${inner.function}`,
+      ]);
+    });
+
+    it("passes a wrapper that names an entry only in a comment, and one of another command", () => {
+      expect(
+        judged([
+          caller(NO_LIMITS, `/* ${SLUG_BODY} */ SELECT 1`),
+          caller(
+            NO_LIMITS,
+            SLUG_BODY.replace("agent_read_example", "agent_read_example_two"),
+          ),
+        ]),
+      ).toEqual([]);
+    });
+  });
+
+  it("refuses a snapshot that lacks the readers or the views, and does not take it for none", () => {
+    const folder = mkdtempSync(path.join(tmpdir(), "al2898-gate-"));
+
+    try {
+      const psqlBin = path.join(folder, "psql");
+
+      const gate = (snapshot: Record<string, readonly []>) => () => {
+        writeFileSync(
+          psqlBin,
+          `#!/bin/sh\ncat <<'END'\n${JSON.stringify(snapshot)}\nEND\n`,
+          { mode: 0o755 },
+        );
+
+        return runTenantRlsCatalogGate({
+          databaseUrl: "postgresql://nobody@127.0.0.1:1/none",
+          psqlBin,
+          appliedThrough: undefined,
+          authenticatedDefiners: undefined,
+        });
+      };
+
+      const required = (() => {
+        try {
+          gate({})();
+        } catch (error) {
+          return (
+            /has no (.+) lists$/.exec(String(error))?.[1]?.split(", ") ?? []
+          );
+        }
+
+        return [];
+      })();
+
+      const without = (missing: string) =>
+        gate(
+          Object.fromEntries(
+            [
+              ...required,
+              "agent_token_readers",
+              "agent_token_relations",
+            ].flatMap((name) =>
+              name === missing ? [] : [[name, []] as const],
+            ),
+          ),
+        );
+
+      expect(without("none")).not.toThrow();
+      expect(without("agent_token_readers")).toThrow("has no");
+      expect(without("agent_token_relations")).toThrow("has no");
+    } finally {
+      rmSync(folder, { recursive: true });
+    }
   });
 });

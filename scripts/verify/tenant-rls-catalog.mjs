@@ -950,6 +950,7 @@ select jsonb_build_object(
       'owner', r.rolname,
       'definer', p.prosecdef,
       'language', l.lanname,
+      'settings', to_jsonb(coalesce(p.proconfig, '{}'::text[])),
       'body', ${BODY},
       'authenticated', has_function_privilege('authenticated', p.oid, 'EXECUTE'),
       'service_role', has_function_privilege('service_role', p.oid, 'EXECUTE'),
@@ -973,6 +974,7 @@ select jsonb_build_object(
       'language', (select l.lanname from pg_language l where l.oid = p.prolang),
       'definer', p.prosecdef,
       'search_path', ${SEARCH_PATH},
+      'settings', to_jsonb(coalesce(p.proconfig, '{}'::text[])),
       'body', ${BODY},
       'authenticated', has_function_privilege('authenticated', p.oid, 'EXECUTE'),
       'anon', has_function_privilege('anon', p.oid, 'EXECUTE'),
@@ -4456,6 +4458,8 @@ function assertSnapshotFields(snapshot) {
     if (
       ![...lane, "definer", "service_role"].every((k) => isBool(w?.[k])) ||
       !isText(w.body) ||
+      !Array.isArray(w.settings) ||
+      !w.settings.every(isText) ||
       !("search_path" in w)
     ) {
       throw incomplete("wrapper", w);

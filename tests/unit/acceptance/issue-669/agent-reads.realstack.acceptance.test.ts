@@ -486,17 +486,30 @@ describe.skipIf(!ADMIN_URL)(
       await Promise.all([admin, person, server].map((client) => client.end()));
     });
 
-    it("gives up after two seconds, says so, and leaves no audit row; only an agent's first count waits too", async () => {
+    function theWorld() {
       const world = worlds[0];
 
       if (!world) {
         throw new Error("no world was made");
       }
 
-      const { tenant, connected, website } = world;
+      return world;
+    }
+
+    async function changeOfAnnasRole(
+      world: Awaited<ReturnType<typeof newWorld>>,
+    ) {
       await admin.query("BEGIN");
       const command = await CHANGE_ROLE.prepare(admin, world);
       await admin.query("COMMIT");
+
+      return command;
+    }
+
+    it("gives up a read after two seconds, says so, and leaves no audit row", async () => {
+      const world = theWorld();
+      const { tenant, connected, website } = world;
+      const command = await changeOfAnnasRole(world);
       await person.query("BEGIN");
       await expect(command(person)).resolves.toMatchObject({ ok: true });
 
@@ -516,6 +529,19 @@ describe.skipIf(!ADMIN_URL)(
         expect(waited).toBeLessThan(6000);
       }
 
+      await person.query("ROLLBACK");
+      await admin.query("BEGIN");
+      await expect(
+        auditOf(admin, tenant, "agent_request_refused"),
+      ).resolves.toEqual([]);
+      await admin.query("COMMIT");
+    }, 60_000);
+
+    it("waits with an agent's first count while a command stops this agent, and not while one holds the organization", async () => {
+      const world = theWorld();
+      const { tenant, agent, connected, website } = world;
+      const command = await changeOfAnnasRole(world);
+
       const take = async () => {
         await server.query("BEGIN");
 
@@ -529,21 +555,22 @@ describe.skipIf(!ADMIN_URL)(
         return answer;
       };
 
+      const admitted = { ok: true, rows: [{ r: { outcome: "admitted" } }] };
+      await person.query("BEGIN");
+      await expect(command(person)).resolves.toMatchObject({ ok: true });
       const started = performance.now();
       await expect(take()).resolves.toMatchObject({ ok: false, code: "55P03" });
       expect(performance.now() - started).toBeLessThan(6000);
       await person.query("ROLLBACK");
-      const admitted = { ok: true, rows: [{ r: { outcome: "admitted" } }] };
+      await person.query("BEGIN");
+      await person.query("SELECT private.lock_tenant($1)", [tenant]);
+      await expect(countsOf(admin, agent.id)).resolves.toEqual([]);
       await expect(take()).resolves.toEqual(admitted);
+      await person.query("ROLLBACK");
       await person.query("BEGIN");
       await expect(command(person)).resolves.toMatchObject({ ok: true });
       await expect(take()).resolves.toEqual(admitted);
       await person.query("ROLLBACK");
-      await admin.query("BEGIN");
-      await expect(
-        auditOf(admin, tenant, "agent_request_refused"),
-      ).resolves.toEqual([]);
-      await admin.query("COMMIT");
     }, 60_000);
   },
 );

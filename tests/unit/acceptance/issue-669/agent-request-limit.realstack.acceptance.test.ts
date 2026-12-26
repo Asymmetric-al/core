@@ -102,6 +102,47 @@ describe.skipIf(!ADMIN_URL)(
         ]);
       }));
 
+    it("still counts the same minute two seconds before its end", () =>
+      withWorld(async (world) => {
+        await fill(db, world, "live", { secondsAgo: 58 });
+
+        const waiting = await take(db, world);
+
+        expect(waiting).toMatchObject({ outcome: "wait" });
+        expect(waiting).toHaveProperty(
+          "retry_after_seconds",
+          expect.toBeOneOf([1, 2]),
+        );
+      }));
+
+    it.each(["live", "refused"] as const)(
+      "keeps when the last request of the count %s came, whether it was admitted or not",
+      (bucket) =>
+        withWorld(async (world) => {
+          const asked = bucket === "live" ? {} : { address: ELSEWHERE };
+
+          for (const requests of [1, LIMIT]) {
+            await fill(db, world, bucket, { requests });
+            await db.query(
+              "UPDATE private.agent_request_counts SET last_request_at = now() - interval '1 day' WHERE service_account_id = $1",
+              [world.agent.id],
+            );
+            const answer = await take(db, world, asked);
+            expect(JSON.stringify(answer) === JSON.stringify(ADMITTED)).toBe(
+              requests < LIMIT,
+            );
+            await role(db, null);
+
+            const { rows } = await db.query(
+              "SELECT last_request_at >= now() AS moved FROM private.agent_request_counts WHERE service_account_id = $1",
+              [world.agent.id],
+            );
+
+            expect(rows).toEqual([{ moved: true }]);
+          }
+        }),
+    );
+
     it("starts a new minute when the last one is over, or lies in the future", () =>
       withWorld(async (world) => {
         for (const secondsAgo of [61, -5]) {
@@ -233,7 +274,6 @@ describe.skipIf(!ADMIN_URL)(
             human_owner_id: anna.user,
             details: {
               bucket,
-              requests: LIMIT + 1,
               limit: LIMIT,
               connection_id: connected.connection,
             },

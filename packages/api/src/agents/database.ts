@@ -3,7 +3,12 @@ import "server-only";
 import { createHash } from "node:crypto";
 
 import { getAdminClient } from "@asym/database/supabase/admin";
-import type { Database, Json, RpcClient } from "@asym/database/types";
+import type {
+  Database,
+  Json,
+  RpcFunctionName,
+  RpcResponse,
+} from "@asym/database/types";
 import { z } from "zod";
 
 import {
@@ -66,6 +71,19 @@ type AgentRpcName =
   | "agent_read_accounting_report"
   | "agent_read_accounting_report_gaps";
 
+interface AbortableRpcClient {
+  rpc: <FnName extends RpcFunctionName>(
+    name: FnName,
+    args: Database["public"]["Functions"][FnName]["Args"],
+  ) => {
+    abortSignal: (signal: AbortSignal) => PromiseLike<RpcResponse<FnName>>;
+  };
+}
+
+const CALL_LIMIT_MS = 6000;
+
+const signalForCall = () => AbortSignal.timeout(CALL_LIMIT_MS);
+
 interface Returned {
   readonly data: Json;
   readonly code: string | null;
@@ -81,10 +99,12 @@ async function callDatabase<FnName extends AgentRpcName>(
     throw new AgentReadsUnavailableError();
   }
 
-  const functions: RpcClient = client;
+  const functions: AbortableRpcClient = client;
 
   try {
-    const { data, error } = await functions.rpc(name, args);
+    const { data, error } = await functions
+      .rpc(name, args)
+      .abortSignal(signalForCall());
 
     return { data, code: error ? error.code : null };
   } catch {

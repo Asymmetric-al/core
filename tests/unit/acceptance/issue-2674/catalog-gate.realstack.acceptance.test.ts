@@ -595,6 +595,60 @@ describe.skipIf(!ADMIN_URL)("AL-2674 catalog gate (real stack)", () => {
     },
   );
 
+  it.each([
+    [
+      "a view that names authz.agent_tokens",
+      "create view public.acc2674_tokens as select t.id from authz.agent_tokens as t; revoke all on public.acc2674_tokens from public, anon, authenticated, service_role;",
+      "AGENT_TOKEN_RELATION public.acc2674_tokens",
+    ],
+    [
+      "an agents' read that may run without an end",
+      "alter function public.agent_read_accounting_report(bytea, text, date, date) reset statement_timeout;",
+      "AGENT_TOKEN_READER_LIMIT public.agent_read_accounting_report(p_access_digest bytea, p_address text, p_first_month date, p_last_month date)",
+    ],
+    [
+      "a wrapper that finds the organization by its slug and has no limits",
+      `create function public.acc2674_by_slug(p_slug text, p_access_digest bytea, p_address text) returns jsonb language sql set search_path = ''
+         as $$ select tenant_guard.agent_read_accounting_report((select t.id from public.tenants as t where t.slug = p_slug), p_access_digest, p_address, null, null) $$;
+       ${REVOKE("public.acc2674_by_slug(text, bytea, text)")} grant execute on function public.acc2674_by_slug(text, bytea, text) to service_role;`,
+      "AGENT_TOKEN_READER public.acc2674_by_slug(p_slug text, p_access_digest bytea, p_address text)",
+    ],
+  ])("fails on %s (AL-2898)", async (_name, sql, expected) => {
+    const { failures } = await judge(sql);
+
+    expect(
+      catalogFailures
+        .parse(failures)
+        .map((f) => `${f.code} ${f.function ?? String(f.relation)}`),
+    ).toEqual([expected]);
+  });
+
+  it("reads a function's own limits into both lists that the agents' rules judge (AL-2898)", async () => {
+    await db.query("begin");
+
+    try {
+      await db.query(
+        "alter function public.agent_read_accounting_report(bytea, text, date, date) reset statement_timeout",
+      );
+      const snapshot = catalogSnapshot(await queryTenantRlsCatalog(db));
+
+      const settingsIn = (list: string) =>
+        z
+          .array(z.looseObject({ function: z.string(), settings: z.unknown() }))
+          .parse(snapshot[list])
+          .filter((row) =>
+            row.function.startsWith("public.agent_read_accounting_report("),
+          )
+          .map((row) => row.settings);
+
+      const left = [['search_path=""', "lock_timeout=2s"]];
+      expect(settingsIn("agent_token_readers")).toEqual(left);
+      expect(settingsIn("wrappers")).toEqual(left);
+    } finally {
+      await db.query("rollback");
+    }
+  });
+
   it("an allowlisted read function that is STABLE with an empty search path passes (D-18: AL-2676: the repository's allowlist holds two entries since WP3b part 2; AL-2681 PR 2a's config read makes three, its public fund list four, and AL-2671 N5 part 2's website hand-off check five, and AL-2680 WP7 4c's public admission read six, and WP7 4d's public body read seven, and WP7 4e part 1's two frames nine, and WP7 4e part 2's Site read ten, and WP7 4f part 1's media admission eleven, A7b's page and Site read twelve, so the fixture's makes thirteen)", async () => {
     const r = await judge(
       `create function public.acc2674_ok() returns int language sql stable security definer set search_path = '' as 'select 1';

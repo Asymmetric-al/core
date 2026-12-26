@@ -142,7 +142,8 @@ export const connectionRow = (
     agent,
     north,
     website,
-  }: Pick<World, "tenant" | "north" | "website"> & {
+  }: Pick<World, "north" | "website"> & {
+    tenant: string;
     anna: Pick<Staff, "assignment">;
     agent: { id: string };
   },

@@ -18,7 +18,7 @@
 -- The count is a call of its own before the read, so its row isn't locked while a report runs. It
 -- decides nothing about the token: the read proves it again. It doesn't join the queues for agents'
 -- work and locks its own row. Only the first request of an agent of each kind adds that row, and its
--- foreign key then waits for a command that holds the organization, 2 seconds at most.
+-- foreign key then waits, 2 seconds at most, for a command that is changing or stopping this agent.
 -- A token of a suspended organization still counts as live here.
 -- The table holds at most two rows for each agent, which are written again, so it doesn't grow
 -- with time and needs no clean-up. The numbers 60, 5 and 2 have no source but this file.
@@ -190,6 +190,7 @@ BEGIN
     RETURN pg_catalog.jsonb_build_object('outcome', 'admitted');
   END IF;
 
+  -- One row when a window first passes the limit. How many more came isn't recorded.
   IF v_requests = v_limit + 1 THEN
     PERFORM private.name_agent_for_audit(v_shown.agent_id, v_shown.token_id, v_shown.owner_id);
 
@@ -202,7 +203,6 @@ BEGIN
       v_shown.agent_id::TEXT,
       pg_catalog.jsonb_build_object(
         'bucket', v_bucket,
-        'requests', v_requests,
         'limit', v_limit,
         'connection_id', v_shown.connection_id
       )
@@ -222,7 +222,7 @@ END;
 $$;
 
 COMMENT ON FUNCTION tenant_guard.take_agent_request(UUID, BYTEA, TEXT) IS
-  'Counts one request of an agent, before the read it is for (AL-2898): at most 60 in a minute with a token that is live at its own address, and 60 with every other known token of the agent, counted apart. Answers admitted, wait with retry_after_seconds, or the refusal credential, which an unknown digest and a full count of other tokens get alike, so nobody learns that a token exists. Admitted proves nothing: the read proves the token and gives the reason. The request that fills a window leaves one audit row, agent_request_limited. EXECUTE for service_role only, through public.take_agent_request.';
+  'Counts one request of an agent, before the read it is for (AL-2898): at most 60 in a minute with a token that is live at its own address, and 60 with every other known token of the agent, counted apart. Answers admitted, wait with retry_after_seconds, or the refusal credential, which an unknown digest and a full count of other tokens get alike, so nobody learns that a token exists. Admitted proves nothing: the read proves the token and gives the reason. The first request past a window''s limit leaves one audit row, agent_request_limited; how many more came is not recorded. EXECUTE for service_role only, through public.take_agent_request.';
 
 CREATE FUNCTION tenant_guard.agent_read_accounting_report(
   p_tenant_id UUID,
