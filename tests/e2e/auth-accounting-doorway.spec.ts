@@ -1194,7 +1194,7 @@ test.describe("AL-1041: the Accounting doorway in Mission Control", () => {
 
     await expect(hardClosed.getByRole("radio").first()).toBeFocused();
     await page.route("**/policy/corrections?**", async (route) => {
-      const response = await route.fetch();
+      const response = await route.fetch({ maxRetries: 2 });
       const answer = correctionSetupAnswerSchema.parse(await response.json());
 
       if (answer.state !== "found") {
