@@ -202,15 +202,15 @@ export function createDataToolsAccess(
   return {
     decide,
 
-    async maySeeFileName(subject: AccessSubject): Promise<boolean> {
+    maySeeFileName: async (subject: AccessSubject): Promise<boolean> => {
       const found = await liveGrants(subject, "member");
 
       return (
         "live" in found &&
         found.live.some(
-          ({ gives }) =>
-            "level" in gives &&
-            (gives.level === "manage" || gives.level === "admin"),
+          (grant) =>
+            "level" in grant.gives &&
+            keysOfLevel("manage").every((key) => givesPermission(grant, key)),
         )
       );
     },
