@@ -20,7 +20,7 @@ import {
 import {
   GET as readStart,
   POST as startUpload,
-  PUT as sendPart,
+  PUT as advanceUpload,
 } from "../../../../apps/admin/app/api/admin/data-tools/imports/[importId]/file/route";
 import { POST as readAgain } from "../../../../apps/admin/app/api/admin/data-tools/imports/[importId]/file/read/route";
 import { POST as confirmHeader } from "../../../../apps/admin/app/api/admin/data-tools/imports/[importId]/header-row/route";
@@ -115,20 +115,25 @@ describe("#2564 the routes of an Excel file", () => {
       ),
     );
 
-    await bodyOf(
-      sendPart,
-      new NextRequest(
-        address(`/${importId}/file?uploadId=${uploadId}&from=0`),
-        {
-          method: "PUT",
-          headers: {
-            ...callerHeaders(),
-            "content-type": "application/octet-stream",
-          },
-          body: BYTES,
-        },
-      ),
-    );
+    const requestPart = async () =>
+      uploadAnswer.parse(
+        await bodyOf(
+          advanceUpload,
+          new NextRequest(address(`/${importId}/file`), {
+            method: "PUT",
+            headers: { ...callerHeaders(), "content-type": "application/json" },
+            body: JSON.stringify({ uploadId }),
+          }),
+        ),
+      );
+
+    const { nextPart } = await requestPart();
+    expect(nextPart?.byteLength).toBe(BYTES.length);
+    await expect(s.put(nextPart?.address ?? "", BYTES)).resolves.toBe(200);
+    await expect(requestPart()).resolves.toMatchObject({
+      finished: true,
+      receivedBytes: BYTES.length,
+    });
     await worked();
 
     return { importId, uploadId };

@@ -102,6 +102,7 @@ const STORED: StoredFile = {
   receivedBytes: BYTES.length,
   profile: { id: "staff-import", version: "3" },
   readRevision: 1,
+  importRevision: 1,
   readFor: "person-1",
   stopped: undefined,
   separator: undefined,
@@ -134,7 +135,8 @@ const readStored = async ({
   const file = await openCleanFile(
     {
       custody: {
-        store: async () => await Promise.resolve({ receivedBytes: 0 }),
+        take: async () => await Promise.resolve({ receivedBytes: 0 }),
+        place: async () => await Promise.resolve({ state: "closed" }),
         finish: async () => await Promise.resolve(sealed),
         discard: async () => {
           await Promise.resolve();

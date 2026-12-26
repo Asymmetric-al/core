@@ -4,6 +4,7 @@ import path from "node:path";
 import { isDeepStrictEqual } from "node:util";
 
 import type { JsonObject } from "@asym/database/types";
+import { importProfiles } from "@asym/lib/import/profiles";
 import * as pg from "pg";
 import {
   afterAll,
@@ -1063,6 +1064,7 @@ describe.skipIf(!ADMIN_URL)(
 
       const open = await startIn(ask, member, draft.id, {
         p_expected_revision: draft.revision,
+        p_profile_version: importProfiles.current("staff-import").version,
       });
 
       const pending = await s.commands.nextPart(s.caller(), {
