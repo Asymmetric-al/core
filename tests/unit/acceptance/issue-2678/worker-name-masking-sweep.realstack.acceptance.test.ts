@@ -756,6 +756,27 @@ const READERS = {
           )(org, x),
       ),
   },
+  "tenant_guard.read_field_support_sources(uuid,uuid,text,uuid,text,text,uuid)":
+    {
+      audience: "public",
+      calls: asStaff(
+        (o) =>
+          `select public.read_field_support_sources(${t(o)}, '${ids[o].entity}', 'all', null, null, null, null) as r`,
+        { capability: "field_accounts.view_assignments" },
+        (o) => [...unmasked(o, (n) => [n.staff]), ...maskedPublic(o)],
+      ),
+      cross: (org, x) =>
+        [
+          `${t(x)}, '${ids[x].entity}'`,
+          `${t(org)}, '${ids[x].entity}'`,
+        ].flatMap((args) =>
+          crossAs(
+            { kind: "staff", role: "finance" },
+            () =>
+              `select public.read_field_support_sources(${args}, 'all', null, null, null, null) as r`,
+          )(org, x),
+        ),
+    },
 } satisfies Record<string, Reader>;
 
 const NOT_CALLED = {
@@ -933,6 +954,8 @@ const SERVES_NO_WORKER_NAME = {
     "the names finance staff gave support assignments, for finance staff and administrators only, and legal entities' names",
   "tenant_guard.create_field_support_assignment(uuid,uuid,text,text,bigint,boolean,uuid,uuid)":
     "ids and a currency, never the name it was given",
+  "tenant_guard.set_field_support_source(uuid,uuid,uuid,jsonb,uuid,uuid)":
+    "ids and a number",
   "tenant_guard.read_accounting_donor_terms(uuid,uuid)":
     "organization funds' names and words, and the login name of the staff member who decided; it leaves out the name, words and reason of a missionary's fund, which issue-3702/donor-terms.realstack covers",
   "tenant_guard.read_accounting_policy(uuid,uuid,text,integer,jsonb)":
@@ -947,6 +970,14 @@ const SERVES_NO_WORKER_NAME = {
     "the login name of the care staff member who used emergency access",
   "tenant_guard.add_sealed_care_entry(uuid,uuid,uuid,text,integer)":
     "an id and a number; it stores the login name of the note's author",
+  "tenant_guard.list_agents(uuid,boolean,timestamp with time zone,uuid)":
+    "the names administrators gave agents, and the login name of the staff member who owns each; staff who manage members only (AL-2310, to be decided with FR-124)",
+  "tenant_guard.make_agent(uuid,uuid,text,text[],timestamp with time zone)":
+    "ids, rights and the name the caller just gave the agent; it stores no person's name",
+  "tenant_guard.set_agent_rights(uuid,uuid,text[],timestamp with time zone,timestamp with time zone)":
+    "ids and rights; its audit row carries the agent's name",
+  "tenant_guard.stop_agent(uuid,uuid,text)":
+    "ids, a time and a cause; its audit row carries the agent's name",
   "tenant_guard.set_account_brand(uuid,text)": "the organization's brand name",
   "tenant_guard.tenant_site_settings(uuid)": "the organization's brand name",
   "tenant_guard.tenant_site_settings_v2(uuid)": "the organization's brand name",
@@ -978,6 +1009,8 @@ const SERVES_NO_WORKER_NAME = {
     "ids, the security level and do_not_publish",
   "public.worker_alias_warnings()":
     "assignment ids and the kinds of source, never a name",
+  "tenant_guard.create_crm_person(uuid,uuid,jsonb)":
+    "an outcome or a refusal's code, the new person's id and whether they are still there",
   "tenant_guard.approve_and_post_staged_gift(uuid,uuid,timestamp with time zone,uuid,text)":
     "ids and the receipt's eligibility and number",
   "tenant_guard.correct_posted_gift(uuid,uuid,integer,uuid,text,jsonb,text,boolean)":

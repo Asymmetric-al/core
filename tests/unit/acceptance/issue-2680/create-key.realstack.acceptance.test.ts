@@ -119,8 +119,12 @@ describe.skipIf(!ADMIN_URL)(
 
     async function undone(run: () => Promise<void>) {
       await db.query("savepoint undone");
-      await run();
-      await db.query("rollback to savepoint undone");
+
+      try {
+        await run();
+      } finally {
+        await db.query("rollback to savepoint undone");
+      }
     }
 
     it("answers the same update and writes nothing when the same words come again", async () => {
@@ -272,7 +276,7 @@ describe.skipIf(!ADMIN_URL)(
       [
         "a second sign-in was linked to the worker record",
         `insert into public.account_links (tenant_id, user_id, party_id, linked_via)
-         select tenant_id, (select user_id from authz.memberships as staff where staff.tenant_id = party.tenant_id and staff.role = 'staff' limit 1), id, 'account_claim'
+         select tenant_id, ${lit(id.UST)}, id, 'account_claim'
            from public.parties as party where id = $1`,
         "pMA",
         "has no ministry in this tenant",

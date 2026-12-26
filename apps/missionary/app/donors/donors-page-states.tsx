@@ -69,18 +69,16 @@ export function ErrorState({
         className="max-w-sm text-left"
       >
         <AlertCircle />
-        <AlertTitle>Something went wrong</AlertTitle>
+        <AlertTitle>Couldn’t load partners</AlertTitle>
         <AlertDescription>{message}</AlertDescription>
       </Alert>
       <motion.div whileHover={{ scale: 1.02 }}>
         <Button
           ref={retryRef}
           variant="outline"
-          size="sm"
           onClick={onRetry}
           disabled={retrying}
           focusableWhenDisabled
-          className="h-9 rounded-2xl border-border bg-card font-semibold uppercase tracking-widest text-muted-foreground hover:text-foreground"
         >
           <RefreshCw data-icon="inline-start" />
           {retrying ? "Trying again…" : "Try again"}

@@ -21,11 +21,11 @@ import { SearchableSelect } from "@asym/ui/components/shadcn/searchable-select";
 import { CircleDashed } from "lucide-react";
 import { useId, useMemo, useState } from "react";
 
+import { tellApart } from "../_lib/tell-apart";
 import {
   choiceOf,
   fundMeaning,
   needingFirst,
-  tellApart,
   waitingInWords,
 } from "./fund-mapping-words";
 import type { Draft } from "./fund-mapping-words";

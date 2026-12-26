@@ -34,6 +34,7 @@ const INVOKER_FUNCTIONS_ON_THESE_TABLES = {
   crm_relationships_page:
     "crm_relationships_page($1, NULL, NULL, 'displayName', false, 0, 100, now())",
   search_crm_donors: "search_crm_donors($1, 'a')",
+  search_donor_ids: "search_donor_ids($1, 'a', 201)",
   staff_contributions_summary: "staff_contributions_summary()",
   staff_home_counts: "staff_home_counts($1)",
 };
