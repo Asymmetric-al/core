@@ -1,5 +1,6 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 
+import { runDetached } from "../../../../lib/detached";
 import { readInstant } from "../../../cms/stale-document";
 import { resetSaveStatus } from "./web-studio-save-status";
 
@@ -17,7 +18,10 @@ export type LoadedSave = {
 
 const loadedSaves = new Map<string, LoadedSave>();
 
-const pendingSaves = new Map<string, Promise<void>>();
+const pendingSaves = new Map<
+  string,
+  Promise<PromiseSettledResult<unknown>[]>
+>();
 
 const listeners = new Set<() => void>();
 
@@ -163,14 +167,16 @@ export function afterPendingSave<Result>(
     return await save();
   })();
 
-  function release() {
-    if (pendingSaves.get(key) === pending) {
-      pendingSaves.delete(key);
-    }
-  }
-
-  const pending = answer.then(release).catch(release);
+  const pending = Promise.allSettled([answer]);
   pendingSaves.set(key, pending);
+
+  runDetached(
+    pending.finally(() => {
+      if (pendingSaves.get(key) === pending) {
+        pendingSaves.delete(key);
+      }
+    }),
+  );
 
   return answer;
 }

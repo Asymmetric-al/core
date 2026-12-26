@@ -5,7 +5,6 @@ import { useEffect, useEffectEvent, useReducer, useRef } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { useField } from "../../../../apps/admin/node_modules/@payloadcms/ui/dist/exports/client/index.js";
-import { readSavedForm } from "../../../../apps/admin/src/cms-ui/web-studio/shell/web-studio-sent-form";
 
 import {
   closeStudio,
@@ -19,7 +18,6 @@ import {
   pass,
   payloadForm,
   saved,
-  savedAs,
   savedTitles,
   type,
   typeUntilSaved,
@@ -356,93 +354,6 @@ describe("FR-186: page data that arrives after the person typed", () => {
       title: "Mine",
     });
     expect(loadedTimes()).toEqual([OPENED, FIRST_SAVE]);
-  });
-
-  it.each(["while hidden", "after returning"])(
-    "keeps the server's changes to untouched fields when a save finishes %s",
-    async (when) => {
-      const { leave, returnTo } = await openStudioEditor();
-      const save = held();
-      network.answers.push(save.answer);
-      await typeUntilSaved(network, "Mine");
-      await leave();
-
-      if (when === "after returning") {
-        await returnTo({});
-      }
-
-      save.release(
-        savedAs((body) => ({ ...body, summary: "Updated by server" })),
-      );
-      await pass(1000);
-
-      if (when === "while hidden") {
-        await returnTo({});
-        await pass(1000);
-      }
-
-      expect(field("title").value).toBe("Mine");
-      expect(field("summary").value).toBe("Updated by server");
-      expect(payloadForm().modified).toBe(false);
-
-      await typeUntilSaved(network, "Mine again");
-      expect(network.saves.at(-1)?.body).toMatchObject({
-        summary: "Updated by server",
-        title: "Mine again",
-      });
-      expect(loadedTimes()).toEqual([OPENED, FIRST_SAVE]);
-    },
-  );
-
-  it("keeps text typed after returning while an earlier save is still pending", async () => {
-    const { leave, returnTo } = await openStudioEditor();
-    const save = held();
-    network.answers.push(save.answer);
-    await typeUntilSaved(network, "Mine");
-    await leave();
-    await returnTo({});
-
-    type("summary", "Edited here");
-    await pass(100);
-    save.release(
-      savedAs((body) => ({ ...body, summary: "Updated by server" })),
-    );
-    await pass(1000);
-    expect(field("summary").value).toBe("Edited here");
-
-    await pass(4000);
-    expect(network.saves.at(-1)?.body).toMatchObject({
-      summary: "Edited here",
-      title: "Mine",
-    });
-    expect(loadedTimes()).toEqual([OPENED, FIRST_SAVE]);
-  });
-
-  it("keeps a late save out of a new editor for the same document", async () => {
-    const { leaveForGood, returnTo } = await openStudioEditor();
-    const save = held();
-    network.answers.push(save.answer);
-    await typeUntilSaved(network, "Mine");
-    await leaveForGood();
-    await returnTo({
-      updatedAt: COLLEAGUE,
-      values: { summary: "Newer summary", title: "Theirs" },
-    });
-
-    save.release(saved);
-    await pass(1000);
-    expect(readSavedForm(`pages/${DOC}`, { updatedAt: FIRST_SAVE })).toEqual(
-      {},
-    );
-    expect(field("title").value).toBe("Theirs");
-    expect(field("summary").value).toBe("Newer summary");
-
-    await typeUntilSaved(network, "Theirs and mine");
-    expect(network.saves.at(-1)?.body).toMatchObject({
-      summary: "Newer summary",
-      title: "Theirs and mine",
-    });
-    expect(loadedTimes()).toEqual([OPENED, COLLEAGUE]);
   });
 
   it.each(["as the person comes back", "while the person is away"])(

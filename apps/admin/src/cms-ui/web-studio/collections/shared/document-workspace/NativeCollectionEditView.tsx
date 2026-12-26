@@ -81,11 +81,7 @@ import {
   DocumentPublishControls,
   EMPTY_GIVING_LIST_MESSAGE,
 } from "./publish-controls";
-import {
-  AutosaveRetry,
-  hasInvalidField,
-  useOpenForm,
-} from "./use-autosave-retry";
+import { AutosaveRetry, hasInvalidField } from "./use-autosave-retry";
 import { useDocumentLockRelease } from "./use-document-lock-release";
 import {
   useDocumentReleaseHead,
@@ -1012,7 +1008,6 @@ function NativeDocumentFormBridge({
       : null;
 
   const saveStatus = useOpenSaveStatus(saveKey);
-  useOpenForm(studioConfig.hasDrafts ? saveKey : null);
 
   const updatedAt = loadedSave?.loadedAt ?? documentUpdatedAt;
 

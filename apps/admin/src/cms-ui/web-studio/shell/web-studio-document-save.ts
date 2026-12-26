@@ -30,7 +30,7 @@ import {
   startSave,
 } from "./web-studio-save-status";
 
-import { captureForm, keepSavedForm } from "./web-studio-sent-form";
+import { keepSavedForm, readForm } from "./web-studio-sent-form";
 
 import type { SaveCheckedCollection } from "../../../cms/stale-document";
 
@@ -164,7 +164,7 @@ export function sendDocumentSave(
   withoutMessage: (response: Response) => Response,
 ): Promise<Response> {
   const attempt = startSave(key, sentText);
-  const sentForm = captureForm(key);
+  const sentForm = readForm(key);
   const metSessionEnd = watchSessionEnd();
 
   const missSession = (isUnknown: boolean) => {
