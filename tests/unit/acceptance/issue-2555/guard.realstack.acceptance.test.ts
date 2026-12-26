@@ -38,8 +38,8 @@ import {
 } from "./sweep-world";
 
 const ADMIN_URL = process.env.TENANT_GUARD_IT_ADMIN_DATABASE_URL ?? "";
-const NAME = "20270357365520_al2555_retention_sweep.sql";
-const HOLDS = "20270357365530_al2555_legal_hold.sql";
+const NAME = "20270357365580_al2555_retention_sweep.sql";
+const HOLDS = "20270357365581_al2555_legal_hold.sql";
 const HOLD_TABLES = ["legal_holds", "legal_hold_releases", "storage_holds"];
 
 const TABLES = [

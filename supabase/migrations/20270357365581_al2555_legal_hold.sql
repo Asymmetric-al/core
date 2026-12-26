@@ -1,4 +1,4 @@
--- LOCK-REVIEWED: issue=AL-2555 the findings of the sweep hold one row for each change of an answer since 20270357365520, which no client can write; the check reads them once
+-- LOCK-REVIEWED: issue=AL-2555 the findings of the sweep hold one row for each change of an answer since 20270357365580, which no client can write; the check reads them once
 -- AL-2555 (P30-F12, part B). Phase 30: the Legal hold.
 --
 -- 1. public.imports_migration_legal_holds: one row for each hold, for a whole ministry or for one import.
@@ -25,13 +25,13 @@
 --
 -- Locks: the new tables have a foreign key to public.tenants, which takes SHARE ROW EXCLUSIVE on it until
 -- COMMIT. The new check of the findings takes ACCESS EXCLUSIVE on that table and reads it once; it holds one
--- row for each change of an answer since 20270357365520. Each lock waits at most five seconds. The field
+-- row for each change of an answer since 20270357365580. Each lock waits at most five seconds. The field
 -- policy insert takes ROW EXCLUSIVE.
 --
 -- Recovery. A second run stops at the first CREATE TABLE (42P07) and changes nothing. This file has
 -- committed when this read-only check is true:
 --   SELECT to_regclass('public.imports_migration_legal_holds') IS NOT NULL;
--- Down: rollback_20270357365530_al2555_legal_hold.sql, only while no hold is recorded and no finding says
+-- Down: rollback_20270357365581_al2555_legal_hold.sql, only while no hold is recorded and no finding says
 -- held. After the first one, repair forward.
 
 BEGIN;
@@ -706,7 +706,7 @@ REVOKE ALL ON FUNCTION tenant_guard.hold_storage_hold_job(uuid, uuid, bigint)
   FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION tenant_guard.hold_storage_hold_job(uuid, uuid, bigint) TO tenant_guard;
 
--- The three functions of the sweep below are those of 20270357365520 with the hold added.
+-- The three functions of the sweep below are those of 20270357365580 with the hold added.
 CREATE OR REPLACE FUNCTION tenant_guard.sweep_answers(
   p_tenant_id uuid,
   p_source text,
