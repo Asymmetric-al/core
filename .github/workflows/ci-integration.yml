@@ -87,7 +87,7 @@ jobs:
         if: ${{ !cancelled() && steps.seed.outcome == 'success' }}
         env:
           TENANT_GUARD_IT_ADMIN_DATABASE_URL: ${{ env.DATABASE_URL }}
-        run: bun x vitest run --no-file-parallelism tests/unit/acceptance/issue-2250/tenant-guard.realstack.acceptance.test.ts tests/unit/acceptance/issue-2256/person-anchor.realstack.acceptance.test.ts tests/unit/acceptance/issue-2260/donor-feed-preferences.realstack.acceptance.test.ts tests/unit/acceptance/issue-2258/current-user-assignments.realstack.acceptance.test.ts tests/unit/acceptance/issue-2312/public-reads.realstack.acceptance.test.ts tests/unit/acceptance/issue-2402/crm-table-preferences.realstack.acceptance.test.ts tests/unit/acceptance/database-guards/definer-tenant-scope.realstack.acceptance.test.ts tests/unit/acceptance/database-guards/foreign-id-sweep.realstack.acceptance.test.ts tests/unit/acceptance/database-guards/money-receipt-intake-triggers.realstack.acceptance.test.ts tests/unit/acceptance/issue-3013/dispatch-outcome-command.realstack.acceptance.test.ts tests/unit/acceptance/issue-2546/storage-contract.realstack.acceptance.test.ts tests/unit/acceptance/issue-2547/chunk-lease.realstack.acceptance.test.ts tests/unit/acceptance/issue-2552/import-switches.realstack.acceptance.test.ts tests/unit/acceptance/issue-2553/acting-person.realstack.acceptance.test.ts tests/unit/acceptance/issue-2554/source-namespaces.realstack.acceptance.test.ts tests/unit/acceptance/issue-2557/import-records.realstack.acceptance.test.ts tests/unit/acceptance/issue-2557/import-job.realstack.acceptance.test.ts tests/unit/acceptance/issue-2561/review.realstack.acceptance.test.ts tests/unit/acceptance/issue-2570/held.realstack.acceptance.test.ts tests/unit/acceptance/issue-2259/fire-time.realstack.acceptance.test.ts tests/unit/acceptance/issue-2559/overrides.realstack.acceptance.test.ts tests/unit/acceptance/issue-2437/private-file-store.realstack.acceptance.test.ts
+        run: bun x vitest run --no-file-parallelism tests/unit/acceptance/issue-2250/tenant-guard.realstack.acceptance.test.ts tests/unit/acceptance/issue-2256/person-anchor.realstack.acceptance.test.ts tests/unit/acceptance/issue-2260/donor-feed-preferences.realstack.acceptance.test.ts tests/unit/acceptance/issue-2258/current-user-assignments.realstack.acceptance.test.ts tests/unit/acceptance/issue-2312/public-reads.realstack.acceptance.test.ts tests/unit/acceptance/issue-2402/crm-table-preferences.realstack.acceptance.test.ts tests/unit/acceptance/database-guards/definer-tenant-scope.realstack.acceptance.test.ts tests/unit/acceptance/database-guards/foreign-id-sweep.realstack.acceptance.test.ts tests/unit/acceptance/database-guards/money-receipt-intake-triggers.realstack.acceptance.test.ts tests/unit/acceptance/issue-3013/dispatch-outcome-command.realstack.acceptance.test.ts tests/unit/acceptance/issue-2546/storage-contract.realstack.acceptance.test.ts tests/unit/acceptance/issue-2547/chunk-lease.realstack.acceptance.test.ts tests/unit/acceptance/issue-2552/import-switches.realstack.acceptance.test.ts tests/unit/acceptance/issue-2553/acting-person.realstack.acceptance.test.ts tests/unit/acceptance/issue-2554/source-namespaces.realstack.acceptance.test.ts tests/unit/acceptance/issue-2557/import-records.realstack.acceptance.test.ts tests/unit/acceptance/issue-2557/import-job.realstack.acceptance.test.ts tests/unit/acceptance/issue-2561/review.realstack.acceptance.test.ts tests/unit/acceptance/issue-2570/held.realstack.acceptance.test.ts tests/unit/acceptance/issue-2259/fire-time.realstack.acceptance.test.ts tests/unit/acceptance/issue-2559/overrides.realstack.acceptance.test.ts tests/unit/acceptance/issue-2555/sweep.realstack.acceptance.test.ts tests/unit/acceptance/issue-2555/dates.realstack.acceptance.test.ts tests/unit/acceptance/issue-2555/guard.realstack.acceptance.test.ts tests/unit/acceptance/issue-2555/races.realstack.acceptance.test.ts tests/unit/acceptance/issue-2555/runs.realstack.acceptance.test.ts tests/unit/acceptance/issue-2555/legal-hold.realstack.acceptance.test.ts tests/unit/acceptance/issue-2437/private-file-store.realstack.acceptance.test.ts
       - name: Verify authz EXECUTE grants (real stack)
         if: ${{ !cancelled() && steps.seed.outcome == 'success' }}
         env:
@@ -181,9 +181,9 @@ jobs:
           trap 'psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c "DROP DATABASE IF EXISTS hosted_nosuperuser_replay WITH (FORCE);"' EXIT
           DATABASE_URL="postgresql://postgres:postgres@localhost:5432/hosted_nosuperuser_replay" node scripts/verify/supabase-migrations.mjs --hosted-defaults --nosuperuser
 
-  # Four databases share the program suites by issue number. Issue 2681 holds
-  # nearly half the test time, so those that start with w run apart from the
-  # rest. The disk inventory checks each test has exactly one blocking owner.
+  # Balance six independent databases by measured test time (AL-3450).
+  # Split issue 2681 by the last character before .realstack, including the
+  # complement on shard 6. The disk inventory requires one owner per file.
   migrate-program-1:
     if: >-
       github.event_name != 'pull_request' ||
@@ -236,7 +236,7 @@ jobs:
         if: ${{ !cancelled() && steps.seed.outcome == 'success' }}
         env:
           TENANT_GUARD_IT_ADMIN_DATABASE_URL: ${{ env.DATABASE_URL }}
-        run: bun x vitest run --no-file-parallelism tests/unit/acceptance/issue-620/*.realstack.acceptance.test.ts tests/unit/acceptance/issue-2681/[!w]*.realstack.acceptance.test.ts
+        run: bun x vitest run --no-file-parallelism tests/unit/acceptance/issue-620/*.realstack.acceptance.test.ts tests/unit/acceptance/issue-2676/*.realstack.acceptance.test.ts tests/unit/acceptance/issue-2681/*[a-e].realstack.acceptance.test.ts
 
   migrate-program-2:
     if: >-
@@ -290,7 +290,7 @@ jobs:
         if: ${{ !cancelled() && steps.seed.outcome == 'success' }}
         env:
           TENANT_GUARD_IT_ADMIN_DATABASE_URL: ${{ env.DATABASE_URL }}
-        run: bun x vitest run --no-file-parallelism tests/unit/acceptance/issue-267[4-9]/*.realstack.acceptance.test.ts
+        run: bun x vitest run --no-file-parallelism tests/unit/acceptance/issue-267[0-4]/*.realstack.acceptance.test.ts tests/unit/acceptance/issue-267[78]/*.realstack.acceptance.test.ts
 
   migrate-program-3:
     if: >-
@@ -344,7 +344,7 @@ jobs:
         if: ${{ !cancelled() && steps.seed.outcome == 'success' }}
         env:
           TENANT_GUARD_IT_ADMIN_DATABASE_URL: ${{ env.DATABASE_URL }}
-        run: bun x vitest run --no-file-parallelism tests/unit/acceptance/issue-267[0-3]/*.realstack.acceptance.test.ts tests/unit/acceptance/issue-2562/*.realstack.acceptance.test.ts tests/unit/acceptance/issue-2681/w*.realstack.acceptance.test.ts
+        run: bun x vitest run --no-file-parallelism tests/unit/acceptance/issue-2562/*.realstack.acceptance.test.ts tests/unit/acceptance/issue-2680/*.realstack.acceptance.test.ts tests/unit/acceptance/issue-2681/*[f-r].realstack.acceptance.test.ts
 
   migrate-program-4:
     if: >-
@@ -398,7 +398,115 @@ jobs:
         if: ${{ !cancelled() && steps.seed.outcome == 'success' }}
         env:
           TENANT_GUARD_IT_ADMIN_DATABASE_URL: ${{ env.DATABASE_URL }}
-        run: bun x vitest run --no-file-parallelism tests/unit/acceptance/issue-2680/*.realstack.acceptance.test.ts tests/unit/acceptance/issue-268[2-9]/*.realstack.acceptance.test.ts tests/unit/acceptance/issue-694/*.realstack.acceptance.test.ts tests/unit/acceptance/issue-1041/*.realstack.acceptance.test.ts tests/unit/acceptance/issue-1047/*.realstack.acceptance.test.ts tests/unit/acceptance/issue-1055/*.realstack.acceptance.test.ts tests/unit/acceptance/issue-1080/*.realstack.acceptance.test.ts tests/unit/acceptance/issue-1086/*.realstack.acceptance.test.ts tests/unit/acceptance/issue-1090/*.realstack.acceptance.test.ts tests/unit/acceptance/issue-3702/*.realstack.acceptance.test.ts tests/unit/acceptance/issue-2145/*.realstack.acceptance.test.ts tests/unit/acceptance/issue-2147/*.realstack.acceptance.test.ts tests/unit/acceptance/issue-3581/*.realstack.acceptance.test.ts tests/unit/acceptance/issue-1133/*.realstack.acceptance.test.ts tests/unit/acceptance/issue-2070/*.realstack.acceptance.test.ts tests/unit/acceptance/issue-669/*.realstack.acceptance.test.ts
+        run: bun x vitest run --no-file-parallelism tests/unit/acceptance/issue-2675/*.realstack.acceptance.test.ts tests/unit/acceptance/issue-694/*.realstack.acceptance.test.ts tests/unit/acceptance/issue-1041/*.realstack.acceptance.test.ts tests/unit/acceptance/issue-1047/*.realstack.acceptance.test.ts tests/unit/acceptance/issue-1055/*.realstack.acceptance.test.ts tests/unit/acceptance/issue-1080/*.realstack.acceptance.test.ts tests/unit/acceptance/issue-1086/*.realstack.acceptance.test.ts tests/unit/acceptance/issue-1090/*.realstack.acceptance.test.ts tests/unit/acceptance/issue-3702/*.realstack.acceptance.test.ts tests/unit/acceptance/issue-2145/*.realstack.acceptance.test.ts tests/unit/acceptance/issue-2147/*.realstack.acceptance.test.ts tests/unit/acceptance/issue-3581/*.realstack.acceptance.test.ts tests/unit/acceptance/issue-1133/*.realstack.acceptance.test.ts tests/unit/acceptance/issue-1144/*.realstack.acceptance.test.ts tests/unit/acceptance/issue-2070/*.realstack.acceptance.test.ts tests/unit/acceptance/issue-669/*.realstack.acceptance.test.ts
+
+  migrate-program-5:
+    if: >-
+      github.event_name != 'pull_request' ||
+      github.base_ref == 'production' ||
+      github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    env:
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/asymmetrical_test
+      PAYLOAD_DATABASE_URI: postgresql://postgres:postgres@localhost:5432/asymmetrical_test
+      PAYLOAD_SECRET: ci-payload-secret
+      SKIP_ENV_VALIDATION: "1"
+      NEXT_PUBLIC_SUPABASE_URL: https://example.supabase.co
+      NEXT_PUBLIC_SUPABASE_ANON_KEY: example-anon-key
+    services:
+      postgres:
+        image: ghcr.io/asymmetric-al/core-ci-postgres:17.11-alpine@sha256:b0f9560a2de083e2cc7382e75f808c7381a32852a7ec49117deedb300e552b24
+        credentials:
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres # pragma: allowlist secret
+          POSTGRES_DB: asymmetrical_test
+          POSTGRES_INITDB_ARGS: "--locale-provider=icu --icu-locale=en-US --locale=en_US.UTF-8"
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - name: Reject fork pull requests
+        if: >-
+          github.event_name == 'pull_request' &&
+          github.event.pull_request.head.repo.full_name != github.repository
+        run: |
+          echo "fork PRs need a maintainer to run CI"
+          exit 1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ./.github/actions/setup-migration-database
+      - name: Apply demo seed
+        id: seed
+        run: psql "$DATABASE_URL" -f supabase/seed.sql -v ON_ERROR_STOP=1
+      - name: Verify AL-2671 program suites, shard 5 (real stack)
+        if: ${{ !cancelled() && steps.seed.outcome == 'success' }}
+        env:
+          TENANT_GUARD_IT_ADMIN_DATABASE_URL: ${{ env.DATABASE_URL }}
+        run: bun x vitest run --no-file-parallelism tests/unit/acceptance/issue-2679/*.realstack.acceptance.test.ts tests/unit/acceptance/issue-2681/*s.realstack.acceptance.test.ts tests/unit/acceptance/issue-268[6-9]/*.realstack.acceptance.test.ts
+
+  migrate-program-6:
+    if: >-
+      github.event_name != 'pull_request' ||
+      github.base_ref == 'production' ||
+      github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    env:
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/asymmetrical_test
+      PAYLOAD_DATABASE_URI: postgresql://postgres:postgres@localhost:5432/asymmetrical_test
+      PAYLOAD_SECRET: ci-payload-secret
+      SKIP_ENV_VALIDATION: "1"
+      NEXT_PUBLIC_SUPABASE_URL: https://example.supabase.co
+      NEXT_PUBLIC_SUPABASE_ANON_KEY: example-anon-key
+    services:
+      postgres:
+        image: ghcr.io/asymmetric-al/core-ci-postgres:17.11-alpine@sha256:b0f9560a2de083e2cc7382e75f808c7381a32852a7ec49117deedb300e552b24
+        credentials:
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres # pragma: allowlist secret
+          POSTGRES_DB: asymmetrical_test
+          POSTGRES_INITDB_ARGS: "--locale-provider=icu --icu-locale=en-US --locale=en_US.UTF-8"
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - name: Reject fork pull requests
+        if: >-
+          github.event_name == 'pull_request' &&
+          github.event.pull_request.head.repo.full_name != github.repository
+        run: |
+          echo "fork PRs need a maintainer to run CI"
+          exit 1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ./.github/actions/setup-migration-database
+      - name: Apply demo seed
+        id: seed
+        run: psql "$DATABASE_URL" -f supabase/seed.sql -v ON_ERROR_STOP=1
+      - name: Verify AL-2671 program suites, shard 6 (real stack)
+        if: ${{ !cancelled() && steps.seed.outcome == 'success' }}
+        env:
+          TENANT_GUARD_IT_ADMIN_DATABASE_URL: ${{ env.DATABASE_URL }}
+        run: bun x vitest run --no-file-parallelism tests/unit/acceptance/issue-2681/*[!a-s].realstack.acceptance.test.ts tests/unit/acceptance/issue-268[2-5]/*.realstack.acceptance.test.ts
 
   smoke:
     needs: migrate
@@ -857,6 +965,8 @@ jobs:
       - migrate-program-2
       - migrate-program-3
       - migrate-program-4
+      - migrate-program-5
+      - migrate-program-6
       - smoke
       - test-e2e-smoke
     runs-on: ubuntu-slim
@@ -869,6 +979,8 @@ jobs:
           echo "migrate-program-2: ${{ needs['migrate-program-2'].result }}"
           echo "migrate-program-3: ${{ needs['migrate-program-3'].result }}"
           echo "migrate-program-4: ${{ needs['migrate-program-4'].result }}"
+          echo "migrate-program-5: ${{ needs['migrate-program-5'].result }}"
+          echo "migrate-program-6: ${{ needs['migrate-program-6'].result }}"
           echo "smoke: ${{ needs.smoke.result }}"
           echo "test-e2e-smoke: ${{ needs['test-e2e-smoke'].result }}"
 
@@ -901,6 +1013,16 @@ jobs:
           fi
           if [ "${{ needs['migrate-program-4'].result }}" != "success" ]; then
             echo "Root cause: migrate-program-4 (${{ needs['migrate-program-4'].result }})"
+            echo "E2E smoke gate failed."
+            exit 1
+          fi
+          if [ "${{ needs['migrate-program-5'].result }}" != "success" ]; then
+            echo "Root cause: migrate-program-5 (${{ needs['migrate-program-5'].result }})"
+            echo "E2E smoke gate failed."
+            exit 1
+          fi
+          if [ "${{ needs['migrate-program-6'].result }}" != "success" ]; then
+            echo "Root cause: migrate-program-6 (${{ needs['migrate-program-6'].result }})"
             echo "E2E smoke gate failed."
             exit 1
           fi
