@@ -6,8 +6,9 @@
 --    person and no first name, and an import never splits a combined name (Q10). So the first name
 --    agrees only when the CRM's name is the row's first and last name, or the row's first name and
 --    exactly one more word, or, for a row without a last name, the row's first name alone. Before
---    that both lose invisible signs, extra spaces and capitals and are normalized (NFKC). Everything
---    else differs, and a person decides. A record that is no individual always differs.
+--    that both lose invisible signs, the joiners of a script (U+200C, U+200D) among them, extra
+--    spaces and capitals and are normalized (NFKC). Everything else differs, and a person decides.
+--    A record that is no individual always differs.
 -- 2. private.crm_person_revision is the one revision of a person: a digest of the fields an import
 --    may name, and of nothing else. A gift changes donors.updated_at and no revision.
 -- 3. private.find_crm_people finds by e-mail address, never by name alone. A record that was merged
@@ -17,7 +18,10 @@
 --    on the organization and the address until the end of the transaction, so that of two commands
 --    that ask, the second one sees the person of the first.
 -- 5. private.check_crm_people says what a row would change. A person has one e-mail address, one
---    phone number and one address here: a value that is there stays, and an empty one is filled.
+--    phone number and one address here: a value that is there stays, and an empty one is filled. A
+--    phone number may carry the country that the import chose for it. An e-mail address is given back
+--    in its NFKC form, and one with a broken domain is refused: an empty part between two dots or at
+--    an end, or an ASCII sign other than a letter, a digit or a hyphen. Other letters are accepted.
 -- 6. private.crm_duplicate_filings: what was answered for one identity, once, with the import's ID.
 --    private.file_crm_duplicate writes public.donor_merge_candidates. It never merges, and it never
 --    changes or repeats a pair that staff decided. Core has no household record, so nothing is filed
@@ -328,8 +332,13 @@ BEGIN
     v_changes := '[]'::jsonb;
 
     FOR v_item IN
-      SELECT item.field, item.value
-        FROM pg_catalog.jsonb_to_recordset(v_row.given) AS item (field text, value text)
+      SELECT item.value ->> 'field' AS field,
+             item.value ->> 'value' AS value,
+             item.value - ARRAY['field', 'value', 'country'] = '{}'::jsonb
+               AND (NOT item.value ? 'country'
+                    OR (item.value ->> 'field' = 'phone'
+                        AND (item.value ->> 'country' ~ '^[A-Z]{2}$') IS TRUE)) AS is_known
+        FROM pg_catalog.jsonb_array_elements(v_row.given) AS item (value)
     LOOP
       v_limit := CASE v_item.field
         WHEN 'first_name' THEN 100
@@ -345,13 +354,18 @@ BEGIN
       END;
       v_text := private.normalize_safety_text(v_item.value);
 
+      IF v_item.field = 'email' THEN
+        v_text := pg_catalog.normalize(v_text, 'NFKC');
+      END IF;
+
       IF v_limit IS NULL
+         OR NOT v_item.is_known
          OR v_item.field = ANY (v_seen)
          OR pg_catalog.char_length(v_text) > v_limit
          OR (v_item.field = 'email'
              AND v_text IS NOT NULL
              AND (public.normalize_email(v_text)
-                  ~ '^[^[:space:]@<>,;:"()\[\]\\]+@[^[:space:]@<>,;:"()\[\]\\]+\.[^[:space:]@<>,;:"()\[\]\\.]+$') IS NOT TRUE) THEN
+                  ~ '^[^[:space:]@<>,;:"()\[\]\\]+@[^[:space:]\u0001-\u002C\u002E\u002F\u003A-\u0040\u005B-\u0060\u007B-\u007F]+(\.[^[:space:]\u0001-\u002C\u002E\u002F\u003A-\u0040\u005B-\u0060\u007B-\u007F]+)+$') IS NOT TRUE) THEN
         v_refused := v_refused || v_item.field;
       ELSIF v_text IS NOT NULL THEN
         v_given := v_given || pg_catalog.jsonb_build_object(v_item.field, v_text);

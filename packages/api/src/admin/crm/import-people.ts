@@ -268,9 +268,11 @@ export function createCrmPeopleOwner(client: RpcClient): CrmPeopleOwner {
               p_rows: people.map(({ values, record }, position) => ({
                 row_number: position,
                 record_id: record?.id ?? null,
-                given: values.map(({ field: key, value }) => ({
+                given: values.map(({ field: key, value, country, date }) => ({
                   field: key,
                   value,
+                  ...(country !== undefined && { country }),
+                  ...(date !== undefined && { date }),
                 })),
               })),
             }),

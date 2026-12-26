@@ -304,6 +304,9 @@ describe.skipIf(!ADMIN_URL)("#2569 live matching on a real database", () => {
       ["Mary van der Berg", "Mary", "van der Berg", "agrees"],
       ["Mary Ann Smith", "Mary Ann", "Smith", "agrees"],
       ["Mary Smith", "Ｍary", "Smith", "agrees"],
+      ["علی\u200Cرضا رضایی", "علیرضا", "رضایی", "agrees"],
+      ["علیرضا رضایی", "علی\u200Cرضا", "رضایی", "agrees"],
+      ["ශ්\u200Dරීමා Silva", "ශ්රීමා", "Silva", "agrees"],
       ["Mary Smith", "Mary", undefined, "agrees"],
       ["Mary", "Mary", undefined, "agrees"],
       ["Mary", "Mary", "Smith", "differs"],
@@ -568,6 +571,50 @@ describe.skipIf(!ADMIN_URL)("#2569 live matching on a real database", () => {
       await expect(
         check({ first_name: "Mary", email: "A@example.org" }, id),
       ).resolves.toMatchObject({ outcome: "refused", fields: ["email"] });
+    });
+
+    it.each([
+      [{ field: "phone", value: "(555) 123-4567", country: "US" }, []],
+      [{ field: "phone", value: "(555) 123-4567", country: "us" }, ["phone"]],
+      [{ field: "phone", value: "(555) 123-4567", country: "" }, ["phone"]],
+      [{ field: "phone", value: "1", date: "2026-12-26" }, ["phone"]],
+      [{ field: "address_zip", value: "1", country: "US" }, ["address_zip"]],
+    ])("takes a country with a phone only: %j", async (value, fields) => {
+      const [answer] = await live.owner.validate({
+        actingPerson: live.acting,
+        importId: live.importId,
+        people: [{ row: 2, values: [...row({ last_name: "S" }), value] }],
+      });
+
+      expect(answer).toEqual(
+        fields.length === 0
+          ? { outcome: "accepted", changes: [] }
+          : { outcome: "refused", fields },
+      );
+    });
+
+    it.each([
+      ["mary@exämple.org", "accepted"],
+      ["mary@mail.example.org", "accepted"],
+      ["mary＠example.org", "accepted"],
+      ["mary@mail..example.org", "refused"],
+      ["mary@.example.org", "refused"],
+      ["mary@example.org.", "refused"],
+      ["mary@example/x.org", "refused"],
+      ["mary@example.org/x", "refused"],
+    ])("checks the domain of %s: %s", async (email, outcome) => {
+      await expect(check({ last_name: "S", email })).resolves.toMatchObject({
+        outcome,
+      });
+    });
+
+    it("fills in an email in the form in which mail can reach it", async () => {
+      const id = await add({ name: "Mary Smith" });
+
+      await expect(check({ email: "Mary＠Example.org" }, id)).resolves.toEqual({
+        outcome: "accepted",
+        changes: [{ field: "email", kept: false, result: "Mary@Example.org" }],
+      });
     });
 
     it("refuses a field that a row names twice", async () => {
