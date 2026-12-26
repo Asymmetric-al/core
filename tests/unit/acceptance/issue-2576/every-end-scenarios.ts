@@ -1196,22 +1196,22 @@ export function describeEveryEnd(
       });
     });
 
-    describe("what the page says", () => {
-      const pageOf = async ({ s }: Setting, id: string) => {
-        const view = await s.queries.readImport(s.caller(), id);
+    const pageOf = async ({ s }: Setting, id: string) => {
+      const view = await s.queries.readImport(s.caller(), id);
 
-        if (view.outcome === "refused") {
-          throw new Error(view.code);
-        }
+      if (view.outcome === "refused") {
+        throw new Error(view.code);
+      }
 
-        return {
-          status: view.status.label,
-          notice: view.notice,
-          end: view.end?.label,
-          rowsUnsure: view.rowsUnsure,
-        };
+      return {
+        status: view.status.label,
+        notice: view.notice,
+        end: view.end?.label,
+        rowsUnsure: view.rowsUnsure,
       };
+    };
 
+    describe("what the page says", () => {
       it("offers Cancel until rows were handed out, then Stop, and says what stays", async () => {
         const all = setting();
         const id = await confirmFile(all);
@@ -1455,13 +1455,10 @@ export function describeEveryEnd(
         await expect(world.outcomes(id)).resolves.toMatchObject([
           { outcome: "kept" },
         ]);
-        await expect(
-          s.queries.readImport(s.caller(), id),
-        ).resolves.toMatchObject({
-          notice: expect.stringContaining(
-            "Rows that are already saved stay. Prepare reversal is the way to take them back.",
-          ),
-        });
+        const { notice } = await pageOf(all, id);
+        expect(notice).toContain(
+          "Rows that are already saved stay. Prepare reversal is the way to take them back.",
+        );
       });
 
       it.each([false, true])(
@@ -1518,14 +1515,11 @@ export function describeEveryEnd(
             refused: 0,
             recorded: 0,
           });
-          await expect(
-            all.s.queries.readImport(all.s.caller(), id),
-          ).resolves.toMatchObject({
-            notice: expect.stringContaining(
-              "A part of at least one row was saved. Rows that are already saved stay. Prepare reversal is the way to take them back.",
-            ),
-            rowsUnsure: true,
-          });
+          const { notice, rowsUnsure } = await pageOf(all, id);
+          expect(notice).toContain(
+            "A part of at least one row was saved. Rows that are already saved stay. Prepare reversal is the way to take them back.",
+          );
+          expect(rowsUnsure).toBe(true);
         },
       );
 
