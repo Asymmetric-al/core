@@ -271,6 +271,9 @@ BEGIN
       'first_date', CASE WHEN v_state IN ('requested', 'uncertain', 'failed') THEN o.req_params -> 'first_date' END,
       'reason', CASE WHEN v_state = 'failed' OR v_state = 'resume_blocked' THEN
         CASE WHEN v_cut_off THEN v_cohort_reason
+             WHEN v_state = 'resume_blocked' AND v_auto
+                  AND o.last_error IN ('account_disconnected', 'cohort_quarantined')
+                  AND v_cohort_reason IS NOT NULL THEN v_cohort_reason
              WHEN v_invoice IS NULL THEN o.last_error
              WHEN o.request_kind = 'pause_collection' THEN 'pause_date_passed'
              ELSE COALESCE(v_cohort_reason, 'account_disconnected') END END)

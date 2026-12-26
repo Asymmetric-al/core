@@ -1447,14 +1447,43 @@ describe.skipIf(!ADMIN_URL)("AL-813 a donor pauses a monthly gift", () => {
 
         const rolledBack = await endedPause();
         await daysPass(db, rolledBack.gift, 7);
-        await quarantine(rolledBack.gift);
         await look(db, rolledBack.op);
+        const legacy = await lastOp(db, rolledBack.gift, "resume_collection");
+        await quarantine(rolledBack.gift);
+        await claim(db, legacy);
+
+        const originalRefusal = {
+          status: "refused",
+          last_error: "account_disconnected",
+        };
+
+        await expect(operation(db, legacy)).resolves.toMatchObject(
+          originalRefusal,
+        );
         const rolledTexts = await taskTexts(db, rolledBack.gift);
         expect(rolledTexts).toHaveLength(1);
         expect(rolledTexts[0]).toContain("not connected");
 
         await db.query(readMigration(forward));
         await expect(inspectMetadata()).resolves.toEqual(expectedMetadata);
+
+        const blocked = {
+          pause: { state: "resume_blocked", reason: "cohort_quarantined" },
+        };
+
+        await expect(donorView(db, rolledBack.gift)).resolves.toMatchObject(
+          blocked,
+        );
+        await expect(staffView(db, rolledBack.gift)).resolves.toMatchObject(
+          blocked,
+        );
+        await look(db, rolledBack.op);
+        await expect(taskTexts(db, rolledBack.gift)).resolves.toEqual([
+          expect.stringContaining("quarantined"),
+        ]);
+        await expect(operation(db, legacy)).resolves.toMatchObject(
+          originalRefusal,
+        );
 
         const restored = await endedPause();
         await daysPass(db, restored.gift, 7);
@@ -1464,6 +1493,52 @@ describe.skipIf(!ADMIN_URL)("AL-813 a donor pauses a monthly gift", () => {
         expect(restoredTexts).toHaveLength(1);
         expect(restoredTexts[0]).toContain("quarantined");
         expect(restoredTexts[0]).not.toContain("not connected");
+      }));
+
+    it("shows a new quarantine after an automatic resume was refused for a disconnected account", () =>
+      inTx(db, async () => {
+        const { gift, op } = await endedPause();
+        await daysPass(db, gift, 7);
+        await look(db, op);
+        const back = await lastOp(db, gift, "resume_collection");
+        await disconnect(gift);
+
+        await look(db, op);
+        await expect(operation(db, back)).resolves.toMatchObject({
+          status: "refused",
+          last_error: "account_disconnected",
+        });
+        await expect(donorView(db, gift)).resolves.toMatchObject({
+          pause: { state: "resume_blocked", reason: "account_disconnected" },
+        });
+
+        await quarantine(gift);
+        await look(db, op);
+
+        await expect(operation(db, back)).resolves.toMatchObject({
+          status: "refused",
+          last_error: "account_disconnected",
+        });
+
+        const blocked = {
+          pause: { state: "resume_blocked", reason: "cohort_quarantined" },
+        };
+
+        await expect(donorView(db, gift)).resolves.toMatchObject(blocked);
+        await expect(staffView(db, gift)).resolves.toMatchObject(blocked);
+        await expect(taskTexts(db, gift)).resolves.toEqual([
+          expect.stringContaining("quarantined"),
+        ]);
+      }));
+
+    it("preserves a card refusal when the cohort later enters quarantine", () =>
+      inTx(db, async () => {
+        const { gift } = await blockedPause();
+        await quarantine(gift);
+
+        await expect(donorView(db, gift)).resolves.toMatchObject({
+          pause: { state: "resume_blocked", reason: "card_missing" },
+        });
       }));
 
     it("refuses a queued automatic resume on a quarantined cohort as cohort_quarantined", () =>
