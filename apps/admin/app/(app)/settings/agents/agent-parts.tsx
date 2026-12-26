@@ -64,7 +64,7 @@ export function RightsOf({ agent }: { agent: Agent }) {
           <li key={right.capability}>
             {rightWords(right.capability).label}
             {problem === null ? null : (
-              <span className="text-destructive">
+              <span className="font-medium text-foreground">
                 {" "}
                 (not usable now: {problem})
               </span>
