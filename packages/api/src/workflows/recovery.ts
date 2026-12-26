@@ -11,6 +11,12 @@ import {
 } from "../email/inbound-recovery";
 import type { DeferredRecoveryFailure } from "../email/inbound-recovery";
 
+import {
+  endUndeliveredAttachmentRetry,
+  findDeadLetteredAttachmentRetries,
+  isAttachmentRetry,
+  parkAttachmentRetry,
+} from "./attachment-retry-recovery";
 import { dispatchWorkflowEvent } from "./dispatch";
 import type { WorkflowDispatchInput, WorkflowDispatchResult } from "./dispatch";
 import { EMAIL_INBOUND_PROCESS_EVENT } from "./events";
@@ -59,9 +65,13 @@ type RecoveryFailure =
         | "resume-inbound"
         | "scan-inbox"
         | "scan-ledger"
+        | "scan-attachment-retries"
         | "dead-letter";
     }
-  | { operation: "dispatch-request"; requestId: string };
+  | {
+      operation: "dispatch-request" | "end-attachment-retry";
+      requestId: string;
+    };
 
 const LISTED_FAILURES = 10;
 
@@ -265,12 +275,6 @@ export async function runDispatchRecoveryScan(
 
   summary.scanned += rows.length;
 
-  // Exhausted rows dead-letter together in one UPDATE; only rows still
-  // inside the attempt budget go through the per-row claim + redispatch.
-  const exhaustedIds = rows
-    .filter((row) => row.dispatch_attempts >= maxAttempts)
-    .map((row) => row.id);
-
   for (const row of rows) {
     if (row.dispatch_attempts >= maxAttempts) {
       continue;
@@ -310,6 +314,63 @@ export async function runDispatchRecoveryScan(
     }
   }
 
+  const exhausted = rows.filter((row) => row.dispatch_attempts >= maxAttempts);
+
+  const reportUnended = (requestId: string) => {
+    summary.failed++;
+    failures.push({ operation: "end-attachment-retry", requestId });
+    console.error("[workflows] attachment_retry_end_failed", { requestId });
+  };
+
+  const stranded = await findDeadLetteredAttachmentRetries(deps.client).catch(
+    () => {
+      summary.failed++;
+      failures.push({ operation: "scan-attachment-retries" });
+      console.error("[workflows] attachment_retry_scan_failed");
+
+      return [];
+    },
+  );
+
+  for (const row of stranded) {
+    try {
+      await endUndeliveredAttachmentRetry(deps.client, row);
+    } catch {
+      reportUnended(row.id);
+    }
+  }
+
+  for (const row of exhausted.filter(isAttachmentRetry)) {
+    try {
+      const parked = await parkAttachmentRetry(
+        deps.client,
+        row,
+        now,
+        RECOVERY_CLAIMED_BY,
+      );
+
+      if (parked.outcome === "held") {
+        summary.skippedClaimed++;
+      } else if (parked.outcome === "dead_letter") {
+        summary.deadLettered++;
+      }
+
+      if (!parked.ended) {
+        reportUnended(row.id);
+      }
+
+      if (parked.claimReleaseFailed) {
+        failures.push(releaseFailure(row.id, parked.claimReleaseFailed));
+      }
+    } catch {
+      reportUnended(row.id);
+    }
+  }
+
+  const exhaustedIds = exhausted
+    .filter((row) => !isAttachmentRetry(row))
+    .map((row) => row.id);
+
   if (exhaustedIds.length > 0) {
     try {
       const { count, error } = await deps.client
@@ -327,7 +388,7 @@ export async function runDispatchRecoveryScan(
         );
       }
 
-      summary.deadLettered = count;
+      summary.deadLettered += count;
     } catch (error) {
       summary.failed++;
       failures.push({ operation: "dead-letter" });

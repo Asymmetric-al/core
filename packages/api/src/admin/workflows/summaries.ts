@@ -141,15 +141,23 @@ async function loadSummaries(
       dispatchedAt: row.dispatched_at,
     }));
 
-  const ids = summaries
-    .filter(
-      (row) =>
-        canProjectInboundRouting(row) &&
-        z.guid().safeParse(row.subjectId).success,
-    )
-    .map((row) => row.subjectId);
+  const projected = summaries.filter(
+    (row) =>
+      canProjectInboundRouting(row) &&
+      z.guid().safeParse(row.subjectId).success,
+  );
 
-  const inbound = await loadInboundEmailOutcomes(client, tenantId, ids);
+  const oldest = projected.at(-1);
+
+  const inbound = await loadInboundEmailOutcomes(
+    client,
+    tenantId,
+    [...new Set(projected.map((row) => row.subjectId))],
+    oldest && {
+      since: oldest.createdAt,
+      runs: summaries,
+    },
+  );
 
   return summaries.map((row) => projectInboundRoutingFailure(row, inbound));
 }

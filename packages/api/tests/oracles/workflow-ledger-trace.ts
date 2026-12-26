@@ -88,6 +88,7 @@ const stepSchema = z.strictObject({
   scanAnswer: z.unknown(),
   reported: z.array(z.string()).nullable(),
   rivalDelivery: z.string().nullable(),
+  awaitedRetries: z.array(z.string()),
   movedElsewhere: z.boolean(),
   movedBeforeWrites: z.array(z.enum(["refuse", "park"])),
   returnedContext: z.unknown(),

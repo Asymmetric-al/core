@@ -11,6 +11,7 @@ export const workflowSummaryRowSchema = z.object({
   subjectType: z.string(),
   subjectId: z.string(),
   state: z.string(),
+  routingReviewPending: z.literal(true).optional(),
   attempts: count,
   lastErrorCode: z.string().nullable(),
   createdAt: z.string(),

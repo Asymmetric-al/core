@@ -7,6 +7,7 @@ import {
 } from "../../../../packages/api/tests/fixtures/fake-supabase-client";
 import {
   dispatchClient,
+  summaryClient,
   dispatchTransport,
   inboundRecovery,
   inboundWebhook,
@@ -55,6 +56,12 @@ import type {
   WorkflowDispatchResult,
 } from "../../../../packages/api/src/workflows/dispatch";
 import { readRow, readRowId, readRows, readText } from "./postgres-result";
+import { NextRequest } from "next/server";
+import { createAuditLogger } from "@asym/lib/audit/logger";
+import { readWorkflowSummaries } from "../../../../packages/api/src/admin/workflows/summaries";
+import { workflowSummariesAnswerSchema } from "../../../../packages/api/src/admin/workflows/summaries-answers";
+import type { OperationContext } from "../../../../packages/api/src/shared/with-operation";
+import { membershipsForRole } from "../../../fixtures/auth-memberships";
 
 function validationSnapshot(tenant: string, verifiedAt: string) {
   const validation = verifiedResendValidationResult();
@@ -1015,6 +1022,523 @@ describe.skipIf(!ADMIN_URL)(
             dispatch_id: id,
           })),
         );
+      }),
+    );
+
+    const attachmentRetries = async (owner: string) => {
+      const mail = await store(owner);
+      await db.query(
+        `UPDATE public.email_inbound_messages
+            SET body_retrieval_status = 'available', support_message_id = 'routed',
+                attachment_retrieval_status = 'failed', attachment_retrieval_attempts = 1
+          WHERE id = $1`,
+        [mail.id],
+      );
+
+      const session = sessionClient(
+        replay.url,
+        await humanContext(db, await caller(db, owner, "staff")),
+      );
+
+      const claim = async () => {
+        const { data, error } = await session.rpc(
+          "support_request_inbound_retry",
+          {
+            p_tenant_id: owner,
+            p_inbound_email_id: mail.id,
+            p_kind: "attachments",
+          },
+        );
+
+        expect(error).toBeNull();
+
+        return readRow(data);
+      };
+
+      const release = (claimId: unknown) =>
+        db.query(
+          "UPDATE public.workflow_work_claims SET status = 'released', released_at = now() WHERE id = $1",
+          [claimId],
+        );
+
+      const request = async () => {
+        const answer = await claim();
+        await release(answer.claim_id);
+
+        return answer;
+      };
+
+      const requested = async () => {
+        const answer = await request();
+        expect(answer).toMatchObject({
+          status: "retry_dispatched",
+          reused: false,
+        });
+
+        return readRowId(answer.request);
+      };
+
+      const attachments = async () =>
+        readRow(
+          (
+            await db.query(
+              "SELECT attachment_retrieval_status AS status, attachment_retrieval_attempts AS attempts FROM public.email_inbound_messages WHERE id = $1",
+              [mail.id],
+            )
+          ).rows[0],
+        );
+
+      return { mail, claim, release, request, requested, attachments };
+    };
+
+    const setDispatch = (id: string, state: string) =>
+      db.query(
+        `UPDATE public.workflow_dispatch_requests
+            SET status = $2, dispatch_attempts = 10, next_attempt_at = now() - interval '1 minute',
+                dead_letter_at = CASE WHEN $2 = 'dead_letter' THEN now() END
+          WHERE id = $1`,
+        [id, state],
+      );
+
+    const dispatchStatus = async (id: string) =>
+      (
+        await db.query<{ status: string }>(
+          "SELECT status FROM public.workflow_dispatch_requests WHERE id = $1",
+          [id],
+        )
+      ).rows[0]?.status;
+
+    it(
+      "ends an attachment retry that was never delivered, so staff can request it again",
+      tracked(async () => {
+        const { requested, attachments } = await attachmentRetries(active);
+        const undelivered = await requested();
+        await setDispatch(undelivered, "failed");
+
+        await scan();
+
+        await expect(dispatchStatus(undelivered)).resolves.toBe("dead_letter");
+        await expect(attachments()).resolves.toEqual({
+          status: "failed",
+          attempts: 2,
+        });
+        await expect(requested()).resolves.not.toBe(undelivered);
+        await expect(attachments()).resolves.toEqual({
+          status: "retrying",
+          attempts: 2,
+        });
+      }),
+    );
+
+    it(
+      "frees an email whose retry was dead-lettered before, and leaves a delivered retry running",
+      tracked(async () => {
+        const stuck = await attachmentRetries(active);
+        const other = await attachmentRetries(held);
+        const running_ = await attachmentRetries(active);
+        await setDispatch(await stuck.requested(), "dead_letter");
+        await setDispatch(await other.requested(), "dead_letter");
+        await setDispatch(await running_.requested(), "dispatched");
+        await expect(stuck.request()).resolves.toMatchObject({
+          status: "dead_letter",
+        });
+
+        await scan();
+
+        await expect(stuck.attachments()).resolves.toEqual({
+          status: "failed",
+          attempts: 2,
+        });
+        await expect(other.attachments()).resolves.toEqual({
+          status: "failed",
+          attempts: 2,
+        });
+        await expect(running_.attachments()).resolves.toEqual({
+          status: "retrying",
+          attempts: 1,
+        });
+        await stuck.requested();
+      }),
+    );
+
+    it(
+      "ends the email on the next scan when a scan stops after its retry is dead",
+      tracked(async () => {
+        const { requested, attachments } = await attachmentRetries(active);
+        const undelivered = await requested();
+        await setDispatch(undelivered, "failed");
+        await db.query(
+          `CREATE FUNCTION public.refuse_retry_end() RETURNS trigger LANGUAGE plpgsql AS $$
+             BEGIN RAISE EXCEPTION 'connection lost'; END $$;
+           CREATE TRIGGER refuse_retry_end BEFORE UPDATE ON public.email_inbound_messages
+             FOR EACH ROW WHEN (NEW.attachment_retrieval_status = 'failed') EXECUTE FUNCTION public.refuse_retry_end()`,
+        );
+
+        try {
+          await expect(scan()).rejects.toThrow("workflow_recovery_run_failed");
+          expect(transportFailures.splice(0)).toHaveLength(1);
+        } finally {
+          await db.query("DROP FUNCTION public.refuse_retry_end() CASCADE");
+        }
+
+        await expect(dispatchStatus(undelivered)).resolves.toBe("dead_letter");
+        await expect(attachments()).resolves.toEqual({
+          status: "retrying",
+          attempts: 1,
+        });
+        await scan();
+        await expect(attachments()).resolves.toEqual({
+          status: "failed",
+          attempts: 2,
+        });
+        await expect(requested()).resolves.not.toBe(undelivered);
+      }),
+    );
+
+    it(
+      "waits for a staff handoff of an exhausted retry to finish before ending it",
+      tracked(async () => {
+        const { requested, claim, release, attachments } =
+          await attachmentRetries(active);
+
+        const undelivered = await requested();
+        await setDispatch(undelivered, "failed");
+        const handoff = await claim();
+        expect(handoff).toMatchObject({
+          status: "retry_dispatched",
+          reused: true,
+        });
+
+        await scan();
+        await expect(dispatchStatus(undelivered)).resolves.toBe("failed");
+        await expect(attachments()).resolves.toEqual({
+          status: "retrying",
+          attempts: 1,
+        });
+
+        await release(handoff.claim_id);
+        await scan();
+        await expect(dispatchStatus(undelivered)).resolves.toBe("dead_letter");
+        await expect(attachments()).resolves.toEqual({
+          status: "failed",
+          attempts: 2,
+        });
+      }),
+    );
+
+    it(
+      "ends an attachment retry held by a suspension, so staff can retry once the organization is active",
+      tracked(async () => {
+        const { mail, requested, attachments } =
+          await attachmentRetries(active);
+
+        const dispatchRequestId = await requested();
+        await setDispatch(dispatchRequestId, "dispatched");
+        await status(active, "suspended");
+
+        const { result } = await work({
+          schemaVersion: 1,
+          workflowName: EMAIL_INBOUND_PROCESS_EVENT,
+          tenantId: active,
+          subject: { type: "email_inbound_message", id: mail.id },
+          dispatchRequestId,
+          context: { retryKind: "attachments" },
+        });
+
+        expect(result).toEqual({ held: true });
+        await expect(attachments()).resolves.toEqual({
+          status: "failed",
+          attempts: 2,
+        });
+        await status(active, "active");
+        await expect(requested()).resolves.not.toBe(dispatchRequestId);
+      }),
+    );
+
+    const staffSummaries = async (emailId: string) => {
+      const staff = await caller(db, active, "admin");
+
+      const session = sessionClient(replay.url, await humanContext(db, staff));
+
+      const states = async () => {
+        const request = new NextRequest(
+          "https://admin.example.test/api/workflows/summaries",
+        );
+
+        const auth: OperationContext["auth"] = {
+          tenantId: active,
+          userId: staff.user,
+          profileId: staff.user,
+          email: null,
+          isAuthenticated: true,
+          role: "admin",
+          memberships: membershipsForRole("admin", active),
+        };
+
+        const response = await readWorkflowSummaries({
+          sessionClient: summaryClient(session),
+          auth,
+          request,
+          requestId: "req-routing-summary",
+          audit: createAuditLogger(auth, request),
+          isPlatformOperator: async () => false,
+        });
+
+        expect(response.status).toBe(200);
+
+        return Object.fromEntries(
+          workflowSummariesAnswerSchema
+            .parse(await response.json())
+            .summaries.filter((row) => row.subjectId === emailId)
+            .map((row) => [
+              row.dispatchRequestId,
+              [row.state, row.lastErrorCode],
+            ]),
+        );
+      };
+
+      return { staff, session, states };
+    };
+
+    const recordDeliveryWitness = async (
+      inboundEmailId: string,
+      dispatchRequestId: string,
+    ) => {
+      const message = await client
+        .from("support_messages")
+        .select("id")
+        .eq("tenant_id", active)
+        .eq("inbound_email_id", inboundEmailId)
+        .single();
+
+      expect(message.error).toBeNull();
+
+      const result = await client.from("support_audit_log").insert({
+        tenant_id: active,
+        verb: "inbound_routing_settled",
+        body: "Delivery recorded by the test worker.",
+        metadata: {
+          inboundEmailId,
+          dispatchRequestId,
+          outcome: "completed",
+          supportMessageId: readRowId(message.data),
+        },
+      });
+
+      expect(result.error).toBeNull();
+    };
+
+    it(
+      "keeps an exhausted routing dispatch failed in staff summaries when a saved route delivers the email",
+      tracked(async () => {
+        const { mail, router } = await routable(active);
+        await webhook(mail);
+        const original = requiredFixture(sent()[0]);
+        const first = requiredFixture(original.dispatchRequestId);
+        const { staff, session, states } = await staffSummaries(mail.id);
+        await db.query(
+          "INSERT INTO public.support_agents(tenant_id,id,user_id,name,email) VALUES($1,$2,$3,'Agent',$4)",
+          [
+            active,
+            `agent-${staff.user}`,
+            staff.user,
+            `${staff.user}@example.org`,
+          ],
+        );
+
+        try {
+          await failRouting(original);
+          await recordInboundProcessingFailure(
+            dispatchClient(client),
+            {
+              tenantId: active,
+              inboundEmailRowId: mail.id,
+              dispatchRequestId: first,
+            },
+            "inbound_routing_failed",
+          );
+
+          const saved = await session.rpc(
+            "support_save_inbound_route_and_resume",
+            {
+              p_tenant_id: active,
+              p_inbound_email_id: mail.id,
+              p_inbox_id: `inbox-${active}`,
+              p_scope: "recipient",
+              p_match_value: mail.recipient,
+            },
+          );
+
+          expect(saved.error).toBeNull();
+          await scan();
+          const resumed = requiredFixture(sent()[1]);
+          const second = requiredFixture(resumed.dispatchRequestId);
+          expect(second).not.toBe(first);
+          wire.route.mockImplementationOnce(router.routeInboundToSupportHub);
+          expect((await work(resumed)).result).toMatchObject({
+            routing: { status: "routed" },
+          });
+
+          const marker = await db.query(
+            "SELECT routing_failure_dispatch_id AS id FROM public.email_inbound_messages WHERE id = $1",
+            [mail.id],
+          );
+
+          expect(marker.rows).toEqual([{ id: first }]);
+          await expect(states()).resolves.toEqual({
+            [first]: ["unconfirmed", null],
+            [second]: ["completed", null],
+          });
+          await recordDeliveryWitness(mail.id, second);
+          await expect(states()).resolves.toEqual({
+            [first]: ["failed", "inbound_routing_failed"],
+            [second]: ["completed", null],
+          });
+        } finally {
+          await clearSupport(active);
+          await db.query(
+            "DELETE FROM public.support_inbound_routes WHERE tenant_id = $1",
+            [active],
+          );
+        }
+      }),
+    );
+
+    it(
+      "shows a failed routing dispatch as completed in staff summaries when its own replay delivers the email but loses the reply",
+      tracked(async () => {
+        const { mail, router } = await routable(active);
+        await webhook(mail);
+        const original = requiredFixture(sent()[0]);
+        const first = requiredFixture(original.dispatchRequestId);
+        const { states } = await staffSummaries(mail.id);
+
+        const record = () =>
+          recordInboundProcessingFailure(
+            dispatchClient(client),
+            {
+              tenantId: active,
+              inboundEmailRowId: mail.id,
+              dispatchRequestId: first,
+            },
+            "inbound_routing_failed",
+          );
+
+        try {
+          await failRouting(original);
+          await record();
+          await expect(states()).resolves.toEqual({
+            [first]: ["failed", "inbound_routing_failed"],
+          });
+
+          wire.route.mockImplementationOnce(async (message) => {
+            await router.routeInboundToSupportHub(message);
+            throw new Error("inbound_route_reply_invalid");
+          });
+          expect((await work(original)).error).toMatchObject({
+            message: "inbound_routing_failed",
+          });
+          await record();
+
+          const marker = await db.query(
+            "SELECT routing_failure_dispatch_id AS id FROM public.email_inbound_messages WHERE id = $1",
+            [mail.id],
+          );
+
+          expect(marker.rows).toEqual([{ id: null }]);
+          await expect(states()).resolves.toEqual({
+            [first]: ["unconfirmed", null],
+          });
+          await recordDeliveryWitness(mail.id, first);
+          await expect(states()).resolves.toEqual({
+            [first]: ["completed", null],
+          });
+        } finally {
+          await clearSupport(active);
+        }
+      }),
+    );
+
+    it(
+      "keeps every exhausted routing dispatch failed in staff summaries after a retry replaces the marker",
+      tracked(async () => {
+        const { mail, router } = await routable(active);
+        await webhook(mail);
+        const original = requiredFixture(sent()[0]);
+        const first = requiredFixture(original.dispatchRequestId);
+
+        const record = (dispatchRequestId: string) =>
+          recordInboundProcessingFailure(
+            dispatchClient(client),
+            { tenantId: active, inboundEmailRowId: mail.id, dispatchRequestId },
+            "inbound_routing_failed",
+          );
+
+        const { session, states } = await staffSummaries(mail.id);
+
+        const retry = (failed: string) =>
+          session.rpc("support_retry_inbound_routing", {
+            p_tenant_id: active,
+            p_inbound_email_id: mail.id,
+            p_expected_dispatch_id: failed,
+          });
+
+        try {
+          await failRouting(original);
+          await record(first);
+          await expect(states()).resolves.toEqual({
+            [first]: ["failed", "inbound_routing_failed"],
+          });
+
+          const failures = async (reader: ReturnType<typeof sessionClient>) =>
+            (
+              await reader
+                .from("support_audit_log")
+                .select("tenant_id")
+                .eq("verb", "inbound_routing_failed")
+                .in("metadata->>dispatchRequestId", [first])
+            ).data;
+
+          const outsider = await caller(db, held, "admin");
+          await expect(failures(session)).resolves.toEqual([
+            { tenant_id: active },
+          ]);
+          await expect(
+            failures(
+              sessionClient(replay.url, await humanContext(db, outsider)),
+            ),
+          ).resolves.toEqual([]);
+
+          await expect(retry(first)).resolves.toMatchObject({
+            data: { status: "queued_for_recovery" },
+          });
+          await scan();
+          const second = requiredFixture(sent()[1]);
+          const secondId = requiredFixture(second.dispatchRequestId);
+          await expect(states()).resolves.toEqual({
+            [first]: ["failed", "inbound_routing_failed"],
+            [secondId]: ["processing", null],
+          });
+
+          await failRouting(second);
+          await record(secondId);
+          await expect(retry(secondId)).resolves.toMatchObject({
+            data: { status: "queued_for_recovery" },
+          });
+          await scan();
+          const third = requiredFixture(sent()[2]);
+          wire.route.mockImplementation(router.routeInboundToSupportHub);
+          expect((await work(third)).result).toMatchObject({
+            routing: { status: "routed" },
+          });
+          await expect(states()).resolves.toEqual({
+            [first]: ["failed", "inbound_routing_failed"],
+            [secondId]: ["failed", "inbound_routing_failed"],
+            [requiredFixture(third.dispatchRequestId)]: ["completed", null],
+          });
+        } finally {
+          await clearSupport(active);
+        }
       }),
     );
 

@@ -124,8 +124,15 @@ async function deliverInboundDispatch(
   row: DispatchRow,
   claimId: string | null,
   kind: "body" | "attachments",
+  reused: boolean,
 ): Promise<InboundDispatchOutcome> {
-  if (row.status === "dead_letter") {
+  const queuedAttachment = kind === "attachments" && reused;
+
+  if (
+    row.status === "dead_letter" ||
+    row.status === "dispatched" ||
+    queuedAttachment
+  ) {
     if (claimId) {
       await finishInboundDispatch(sessionClient, {
         tenantId,
@@ -138,23 +145,13 @@ async function deliverInboundDispatch(
       });
     }
 
-    return "dead_letter";
-  }
-
-  if (row.status === "dispatched") {
-    if (claimId) {
-      await finishInboundDispatch(sessionClient, {
-        tenantId,
-        requestId: null,
-        claimId,
-        inboundEmailId: row.subject_id,
-        kind,
-        errorCode: null,
-        errorMessage: null,
-      });
+    if (row.status === "dead_letter") {
+      return "dead_letter";
     }
 
-    return "already_dispatched";
+    return row.status === "dispatched"
+      ? "already_dispatched"
+      : "queued_for_recovery";
   }
 
   let dispatched = false;
@@ -343,6 +340,7 @@ export const POST = withOperation(
       payload.request,
       payload.claim_id ?? null,
       kind,
+      payload.reused === true,
     );
 
     if (outcome === "dead_letter") {

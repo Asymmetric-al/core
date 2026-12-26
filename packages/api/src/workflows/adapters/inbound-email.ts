@@ -934,7 +934,7 @@ export function isInboundLifecycleFailure(message: string | undefined) {
   );
 }
 
-async function endFailedAttachmentRetry(
+export async function endUnfinishedAttachmentRetry(
   client: InboundWorkflowClient,
   input: InboundRun,
 ) {
@@ -976,7 +976,7 @@ export async function recordInboundProcessingFailure(
   }
 
   if (input.attachmentRetry && errorMessage !== "inbound_email_not_found") {
-    await endFailedAttachmentRetry(client, {
+    await endUnfinishedAttachmentRetry(client, {
       tenantId: input.tenantId,
       inboundEmailRowId: input.inboundEmailRowId,
       dispatchRequestId: input.dispatchRequestId,

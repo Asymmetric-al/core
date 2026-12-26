@@ -19,6 +19,9 @@ import type { WorkflowDispatchRequestRow } from "../../../../../packages/api/src
 import { runDispatchRecoveryScan } from "../../../../../packages/api/src/workflows/recovery";
 
 const CLAIM_ID = "55555555-5555-4555-8555-555555555555";
+const ROW_A = "66666666-6666-4666-8666-666666666666";
+const ROW_B = "77777777-7777-4777-8777-777777777777";
+const ROW_C = "88888888-8888-4888-8888-888888888888";
 
 function storedMessage(
   tenant: string,
@@ -54,6 +57,7 @@ type RecoveryCommands = Pick<
   | "record_workflow_dispatch_outcome"
   | "mark_tenant_email_settings_inbound_proven"
   | "mail_inbound_store"
+  | "inbound_email_record_attachments"
 >;
 
 type CommandHandlers = {
@@ -79,6 +83,12 @@ interface ScanClientOptions {
   settingsReadFails?: boolean;
   inboxRows?: { id: string; tenant_id: string; resend_email_id: string }[];
   tenantStatusFails?: boolean;
+  retryingEmails?: {
+    id: string;
+    tenant_id: string;
+    attachment_retrieval_attempts: number;
+  }[];
+  retryScanFails?: "emails" | "dispatches";
   acquireResults: { acquired: boolean; claim_id?: string }[];
 }
 
@@ -120,6 +130,8 @@ function readCalls(params: URLSearchParams): Call[] {
       calls.push(["limit", Number(value)]);
     } else if (value.startsWith("eq.")) {
       calls.push(["eq", field, value.slice(3)]);
+    } else if (value.startsWith("gt.")) {
+      calls.push(["gt", field, value.slice(3)]);
     } else if (value.startsWith("neq.") || value.startsWith("lte.")) {
       calls.push([value.slice(0, 3), field, value.slice(4)]);
     } else if (value.startsWith("in.(")) {
@@ -168,6 +180,13 @@ function createScanClientMock(options: ScanClientOptions) {
 
       if (table === "workflow_dispatch_requests") {
         ledgerReads.push(calls);
+
+        if (searchParams.get("status") === "eq.dead_letter") {
+          return options.retryScanFails === "dispatches"
+            ? Response.json({ message: "ledger unavailable" }, { status: 400 })
+            : Response.json([]);
+        }
+
         const id = searchParams.get("id");
 
         if (id) {
@@ -192,6 +211,14 @@ function createScanClientMock(options: ScanClientOptions) {
           { message: "tenant status unavailable" },
           { status: 400 },
         );
+      }
+
+      if (searchParams.get("attachment_retrieval_status") === "eq.retrying") {
+        return options.retryScanFails === "emails"
+          ? Response.json({ message: "inbox unavailable" }, { status: 400 })
+          : Response.json(
+              searchParams.has("id") ? [] : (options.retryingEmails ?? []),
+            );
       }
 
       if (table === "email_inbound_messages" && options.inboxReadFails) {
@@ -333,6 +360,12 @@ function createScanClientMock(options: ScanClientOptions) {
         data: { released: true, tenant_id: args.p_tenant_id },
         error: null,
       };
+    },
+    inbound_email_record_attachments: () => {
+      const error = new Error("Unexpected attachment result command");
+      transportFailures.push(error);
+
+      throw error;
     },
     mail_inbound_store: () => {
       const error = new Error("Unexpected mail storage command");
@@ -761,6 +794,49 @@ describe("dispatch recovery scan (#289)", () => {
       log.mockRestore();
     }
   });
+
+  const retryingEmails = [
+    { id: ROW_A, tenant_id: TENANT_A, attachment_retrieval_attempts: 1 },
+    { id: ROW_B, tenant_id: TENANT_A, attachment_retrieval_attempts: 1 },
+    { id: ROW_C, tenant_id: TENANT_B, attachment_retrieval_attempts: 1 },
+  ];
+
+  it("looks up dead-lettered attachment retries only among the inbound runs of the waiting emails' organizations", async () => {
+    const mock = createScanClientMock({
+      rows: [],
+      acquireResults: [],
+      retryingEmails,
+    });
+
+    await runDispatchRecoveryScan({ client: mock.client });
+
+    expect(mock.ledgerReads.at(-1)).toEqual(
+      expect.arrayContaining([
+        ["in", "tenant_id", [TENANT_A, TENANT_B]],
+        ["eq", "subject_type", "email_inbound_message"],
+        ["in", "subject_id", [ROW_A, ROW_B, ROW_C]],
+      ]),
+    );
+  });
+
+  it.each(["emails", "dispatches"] as const)(
+    "reports a failed read of the waiting attachment retries' %s",
+    async (retryScanFails) => {
+      const mock = createScanClientMock({
+        rows: [],
+        acquireResults: [],
+        retryingEmails,
+        retryScanFails,
+      });
+
+      await expect(
+        runDispatchRecoveryScan({ client: mock.client }),
+      ).rejects.toMatchObject({
+        failures: [{ operation: "scan-attachment-retries" }],
+        summary: { failed: 1 },
+      });
+    },
+  );
 
   it("attributes a thrown handoff and an unavailable inbox in the same scan", async () => {
     const row = recoverableRow();

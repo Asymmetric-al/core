@@ -13,17 +13,6 @@
       "reference": "packages/api/tests/unit/workflow-ledger.test.ts"
     },
     {
-      "key": "src/workflows/ledger.ts#workflowDispatchRequestRowSchema:field-drop:export const workflowDispatchRequestRowSchema = z . object ( { id : z . string ( ) , tenant_id : z . string ( ) , product_area : z . string ( ) , workflow_name : z . string ( ) , subject_type : z . string ( ) , subject_id : z . string ( ) , idempotency_key : z . string ( ) , schema_version : z . number ( ) , status : workflowDispatchRequestStatusSchema , dispatch_attempts : z . number ( ) , next_attempt_at : z . string ( ) , last_error_code : z . string ( ) . nullable ( ) , last_error_message : z . string ( ) . nullable ( ) , event_ids : z . array ( z . string ( ) ) . nullish ( ) . transform ( ( value ) => value ?? [ ] ) , context : z . record ( z . string ( ) , z . json ( ) . optional ( ) ) . nullish ( ) . transform ( ( value ) : JsonObject => value ?? { } ) , dispatched_at : z . string ( ) . nullable ( ) , dead_letter_at : z . string ( ) . nullable ( ) , created_at : z . string ( ) , updated_at : z . string ( ) , } ) ;~11",
-      "operator": "field-drop",
-      "original": "next_attempt_at: z.string()",
-      "replacement": "",
-      "outcome": "not-judged",
-      "law": "workflow.ledger.recovers-eligible-requests",
-      "class": "outside-limits",
-      "reason": "Without this field the row schema strips next_attempt_at from every parsed row. The recovery scan then merges its two due queues by request id alone, and the returned request loses its retry instant. With room for every due row the same rows are sent; the recovery law leaves scan order open and its caller supplies sufficient batch capacity. With a limit below the due rows the order decides which rows are sent: the work-claims-recovery examples `takes the earliest instant across the two due queues before applying the limit` hold it, and the dispatch-ledger example `backs a refusal off by one minute for each attempt the row has stored, from the database's clock` holds the returned retry instant. The outcome command examples also reject a malformed next_attempt_at in the returned row.",
-      "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/work-claims-recovery.test.ts; tests/unit/packages/api/workflows/dispatch-ledger.test.ts; packages/api/tests/unit/workflow-ledger.test.ts"
-    },
-    {
       "key": "src/workflows/ledger.ts#workflowDispatchRequestRowSchema:field-drop:export const workflowDispatchRequestRowSchema = z . object ( { id : z . string ( ) , tenant_id : z . string ( ) , product_area : z . string ( ) , workflow_name : z . string ( ) , subject_type : z . string ( ) , subject_id : z . string ( ) , idempotency_key : z . string ( ) , schema_version : z . number ( ) , status : workflowDispatchRequestStatusSchema , dispatch_attempts : z . number ( ) , next_attempt_at : z . string ( ) , last_error_code : z . string ( ) . nullable ( ) , last_error_message : z . string ( ) . nullable ( ) , event_ids : z . array ( z . string ( ) ) . nullish ( ) . transform ( ( value ) => value ?? [ ] ) , context : z . record ( z . string ( ) , z . json ( ) . optional ( ) ) . nullish ( ) . transform ( ( value ) : JsonObject => value ?? { } ) , dispatched_at : z . string ( ) . nullable ( ) , dead_letter_at : z . string ( ) . nullable ( ) , created_at : z . string ( ) , updated_at : z . string ( ) , } ) ;~12",
       "operator": "field-drop",
       "original": "last_error_code: z.string().nullable()",
@@ -2279,50 +2268,6 @@
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {
-      "key": "src/workflows/recovery.ts#runDispatchRecoveryScan:binary-swap:const rows = [ ... z . array ( workflowDispatchRequestRowSchema ) . parse ( others . data ?? [ ] ) , ... z . array ( workflowDispatchRequestRowSchema ) . parse ( inbound . data ?? [ ] ) , ] . sort ( ( a , b ) => Date . parse ( a . next_attempt_at ) - Date . parse ( b . next_attempt_at ) || subMillisecondMicros ( a . next_attempt_at ) - subMillisecondMicros ( b . next_attempt_at ) || a . id . localeCompare ( b . id ) , ) . slice ( 0 , limit ) ;~3",
-      "operator": "binary-swap",
-      "original": "||",
-      "replacement": "&&",
-      "outcome": "not-judged",
-      "law": "workflow.ledger.recovers-eligible-requests",
-      "class": "outside-limits",
-      "reason": "The merged due queues are sorted before slicing to capacity. With room for all due rows, reordering them preserves the required send set. The report histories now merge an inbound request with others, so the probe changes the order of sends, which no law judges. The probe changes `||` to `&&`. The millisecond difference controls the first comparison. Under a limit of one the work-claims-recovery examples `takes the earliest instant across the two due queues before applying the limit` hold the order.",
-      "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
-    },
-    {
-      "key": "src/workflows/recovery.ts#runDispatchRecoveryScan:binary-swap:const rows = [ ... z . array ( workflowDispatchRequestRowSchema ) . parse ( others . data ?? [ ] ) , ... z . array ( workflowDispatchRequestRowSchema ) . parse ( inbound . data ?? [ ] ) , ] . sort ( ( a , b ) => Date . parse ( a . next_attempt_at ) - Date . parse ( b . next_attempt_at ) || subMillisecondMicros ( a . next_attempt_at ) - subMillisecondMicros ( b . next_attempt_at ) || a . id . localeCompare ( b . id ) , ) . slice ( 0 , limit ) ;~4",
-      "operator": "binary-swap",
-      "original": "||",
-      "replacement": "&&",
-      "outcome": "not-judged",
-      "law": "workflow.ledger.recovers-eligible-requests",
-      "class": "outside-limits",
-      "reason": "The merged due queues are sorted before slicing to capacity. With room for all due rows, reordering them preserves the required send set. The report histories now merge an inbound request with others, so the probe changes the order of sends, which no law judges. The probe changes `||` to `&&`. The fractional difference controls the ID tie break. Under a limit of one the work-claims-recovery examples `takes the earliest instant across the two due queues before applying the limit` hold the order.",
-      "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
-    },
-    {
-      "key": "src/workflows/recovery.ts#runDispatchRecoveryScan:value-undefined:const rows = [ ... z . array ( workflowDispatchRequestRowSchema ) . parse ( others . data ?? [ ] ) , ... z . array ( workflowDispatchRequestRowSchema ) . parse ( inbound . data ?? [ ] ) , ] . sort ( ( a , b ) => Date . parse ( a . next_attempt_at ) - Date . parse ( b . next_attempt_at ) || subMillisecondMicros ( a . next_attempt_at ) - subMillisecondMicros ( b . next_attempt_at ) || a . id . localeCompare ( b . id ) , ) . slice ( 0 , limit ) ;~4",
-      "operator": "value-undefined",
-      "original": "Date.parse(a.next_attempt_at)",
-      "replacement": "undefined",
-      "outcome": "not-judged",
-      "law": "workflow.ledger.recovers-eligible-requests",
-      "class": "outside-limits",
-      "reason": "The merged due queues are sorted before slicing to capacity. With room for all due rows, reordering them preserves the required send set. The report histories now merge an inbound request with others, so the probe changes the order of sends, which no law judges. The probe changes `Date.parse(a.next_attempt_at)` to `undefined`. Under a limit of one the work-claims-recovery examples `takes the earliest instant across the two due queues before applying the limit` hold the order.",
-      "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
-    },
-    {
-      "key": "src/workflows/recovery.ts#runDispatchRecoveryScan:value-undefined:const rows = [ ... z . array ( workflowDispatchRequestRowSchema ) . parse ( others . data ?? [ ] ) , ... z . array ( workflowDispatchRequestRowSchema ) . parse ( inbound . data ?? [ ] ) , ] . sort ( ( a , b ) => Date . parse ( a . next_attempt_at ) - Date . parse ( b . next_attempt_at ) || subMillisecondMicros ( a . next_attempt_at ) - subMillisecondMicros ( b . next_attempt_at ) || a . id . localeCompare ( b . id ) , ) . slice ( 0 , limit ) ;~5",
-      "operator": "value-undefined",
-      "original": "Date.parse(b.next_attempt_at)",
-      "replacement": "undefined",
-      "outcome": "not-judged",
-      "law": "workflow.ledger.recovers-eligible-requests",
-      "class": "outside-limits",
-      "reason": "The merged due queues are sorted before slicing to capacity. With room for all due rows, reordering them preserves the required send set. The report histories now merge an inbound request with others, so the probe changes the order of sends, which no law judges. The probe changes `Date.parse(b.next_attempt_at)` to `undefined`. Under a limit of one the work-claims-recovery examples `takes the earliest instant across the two due queues before applying the limit` hold the order.",
-      "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
-    },
-    {
       "key": "src/workflows/recovery.ts#runDispatchRecoveryScan:value-undefined:const rows = [ ... z . array ( workflowDispatchRequestRowSchema ) . parse ( others . data ?? [ ] ) , ... z . array ( workflowDispatchRequestRowSchema ) . parse ( inbound . data ?? [ ] ) , ] . sort ( ( a , b ) => Date . parse ( a . next_attempt_at ) - Date . parse ( b . next_attempt_at ) || subMillisecondMicros ( a . next_attempt_at ) - subMillisecondMicros ( b . next_attempt_at ) || a . id . localeCompare ( b . id ) , ) . slice ( 0 , limit ) ;~6",
       "operator": "value-undefined",
       "original": "subMillisecondMicros(a.next_attempt_at)",
@@ -2690,10 +2635,10 @@
       "operator": "if-false",
       "original": "unlisted > 0",
       "replacement": "false",
-      "outcome": "branch-never-taken",
+      "outcome": "not-judged",
       "law": "workflow.ledger.reports-recovery-failures",
       "class": "outside-limits",
-      "reason": "The run error's message is how the failed steps reach the recovery cron's failed step, because the workflow SDK keeps only an error's name, message, stack, code and cause. No accepted text says how a scan's report is carried, so the report law reads the error's failure list and leaves the message open; operators reading the failed step depend on it. The examples in packages/api/tests/unit/workflow-recovery-run-error.test.ts pin the message through the SDK's serializeError. Only a scan with more than ten failed steps takes this branch, and no report history has that many; the probe never adds the count of unlisted steps.",
+      "reason": "The run error's message is how the failed steps reach the recovery cron's failed step, because the workflow SDK keeps only an error's name, message, stack, code and cause. No accepted text says how a scan's report is carried, so the report law reads the error's failure list and leaves the message open; operators reading the failed step depend on it. The examples in packages/api/tests/unit/workflow-recovery-run-error.test.ts pin the message through the SDK's serializeError. A generated scan can now fail more than ten steps, so the histories reach this code, and the law still judges the list rather than the message. The probe never adds the count of unlisted steps.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; packages/api/tests/unit/workflow-recovery-run-error.test.ts"
     },
     {
@@ -2712,10 +2657,10 @@
       "operator": "delete-call",
       "original": "listed.push(`and ${unlisted} more`);",
       "replacement": ";",
-      "outcome": "unreached",
+      "outcome": "not-judged",
       "law": "workflow.ledger.reports-recovery-failures",
       "class": "outside-limits",
-      "reason": "The run error's message is how the failed steps reach the recovery cron's failed step, because the workflow SDK keeps only an error's name, message, stack, code and cause. No accepted text says how a scan's report is carried, so the report law reads the error's failure list and leaves the message open; operators reading the failed step depend on it. The examples in packages/api/tests/unit/workflow-recovery-run-error.test.ts pin the message through the SDK's serializeError. Only a scan with more than ten failed steps reaches this call, and no report history has that many; the probe drops the count of unlisted steps.",
+      "reason": "The run error's message is how the failed steps reach the recovery cron's failed step, because the workflow SDK keeps only an error's name, message, stack, code and cause. No accepted text says how a scan's report is carried, so the report law reads the error's failure list and leaves the message open; operators reading the failed step depend on it. The examples in packages/api/tests/unit/workflow-recovery-run-error.test.ts pin the message through the SDK's serializeError. A generated scan can now fail more than ten steps, so the histories reach this code, and the law still judges the list rather than the message. The probe drops the count of unlisted steps.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; packages/api/tests/unit/workflow-recovery-run-error.test.ts"
     },
     {
@@ -2816,6 +2761,182 @@
       "class": "outside-limits",
       "reason": "The report histories refuse claim releases and hand claims to another worker before their release, and the report law judges the release failure each one adds to the run's report. The warning is an operator diagnostic that no law observes; the report law leaves log lines open. The scheduled inbound database suite checks the warning. Dropping requestId removes the field at this call site.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts; tests/unit/packages/api/workflows/work-claims-recovery.test.ts; tests/unit/acceptance/issue-2681/wp8b-3-inbound-dispatch.realstack.acceptance.test.ts"
+    },
+    {
+      "key": "src/workflows/attachment-retry-recovery.ts#parkAttachmentRetry:binary-swap:if ( ! claim . acquired || ! claim . claimId ) { await yieldQueuePosition ( client , request , now ) ; return { outcome : \"held\" , ended : true } ; }",
+      "operator": "binary-swap",
+      "original": "||",
+      "replacement": "&&",
+      "outcome": "not-distinguished",
+      "law": "workflow.ledger.reports-recovery-failures",
+      "class": "outside-limits",
+      "reason": "The fake pairs a successful acquire with an ID and a refused one with no ID, so the two tests always agree. The recovery example whose claim is answered without an ID holds this guard: the retry is left alone. The probe changes `||` to `&&`.",
+      "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-recovery-ledger.test.ts"
+    },
+    {
+      "key": "src/workflows/attachment-retry-recovery.ts#parkAttachmentRetry:field-drop:return { outcome : \"held\" , ended : true } ;",
+      "operator": "field-drop",
+      "original": "outcome: \"held\"",
+      "replacement": "",
+      "outcome": "not-judged",
+      "law": "workflow.ledger.reports-recovery-failures",
+      "class": "outside-limits",
+      "reason": "The report law reads which rows end, which emails are updated and which failures are reported; it leaves the cron summary's counters open. The recovery examples hold the skipped and dead-lettered counts of a delivered, held and ended retry. The probe drops the outcome of a retry whose claim another worker holds, so only the skipped count changes.",
+      "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-recovery-ledger.test.ts"
+    },
+    {
+      "key": "src/workflows/attachment-retry-recovery.ts#parkAttachmentRetry:field-drop:const parked = await client . from ( \"workflow_dispatch_requests\" ) . update ( { status : \"dead_letter\" , dead_letter_at : now . toISOString ( ) } ) . eq ( \"id\" , request . id ) . in ( \"status\" , [ \"pending\" , \"failed\" ] ) . select ( \"id\" ) . maybeSingle ( ) ;~2",
+      "operator": "field-drop",
+      "original": "dead_letter_at: now.toISOString()",
+      "replacement": "",
+      "outcome": "not-judged",
+      "law": "workflow.ledger.reports-recovery-failures",
+      "class": "allowed-alternative",
+      "reason": "The exhausted attachment retry must stop being sent. The accepted scenario does not specify a dead-letter timestamp. Dropping dead_letter_at removes the field at this call site.",
+      "reference": "openspec/specs/workflow-orchestration/spec.md § Durable Work Uses Product Claims And A Shared Dispatch Ledger"
+    },
+    {
+      "key": "src/workflows/attachment-retry-recovery.ts#parkAttachmentRetry:value-undefined:const parked = await client . from ( \"workflow_dispatch_requests\" ) . update ( { status : \"dead_letter\" , dead_letter_at : now . toISOString ( ) } ) . eq ( \"id\" , request . id ) . in ( \"status\" , [ \"pending\" , \"failed\" ] ) . select ( \"id\" ) . maybeSingle ( ) ;~2",
+      "operator": "value-undefined",
+      "original": "now.toISOString()",
+      "replacement": "undefined",
+      "outcome": "not-judged",
+      "law": "workflow.ledger.reports-recovery-failures",
+      "class": "allowed-alternative",
+      "reason": "The exhausted attachment retry must stop being sent. The accepted scenario does not specify a dead-letter timestamp. The probe changes `now.toISOString()` to `undefined`.",
+      "reference": "openspec/specs/workflow-orchestration/spec.md § Durable Work Uses Product Claims And A Shared Dispatch Ledger"
+    },
+    {
+      "key": "src/workflows/attachment-retry-recovery.ts#findDeadLetteredAttachmentRetries:binary-swap:for ( let from = 0 ; from < emails . length ; from += EMAILS_PER_LOOKUP ) { const page = emails . slice ( from , from + EMAILS_PER_LOOKUP ) ; const keys = page . map ( ( email ) => attachmentRetryKey ( email . id , email . attachment_retrieval_attempts ) , ) ; const expected = new Map ( page . map ( ( email , index ) => [ `${ email . tenant_id } / $ { keys [ index ] } `,\n        email.id,\n      ]),\n    );\n\n    const dead = await client\n      .from(\"workflow_dispatch_requests\")\n      .select(\"*\")\n      .eq(\"workflow_name\", EMAIL_INBOUND_PROCESS_EVENT)\n      .eq(\"status\", \"dead_letter\")\n      .in(\"idempotency_key\", keys)\n      .in(\"tenant_id\", [...new Set(page.map((email) => email.tenant_id))])\n      .eq(\"subject_type\", \"email_inbound_message\")\n      .in(\n        \"subject_id\",\n        page.map((email) => email.id),\n      )\n      .order(\"created_at\", { ascending: false })\n      .limit(DEAD_RETRIES_PER_LOOKUP);\n\n    if (dead.error) {\n      throw new Error(\n        ` inbound_attachment_retry_scan_failed : $ { dead . error . message } `,\n      );\n    }\n\n    found.push(\n      ...z\n        .array(workflowDispatchRequestRowSchema)\n        .parse(dead.data ?? [])\n        .filter(\n          (row) =>\n            expected.get(` $ { row . tenant_id } / $ { row . idempotency_key } `) ===\n            row.subject_id,\n        ),\n    );\n  }",
+      "operator": "binary-swap",
+      "original": "<",
+      "replacement": "<=",
+      "outcome": "not-observed",
+      "law": "workflow.ledger.reports-recovery-failures",
+      "class": "allowed-alternative",
+      "reason": "When the emails fill whole pages of 25, the probe adds one lookup for no email. It matches no dispatch, so the same retries are found. The probe changes `<` to `<=`.",
+      "reference": "packages/api/src/workflows/attachment-retry-recovery.ts#findDeadLetteredAttachmentRetries"
+    },
+    {
+      "key": "src/workflows/attachment-retry-recovery.ts#findDeadLetteredAttachmentRetries:field-drop:const dead = await client . from ( \"workflow_dispatch_requests\" ) . select ( \"*\" ) . eq ( \"workflow_name\" , EMAIL_INBOUND_PROCESS_EVENT ) . eq ( \"status\" , \"dead_letter\" ) . in ( \"idempotency_key\" , keys ) . in ( \"tenant_id\" , [ ... new Set ( page . map ( ( email ) => email . tenant_id ) ) ] ) . eq ( \"subject_type\" , \"email_inbound_message\" ) . in ( \"subject_id\" , page . map ( ( email ) => email . id ) , ) . order ( \"created_at\" , { ascending : false } ) . limit ( DEAD_RETRIES_PER_LOOKUP ) ;",
+      "operator": "field-drop",
+      "original": "ascending: false",
+      "replacement": "",
+      "outcome": "not-distinguished",
+      "law": "workflow.ledger.reports-recovery-failures",
+      "class": "outside-limits",
+      "reason": "The scan looks up at most 25 tenants and 25 current attempt keys. Uniqueness by tenant and key bounds the result at 625 rows. Changing the order keeps the same set of failures but changes which ones appear first in describeFailures. The law leaves report order open. The recovery test for newest failures checks the displayed order. The probe drops the direction, so the oldest come first.",
+      "reference": "packages/api/src/workflows/attachment-retry-recovery.ts#findDeadLetteredAttachmentRetries"
+    },
+    {
+      "key": "src/workflows/attachment-retry-recovery.ts#findDeadLetteredAttachmentRetries:bool-flip:const dead = await client . from ( \"workflow_dispatch_requests\" ) . select ( \"*\" ) . eq ( \"workflow_name\" , EMAIL_INBOUND_PROCESS_EVENT ) . eq ( \"status\" , \"dead_letter\" ) . in ( \"idempotency_key\" , keys ) . in ( \"tenant_id\" , [ ... new Set ( page . map ( ( email ) => email . tenant_id ) ) ] ) . eq ( \"subject_type\" , \"email_inbound_message\" ) . in ( \"subject_id\" , page . map ( ( email ) => email . id ) , ) . order ( \"created_at\" , { ascending : false } ) . limit ( DEAD_RETRIES_PER_LOOKUP ) ;",
+      "operator": "bool-flip",
+      "original": "false",
+      "replacement": "true",
+      "outcome": "not-observed",
+      "law": "workflow.ledger.reports-recovery-failures",
+      "class": "outside-limits",
+      "reason": "The scan looks up at most 25 tenants and 25 current attempt keys. Uniqueness by tenant and key bounds the result at 625 rows. Changing the order keeps the same set of failures but changes which ones appear first in describeFailures. The law leaves report order open. The recovery test for newest failures checks the displayed order. The probe reads the oldest first.",
+      "reference": "packages/api/src/workflows/attachment-retry-recovery.ts#findDeadLetteredAttachmentRetries"
+    },
+    {
+      "key": "src/workflows/recovery.ts#reportUnended:delete-call:console . error ( \"[workflows] attachment_retry_end_failed\" , { requestId } ) ;",
+      "operator": "delete-call",
+      "original": "console.error(\"[workflows] attachment_retry_end_failed\", { requestId });",
+      "replacement": ";",
+      "outcome": "not-distinguished",
+      "law": "workflow.ledger.reports-recovery-failures",
+      "class": "outside-limits",
+      "reason": "The report law reads the failure list, not the console. The recovery examples check this line. The probe removes the diagnostic call for an email that could not be ended.",
+      "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-recovery-ledger.test.ts"
+    },
+    {
+      "key": "src/workflows/recovery.ts#reportUnended:field-drop:console . error ( \"[workflows] attachment_retry_end_failed\" , { requestId } ) ;",
+      "operator": "field-drop",
+      "original": "requestId",
+      "replacement": "",
+      "outcome": "not-distinguished",
+      "law": "workflow.ledger.reports-recovery-failures",
+      "class": "outside-limits",
+      "reason": "The report law reads the failure list, not the console. The recovery examples check this line. The probe drops the request ID from the line.",
+      "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-recovery-ledger.test.ts"
+    },
+    {
+      "key": "src/workflows/recovery.ts#runDispatchRecoveryScan:delete-call:console . error ( \"[workflows] attachment_retry_scan_failed\" ) ;",
+      "operator": "delete-call",
+      "original": "console.error(\"[workflows] attachment_retry_scan_failed\");",
+      "replacement": ";",
+      "outcome": "not-distinguished",
+      "law": "workflow.ledger.reports-recovery-failures",
+      "class": "outside-limits",
+      "reason": "The report law reads the failure list, not the console. The recovery examples check this line. The probe removes the diagnostic call for a failed read of the waiting retries.",
+      "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-recovery-ledger.test.ts"
+    },
+    {
+      "key": "src/workflows/recovery.ts#runDispatchRecoveryScan:if-true:if ( parked . outcome === \"held\" ) { summary . skippedClaimed ++ ; } else if ( parked . outcome === \"dead_letter\" ) { summary . deadLettered ++ ; }",
+      "operator": "if-true",
+      "original": "parked.outcome === \"held\"",
+      "replacement": "true",
+      "outcome": "not-judged",
+      "law": "workflow.ledger.reports-recovery-failures",
+      "class": "outside-limits",
+      "reason": "The report law reads which rows end, which emails are updated and which failures are reported; it leaves the cron summary's counters open. The recovery examples hold the skipped and dead-lettered counts of a delivered, held and ended retry. The probe counts every retry as skipped.",
+      "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-recovery-ledger.test.ts"
+    },
+    {
+      "key": "src/workflows/recovery.ts#runDispatchRecoveryScan:if-false:if ( parked . outcome === \"held\" ) { summary . skippedClaimed ++ ; } else if ( parked . outcome === \"dead_letter\" ) { summary . deadLettered ++ ; }",
+      "operator": "if-false",
+      "original": "parked.outcome === \"held\"",
+      "replacement": "false",
+      "outcome": "not-judged",
+      "law": "workflow.ledger.reports-recovery-failures",
+      "class": "outside-limits",
+      "reason": "The report law reads which rows end, which emails are updated and which failures are reported; it leaves the cron summary's counters open. The recovery examples hold the skipped and dead-lettered counts of a delivered, held and ended retry. The probe never counts a held retry as skipped.",
+      "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-recovery-ledger.test.ts"
+    },
+    {
+      "key": "src/workflows/recovery.ts#runDispatchRecoveryScan:binary-swap:if ( parked . outcome === \"held\" ) { summary . skippedClaimed ++ ; } else if ( parked . outcome === \"dead_letter\" ) { summary . deadLettered ++ ; }",
+      "operator": "binary-swap",
+      "original": "===",
+      "replacement": "!==",
+      "outcome": "not-judged",
+      "law": "workflow.ledger.reports-recovery-failures",
+      "class": "outside-limits",
+      "reason": "The report law reads which rows end, which emails are updated and which failures are reported; it leaves the cron summary's counters open. The recovery examples hold the skipped and dead-lettered counts of a delivered, held and ended retry. The probe changes `===` to `!==` in the test for a held retry.",
+      "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-recovery-ledger.test.ts"
+    },
+    {
+      "key": "src/workflows/recovery.ts#runDispatchRecoveryScan:if-true:if ( parked . outcome === \"dead_letter\" ) { summary . deadLettered ++ ; }",
+      "operator": "if-true",
+      "original": "parked.outcome === \"dead_letter\"",
+      "replacement": "true",
+      "outcome": "not-judged",
+      "law": "workflow.ledger.reports-recovery-failures",
+      "class": "outside-limits",
+      "reason": "The report law reads which rows end, which emails are updated and which failures are reported; it leaves the cron summary's counters open. The recovery examples hold the skipped and dead-lettered counts of a delivered, held and ended retry. The probe counts every retry that is not held as dead-lettered.",
+      "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-recovery-ledger.test.ts"
+    },
+    {
+      "key": "src/workflows/recovery.ts#runDispatchRecoveryScan:if-false:if ( parked . outcome === \"dead_letter\" ) { summary . deadLettered ++ ; }",
+      "operator": "if-false",
+      "original": "parked.outcome === \"dead_letter\"",
+      "replacement": "false",
+      "outcome": "not-judged",
+      "law": "workflow.ledger.reports-recovery-failures",
+      "class": "outside-limits",
+      "reason": "The report law reads which rows end, which emails are updated and which failures are reported; it leaves the cron summary's counters open. The recovery examples hold the skipped and dead-lettered counts of a delivered, held and ended retry. The probe never counts an ended retry as dead-lettered.",
+      "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-recovery-ledger.test.ts"
+    },
+    {
+      "key": "src/workflows/recovery.ts#runDispatchRecoveryScan:binary-swap:if ( parked . outcome === \"dead_letter\" ) { summary . deadLettered ++ ; }",
+      "operator": "binary-swap",
+      "original": "===",
+      "replacement": "!==",
+      "outcome": "not-judged",
+      "law": "workflow.ledger.reports-recovery-failures",
+      "class": "outside-limits",
+      "reason": "The report law reads which rows end, which emails are updated and which failures are reported; it leaves the cron summary's counters open. The recovery examples hold the skipped and dead-lettered counts of a delivered, held and ended retry. The probe changes `===` to `!==` in the test for an ended retry.",
+      "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-recovery-ledger.test.ts"
     }
   ]
 }
