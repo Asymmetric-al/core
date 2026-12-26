@@ -19981,6 +19981,19 @@ export type Database = {
         };
         Returns: Json;
       };
+      create_ministry_update: {
+        Args: {
+          p_content: string | null;
+          p_create_key: string | null;
+          p_media: Json | null;
+          p_post_type: string | null;
+          p_publish: boolean | null;
+          p_tenant_id: string;
+          p_title: string | null;
+          p_visibility: string | null;
+        };
+        Returns: Json;
+      };
       create_organization_fund: {
         Args: {
           p_legal_entity_id?: string | null;
