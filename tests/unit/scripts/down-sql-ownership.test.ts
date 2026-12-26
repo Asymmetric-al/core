@@ -375,6 +375,61 @@ describe("AL-2671 lane A3: migration gate hardening (Down ownership)", () => {
     ]);
   });
 
+  it("judges a rollback file by the owners around its own migration, also after a later one drops the helper", () => {
+    const createHelper =
+      "CREATE FUNCTION tenant_guard.helper(p_id UUID) RETURNS void LANGUAGE sql AS $$ SELECT 1 $$;";
+
+    const createCommand = [
+      "SET LOCAL ROLE tenant_guard;",
+      "CREATE FUNCTION tenant_guard.cmd(p_id UUID) RETURNS void LANGUAGE sql AS $$ SELECT 1 $$;",
+      "RESET ROLE;",
+    ];
+
+    const dir = makeMigrationsDir({
+      "20270401010000_helper.sql": [
+        "BEGIN;",
+        createHelper,
+        ...createCommand,
+        "COMMIT;",
+      ].join("\n"),
+      "rollback_20270401010000_helper.sql": [
+        "BEGIN;",
+        "DROP FUNCTION tenant_guard.helper(uuid);",
+        "DROP FUNCTION tenant_guard.cmd(uuid);",
+        "COMMIT;",
+      ].join("\n"),
+      "20270402010000_without_helper.sql":
+        "BEGIN;\nDROP FUNCTION tenant_guard.helper(uuid);\nCOMMIT;",
+      "rollback_20270402010000_without_helper.sql": [
+        "BEGIN;",
+        createHelper,
+        "ALTER FUNCTION tenant_guard.helper(uuid) OWNER TO postgres;",
+        "REVOKE ALL ON FUNCTION tenant_guard.cmd(uuid) FROM PUBLIC;",
+        "COMMIT;",
+      ].join("\n"),
+    });
+
+    const result = verifyDownSqlOwnership({
+      migrationsDir: dir,
+      error: () => {},
+    });
+
+    expect(
+      result.violations.map(({ file, kind, fn }) => [file, kind, fn]),
+    ).toEqual([
+      [
+        "rollback_20270401010000_helper.sql",
+        "DROP FUNCTION",
+        "tenant_guard.cmd(uuid)",
+      ],
+      [
+        "rollback_20270402010000_without_helper.sql",
+        "REVOKE ON FUNCTION",
+        "tenant_guard.cmd(uuid)",
+      ],
+    ]);
+  });
+
   it('item 8: folds only unquoted identifier parts, so tenant_guard."F" and tenant_guard.f keep separate owners', () => {
     const dir = makeMigrationsDir({
       "20261024150000_quoted.sql": [

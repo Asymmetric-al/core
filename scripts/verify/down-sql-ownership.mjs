@@ -487,10 +487,12 @@ export function collectTenantGuardOwnershipTimeline(
   };
 
   const afterFile = new Map();
+  const aroundFile = new Map();
 
   for (const file of files) {
     const raw = readFileSync(path.join(migrationsDir, file), "utf-8");
     const stripped = stripNonCodeFromSql(raw, { stripLineComments: true });
+    const ownersBefore = new Map(ledger.owners);
     ledger.inTenantGuardRole = false;
     ledger.sessionGuardRole = false;
 
@@ -564,9 +566,13 @@ export function collectTenantGuardOwnershipTimeline(
     }
 
     afterFile.set(file, postgresOwnedSet(ledger.owners));
+    aroundFile.set(
+      file,
+      postgresOwnedSet(new Map([...ownersBefore, ...ledger.owners])),
+    );
   }
 
-  return { afterFile, final: postgresOwnedSet(ledger.owners) };
+  return { afterFile, aroundFile, final: postgresOwnedSet(ledger.owners) };
 }
 
 export function findDownOwnershipViolations(
@@ -752,8 +758,11 @@ export function verifyDownSqlOwnership({
   log = console.log,
   error = console.error,
 } = {}) {
-  const { afterFile, final: postgresOwnedFunctions } =
-    collectTenantGuardOwnershipTimeline(migrationsDir);
+  const {
+    afterFile,
+    aroundFile,
+    final: postgresOwnedFunctions,
+  } = collectTenantGuardOwnershipTimeline(migrationsDir);
 
   const files = readdirSync(migrationsDir)
     .filter(
@@ -770,9 +779,10 @@ export function verifyDownSqlOwnership({
       ...findDownOwnershipViolations(sql, {
         file,
         isRollbackFile,
-        postgresOwnedFunctions: isRollbackFile
-          ? postgresOwnedFunctions
-          : (afterFile.get(file) ?? postgresOwnedFunctions),
+        postgresOwnedFunctions:
+          (isRollbackFile
+            ? aroundFile.get(file.slice("rollback_".length))
+            : afterFile.get(file)) ?? postgresOwnedFunctions,
       }),
     );
   }
