@@ -546,20 +546,18 @@ describe("apps/admin/app/(app)/automations/page-client", () => {
     // advice names only the fix the save path accepts.
     expect(automationRepairNote(switchedOff)).toEqual({
       problem: "Marked active but switched off, so it does not run.",
-      nextStep:
-        "Rules can't be edited in Mission Control; they are saved through the automations API. Whoever set this rule up there needs to save it as paused.",
+      nextStep: "Ask whoever set up this rule to save it as paused.",
     });
     expect(automationRepairNote(noActions)).toEqual({
       problem: "Marked active but switched off, and it has no actions to run.",
-      nextStep:
-        "Rules can't be edited in Mission Control; they are saved through the automations API. Whoever set this rule up there needs to add an action to it.",
+      nextStep: "Ask whoever set up this rule to add an action.",
     });
 
     for (const note of [switchedOff, noActions].map(automationRepairNote)) {
       expect(note?.nextStep).not.toMatch(/^(Switch|Pause|Add)/);
       // Neither a path the save refuses nor one nothing ships.
       expect(note?.nextStep).not.toMatch(
-        /turn it back on|test run|administrator/i,
+        /turn it back on|test run|administrator|\bAPI\b/i,
       );
     }
 
@@ -578,8 +576,9 @@ describe("apps/admin/app/(app)/automations/page-client", () => {
     expect(
       view.getByText("Marked active but switched off, so it does not run."),
     ).toBeTruthy();
-    expect(view.getByText(/needs to save it as paused\./)).toBeTruthy();
-    expect(view.getByText(/needs to add an action to it\./)).toBeTruthy();
+    expect(view.getByText(/to save it as paused\./)).toBeTruthy();
+    expect(view.getByText(/to add an action\./)).toBeTruthy();
+    expect(view.container.textContent).not.toMatch(/\bAPI\b/);
   });
 
   it("blocks the rules list when loaded data is missing the persisted summary", () => {
