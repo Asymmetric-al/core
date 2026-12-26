@@ -456,7 +456,13 @@ describe("api/email/templates", () => {
       p_binding: {
         family_key: "refund_notification",
         variant_key: "refund_completed",
-        required_merge_tags: expect.arrayContaining(["refund_amount"]),
+        required_merge_tags: [
+          "full_name",
+          "gift_date",
+          "donation_amount",
+          "refund_amount",
+          "donor_portal_link",
+        ],
       },
       p_sync_bindings: true,
     });
