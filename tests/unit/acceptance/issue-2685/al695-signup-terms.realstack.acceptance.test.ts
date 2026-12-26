@@ -22,6 +22,7 @@ const LATER_MIGRATIONS = [
   "20270356810000_al695_checkout_terms.sql",
   "20270357360300_al694_new_gift_targets.sql",
   "20270357364300_al813_restart_monthly_gift.sql",
+  "20270357366408_al3338_quarantined_recurring_pause.sql",
 ];
 
 const DAY = 86_400;
@@ -95,6 +96,7 @@ describe.skipIf(!ADMIN_URL)(
       await role(db, null);
       await db.query("set constraints all immediate");
       await db.query(step);
+      await db.query("set local search_path to default");
       await db.query("set constraints all deferred");
     };
 
