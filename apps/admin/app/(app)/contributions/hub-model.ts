@@ -298,7 +298,14 @@ export interface BulkReceiptPlan {
   skippedCount: number;
 }
 
+const RECORDED_OUTSIDE_ASYM_RECEIPT_REASON =
+  "Recorded outside Asym, so Asym sends no receipt.";
+
 function bulkReceiptSkipReason(row: Contribution): string | null {
+  if (row.shared.recordedOutsideAsym) {
+    return RECORDED_OUTSIDE_ASYM_RECEIPT_REASON;
+  }
+
   if (!row.stagedGiftId) {
     return NO_STAGED_GIFT_RECEIPT_REASON;
   }

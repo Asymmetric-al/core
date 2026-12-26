@@ -1,12 +1,13 @@
 import { registerHooks } from "node:module";
 import { getHeapStatistics } from "node:v8";
 
+const fileOf = (specifier: string) =>
+  specifier === "../cells"
+    ? "../cells/index.ts"
+    : specifier.replace(/^\.\/[a-z-]+$/u, "$&.ts");
+
 registerHooks({
-  resolve: (specifier, context, next) =>
-    next(
-      /^\.\/[a-z-]+$/u.test(specifier) ? `${specifier}.ts` : specifier,
-      context,
-    ),
+  resolve: (specifier, context, next) => next(fileOf(specifier), context),
 });
 
 const { readTextInParts } =

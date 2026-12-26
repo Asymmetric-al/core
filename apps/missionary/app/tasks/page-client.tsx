@@ -841,6 +841,15 @@ function TasksContent({
   );
 }
 
+function deleteConsequence(task: Task | null) {
+  const title = `“${task?.title ?? ""}”`;
+  const partner = task?.donor?.name?.trim();
+
+  return partner
+    ? `${title} for ${partner} will be permanently deleted from Tasks and from the partner’s record. This can’t be undone.`
+    : `${title} will be permanently deleted from Tasks. This can’t be undone.`;
+}
+
 function deleteSeveralQuestion({
   tasks,
   again,
@@ -1730,7 +1739,7 @@ export function TasksPageView({
                 <DeleteTaskDialog
                   deleteDialogOpen={deleteDialogOpen && !hidesPage}
                   title="Delete task"
-                  question={`Are you sure you want to delete "${taskToDelete?.title}"? This action cannot be undone.`}
+                  question={deleteConsequence(taskToDelete)}
                   deletingText={`Deleting ${taskToDelete?.title}…`}
                   deleteError={deleteError}
                   deletePending={deletePending}
