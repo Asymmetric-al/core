@@ -940,6 +940,7 @@ export function EveLaunchReadinessPanel() {
           title="Launch change not confirmed"
           write={reread.write}
           readFailed={reread.readFailed}
+          readLabel="Reload launch readiness"
           onReadAgain={reread.readAgain}
         />
         {query.error || refused ? (

@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 
-import { CAPABILITY_REGISTRY } from "../../../../../packages/auth/capabilities";
+import {
+  AGENT_CAPABILITIES,
+  CAPABILITY_REGISTRY,
+} from "../../../../../packages/auth/capabilities";
 import {
   periodChangeScopeSchema,
   reportGapsScopeSchema,
@@ -50,6 +53,15 @@ const publishedInputOf = (input: z.ZodObject) =>
   ).input;
 
 describe("AL-2898: the list of actions and reads", () => {
+  it("opens to agents only what an agent may be given the right for", () => {
+    const open = COMMAND_REGISTRY.filter(({ agents }) => agents.open);
+
+    expect(open).not.toEqual([]);
+    expect(
+      open.filter(({ capability }) => !AGENT_CAPABILITIES.includes(capability)),
+    ).toEqual([]);
+  });
+
   it("holds two reads that are open to agents and one command that belongs to a person", () => {
     expect(
       COMMAND_REGISTRY.map(
