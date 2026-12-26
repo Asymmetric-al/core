@@ -18,6 +18,10 @@ import {
   pidOf,
 } from "../issue-2681/wp8a-rest2a-harness";
 import {
+  changed,
+  setScope,
+} from "../issue-3581/assignment-legal-entities-harness";
+import {
   allowed,
   credential,
   end,
@@ -64,7 +68,26 @@ const changes: Change[] = [
   { ...STOP, refusal: credential },
   { ...REVOKE, refusal: credential },
   { ...CHANGE_ROLE, refusal: credential },
-  { ...WITHDRAW_ENTITIES, refusal: right },
+  {
+    name: "withdrawal of the last legal entity",
+    refusal: right,
+    prepare: async (db, { anna, ben, north }) => {
+      await expect(
+        changed(db, ben, {
+          membership: anna.assignment,
+          scope: "all_legal_entities",
+          granted: false,
+        }),
+      ).resolves.toMatchObject({ changed: true });
+
+      return (session) =>
+        setScope(session, ben, {
+          membership: anna.assignment,
+          entity: north,
+          granted: false,
+        });
+    },
+  },
   {
     name: "suspend",
     refusal: paused,
@@ -140,17 +163,17 @@ describe.skipIf(!ADMIN_URL)(
     });
     beforeEach(async () => {
       world = await committed(setup);
-    });
-    afterEach(async () => {
-      await Promise.all(clients.map((db) => db.query("ROLLBACK")));
 
-      if (world) {
+      return async () => {
         await removeOperator(admin, world.operator);
         await removeTenantsAndLogins(admin, {
           tenants: [world.tenant],
           users: [world.operator, world.anna.user, world.ben.user],
         });
-      }
+      };
+    });
+    afterEach(async () => {
+      await Promise.all(clients.map((db) => db.query("ROLLBACK")));
     });
 
     afterAll(async () => {
@@ -197,6 +220,20 @@ describe.skipIf(!ADMIN_URL)(
         });
       },
     );
+
+    it("keeps the individual grant when All entities is withdrawn", async () => {
+      await firstIssue();
+
+      const withdraw = await committed((db) =>
+        WITHDRAW_ENTITIES.prepare(db, world),
+      );
+
+      await start(left);
+      await expect(withdraw(left)).resolves.toMatchObject({ ok: true });
+      await expect(
+        released(left, rightSide, (db) => rotate(db, world)),
+      ).resolves.toMatchObject(issued);
+    });
 
     it.each(changes)(
       "$name takes effect before a waiting rotation",
