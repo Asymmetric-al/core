@@ -9370,7 +9370,7 @@
   {
     "file": "tests/unit/acceptance/issue-2677/sealed-care.postgrest.acceptance.test.ts",
     "scope": "test",
-    "line": 166,
+    "line": 204,
     "column": 22,
     "kind": "factory",
     "name": "createClient",
