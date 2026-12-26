@@ -764,6 +764,193 @@ describe("ISM-37: Support Hub reads past the Data API row cap", () => {
     expect(readsWhileLoading).toBe(2);
   });
 
+  it("continues short assignment pages before any labels arrive when batches cannot save bytes", async () => {
+    vi.spyOn(console, "warn").mockReturnValue();
+    let reads = 0;
+    let readsWhileLoading = 0;
+
+    const listed = await inTenant(
+      {
+        support_conversations: upTo(2191, windowConversation),
+        support_labels: upTo(2191, label),
+        support_conversation_labels: upTo(2191, windowJoin),
+      },
+      () => supabaseSupportHubAdapter.conversations.listWindow({}),
+      async (table, read, params) => {
+        if (table === "support_labels" && read === 1) {
+          await setImmediate();
+          readsWhileLoading = reads;
+        }
+
+        if (table === "support_conversation_labels") {
+          params.set("limit", "73");
+          reads += 1;
+        }
+      },
+    );
+
+    expect(listed.conversations).toHaveLength(2000);
+    expect(reads).toBe(32);
+    expect(readsWhileLoading).toBeGreaterThan(1);
+  });
+
+  it("starts scoped assignment reads while later agent and team pages are loading", async () => {
+    vi.spyOn(console, "warn").mockReturnValue();
+    let scoped = false;
+    const directories = new Map<string, number>();
+    const pending = new Set<string>();
+
+    const listed = await inTenant(
+      {
+        support_conversations: [
+          {
+            ...conversation(0),
+            assignee_agent_id: "row-00500",
+            team_id: "row-00500",
+          },
+          ...upTo(2000, (index) => conversation(index + 1)),
+        ],
+        support_labels: [label(0)],
+        support_agents: upTo(501, settingsRow),
+        support_teams: upTo(501, settingsRow),
+        support_conversation_labels: upTo(9000, (index) => labelJoin(index, 0)),
+      },
+      () => supabaseSupportHubAdapter.conversations.listWindow({}),
+      async (table, read, params) => {
+        if (table === "support_conversation_labels") {
+          params.set("limit", "500");
+          scoped ||= params.has("conversation_id");
+        } else if (table !== "support_conversations") {
+          directories.set(table, read);
+
+          if (table !== "support_labels" && read === 2) {
+            await setImmediate();
+
+            if (scoped) {
+              pending.add(table);
+            }
+          }
+        }
+      },
+    );
+
+    expect(listed.conversations[0]).toMatchObject({
+      assignee: { id: "row-00500" },
+      team: { id: "row-00500" },
+      labels: [{ id: "label-00000" }],
+    });
+    expect(Object.fromEntries(directories)).toEqual({
+      support_agents: 3,
+      support_teams: 3,
+      support_labels: 2,
+    });
+    expect(pending).toEqual(new Set(["support_agents", "support_teams"]));
+  });
+
+  it("resumes tenant paging once the labels seen rule out scoped batches", async () => {
+    vi.spyOn(console, "warn").mockReturnValue();
+    let reads = 0;
+    let readsWhileLoading = 0;
+    let labels = 0;
+
+    const listed = await inTenant(
+      {
+        support_conversations: upTo(2001, conversation),
+        support_labels: upTo(60, label),
+        support_conversation_labels: upTo(9000, (index) =>
+          labelJoin(index, 59),
+        ),
+      },
+      () =>
+        supabaseSupportHubAdapter.conversations.listWindow({
+          labelSlugs: ["label-59"],
+        }),
+      async (table, read, params) => {
+        if (table === "support_labels") {
+          labels += 1;
+          params.set("limit", "2");
+
+          if (read === 3) {
+            await setImmediate();
+            readsWhileLoading = reads;
+          }
+        }
+
+        if (table === "support_conversation_labels") {
+          params.set("limit", "500");
+          reads += 1;
+        }
+      },
+    );
+
+    expect(listed.conversations).toHaveLength(2000);
+    expect(labels).toBe(31);
+    expect(reads).toBe(19);
+    expect(readsWhileLoading).toBeGreaterThan(1);
+  });
+
+  it.each(["support_labels", "support_agents", "support_teams"])(
+    "cancels parallel reads when a later %s page fails",
+    async (denied) => {
+      vi.spyOn(console, "warn").mockReturnValue();
+
+      const answer = strictDataApiFetch(
+        supportTables({
+          support_conversations: upTo(2001, conversation),
+          support_conversation_labels: [labelJoin(0, 0)],
+          support_labels: [label(0)],
+          support_agents: [settingsRow(0)],
+          support_teams: [settingsRow(0)],
+        }),
+        undefined,
+        foreignSupportTables(),
+      );
+
+      const pending: (AbortSignal | null | undefined)[] = [];
+      let settled = false;
+      let lateRequests = 0;
+
+      const sessionClient = createFakeSupabaseClient(async (input, init) => {
+        const url = postgrestRequestUrl(input);
+        const table = url.pathname.slice("/rest/v1/".length);
+
+        if (settled) {
+          lateRequests += 1;
+        }
+
+        if (table === denied) {
+          if (url.searchParams.get("offset") === "1") {
+            return Response.json(
+              { code: "42501", message: "metadata denied" },
+              { status: 403 },
+            );
+          }
+        } else if (table !== "support_conversations") {
+          pending.push(init?.signal);
+          await setImmediate();
+        }
+
+        return await answer(input, init);
+      });
+
+      await expect(
+        runWithSupportHubRequestContext(
+          { tenantId: TENANT, sessionClient },
+          () => supabaseSupportHubAdapter.conversations.listWindow({}),
+        ),
+      ).rejects.toMatchObject({
+        code: "42501",
+        message: `${denied}.select: metadata denied`,
+      });
+
+      settled = true;
+      await setImmediate();
+      expect(lateRequests).toBe(0);
+      expect(pending).toHaveLength(3);
+      expect(pending.every((signal) => signal?.aborted)).toBe(true);
+    },
+  );
+
   it("keeps a new assignment to an earlier conversation while paging a truncated window", async () => {
     vi.spyOn(console, "warn").mockReturnValue();
     const joins = upTo(2001, (index) => labelJoin(index, 0));

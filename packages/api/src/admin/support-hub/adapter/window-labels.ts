@@ -108,7 +108,9 @@ function readAssignmentPages(
 export async function readWindowAssignments(
   rows: readonly { id: string }[],
   read: ReadAssignments,
-  labelCount: () => Promise<number>,
+  labelsAllowBatches: (
+    fits: (labelCount: number) => boolean,
+  ) => Promise<boolean>,
 ) {
   const { data: prefix, count } = await read({
     from: 0,
@@ -135,10 +137,14 @@ export async function readWindowAssignments(
 
   const batches = conversationBatches(rows);
 
-  if (
-    !batches ||
-    !batchesSaveReadsAndBytes(batches, await labelCount(), prefix.length, count)
-  ) {
+  if (!batches) {
+    return await tenantAssignments();
+  }
+
+  const fits = (labelCount: number) =>
+    batchesSaveReadsAndBytes(batches, labelCount, prefix.length, count);
+
+  if (!fits(0) || !(await labelsAllowBatches(fits))) {
     return await tenantAssignments();
   }
 
