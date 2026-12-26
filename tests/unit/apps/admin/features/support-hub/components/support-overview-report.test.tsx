@@ -3,6 +3,7 @@
 import { supportHubQueryKeys } from "@asym/database/query-keys";
 import { supportConversation } from "../support-conversation";
 import { supportQueries } from "../support-fixture";
+import { SUPPORT_MESSAGES_FIXTURE } from "../../../../../../../packages/api/src/admin/support-hub/adapter/fixtures";
 import { NuqsTestingAdapter } from "../../../../../../../apps/admin/node_modules/nuqs/dist/adapters/testing.js";
 import {
   cleanup,
@@ -21,6 +22,7 @@ import {
 } from "vitest";
 
 import { useSupportReportRouteState } from "../../../../../../../apps/admin/features/support-hub/lib/report-state";
+import { InboxReport } from "../../../../../../../apps/admin/features/support-hub/components/reports/surfaces/InboxReport";
 import {
   OverviewReport as ConnectedOverviewReport,
   OverviewReportView,
@@ -29,6 +31,7 @@ import { formatSupportDuration } from "../../../../../../../apps/admin/features/
 
 import type {
   SupportConversation,
+  SupportMessage,
   SupportReportSeries,
 } from "../../../../../../../apps/admin/features/support-hub/types";
 
@@ -144,7 +147,11 @@ function OverviewReport() {
   );
 }
 
-function render(ui: React.ReactElement, conversations?: SupportConversation[]) {
+function render(
+  ui: React.ReactElement,
+  conversations?: SupportConversation[],
+  messages: SupportMessage[] = [],
+) {
   const { client, wrapper: Queries, fetchSupport } = supportQueries();
   vi.stubGlobal("fetch", fetchSupport);
 
@@ -160,10 +167,16 @@ function render(ui: React.ReactElement, conversations?: SupportConversation[]) {
   if (conversations) {
     client.setQueryData(supportHubQueryKeys.businessHours, []);
 
-    for (const { slice } of Object.values(SERIES)) {
+    for (const slice of [
+      ...Object.keys(SERIES),
+      "messages-received",
+      "messages-sent",
+      "resolution-count",
+      "snoozed-count",
+    ]) {
       client.setQueryData(supportHubQueryKeys.reports(slice, null), {
         conversations,
-        messages: [],
+        messages,
       });
     }
   }
@@ -236,14 +249,105 @@ describe("Support overview report", () => {
 
   it("groups current figures apart from the range and names the timing samples", () => {
     render(<OverviewReport />);
-    expect(screen.getByRole("heading", { name: "In this range" })).toBeTruthy();
+    expect(
+      screen.getByRole("heading", {
+        name: "Conversations started in this range",
+      }),
+    ).toBeTruthy();
     expect(screen.getByRole("heading", { name: "Right now" })).toBeTruthy();
+    expect(screen.getByText("Average of 2 conversations")).toBeTruthy();
+    expect(screen.getByText("Average of 1 conversation")).toBeTruthy();
+  });
+
+  it("labels the creation interval and only offers business hours for email counts", () => {
+    const { rerender } = render(<ConnectedOverviewReport />, [
+      supportConversation,
+    ]);
+
     expect(
-      screen.getByText("Average of 2 conversations started in this range"),
-    ).toBeTruthy();
+      screen.queryByRole("switch", { name: "Business hours only" }),
+    ).toBeNull();
+    expect(screen.getByText("By week of creation.")).toBeTruthy();
+
+    rerender(<InboxReport />);
     expect(
-      screen.getByText("Average of 1 conversation started in this range"),
+      screen.getByRole("switch", { name: "Business hours only" }),
     ).toBeTruthy();
+    expect(screen.getByText("Incoming emails by week.")).toBeTruthy();
+    expect(screen.getByText("Outgoing emails by week.")).toBeTruthy();
+    expect(screen.getByText("By week of resolution.")).toBeTruthy();
+  });
+
+  it("counts April activity on a March conversation in Messages but excludes it from April averages", () => {
+    const earlier: SupportConversation = {
+      ...supportConversation,
+      id: "earlier",
+      status: "resolved",
+      createdAt: "2026-03-30T12:00:00.000Z",
+      firstMessageAt: "2026-03-30T12:00:00.000Z",
+      firstRespondedAt: "2026-04-02T12:00:00.000Z",
+      resolvedAt: "2026-04-03T12:00:00.000Z",
+    };
+
+    const reply = SUPPORT_MESSAGES_FIXTURE.find(
+      (message) => message.direction === "outbound",
+    );
+
+    assert.isDefined(reply);
+
+    const sent: SupportMessage = {
+      ...reply,
+      conversationId: earlier.id,
+      tenantId: earlier.tenantId,
+      postedAt: "2026-04-02T12:00:00.000Z",
+      deliveryState: "sent",
+    };
+
+    const { rerender } = render(
+      <ConnectedOverviewReport />,
+      [earlier, supportConversation],
+      [sent, { ...sent, id: "failed", deliveryState: "failed" }],
+    );
+
+    const overview = within(
+      screen.getByRole("region", { name: "Support summary" }),
+    );
+
+    expect(overview.getByText("1")).toBeTruthy();
+    expect(overview.getByText("No reply times recorded")).toBeTruthy();
+    expect(overview.getByText("No resolution times recorded")).toBeTruthy();
+
+    rerender(<InboxReport />);
+    const inbox = within(screen.getByRole("region", { name: "Inbox summary" }));
+
+    for (const label of ["Messages sent", "Resolved"]) {
+      const card = inbox
+        .getByText(label)
+        .closest<HTMLElement>('[data-slot="metric-card"]');
+
+      assert.isNotNull(card);
+      expect(within(card).getByText("1")).toBeTruthy();
+    }
+  });
+
+  it("includes May replies and resolutions in averages for conversations started in April", () => {
+    render(<ConnectedOverviewReport />, [
+      {
+        ...supportConversation,
+        status: "resolved",
+        createdAt: "2026-04-29T12:00:00.000Z",
+        firstMessageAt: "2026-04-29T12:00:00.000Z",
+        firstRespondedAt: "2026-05-01T12:00:00.000Z",
+        resolvedAt: "2026-05-02T12:00:00.000Z",
+      },
+    ]);
+
+    const summary = within(
+      screen.getByRole("region", { name: "Support summary" }),
+    );
+
+    expect(summary.getByText("2 d")).toBeTruthy();
+    expect(summary.getByText("3 d")).toBeTruthy();
   });
 
   it("distinguishes no sample from a genuine zero-minute first reply", () => {
@@ -264,7 +368,7 @@ describe("Support overview report", () => {
     expect(screen.getByText("<1 min")).toBeTruthy();
     SERIES["first-response"] = { ...original, total: 0, buckets: [] };
     rerender(<OverviewReport />);
-    expect(screen.getByText("No replies in this range")).toBeTruthy();
+    expect(screen.getByText("No reply times recorded")).toBeTruthy();
     SERIES["first-response"] = original;
   });
 
@@ -465,15 +569,11 @@ describe("Support overview report", () => {
     expect(card("Created").getByText("3")).toBeTruthy();
     expect(card("First reply").getByText("7 h")).toBeTruthy();
     expect(
-      card("First reply").getByText(
-        "Average of 2 conversations started in this range",
-      ),
+      card("First reply").getByText("Average of 2 conversations"),
     ).toBeTruthy();
     expect(card("Resolution").getByText("2 d")).toBeTruthy();
     expect(
-      card("Resolution").getByText(
-        "Average of 1 conversation started in this range",
-      ),
+      card("Resolution").getByText("Average of 1 conversation"),
     ).toBeTruthy();
     expect(screen.getByText("1 open · 1 pending")).toBeTruthy();
     expect(screen.getByText(/1 conversation awaiting a reply/)).toBeTruthy();

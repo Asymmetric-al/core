@@ -6,7 +6,7 @@ export default function SupportReportsInboxPage() {
     <SupportWorkspaceShell
       section="reports"
       title="Messages"
-      description="Donor emails received, replies sent and conversations resolved in the selected range."
+      description="Dates apply to emails and resolutions, even on older conversations."
     >
       <InboxReport />
     </SupportWorkspaceShell>
