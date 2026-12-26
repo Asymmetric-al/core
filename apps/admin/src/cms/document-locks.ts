@@ -275,48 +275,41 @@ export const noteLeftEditor: CollectionBeforeOperationHook = async (hook) => {
 
   const left = readEditorCall(req.headers, EDITOR_LEFT_HEADER);
 
-  if (!left) {
-    const call = readEditorCall(req.headers, EDITOR_CALL_HEADER);
+  const call = left ?? readEditorCall(req.headers, EDITOR_CALL_HEADER);
 
-    if (!call) {
-      return;
-    }
-
-    const key = leftEditorKey(req.user, document, call);
-
-    const lockedDeparture: unknown = await req.payload.db.updateOne({
-      collection: "payload-kv",
-      req,
-      where: { key: { equals: key } },
-      data: { key },
-      options: { atomic: true },
-    });
-
-    const note = isJsonBodyRecord(lockedDeparture)
-      ? lockedDeparture.data
-      : null;
-
-    if (
-      !isJsonBodyRecord(note) ||
-      !isNumber(note.order) ||
-      note.order <= call.order
-    ) {
-      args.where = { id: { exists: false } };
-    }
-
+  if (!call) {
     return;
   }
 
-  const now = Date.now();
-  await req.payload.db.pool.query(
-    `DELETE FROM cms.payload_kv
-      WHERE key LIKE $1 AND data->'at' < to_jsonb($2::bigint)`,
-    [`${LEFT_EDITOR}%`, now - LEFT_EDITOR_KEPT_MS],
-  );
-  await req.payload.kv.set(leftEditorKey(req.user, document, left), {
-    at: now,
-    order: left.order,
+  const key = leftEditorKey(req.user, document, call);
+
+  if (left) {
+    const now = Date.now();
+    await req.payload.db.pool.query(
+      `DELETE FROM cms.payload_kv
+        WHERE key LIKE $1 AND data->'at' < to_jsonb($2::bigint)`,
+      [`${LEFT_EDITOR}%`, now - LEFT_EDITOR_KEPT_MS],
+    );
+    await req.payload.kv.set(key, { at: now, order: left.order });
+  }
+
+  const lockedDeparture: unknown = await req.payload.db.updateOne({
+    collection: "payload-kv",
+    req,
+    where: { key: { equals: key } },
+    data: { key },
+    options: { atomic: true },
   });
+
+  const note = isJsonBodyRecord(lockedDeparture) ? lockedDeparture.data : null;
+
+  if (
+    !isJsonBodyRecord(note) ||
+    !isNumber(note.order) ||
+    (left ? note.order !== left.order : note.order <= call.order)
+  ) {
+    args.where = { id: { exists: false } };
+  }
 };
 
 async function hasLeftSince(

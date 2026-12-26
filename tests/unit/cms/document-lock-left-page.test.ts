@@ -143,6 +143,7 @@ type Written = { collection: string; data: JsonBodyObject };
 let created: string[] = [];
 let afterCreate = async () => {};
 let afterNoteRead = async () => {};
+let afterNoteWrite = async () => {};
 
 const removeAsked = async ({ collection, where }: Asked) => {
   remove(collection, where);
@@ -178,7 +179,13 @@ const inMemory = {
   upsert: async ({ collection, data, where }: Asked & Written) => {
     remove(collection, where);
 
-    return add(collection, data);
+    const row = add(collection, data);
+
+    if (collection === "payload-kv") {
+      await afterNoteWrite();
+    }
+
+    return row;
   },
 };
 
@@ -206,6 +213,8 @@ beforeEach(() => {
   afterCreate = async () => {};
 
   afterNoteRead = async () => {};
+
+  afterNoteWrite = async () => {};
 });
 
 afterAll(async () => {
@@ -306,6 +315,16 @@ describe("a check still under way when its page is left (AL-2671 FR-183)", () =>
     await check("first", PAGE_ONE, 1);
     expect(created).toEqual([]);
     expect(holders()).toEqual([]);
+  });
+
+  it("keeps the new lock if the page reopens while the release is in progress", async () => {
+    await check("first", PAGE_ONE, 1);
+    afterNoteWrite = async () => {
+      await check("first", PAGE_ONE, 3);
+    };
+
+    await leave("first", PAGE_ONE, 2);
+    expect(holders()).toEqual(["first"]);
   });
 
   it("keeps the new lock if the document reopens before the old check finishes", async () => {
