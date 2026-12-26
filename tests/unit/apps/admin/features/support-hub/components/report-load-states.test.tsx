@@ -387,14 +387,14 @@ test.each([
 
 test("hides Overview card helpers computed from placeholder data while loading", () => {
   renderReport(<OverviewReport />, true);
-  expect(
-    screen.queryByRole("switch", { name: "Business hours only" }),
-  ).toBeNull();
 
   const summary = within(
     screen.getByRole("region", { name: "Support summary" }),
   );
 
+  expect(
+    screen.queryByRole("switch", { name: "Business hours only" }),
+  ).toBeNull();
   expect(summary.queryByText("No reply times recorded")).toBeNull();
   expect(summary.queryByText("No resolution times recorded")).toBeNull();
 });
