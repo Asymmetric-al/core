@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { createRequire } from "node:module";
 import path from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
 
 import { createLexicalRichText } from "./local-data.mjs";
@@ -801,58 +802,109 @@ export async function runDeletedMediaRead() {
   };
 }
 
+async function raceAutosaves(pool, page, save, editors) {
+  const lock = await pool.connect();
+  let contended = false;
+  let answers;
+
+  try {
+    await lock.query("BEGIN");
+    await lock.query("SELECT id FROM cms.pages WHERE id = $1 FOR UPDATE", [
+      page.id,
+    ]);
+    answers = Promise.all(
+      editors.map((person, index) => save(person, page, `Race ${index}`)),
+    );
+
+    const deadline = Date.now() + 5000;
+
+    do {
+      const { rows } = await lock.query(
+        `SELECT count(DISTINCT pid)::int AS waiting FROM pg_locks
+          WHERE NOT granted AND (transactionid = pg_current_xact_id()::xid
+             OR relation = 'cms.pages'::regclass)`,
+      );
+
+      if (rows[0].waiting >= 2) {
+        contended = true;
+        break;
+      }
+
+      await delay(25);
+    } while (Date.now() < deadline);
+  } finally {
+    await lock.query("ROLLBACK").finally(() => lock.release());
+  }
+
+  return { id: page.id, contended, answers: await answers };
+}
+
 export async function runPoolingProbe() {
-  const { config, getPayload, service } = await loadPayload();
+  const { config, getPayload, handleEndpoints, service } = await loadPayload();
   const payload = await getPayload({ config, importMap: {} });
   const tenantId = randomUUID();
+  const editors = [editor(tenantId), editor(tenantId)];
+
+  for (const person of editors) {
+    await service.ensurePrincipalLink(payload, {
+      userId: person.id,
+      email: null,
+    });
+  }
 
   const site = await service.createSitePresentation(payload, {
     siteId: randomUUID(),
     tenantId,
   });
 
-  const page = await service.serviceCreate(payload, {
-    collection: "pages",
-    data: {
-      tenant: tenantId,
-      site: site.id,
-      title: "Pooling",
-      slug: "pooling",
-    },
-    draft: true,
-  });
+  const createPage = (slug) =>
+    service.serviceCreate(payload, {
+      collection: "pages",
+      data: { tenant: tenantId, site: site.id, title: "Pooling", slug },
+      draft: true,
+    });
 
-  const written = Array.from({ length: 8 }, (_, index) => `Pooling ${index}`);
-
-  const settled = await Promise.allSettled(
-    written.map((title) =>
-      service.serviceUpdate(payload, {
-        collection: "pages",
-        id: page.id,
-        data: { title },
-        draft: true,
+  const save = async (person, { id, updatedAt }, written) => {
+    const response = await outcome(() =>
+      e2eRest({
+        handleEndpoints,
+        config,
+        person,
+        method: "PATCH",
+        pathname: `/web-studio/api/pages/${id}?depth=0&draft=true&autosave=true`,
+        body: { title: written, updatedAt },
       }),
-    ),
+    );
+
+    if (!response.ok) {
+      return { id, written, error: response.message };
+    }
+
+    const { status, body } = response.value;
+
+    return { id, written, status, code: body?.errors?.[0]?.data?.code };
+  };
+
+  const drafts = [];
+
+  for (let index = 0; index < 8; index += 1) {
+    drafts.push(await createPage(`pooling-${index}`));
+  }
+
+  const pages = await Promise.all(
+    drafts.map((page, index) => save(editors[0], page, `Pooling ${index}`)),
   );
 
-  const [stored] = await service.serviceFind(payload, {
-    collection: "pages",
-    where: { id: { equals: page.id } },
-    draft: true,
-  });
+  const race = await raceAutosaves(
+    payload.db.pool,
+    await createPage("pooling-race"),
+    save,
+    editors,
+  );
 
   await payload.destroy();
 
-  return {
-    pageId: page.id,
-    written,
-    errors: settled.flatMap((result) =>
-      result.status === "rejected"
-        ? [String(result.reason?.message ?? result.reason).slice(0, 300)]
-        : [],
-    ),
-    stored: stored?.title ?? null,
-  };
+  return { pages, race };
 }
 
 export async function runStartAttempt() {

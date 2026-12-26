@@ -140,6 +140,7 @@ afterEach(() => {
 
 export type AptRunOptions = {
   script?: AptScript;
+  packages?: string[];
   updateStatuses?: number[];
   installStatuses?: number[];
   unreachableHosts?: string[];
@@ -554,6 +555,7 @@ fi`,
     },
     run({
       script = "prepare-apt.sh",
+      packages = [],
       updateStatuses = [0],
       installStatuses = [0],
       unreachableHosts,
@@ -666,22 +668,26 @@ fi`,
         rmSync(path.join(stateDir, `${operation}-count`), { force: true });
       }
 
-      const result = spawnSync("bash", [`scripts/github/${script}`], {
-        cwd: root,
-        encoding: "utf-8",
-        timeout: 10_000,
-        env: {
-          PATH: `${binDir}:/usr/bin:/bin`,
-          HOME: root,
-          TMPDIR: root,
-          LANG: "C",
-          FIXTURE_ROOT: root,
-          FIXTURE_STATE: stateDir,
-          APT_ETC_DIR: aptDir,
-          APT_MONOTONIC_CLOCK_FILE: path.join(stateDir, "clock"),
-          ...env,
+      const result = spawnSync(
+        "bash",
+        [`scripts/github/${script}`, ...packages],
+        {
+          cwd: root,
+          encoding: "utf-8",
+          timeout: 10_000,
+          env: {
+            PATH: `${binDir}:/usr/bin:/bin`,
+            HOME: root,
+            TMPDIR: root,
+            LANG: "C",
+            FIXTURE_ROOT: root,
+            FIXTURE_STATE: stateDir,
+            APT_ETC_DIR: aptDir,
+            APT_MONOTONIC_CLOCK_FILE: path.join(stateDir, "clock"),
+            ...env,
+          },
         },
-      });
+      );
 
       const holderPath = path.join(stateDir, "holder");
 

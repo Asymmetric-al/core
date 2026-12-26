@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   judgeLedgerKey,
@@ -7,6 +7,7 @@ import {
   poolingPlan,
   summarizeQualification,
 } from "../../../scripts/cms/lib/qualify-checks.mjs";
+import { startTransactionPooler } from "../../../scripts/cms/lib/transaction-pooler.mjs";
 
 const DIRECT = "postgresql://cms_runtime:pw@127.0.0.1:25760/qualify_x";
 
@@ -64,25 +65,122 @@ describe("cms:qualify's pooling check (plan 6.7 and 9.3; WP6 rest, pull request 
     });
   });
 
-  it("answers PASS only when every concurrent autosave succeeded and the stored draft is one of them", () => {
-    const written = ["a", "b", "c"];
-    expect(
-      judgePoolingProbe({ written, errors: [], stored: "b", versions: 3 }),
-    ).toBe(true);
+  const saved = (id: string) => ({
+    id,
+    written: id,
+    status: 200,
+    stored: id,
+    versions: 2,
+    latest: 1,
+    autosave: true,
+  });
+
+  const winner = { id: "race", written: "Ana", status: 200 };
+
+  const stale = {
+    id: "race",
+    written: "Ben",
+    status: 409,
+    code: "stale_document",
+  };
+
+  const race = {
+    ...saved("race"),
+    contended: true,
+    answers: [winner, stale],
+    stored: "Ana",
+  };
+
+  const pages = Array.from({ length: 8 }, (_, index) => saved(String(index)));
+  const probe = { pages, race, sharedServer: true };
+
+  const changedPage = (change: Partial<ReturnType<typeof saved>>) => ({
+    pages: [{ ...saved("0"), ...change }, ...pages.slice(1)],
+  });
+
+  it("passes eight independent autosaves and either winner of the same-page race", () => {
+    expect(judgePoolingProbe(probe)).toBe(true);
     expect(
       judgePoolingProbe({
-        written,
-        errors: ['prepared statement "s1" already exists'],
-        stored: "b",
-        versions: 3,
+        ...probe,
+        race: {
+          ...race,
+          answers: [
+            { ...stale, written: "Ana" },
+            { ...winner, written: "Ben" },
+          ],
+          stored: "Ben",
+        },
       }),
-    ).toBe(false);
-    expect(
-      judgePoolingProbe({ written, errors: [], stored: "z", versions: 3 }),
-    ).toBe(false);
-    expect(
-      judgePoolingProbe({ written: [], errors: [], stored: null, versions: 0 }),
-    ).toBe(false);
+    ).toBe(true);
+  });
+
+  it.each([
+    [
+      "an ordinary draft probe returned only counts and titles",
+      {
+        pages: pages.map(({ id, written, stored, versions }) => ({
+          id,
+          written,
+          stored,
+          versions,
+        })),
+        errors: [],
+        race: undefined,
+      },
+    ],
+    ["a save was refused", changedPage({ status: 500 })],
+    ["a page holds another page's save", changedPage({ stored: "1" })],
+    ["a save left no version", changedPage({ versions: 1 })],
+    ["a draft was saved without autosave", changedPage({ autosave: false })],
+    ["two versions are latest", changedPage({ latest: 2 })],
+    ["no version is latest", changedPage({ latest: 0 })],
+    ["one page was repeated", changedPage({ id: "1" })],
+    ["one page was omitted", { pages: pages.slice(1) }],
+    ["nothing was saved", { pages: [] }],
+    ["the race did not run", { race: undefined }],
+    ["the saves never overlapped", { race: { ...race, contended: false } }],
+    [
+      "the editors wrote to different pages",
+      { race: { ...race, answers: [winner, { ...stale, id: "other" }] } },
+    ],
+    [
+      "the competing edits were identical",
+      {
+        race: {
+          ...race,
+          answers: [winner, { ...stale, written: winner.written }],
+        },
+      },
+    ],
+    [
+      "both saves won",
+      { race: { ...race, answers: [winner, { ...winner, written: "Ben" }] } },
+    ],
+    [
+      "both saves lost",
+      { race: { ...race, answers: [{ ...stale, written: "Ana" }, stale] } },
+    ],
+    [
+      "the conflict was unrelated to stale text",
+      { race: { ...race, answers: [winner, { ...stale, code: "other" }] } },
+    ],
+    ["the loser overwrote the winner", { race: { ...race, stored: "Ben" } }],
+    ["the race left two latest versions", { race: { ...race, latest: 2 } }],
+    [
+      "the winner saved an ordinary draft",
+      { race: { ...race, autosave: false } },
+    ],
+    [
+      "two open clients never shared a server connection: session mode, or no pooler (FR-66a)",
+      { sharedServer: false },
+    ],
+    ["nobody looked for a shared connection", { sharedServer: undefined }],
+  ])("answers FAIL when %s", (_label, change) => {
+    expect(judgePoolingProbe({ ...probe, ...change })).toBe(false);
+  });
+
+  it("answers FAIL when the probe gave no result", () => {
     expect(judgePoolingProbe(null)).toBe(false);
   });
 
@@ -102,6 +200,35 @@ describe("cms:qualify's pooling check (plan 6.7 and 9.3; WP6 rest, pull request 
         { name: "b", outcome: "FAIL" },
       ]).exitCode,
     ).toBe(1);
+  });
+
+  it("fails a run that allows no skip when a check was SKIPPED, however many passed (FR-66a)", () => {
+    const passed = { name: "a", outcome: "PASS" };
+    const skipped = { name: "pooling", outcome: "SKIPPED" };
+
+    expect(
+      summarizeQualification([passed, passed, skipped], { allowSkips: false }),
+    ).toEqual({ passed: 2, failed: 0, skipped: 1, exitCode: 1 });
+    expect(
+      summarizeQualification([passed, passed], { allowSkips: false }).exitCode,
+    ).toBe(0);
+  });
+});
+
+describe("cms:qualify's own transaction-mode pooler (FR-66a)", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it("says PgBouncer could not start when it is not installed", async () => {
+    vi.stubEnv("PATH", "/nonexistent");
+
+    await expect(
+      startTransactionPooler({
+        server: new URL(DIRECT),
+        login: { role: "cms_runtime", password: "pw" },
+      }),
+    ).rejects.toThrow(/PgBouncer did not start: .*ENOENT/);
   });
 });
 
