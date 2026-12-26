@@ -125,7 +125,10 @@ describe("createCrmPerson", () => {
     ["a restriction", { doNotEmail: true }],
     ["a tag", { tags: ["Friend"] }],
     ["a household", { householdId: "4" }],
-    ["a further part of the address", { address: { county: "Kent" } }],
+    [
+      "a further part of the address",
+      { address: { street: "1 Main St", county: "Kent" } },
+    ],
   ])("refuses %s before it asks the database", async (_, more) => {
     const { client, sent } = answering(ADDED);
     const person: NewPerson = { firstName: "Ana", ...more };
