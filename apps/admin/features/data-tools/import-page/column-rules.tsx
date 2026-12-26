@@ -338,19 +338,16 @@ function BlankTokens({
 
   return (
     <Collapsible open={isOpen || isWaiting} onOpenChange={setIsOpen}>
-      <CollapsibleTrigger
-        render={
-          <Button
-            type="button"
-            variant="ghost"
-            size="multiline"
-            className="-ml-4"
-          >
-            {blankTokensChosen(chosen.length)}
-            <ChevronDownIcon aria-hidden="true" data-icon="inline-end" />
-          </Button>
-        }
-      />
+      <div className="-ml-4">
+        <CollapsibleTrigger
+          render={
+            <Button type="button" variant="ghost" size="multiline">
+              {blankTokensChosen(chosen.length)}
+              <ChevronDownIcon aria-hidden="true" data-icon="inline-end" />
+            </Button>
+          }
+        />
+      </div>
       <CollapsibleContent>
         <FieldSet className="gap-3 pt-2" aria-describedby={`${id}-note`}>
           <FieldLegend className="sr-only">
