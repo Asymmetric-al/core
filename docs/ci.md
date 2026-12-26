@@ -491,7 +491,7 @@ the merge, the unit, acceptance and oracle tests in the merge queue:
 | `skills:verify`                    | 183 s alone on a loaded Windows host            | `integrity` job (required through `ci-gate`)        |
 | `verify:supabase-client-inventory` | 65 s alone on the same host                     | `format` job (required through `ci-gate`)           |
 | Standalone `verify:eslint`         | Runs inside lint on ignore or suppression edits | `lint` job (required through `ci-gate`)             |
-| `verify:comments`                  | 15 s; reads the whole repository                | `lint` job (required through `ci-gate`)             |
+| `verify:comments`                  | Scans every tracked source file in scope        | `lint` job (required through `ci-gate`)             |
 | Compilation                        | Minutes per app                                 | `build` job when the compilation plan selects apps  |
 | `test:unit`                        | The longest stage                               | `test-unit` job (required through `ci-gate`)        |
 | `test:acceptance`                  | Runs after the unit suite in the full profile   | `acceptance-tests` job (required through `ci-gate`) |
