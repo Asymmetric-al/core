@@ -309,6 +309,15 @@ const importStaging = (rows: Organization["rows"]) => ({
   retention_class: "run_staging",
 });
 
+const ministryHold = () => ({
+  ...runEvidence,
+  scope: "ministry",
+  import_id: null,
+  reason_code: "audit",
+  review_on: "2100-01-01",
+  placed_as: "member",
+});
+
 const EXPLICIT = new Map<string, (organization: Organization) => Row>(
   Object.entries({
     "authz.assignment_legal_entity_grants": ({ staff: holder }) => ({
@@ -337,6 +346,15 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
       number: "1000",
       name: "Bank account",
       revision: 1,
+    }),
+    "private.field_support_sources": ({ rows }) => ({
+      target_kind: "fund",
+      fund_id: rows.get("closed fund")?.id,
+      missionary_id: null,
+      version: 1,
+      support_assignment_id: rows.get("private.field_support_assignments")?.id,
+      effective_from: "-infinity",
+      command_line: 1,
     }),
     "private.accounting_board_designations": ({ marker, cents }) => ({
       revision: 1,
@@ -695,6 +713,13 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
       kind: "people_import",
       retention_class: "import_draft",
     }),
+    "public.imports_migration_legal_hold_releases": ({ rows }) => ({
+      ...runEvidence,
+      hold_id: rows.get("public.imports_migration_legal_holds")?.id,
+      reason_code: "matter_ended",
+      released_as: "member",
+    }),
+    "public.imports_migration_legal_holds": ministryHold,
     "public.imports_migration_mapping_versions": ({ rows }) => ({
       ...importStaging(rows),
       separator: ",",
@@ -731,6 +756,24 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
       plan_revision: 1,
       planned: "new",
       content: JSON.stringify({ ordinal: 1, disposition: "proposed" }),
+    }),
+    "public.imports_migration_storage_holds": ({ rows }) => ({
+      ...runEvidence,
+      step: "wanted",
+      import_id: rows.get("public.imports_migration_imports")?.id,
+    }),
+    "public.imports_migration_sweep_findings": ({ rows }) => ({
+      ...runEvidence,
+      run_id: rows.get("public.imports_migration_sweep_runs")?.id,
+      source: "imports",
+      artifact_class: "run_staging",
+      answer: "no_longer_due",
+    }),
+    "public.imports_migration_sweep_runs": () => ({
+      ...runEvidence,
+      sweep_cadence: "daily",
+      from_place: 1,
+      to_place: 1,
     }),
     "public.imports_migration_switch_changes": ({ marker, operator }) => ({
       ...runEvidence,
@@ -1218,6 +1261,7 @@ const NAMED_ROWS: [string, string, (organization: Organization) => Row][] = [
       operator_id: operator.user,
     }),
   ],
+  ["standing legal hold", "public.imports_migration_legal_holds", ministryHold],
   ["missionary photo", "public.media_assets", image],
   ["donor photo", "public.media_assets", image],
   ["approved photo", "public.media_assets", image],

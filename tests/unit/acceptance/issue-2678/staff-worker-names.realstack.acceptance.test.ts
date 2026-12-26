@@ -21,7 +21,7 @@ test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
 const MIGRATION = "20270357290000_al2671_staff_worker_names.sql";
 
 const LATER_PAGES = [
-  "20270357365600_al2671_search_without_accents.sql",
+  "20270357366401_al2671_search_without_accents.sql",
   "20270357364356_al2671_monthly_commitments.sql",
 ];
 
