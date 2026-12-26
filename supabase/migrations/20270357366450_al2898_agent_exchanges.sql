@@ -623,23 +623,26 @@ BEGIN
   IF p_limit IS NULL OR p_limit < 1 OR p_limit > 10000 THEN
     RAISE EXCEPTION 'A batch of 1 to 10000 rows is required' USING ERRCODE = '22023';
   END IF;
+  -- Repeating a locking subquery inside a nested loop can select a fresh batch on each pass.
+  WITH expired AS MATERIALIZED (
+    SELECT r.id FROM authz.agent_authorization_requests AS r
+      LEFT JOIN authz.agent_connections AS c ON c.id = r.id AND c.tenant_id = r.tenant_id
+     WHERE r.expires_at < pg_catalog.now() - INTERVAL '1 day'
+       AND (c.id IS NULL OR c.expires_at < pg_catalog.now() - INTERVAL '90 days')
+     ORDER BY r.expires_at, r.id LIMIT p_limit FOR UPDATE OF r SKIP LOCKED
+  )
   DELETE FROM authz.agent_authorization_requests AS gone
-   WHERE gone.id IN (
-     SELECT r.id FROM authz.agent_authorization_requests AS r
-       LEFT JOIN authz.agent_connections AS c ON c.id = r.id AND c.tenant_id = r.tenant_id
-      WHERE r.expires_at < pg_catalog.now() - INTERVAL '1 day'
-        AND (c.id IS NULL OR c.expires_at < pg_catalog.now() - INTERVAL '90 days')
-      ORDER BY r.expires_at, r.id LIMIT p_limit FOR UPDATE OF r SKIP LOCKED
-   );
+   USING expired WHERE gone.id = expired.id;
   GET DIAGNOSTICS v_requests = ROW_COUNT;
 
+  WITH expired AS MATERIALIZED (
+    SELECT t.id FROM authz.agent_connections AS c
+      JOIN authz.agent_tokens AS t ON t.tenant_id = c.tenant_id AND t.connection_id = c.id
+     WHERE c.expires_at < pg_catalog.now() - INTERVAL '90 days'
+     ORDER BY c.expires_at, t.created_at, t.id LIMIT (p_limit - v_requests) FOR UPDATE OF t SKIP LOCKED
+  )
   DELETE FROM authz.agent_tokens AS gone
-   WHERE gone.id IN (
-     SELECT t.id FROM authz.agent_connections AS c
-       JOIN authz.agent_tokens AS t ON t.tenant_id = c.tenant_id AND t.connection_id = c.id
-      WHERE c.expires_at < pg_catalog.now() - INTERVAL '90 days'
-      ORDER BY c.expires_at, t.created_at LIMIT (p_limit - v_requests) FOR UPDATE OF t SKIP LOCKED
-   );
+   USING expired WHERE gone.id = expired.id;
   GET DIAGNOSTICS v_tokens = ROW_COUNT;
   RETURN v_requests + v_tokens;
 END;

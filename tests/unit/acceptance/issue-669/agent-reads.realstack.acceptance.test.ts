@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 
 import { Client } from "pg";
 import {
@@ -14,6 +14,7 @@ import {
 
 import { addEntity } from "../issue-1041/accounting-doorway-harness";
 import { removeTenantsAndLogins } from "../issue-2681/money-proofs-lane-harness";
+import { readRow } from "../issue-2681/postgres-result";
 import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
@@ -25,6 +26,7 @@ import {
   worker,
 } from "../issue-2681/wp8a-rest1-harness";
 import type { Attempt } from "../issue-2681/wp8a-rest1-harness";
+import { blockedBy, pidOf } from "../issue-2681/wp8a-rest2a-harness";
 import { month } from "../issue-3702/accounting-periods-harness";
 import {
   FIRST_YEAR_END,
@@ -37,9 +39,9 @@ import {
   books,
   claimName,
   connect,
-  inMinutes,
 } from "./agent-proof-harness";
 import {
+  ADMITTED,
   GAPS,
   REPORT,
   TAKE,
@@ -451,13 +453,9 @@ describe.skipIf(!ADMIN_URL)(
     const worlds: Awaited<ReturnType<typeof newWorld>>[] = [];
 
     async function newWorld() {
-      const world = await books(admin);
+      const world = await agentWithBooks(admin, `a-${randomUUID()}.example`);
 
-      return {
-        ...world,
-        ...(await operatorOf(admin)),
-        connected: await connect(admin, world, { expires_at: inMinutes(60) }),
-      };
+      return { ...world, ...(await operatorOf(admin)) };
     }
 
     beforeAll(async () => {
@@ -477,11 +475,11 @@ describe.skipIf(!ADMIN_URL)(
         [person, server].map((client) => client.query("ROLLBACK")),
       );
 
-      for (const { tenant, anna, ben, operator } of worlds.splice(0)) {
+      for (const { tenant, anna, ben, operator, book } of worlds.splice(0)) {
         await removeOperator(admin, operator);
         await removeTenantsAndLogins(admin, {
           tenants: [tenant],
-          users: [anna.user, ben.user, operator],
+          users: [anna.user, ben.user, book.org.finance.user, operator],
         });
       }
     });
@@ -509,6 +507,77 @@ describe.skipIf(!ADMIN_URL)(
 
       return command;
     }
+
+    it.each(["COMMIT", "ROLLBACK"] as const)(
+      "checks the right again after admission when the owner's change ends with %s",
+      async (ending) => {
+        const world = theWorld();
+        const { tenant, agent, anna, connected, website } = world;
+
+        await person.query("BEGIN");
+        const human = await annasReport(person, world, [null, null]);
+        await person.query("COMMIT");
+        expect(human).toMatchObject({
+          outcome: "found",
+          legal_entity_id: world.north,
+        });
+        const { figures } = readRow(human);
+        expect(Array.isArray(figures) && figures.length > 0).toBe(true);
+
+        const caller = [connected.digest, website.host];
+        await server.query("BEGIN");
+        expect(answerOf(await asServer(server, TAKE, caller))).toEqual(
+          ADMITTED,
+        );
+        await server.query("COMMIT");
+
+        await person.query("BEGIN");
+
+        const result = await setRights(person, anna, agent.id, {
+          capabilities: [],
+          version: agent.version,
+        });
+
+        expect(outcomeOf(result)).toMatchObject({ changed: true });
+
+        await server.query("BEGIN");
+        const pid = await pidOf(server);
+        const report = asServer(server, REPORT, [...caller, null, null]);
+        const waited = await blockedBy(admin, pid);
+        await person.query(ending);
+        const answer = answerOf(await report);
+        await server.query("COMMIT");
+        expect(waited).toBe(true);
+
+        const revoked = ending === "COMMIT";
+        expect(inOrder(answer)).toEqual(
+          revoked ? refusedFor("right") : inOrder(human),
+        );
+        await person.query("BEGIN");
+        const after = await annasReport(person, world, [null, null]);
+        await person.query("COMMIT");
+        expect(inOrder(after)).toEqual(inOrder(human));
+
+        await admin.query("BEGIN");
+        const changes = await auditOf(admin, tenant, "agent_rights_changed");
+        const refusals = await auditOf(admin, tenant, "agent_request_refused");
+        await admin.query("COMMIT");
+
+        const changed = {
+          user_id: anna.user,
+          resource_id: agent.id,
+          acted_by_agent: null,
+        };
+
+        const refusal = {
+          details: { cause: "grant", right: "accounting.view" },
+        };
+
+        expect(changes).toMatchObject(revoked ? [changed] : []);
+        expect(refusals).toMatchObject(revoked ? [refusal] : []);
+      },
+      60_000,
+    );
 
     it("gives up a read after two seconds, says so, and leaves no audit row", async () => {
       const world = theWorld();

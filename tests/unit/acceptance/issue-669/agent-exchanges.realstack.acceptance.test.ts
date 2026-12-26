@@ -553,6 +553,14 @@ describe.skipIf(!ADMIN_URL)("AL-2898 credential exchanges", () => {
 
   it("keeps the evidence through the replay period and limits a batch across both tables", () =>
     run(async (w) => {
+      await db.query(`
+        SET LOCAL plan_cache_mode = force_custom_plan;
+        SET LOCAL enable_hashjoin = off;
+        SET LOCAL enable_mergejoin = off;
+        SET LOCAL enable_material = off;
+        SET LOCAL enable_indexscan = off;
+        SET LOCAL enable_bitmapscan = off;
+      `);
       await db.query("SAVEPOINT request");
       await db.query(
         "UPDATE authz.agent_authorization_requests SET expires_at=now()-interval '1 day' WHERE id=$1",
@@ -578,6 +586,20 @@ describe.skipIf(!ADMIN_URL)("AL-2898 credential exchanges", () => {
         "UPDATE authz.agent_authorization_requests SET expires_at=now()-interval '25 hours' WHERE id=$1",
         [w.id],
       );
+      await db.query("ANALYZE authz.agent_authorization_requests");
+      const newer = await allowed(db);
+      await db.query(
+        "UPDATE authz.agent_authorization_requests SET expires_at=now()-interval '24 hours 30 minutes' WHERE id=$1",
+        [newer.id],
+      );
+      await expect(trim(1)).resolves.toBe(1);
+      await expect(
+        one(
+          db,
+          "SELECT id FROM authz.agent_authorization_requests WHERE id=$1",
+          [newer.id],
+        ),
+      ).resolves.toEqual({ id: newer.id });
       await expect(trim(1)).resolves.toBe(1);
       await db.query("ROLLBACK TO SAVEPOINT request");
       await exchange(db, w);
@@ -590,6 +612,7 @@ describe.skipIf(!ADMIN_URL)("AL-2898 credential exchanges", () => {
       await expect(trim(100)).resolves.toBe(0);
       await db.query("ROLLBACK TO SAVEPOINT request");
       await exchange(db, w);
+      await db.query("ANALYZE authz.agent_connections, authz.agent_tokens");
       await rotate(db, w);
       await db.query(
         "UPDATE authz.agent_authorization_requests SET expires_at=now()-interval '200 days' WHERE id=$1",
