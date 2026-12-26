@@ -299,6 +299,11 @@ CI runs them in two places:
   makes. Two cases skip there: Web Studio needs a Payload database, and
   `instant()` needs the testing API in the build. The request-scope spec,
   `tests/e2e/admin-request-scope.spec.ts`, runs next on the same build.
+  The runner sets `PLAYWRIGHT_REQUIRE_EXISTING_SERVER=1` so Playwright cannot
+  start a development server if that build stops. With stub sign-in, a change
+  of user in another tab must stop the old document before it sends a request.
+  The development bypass can detect the change only when the server refuses
+  a request bearing the previous assignment.
 - `tenant-address-production`, for a production release: everything, both apps.
   Pushes to `develop` compile nothing, so it does not run there. When you change
   the missionary cases or what they guard, run the command yourself or start

@@ -33,9 +33,11 @@ export function runnerEnv(ports, env = process.env) {
       NEXT_PUBLIC_SUPABASE_ANON_KEY: "stub-anon-key",
       E2E_SUPABASE_STUB_URL: stub,
       EVE_BASE_URL: "http://127.0.0.1:9",
-      PAYLOAD_SECRET:
-        env.PAYLOAD_SECRET || "staff-idle-limit-e2e-payload-secret",
+      ASYM_USE_CI_ENV_DEFAULTS: "1",
+      PAYLOAD_DATABASE_URI: undefined,
+      PAYLOAD_SECRET: "staff-idle-limit-e2e-payload-secret",
       PLAYWRIGHT_REUSE_EXISTING_SERVER: "1",
+      PLAYWRIGHT_REQUIRE_EXISTING_SERVER: "1",
       PLAYWRIGHT_ADMIN_BASE_URL: `http://localhost:${ports.admin}`,
     },
     env,

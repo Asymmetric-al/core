@@ -407,24 +407,6 @@ test("care data loaded, a switch to the finance assignment, then a late care res
   expect(seen.filter((call) => call.assignment === finance.id)).toEqual([]);
 });
 
-/*
- * Council on the joined release, JB1: plan 5.2, "a refused assignment or a
- * change of signed-in user reloads too". The second tab signs in as another
- * person, whose one row is in the other organization; the session is the
- * browser's, so the first tab now holds that person's session under the
- * first person's scope. A request of the first tab with no scope would be
- * resolved to the second person's only row, in the second organization, so
- * none may leave it (check of the fix lists, JR1).
- *
- * With stub sign-in the first tab sees the session signal change before it
- * sends anything, so no request of the old document leaves the browser.
- * The development bypass uses an httpOnly identity cookie. Until the first
- * refusal, requests still name the first person's assignment. Each must
- * carry that scope and receive the scope-refused mark. None is answered
- * under that assignment. In both, the tab loads a new document, where the
- * proxy refuses the first organization's address to the second person, and
- * shows nothing of the first person's.
- */
 test("two tabs: the second signs in as a person of the other organization, and no request of the first tab's document reaches the server without its scope, and the tab reloads (D-18: Member Care requires care.access)", async ({
   page,
 }) => {

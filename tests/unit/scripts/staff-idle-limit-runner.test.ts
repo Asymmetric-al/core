@@ -11,6 +11,11 @@ import path from "node:path";
 import { assert, describe, expect, it, vi } from "vitest";
 
 import manifest from "../../../package.json" with { type: "json" };
+import {
+  ADMIN_SURFACE,
+  defineBoneyardConfig,
+} from "../../e2e/playwright-shared";
+import { loadLocalEnvFiles } from "../../../scripts/run-with-ci-env.mjs";
 import { loadWorkflowJobs } from "../helpers/workflow-yaml";
 import {
   clearBuildOutput,
@@ -37,6 +42,35 @@ describe("the staff idle limit runner", () => {
       PLAYWRIGHT_ADMIN_BASE_URL: "http://localhost:24452",
       PLAYWRIGHT_REUSE_EXISTING_SERVER: "1",
     });
+  });
+
+  it("keeps local credentials and the local Payload database out of the stub run", () => {
+    const repoRoot = mkdtempSync(path.join(tmpdir(), "staff-idle-env-"));
+
+    try {
+      writeFileSync(path.join(repoRoot, ".env.local"), "LOCAL_ONLY=planted\n");
+
+      const env = runnerEnv(runnerPorts({}), {
+        ASYM_USE_CI_ENV_DEFAULTS: "0",
+        PAYLOAD_DATABASE_URI: "postgresql://localhost:54322/another",
+        PAYLOAD_SECRET: "another-app-secret",
+      });
+
+      loadLocalEnvFiles({ env, repoRoot });
+      expect(env).not.toHaveProperty("LOCAL_ONLY");
+      expect(env).not.toHaveProperty("PAYLOAD_DATABASE_URI");
+      expect(env.PAYLOAD_SECRET).toBe("staff-idle-limit-e2e-payload-secret");
+    } finally {
+      rmSync(repoRoot, { recursive: true, force: true });
+    }
+  });
+
+  it("cannot start a development server if the production build stops between specs", () => {
+    const env = runnerEnv(runnerPorts({}), { CI: "true" });
+    const config = defineBoneyardConfig(ADMIN_SURFACE, env);
+
+    expect(config.use?.baseURL).toBe("http://localhost:24452");
+    expect(config.webServer).toBeUndefined();
   });
 
   it("drops the instant-nav job's VERCEL_ENV, which would name the session cookie the stub's sign-in does not set", () => {
