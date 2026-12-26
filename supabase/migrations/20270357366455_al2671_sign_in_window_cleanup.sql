@@ -15,10 +15,13 @@
 -- (docs/security/sign-in-limits.md, "How long a row lives").
 --
 -- Each function is changed in place from the definition in force, so its
--- signature, result, owner, grants, security, search_path and comment stay the
--- same, and the file stops if a definition is not the one expected. No table
--- changes and no row is written. Either order with the application: every
--- release calls the same signatures and gets the same answers.
+-- signature, result, owner, grants, security and search_path stay the same.
+-- The file stops when the clean-up lines it replaces are not found exactly
+-- once in a function; it does not compare the rest of the definition. The
+-- comment of public.trim_sign_in_windows now names the new rule; the other two
+-- comments stay. No table changes and no row is written. Either order with the
+-- application: every release calls the same signatures and gets the same
+-- answers.
 --
 -- Locks: catalog only.
 --
@@ -88,5 +91,10 @@ BEGIN
   EXECUTE pg_catalog.replace(definition, before, after);
 END
 $patch$;
+
+COMMENT ON FUNCTION public.trim_sign_in_windows() IS
+  'Core''s sign-in limits (AL-2671 N4 PR 1): removes the rows of windows that '
+  'ended at least fifteen minutes ago and that no call holds, never waiting '
+  'for one; the half-hourly dispatch recovery scan calls it.';
 
 COMMIT;

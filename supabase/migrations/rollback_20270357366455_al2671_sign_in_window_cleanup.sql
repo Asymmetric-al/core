@@ -1,8 +1,9 @@
 -- Rollback of the forward file of the same name (AL-2671, foundation review,
 -- N4): private.sign_in_reserve, public.take_link_issuance and
 -- public.trim_sign_in_windows remove the rows of every ended window again, as
--- before it. Their signature, result, owner, grants, security, search_path and
--- comment stay the same.
+-- before it, and the comment of public.trim_sign_in_windows is the earlier
+-- text again. Their signature, result, owner, grants, security and search_path
+-- stay the same.
 --
 -- It writes no row: a row the forward file kept is removed by the next call or
 -- the next trim. Roll it back in either order with the application: each
@@ -58,5 +59,10 @@ BEGIN
   EXECUTE pg_catalog.replace(definition, before, after);
 END
 $patch$;
+
+COMMENT ON FUNCTION public.trim_sign_in_windows() IS
+  'Core''s sign-in limits (AL-2671 N4 PR 1): removes the rows of ended windows '
+  'that no call holds, never waiting for one; the half-hourly dispatch '
+  'recovery scan calls it.';
 
 COMMIT;

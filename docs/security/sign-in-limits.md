@@ -83,10 +83,11 @@ row stays until one does.
 account and 10 per client address in a fifteen-minute window
 (`public.take_link_issuance`, `private.link_issuance_windows`, keys stored as
 SHA-256 digests). An issuance over the limit is dropped silently: the answer to
-the person is the same for every address. Its rows are kept the same way: an
-issuance removes up to 200 rows whose window ended at least fifteen minutes ago.
-The sign-in limits never block
-recovery. One issuance at a time holds a login's lease
+the person is the same for every address. Its rows have no scheduled trim: only a
+later issuance removes them, up to 200 rows whose window ended at least fifteen
+minutes ago, so a row stays until an issuance comes, however long that takes.
+The sign-in limits never block recovery. One issuance at a time holds a
+login's lease
 (`public.take_link_issuance_lease`, `private.link_issuance_leases`, at most
 two minutes), because the provider keeps one recovery token per login: a
 second request while it is held is dropped the same silent way. Just before

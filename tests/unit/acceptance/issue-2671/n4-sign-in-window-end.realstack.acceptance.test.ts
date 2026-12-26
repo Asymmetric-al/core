@@ -57,7 +57,7 @@ describe.skipIf(!ADMIN_URL)(
       }
     }
 
-    async function began(earlier: "0" | "15 minutes") {
+    async function began(earlier: "0" | "15 minutes" | "30 minutes") {
       await db.query("SELECT set_config($1, $2, true)", [
         BEGAN_EARLIER,
         earlier,
@@ -136,7 +136,12 @@ describe.skipIf(!ADMIN_URL)(
         inTx(async () => {
           await withAClockThisTransactionSetsBack(RESERVE);
           const account = unique("began-earlier");
+          const older = unique("began-older");
           const answers: boolean[] = [];
+          await began("30 minutes");
+          await expect(signIn(call, older, "198.51.111.102")).resolves.toBe(
+            true,
+          );
           await began("15 minutes");
 
           for (let i = 0; i < 12; i += 1) {
@@ -154,6 +159,7 @@ describe.skipIf(!ADMIN_URL)(
           );
           await expect(signInsCounted(account, 15)).resolves.toBe(10);
           await expect(signInsCounted(account, 0)).resolves.toBe(0);
+          await expect(signInsCounted(older, 30)).resolves.toBe(0);
         }),
     );
 
@@ -190,7 +196,10 @@ describe.skipIf(!ADMIN_URL)(
       inTx(async () => {
         await withAClockThisTransactionSetsBack(ISSUE);
         const account = unique("issued-earlier");
+        const older = unique("issued-older");
         const answers: boolean[] = [];
+        await began("30 minutes");
+        await expect(issue(older, "198.51.113.102")).resolves.toBe(true);
         await began("15 minutes");
 
         for (let i = 0; i < 4; i += 1) {
@@ -204,6 +213,12 @@ describe.skipIf(!ADMIN_URL)(
         ).resolves.toBe(true);
         await began("15 minutes");
         await expect(issue(account, "198.51.113.101")).resolves.toBe(false);
+        await expect(
+          db.query(
+            "SELECT FROM private.link_issuance_windows WHERE key_digest = $1",
+            [digest(older)],
+          ),
+        ).resolves.toHaveProperty("rowCount", 0);
       }));
   },
 );
