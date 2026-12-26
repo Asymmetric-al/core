@@ -38,7 +38,7 @@ const EARLIER = 1_700_000_100;
 const LATER = 1_700_000_200;
 
 const MIGRATION = path.resolve(
-  "supabase/migrations/20270357364620_al3702_settle_provider_message.sql",
+  "supabase/migrations/20270357365590_al3702_settle_provider_message.sql",
 );
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires migrated PostgreSQL", () =>
