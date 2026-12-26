@@ -33,7 +33,7 @@
 -- committed when this read-only check is true:
 --   SELECT to_regclass('public.crm_person_receipts') IS NOT NULL;
 -- Down: rollback_20270357401001_al620_create_imported_person.sql first, then
--- rollback_20270357401000_al620_create_person.sql, only while no person was made by this
+-- rollback_20270357365575_al620_create_person.sql, only while no person was made by this
 -- command. After the first one, repair forward.
 
 BEGIN;

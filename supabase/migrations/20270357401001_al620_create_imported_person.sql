@@ -1,6 +1,6 @@
 -- EXPAND-EXCEPTION: The REVOKE statements clear the default grants of the functions this file creates. issue=AL-620
 -- AL-620 (narrowed). The entry through which a running People import creates a person. It writes
--- nothing itself: tenant_guard.create_person (20270357401000) makes the person, the audit event and
+-- nothing itself: tenant_guard.create_person (20270357365575) makes the person, the audit event and
 -- the receipt.
 --
 -- create_imported_person is for the server only. It proves the import, the person who confirmed it,
@@ -15,7 +15,7 @@
 -- Recovery. A second run stops at CREATE FUNCTION (42723) and changes nothing. This file has
 -- committed when this read-only check is true:
 --   SELECT to_regprocedure('public.create_imported_person(uuid,uuid,integer,uuid,jsonb,uuid[])') IS NOT NULL;
--- Down: rollback_20270357401001_al620_create_imported_person.sql, before the rollback of 20270357401000.
+-- Down: rollback_20270357401001_al620_create_imported_person.sql, before the rollback of 20270357365575.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';

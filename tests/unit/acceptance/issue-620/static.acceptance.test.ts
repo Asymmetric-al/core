@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 const ROLLBACK =
-  "supabase/migrations/rollback_20270357401000_al620_create_person.sql";
+  "supabase/migrations/rollback_20270357365575_al620_create_person.sql";
 
 describe("#620 rollback of the command", () => {
   it("stops before its first DROP while the import entry exists", () => {

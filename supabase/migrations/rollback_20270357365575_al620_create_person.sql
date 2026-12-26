@@ -1,4 +1,4 @@
--- Rollback of 20270357401000_al620_create_person.sql. Only while no person was made by the command:
+-- Rollback of 20270357365575_al620_create_person.sql. Only while no person was made by the command:
 -- it stops when a receipt or an audit event exists. The code that calls the
 -- entry goes first, and rollback_20270357401001_al620_create_imported_person.sql before this file.
 BEGIN;
