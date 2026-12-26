@@ -353,6 +353,23 @@ describe("AL-3339 ISM-44: a missionary's follow requests are read past the Data 
     expect(db.calls).toHaveLength(1);
   });
 
+  it("reads a list up to the row cap in one database call, as before", async () => {
+    const pending = requestRows(1000);
+    db.rows = pending;
+
+    const requests = await listIds();
+
+    expect(requests.map((row) => row.id)).toEqual(expectedOrder(pending));
+    expect(db.calls).toHaveLength(1);
+  });
+
+  it("reads 1,001 requests in two database calls", async () => {
+    db.rows = requestRows(1001);
+
+    await expect(listIds()).resolves.toHaveLength(1001);
+    expect(db.calls).toHaveLength(2);
+  });
+
   it("reads an empty list in one database call", async () => {
     db.rows = requestRows(2, "approved");
 

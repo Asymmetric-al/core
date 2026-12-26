@@ -19,6 +19,8 @@ function getInitials(name: string): string {
     .slice(0, 2);
 }
 
+const DATA_API_MAX_ROWS = 1000;
+
 function byNewestFirst(left: FollowerRequestRow, right: FollowerRequestRow) {
   const byCreated = Date.parse(right.created_at) - Date.parse(left.created_at);
 
@@ -73,6 +75,7 @@ async function readFollowerRequests(
 
       return { data: page, error: null };
     },
+    DATA_API_MAX_ROWS,
   );
 
   return rows.sort(byNewestFirst);
