@@ -39,7 +39,11 @@ function field(row: Row, column: string): string {
   return String(scalar.parse(value));
 }
 
-type BeforeRead = (table: string, read: number) => Promise<void> | void;
+type BeforeRead = (
+  table: string,
+  read: number,
+  params: URLSearchParams,
+) => Promise<void> | void;
 
 function dataApiFetch(
   tables: Record<string, Row[]>,
@@ -62,7 +66,7 @@ function dataApiFetch(
 
     const read = (readsByTable.get(table) ?? 0) + 1;
     readsByTable.set(table, read);
-    await beforeRead?.(table, read);
+    await beforeRead?.(table, read, searchParams);
 
     let out = read % 2 === 0 ? rows.toReversed() : [...rows];
     const orders: [string, boolean][] = [];
@@ -135,7 +139,7 @@ function strictDataApiFetch(
 
     const read = (readsByTable.get(table) ?? 0) + 1;
     readsByTable.set(table, read);
-    await beforeRead?.(table, read);
+    await beforeRead?.(table, read, searchParams);
 
     const combined = [...(foreignTables[table] ?? []), ...rows];
 
@@ -505,6 +509,123 @@ describe("ISM-37: Support Hub reads past the Data API row cap", () => {
     );
     expect(warn).toHaveBeenCalledOnce();
   });
+
+  it("reads only the selected tenant and conversation on every label assignment page", async () => {
+    const pages: URLSearchParams[] = [];
+
+    const detail = await inTenant(
+      {
+        support_conversations: [conversation(0)],
+        support_conversation_labels: [
+          ...upTo(1200, (index) => labelJoin(index + 1, 0)),
+          labelJoin(0, 1),
+        ],
+        support_labels: [label(0), label(1)],
+      },
+      () => supabaseSupportHubAdapter.conversations.get("conv-00000"),
+      (table, _read, params) => {
+        if (table === "support_conversation_labels") {
+          pages.push(params);
+        }
+      },
+    );
+
+    expect(detail?.labels.map(({ id }) => id)).toEqual(["label-00001"]);
+    expect(pages).toHaveLength(2);
+
+    for (const params of pages) {
+      expect(params.get("tenant_id")).toBe(`eq.${TENANT}`);
+      expect(params.get("conversation_id")).toBe("eq.conv-00000");
+    }
+  });
+
+  it("resolves paged assignments in order from one label dictionary, skipping repeats and missing labels", async () => {
+    const dictionaryOffsets: number[] = [];
+
+    const detail = await inTenant(
+      {
+        support_conversations: [conversation(1)],
+        support_conversation_labels: [
+          ...upTo(501, (index) => labelJoin(1, index)).toReversed(),
+          { ...labelJoin(1, 501), created_at: "2025-01-01T00:00:00.000Z" },
+          labelJoin(1, 500),
+          labelJoin(1, 502),
+        ],
+        support_labels: upTo(502, label),
+      },
+      () => supabaseSupportHubAdapter.conversations.get("conv-00001"),
+      (table, _read, params) => {
+        if (table === "support_labels") {
+          dictionaryOffsets.push(Number(params.get("offset")));
+        }
+      },
+    );
+
+    expect(detail?.labels.map(({ id }) => id)).toEqual([
+      "label-00501",
+      ...upTo(501, (index) => `label-${pad(index)}`),
+    ]);
+    expect(dictionaryOffsets).toEqual([0, 500, 502]);
+  });
+
+  it("skips hydration when the conversation exists only in another tenant", async () => {
+    const tables: string[] = [];
+
+    const detail = await inTenant(
+      { support_conversations: [conversation(0)] },
+      () => supabaseSupportHubAdapter.conversations.get("other-conv-00000"),
+      (table) => {
+        tables.push(table);
+      },
+    );
+
+    expect(detail).toBeNull();
+    expect(tables).toEqual(["support_conversations"]);
+  });
+
+  it.each(["support_conversation_labels", "support_labels"])(
+    "rejects partial conversation detail if a later page of %s is denied",
+    async (table) => {
+      const answer = strictDataApiFetch(
+        supportTables({
+          support_conversations: [conversation(1)],
+          support_conversation_labels: upTo(501, (index) =>
+            labelJoin(1, index),
+          ),
+          support_labels: upTo(501, label),
+        }),
+        undefined,
+        foreignSupportTables(),
+      );
+
+      const sessionClient = createFakeSupabaseClient(async (input, init) => {
+        const { pathname, searchParams } = postgrestRequestUrl(input);
+
+        if (
+          pathname === `/rest/v1/${table}` &&
+          Number(searchParams.get("offset")) > 0
+        ) {
+          return Response.json(
+            { code: "42501", message: "permission denied" },
+            { status: 403 },
+          );
+        }
+
+        return await answer(input, init);
+      });
+
+      await expect(
+        runWithSupportHubRequestContext(
+          { tenantId: TENANT, sessionClient },
+          () => supabaseSupportHubAdapter.conversations.get("conv-00001"),
+        ),
+      ).rejects.toMatchObject({
+        name: "SupportHubDbError",
+        code: "42501",
+        message: `${table}.select: permission denied`,
+      });
+    },
+  );
 
   it("shows a label added between two pages without repeating another label", async () => {
     const joins = upTo(1200, (index) => labelJoin(index, 0));

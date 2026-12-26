@@ -576,36 +576,31 @@ async function tenantSnapshot(): Promise<TenantSnapshot> {
   };
 }
 
-async function conversationLabelsById(): Promise<Map<string, SupportLabel[]>> {
+function readConversationLabelJoins(conversationId?: string) {
   const { scope, supabase } = tenantScope();
 
-  const [joins, labels] = await Promise.all([
-    readEveryRow(
-      (from, to) =>
-        supabase
-          .from("support_conversation_labels")
-          .select("*")
-          .eq("tenant_id", scope)
-          .order("created_at", { ascending: true })
-          .order("conversation_id", { ascending: true })
-          .order("label_id", { ascending: true })
-          .range(from, to),
-      "support_conversation_labels.select",
-    ),
-    readEveryRow(
-      (from, to) =>
-        supabase
-          .from("support_labels")
-          .select("*")
-          .eq("tenant_id", scope)
-          .order("created_at", { ascending: true })
-          .order("id", { ascending: true })
-          .range(from, to),
-      "support_labels.select",
-    ),
-  ]);
+  return readEveryRow((from, to) => {
+    let query = supabase
+      .from("support_conversation_labels")
+      .select("*")
+      .eq("tenant_id", scope);
 
-  const labelMap = new Map(labels.map((row) => [row.id, toLabel(row)]));
+    if (conversationId !== undefined) {
+      query = query.eq("conversation_id", conversationId);
+    }
+
+    return query
+      .order("created_at", { ascending: true })
+      .order("conversation_id", { ascending: true })
+      .order("label_id", { ascending: true })
+      .range(from, to);
+  }, "support_conversation_labels.select");
+}
+
+function groupConversationLabels(
+  joins: readonly Tables<"support_conversation_labels">[],
+  labelMap: ReadonlyMap<string, SupportLabel>,
+) {
   const byConversation = new Map<string, SupportLabel[]>();
 
   for (const join of joins) {
@@ -626,6 +621,29 @@ async function conversationLabelsById(): Promise<Map<string, SupportLabel[]>> {
   }
 
   return byConversation;
+}
+
+async function conversationLabelsById(): Promise<Map<string, SupportLabel[]>> {
+  const { scope, supabase } = tenantScope();
+
+  const [joins, labels] = await Promise.all([
+    readConversationLabelJoins(),
+    readEveryRow(
+      (from, to) =>
+        supabase
+          .from("support_labels")
+          .select("*")
+          .eq("tenant_id", scope)
+          .order("created_at", { ascending: true })
+          .order("id", { ascending: true })
+          .range(from, to),
+      "support_labels.select",
+    ),
+  ]);
+
+  const labelMap = new Map(labels.map((row) => [row.id, toLabel(row)]));
+
+  return groupConversationLabels(joins, labelMap);
 }
 
 function normalizeConversationSubject(
@@ -698,10 +716,12 @@ async function hydrateConversation(
     return null;
   }
 
-  const [snapshot, labelsById] = await Promise.all([
+  const [snapshot, joins] = await Promise.all([
     tenantSnapshot(),
-    conversationLabelsById(),
+    readConversationLabelJoins(row.id),
   ]);
+
+  const labelsById = groupConversationLabels(joins, snapshot.labels);
 
   return toConversation(row, snapshot, labelsById.get(row.id) ?? []);
 }

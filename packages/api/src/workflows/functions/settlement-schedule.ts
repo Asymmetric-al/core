@@ -274,7 +274,7 @@ export async function settlementScheduleHandler(
   return result;
 }
 
-const SLOT_MS = 30 * 60 * 1000;
+const SLOT_MS = 60 * 60 * 1000;
 
 export async function runSettlementTick<Result>(
   tick: () => Promise<Result>,
@@ -301,7 +301,7 @@ export async function runSettlementTick<Result>(
 export const settlementSchedule = inngest.createFunction(
   {
     id: "settlement-schedule",
-    triggers: [{ cron: "*/30 * * * *" }],
+    triggers: [{ cron: "43 * * * *" }],
     retries: 0,
     concurrency: [{ limit: 1 }],
   },
