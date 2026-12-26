@@ -24,7 +24,7 @@ export function WorkspaceSkeleton({
       </span>
       <div
         aria-hidden="true"
-        className="hidden w-64 shrink-0 space-y-6 border-r bg-sidebar p-4 md:block"
+        className="hidden w-52 shrink-0 space-y-6 border-r bg-sidebar p-4 md:block"
       >
         <Skeleton className="h-10 w-full" />
         {Array.from({ length: 8 }, (_, index) => (
