@@ -63,6 +63,26 @@ export const limitStopBackward = () =>
     readFileSync(`supabase/migrations/rollback_${LIMIT_STOP}`, "utf-8"),
   );
 
+const QUEUE_AUDIT = "20270357366420_al2898_agent_queue_and_audit.sql";
+
+export const queueAuditForward = () =>
+  transactionBody(readFileSync(`supabase/migrations/${QUEUE_AUDIT}`, "utf-8"));
+
+export const queueAuditBackward = () =>
+  transactionBody(
+    readFileSync(`supabase/migrations/rollback_${QUEUE_AUDIT}`, "utf-8"),
+  );
+
+const AGENT_PROOF = "20270357366430_al2898_begin_agent_command.sql";
+
+export const agentProofForward = () =>
+  transactionBody(readFileSync(`supabase/migrations/${AGENT_PROOF}`, "utf-8"));
+
+export const agentProofBackward = () =>
+  transactionBody(
+    readFileSync(`supabase/migrations/rollback_${AGENT_PROOF}`, "utf-8"),
+  );
+
 export async function offerToAgents(
   db: pg.Client,
   capabilities: readonly string[],

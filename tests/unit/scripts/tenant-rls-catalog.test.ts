@@ -2020,12 +2020,10 @@ describe("evaluateTenantRlsCatalog: command schemas never use auth (A9)", () => 
 
 describe("TENANT_RLS_CATALOG_SQL", () => {
   it("reads SQL-standard bodies and search paths that name a command schema, and checks column grants", () => {
-    // Commands, wrappers, request-tenant helpers (AL-2675, D-18), the session
-    // reader callers' digest (AL-2671 N6) and the staff session reach's two
-    // reads (N6 tie-off) read the deparsed SQL-standard body; none fewer.
     expect(
       TENANT_RLS_CATALOG_SQL.match(/pg_get_function_sqlbody\(p\.oid\)/g),
-    ).toHaveLength(8);
+      "commands, wrappers, request-tenant helpers (AL-2675), the session reader callers' digest (AL-2671 N6), the staff session reach's two reads and the two reads of agents' tokens (AL-2898) read the deparsed body",
+    ).toHaveLength(10);
     expect(TENANT_RLS_CATALOG_SQL).toMatch(
       /search_path=%' limit 1\) ~\* '\(tenant_guard\|platform\)'/,
     );
@@ -2041,6 +2039,9 @@ describe("TENANT_RLS_CATALOG_SQL", () => {
     );
     expect(TENANT_RLS_CATALOG_SQL).toContain("'wrappers'");
     expect(TENANT_RLS_CATALOG_SQL).toContain("'grants'");
+    expect(TENANT_RLS_CATALOG_SQL).toMatch(
+      /'agent_token_readers'[\s\S]*?has_function_privilege\('service_role', p\.oid, 'EXECUTE'\)[\s\S]*?~\* 'agent_tokens'/,
+    );
     expect(TENANT_RLS_CATALOG_SQL).toContain(
       "a.privilege_type in ('TRUNCATE', 'REFERENCES', 'TRIGGER', 'MAINTAIN')",
     );

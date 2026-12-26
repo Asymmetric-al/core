@@ -1,0 +1,427 @@
+import { readFileSync } from "node:fs";
+
+import { describe, expect, it } from "vitest";
+
+import {
+  AGENT_ENTRIES_WITHOUT_ENTITY,
+  AGENT_TOKEN_READERS,
+  agentOpeningExceptions,
+} from "../../../scripts/verify/command-entry-boundaries.mjs";
+import {
+  entryStatement,
+  evaluateTenantRlsCatalog,
+  outerBlockHasHandler,
+  stripComments,
+} from "../../../scripts/verify/tenant-rls-catalog.mjs";
+
+const OPENING =
+  "tenant_guard.begin_agent_command(p_tenant_id uuid, p_access_digest bytea, p_address text, p_capability text)";
+
+const ENTRY =
+  "tenant_guard.agent_read_example(p_tenant_id uuid, p_access_digest bytea, p_address text)";
+
+const READER = "public.agent_read_example(p_access_digest bytea)";
+
+const OPENING_BODY =
+  /^CREATE FUNCTION tenant_guard\.begin_agent_command\([\s\S]*?^AS \$\$([\s\S]*?)\$\$;/m.exec(
+    readFileSync(
+      new URL(
+        "../../../supabase/migrations/20270357366430_al2898_begin_agent_command.sql",
+        import.meta.url,
+      ),
+      "utf-8",
+    ),
+  )?.[1] ?? "";
+
+const CALL =
+  "v_agent := tenant_guard.begin_agent_command(p_tenant_id, p_access_digest, p_address, 'accounting.view');";
+
+const ENTRY_BODY = `
+DECLARE
+  v_agent tenant_guard.agent_command;
+BEGIN
+  PERFORM tenant_guard.enter(p_tenant_id);
+  ${CALL}
+  IF v_agent.refusal IS NOT NULL THEN
+    RETURN pg_catalog.jsonb_build_object('outcome', 'agent_refused', 'reason', v_agent.refusal);
+  END IF;
+  RETURN private.example(v_agent.person, v_agent.legal_entity_id);
+END;
+`;
+
+const REFUSED =
+  "RETURN pg_catalog.jsonb_build_object('outcome', 'agent_refused', 'reason', v_agent.refusal);";
+
+const WORK = "RETURN private.example(v_agent.person, v_agent.legal_entity_id);";
+
+const READER_BODY =
+  "SELECT token.tenant_id FROM authz.agent_tokens AS token WHERE token.access_digest = p_access_digest";
+
+type Overrides = Partial<
+  Record<"function" | "schema" | "owner" | "language" | "body", string> &
+    Record<
+      "definer" | "authenticated" | "service_role" | "anon" | "public_execute",
+      boolean
+    >
+>;
+
+const entry = (over: Overrides = {}) => ({
+  function: ENTRY,
+  schema: "tenant_guard",
+  owner: "tenant_guard",
+  definer: true,
+  language: "plpgsql",
+  authenticated: false,
+  service_role: true,
+  anon: false,
+  public_execute: false,
+  body: ENTRY_BODY,
+  ...over,
+});
+
+const opening = (over: Overrides = {}) =>
+  entry({
+    function: OPENING,
+    owner: "postgres",
+    definer: false,
+    service_role: false,
+    body: OPENING_BODY,
+    ...over,
+  });
+
+const wrapper = (body: string) => ({
+  function: READER,
+  schema: "public",
+  definer: false,
+  search_path: '""',
+  language: "plpgsql",
+  authenticated: false,
+  anon: false,
+  public_execute: false,
+  service_role: true,
+  body,
+});
+
+const run = (
+  commands: object[],
+  {
+    wrappers = [],
+    readers = [],
+  }: { wrappers?: object[]; readers?: object[] } = {},
+) =>
+  evaluateTenantRlsCatalog(
+    {
+      tables: [],
+      definers: [],
+      commands,
+      wrappers,
+      agent_token_readers: readers,
+      grants: [],
+      policies: [],
+      published: [],
+    },
+    { entries: [] },
+    { entries: [] },
+    { entries: [] },
+    [],
+    { entries: [] },
+    [],
+    { entries: [], reviewed: {} },
+  ).failures.map(
+    (failure: { code: string; function?: string }) =>
+      `${failure.code} ${failure.function}`,
+  );
+
+describe("AL-2898: only an agent's entry opens with tenant_guard.begin_agent_command", () => {
+  it("passes the reviewed opening alone, and an entry of the one shape", () => {
+    expect(OPENING_BODY).toContain("tenant_guard.lock_live_agent(");
+    expect(run([opening()])).toEqual([]);
+    expect(run([opening(), entry()])).toEqual([]);
+  });
+
+  it("fails an entry when no opening stands beside it", () => {
+    expect(run([entry()])).toContain(`COMMAND_EXCEPTION_UNREVIEWED ${OPENING}`);
+  });
+
+  it.each([
+    [
+      "one check left its body",
+      {
+        body: OPENING_BODY.replace(
+          "AND v_connection.legal_entity_id IS NOT NULL",
+          "",
+        ),
+      },
+    ],
+    ["it is SECURITY DEFINER", { definer: true }],
+    ["the guard owns it", { owner: "tenant_guard" }],
+    ["it is SQL", { language: "sql" }],
+    ["service_role may execute it", { service_role: true }],
+    ["authenticated may execute it", { authenticated: true }],
+    ["anon may execute it", { anon: true }],
+    ["PUBLIC may execute it", { public_execute: true }],
+  ])("fails the opening when %s", (_name, over) => {
+    expect(run([opening(over)])).toContain(
+      `COMMAND_EXCEPTION_UNREVIEWED ${OPENING}`,
+    );
+  });
+
+  it("fails a second opening of the same name", () => {
+    expect(
+      run([
+        opening(),
+        opening({
+          function: "tenant_guard.begin_agent_command(p_tenant_id uuid)",
+        }),
+      ]),
+    ).toContain(`COMMAND_EXCEPTION_UNREVIEWED ${OPENING}`);
+  });
+
+  it.each([
+    ["postgres owns it", { owner: "postgres" }],
+    ["it is SECURITY INVOKER", { definer: false }],
+    ["a signed-in person may execute it too", { authenticated: true }],
+    [
+      "only a signed-in person may execute it",
+      { authenticated: true, service_role: false },
+    ],
+    ["service_role may not execute it", { service_role: false }],
+    ["anon may execute it", { anon: true }],
+    ["PUBLIC may execute it", { public_execute: true }],
+    ["it is SQL", { language: "sql" }],
+    ["it stands in the operators' schema", { schema: "platform" }],
+  ])("fails an entry when %s", (_name, over) => {
+    expect(run([opening(), entry(over)])).toContain(
+      `AGENT_ENTRY_SHAPE ${ENTRY}`,
+    );
+  });
+
+  it.each([
+    [
+      "does not enter first",
+      ["  PERFORM tenant_guard.enter(p_tenant_id);\n", ""],
+    ],
+    [
+      "opens for another organization than it entered",
+      ["begin_agent_command(p_tenant_id", "begin_agent_command(p_other_id"],
+    ],
+    [
+      "does something between the two",
+      [CALL, `PERFORM pg_catalog.pg_sleep(0);\n  ${CALL}`],
+    ],
+    ["takes its right from an argument", ["'accounting.view'", "p_capability"]],
+    [
+      "names a right that does not exist",
+      ["'accounting.view'", "'accounting.veiw'"],
+    ],
+    ["builds its right", ["'accounting.view'", "'accounting.' || p_address"]],
+    [
+      "does not look at the refusal",
+      ["IF v_agent.refusal IS NOT NULL THEN", "IF p_address IS NULL THEN"],
+    ],
+    [
+      "goes on after a refusal",
+      ["    RETURN pg_catalog.jsonb", "    PERFORM pg_catalog.jsonb"],
+    ],
+    [
+      "gives the refusal as one row and goes on",
+      [REFUSED, REFUSED.replace("RETURN", "RETURN NEXT")],
+    ],
+    [
+      "gives the refusal as a query and goes on",
+      [REFUSED, REFUSED.replace("RETURN", "RETURN QUERY SELECT")],
+    ],
+    [
+      "answers a refusal with data",
+      [REFUSED, "RETURN private.example(p_tenant_id);"],
+    ],
+    [
+      "adds data to a refusal",
+      [REFUSED, REFUSED.replace(";", " || private.example(p_tenant_id);")],
+    ],
+    [
+      "gives another reason than the opening",
+      [REFUSED, REFUSED.replace("v_agent.refusal", "p_address")],
+    ],
+    [
+      "does more before the end of the refusal",
+      [`${REFUSED}\n  END IF;`, `${REFUSED}\n  ELSE NULL; END IF;`],
+    ],
+    [
+      "opens a second time with another right",
+      [
+        "  RETURN private.",
+        `  ${CALL.replace("accounting.view", "accounting.release")}\n  RETURN private.`,
+      ],
+    ],
+    [
+      "reads another Legal Entity than the connection's",
+      ["v_agent.legal_entity_id", "p_entity"],
+    ],
+    ["reads every Legal Entity", ["v_agent.legal_entity_id", "NULL"]],
+    [
+      "names the connection's Legal Entity only in a string",
+      ["v_agent.legal_entity_id", "'v_agent.legal_entity_id'"],
+    ],
+    [
+      "changes the opening's answer",
+      [WORK, `v_agent.legal_entity_id := p_address;\n  ${WORK}`],
+    ],
+    [
+      "changes the opening's answer with an equals sign",
+      [WORK, `v_agent.legal_entity_id = p_address;\n  ${WORK}`],
+    ],
+    [
+      "changes the opening's answer inside a branch",
+      [WORK, `IF true THEN v_agent.person = NULL; END IF;\n  ${WORK}`],
+    ],
+    [
+      "changes the opening's answer by its quoted name",
+      [WORK, `"v_agent".person := NULL;\n  ${WORK}`],
+    ],
+    [
+      "selects into the opening's answer",
+      [WORK, `SELECT 1, 2 INTO v_more, v_agent.legal_entity_id;\n  ${WORK}`],
+    ],
+    [
+      "loops over the opening's answer",
+      [WORK, `FOR v_agent IN SELECT 1 LOOP NULL; END LOOP;\n  ${WORK}`],
+    ],
+    [
+      "hides the opening's answer behind another of its name",
+      [WORK, `DECLARE v_agent RECORD; BEGIN ${WORK} END;`],
+    ],
+    [
+      "gives the opening's answer a second name",
+      [
+        "agent_command;\nBEGIN",
+        "agent_command;\n  v_same ALIAS FOR v_agent;\nBEGIN",
+      ],
+    ],
+    [
+      "does work before its body begins",
+      ["agent_command;\nBEGIN", "agent_command;\n  v_more INT := 1;\nBEGIN"],
+    ],
+    [
+      "catches its own errors",
+      ["\nEND;\n", "\nEXCEPTION WHEN OTHERS THEN\n  RETURN NULL;\nEND;\n"],
+    ],
+    [
+      "opens in a nested block",
+      [CALL, `BEGIN ${CALL} EXCEPTION WHEN OTHERS THEN NULL; END;`],
+    ],
+  ] as const)("fails an entry that %s", (_name, [text, other]) => {
+    const body = ENTRY_BODY.replace(text, other);
+    expect(body).not.toBe(ENTRY_BODY);
+    expect(run([opening(), entry({ body })])).toContain(
+      `AGENT_ENTRY_SHAPE ${ENTRY}`,
+    );
+  });
+
+  it("fails an entry that takes a Legal Entity from its caller, also as a second choice", () => {
+    const signature = ENTRY.replace(")", ", p_legal_entity_id uuid)");
+
+    for (const chosen of [
+      "v_agent.legal_entity_id",
+      "COALESCE(p_legal_entity_id, v_agent.legal_entity_id)",
+    ]) {
+      expect(
+        run([
+          opening(),
+          entry({
+            function: signature,
+            body: ENTRY_BODY.replace("v_agent.legal_entity_id", chosen),
+          }),
+        ]),
+      ).toEqual([`AGENT_ENTRY_SHAPE ${signature}`]);
+    }
+  });
+
+  it("passes an entry that compares the opening's answer without changing it", () => {
+    expect(
+      run([
+        opening(),
+        entry({
+          body: ENTRY_BODY.replace(
+            WORK,
+            `IF v_agent.legal_entity_id = p_address THEN RETURN NULL; END IF;\n  ${WORK}`,
+          ),
+        }),
+      ]),
+    ).toEqual([]);
+  });
+
+  it("passes an entry without a Legal Entity only when the reviewed list says why", () => {
+    const body = ENTRY_BODY.replace(", v_agent.legal_entity_id", "");
+
+    const judge = (withoutEntity?: Record<string, string>) =>
+      agentOpeningExceptions(
+        {
+          commands: [opening(), entry({ body })],
+          wrappers: [],
+          tokenReaders: [],
+        },
+        {
+          withoutEntity,
+          stripComments,
+          entryStatement,
+          outerBlockHasHandler,
+        },
+      ).failures.map(({ code }: { code: string }) => code);
+
+    expect(AGENT_ENTRIES_WITHOUT_ENTITY).toEqual({});
+    expect(judge()).toEqual(["AGENT_ENTRY_SHAPE"]);
+    expect(judge({ [ENTRY]: " " })).toEqual(["AGENT_ENTRY_SHAPE"]);
+    expect(judge({ [ENTRY]: "it writes no entity's facts" })).toEqual([]);
+  });
+
+  it("fails a wrapper that opens by itself, and not one that says so in a comment", () => {
+    expect(
+      run([opening()], {
+        wrappers: [wrapper(ENTRY_BODY)],
+      }),
+    ).toContain(`AGENT_ENTRY_SHAPE ${READER}`);
+    expect(
+      run([
+        opening(),
+        entry({
+          body: "-- begin_agent_command\nBEGIN PERFORM tenant_guard.enter(p_tenant_id); END;",
+        }),
+      ]),
+    ).toEqual([]);
+  });
+});
+
+describe("AL-2898: service_role finds a token through the listed functions only", () => {
+  const judge = (readers: readonly string[], tokenReaders: object[]) =>
+    agentOpeningExceptions(
+      { commands: [], wrappers: [], tokenReaders },
+      {
+        readers: [...readers],
+        entryStatement: () => null,
+        outerBlockHasHandler: () => false,
+      },
+    ).failures.map(({ code }: { code: string }) => code);
+
+  const reader = { function: READER, body: READER_BODY };
+
+  it("lists nobody yet", () => {
+    expect(AGENT_TOKEN_READERS).toEqual([]);
+  });
+
+  it("fails a reader that is not in the list, and not one that only mentions the table in a comment", () => {
+    expect(run([], { readers: [reader] })).toEqual([
+      `AGENT_TOKEN_READER ${READER}`,
+    ]);
+    expect(
+      run([], {
+        readers: [{ ...reader, body: "/* authz.agent_tokens */ SELECT 1" }],
+      }),
+    ).toEqual([]);
+  });
+
+  it("passes a listed reader, and fails a list entry that reads no token", () => {
+    expect(judge([READER], [reader])).toEqual([]);
+    expect(judge([READER], [])).toEqual(["AGENT_TOKEN_READER_STALE"]);
+  });
+});

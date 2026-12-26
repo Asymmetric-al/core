@@ -81,6 +81,8 @@ export const LARGE_TABLES = Object.freeze({
     "one row per notification queued for a donor in every tenant",
   "public.email_send_logs":
     "one row per email the platform sends, with its delivery status",
+  "authz.agent_tokens":
+    "one row per access token of every agent, several an hour while a program works",
   "public.audit_logs":
     "one row per audited action in every tenant, kept for the audit trail",
   "public.email_events":

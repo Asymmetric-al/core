@@ -311,6 +311,191 @@ export function eveOperatorOpeningExceptions(
   return { failures };
 }
 
+const agentOpening =
+  "tenant_guard.begin_agent_command(p_tenant_id uuid, p_access_digest bytea, p_address text, p_capability text)";
+
+export const reviewedAgentOpening = Object.freeze({
+  [agentOpening]: Object.freeze({
+    reason:
+      "AL-2898 under ADR-0224 (amendment of 2026-12-25) and ADR-0240, section 5: the opening of every agent's entry. It refuses (42501) a request that carries a signed-in person or an assignment, reads the token by its digest in the organization that was entered, names the agent for the audit log, refuses a token that has ended or expired before any lock, and proves agent, owner, organization and right with tenant_guard.lock_live_agent, then, with the connection locked FOR SHARE, that connection and token are live, the entity is there, the right is in the scope and the address is the one the connection was made for and still the organization's own. Its nested block catches one error, the refusal of lock_live_agent by its text; every other one is raised again. A refusal is an answer (credential, right or busy), so that its audit row stays. It takes one of the places for requests at the same moment last",
+    digest: "8781cf40b5046d9a5061b3b623f70d0578c77fd7bd8418889639f89f114f6cc6",
+  }),
+});
+
+export const AGENT_TOKEN_READERS = Object.freeze([]);
+
+export const AGENT_ENTRIES_WITHOUT_ENTITY = Object.freeze({});
+
+const NAMES_AGENT_OPENING = /\bbegin_agent_command\b/i;
+
+const NAMES_AGENT_TOKENS = /\bagent_tokens\b/i;
+
+const AGENT_ENTRY_OPENING =
+  /^\s*PERFORM\s+tenant_guard\.enter\s*\(\s*([a-z_][\w$]*)\s*\)\s*;\s*([a-z_][\w$]*)\s*:=\s*tenant_guard\.begin_agent_command\s*\(\s*\1\s*,\s*[a-z_][\w$]*\s*,\s*[a-z_][\w$]*\s*,\s*'([a-z][a-z0-9_.]+)'\s*\)\s*;/i;
+
+const refusalAnswer = (variable) =>
+  `IF ${variable}.refusal IS NOT NULL THEN RETURN pg_catalog.jsonb_build_object('outcome', 'agent_refused', 'reason', ${variable}.refusal); END IF;`;
+
+const NAMES_LEGAL_ENTITY = /legal_entity/i;
+
+const changesVariable = (variable, raw, masked) => {
+  const name = variable.replaceAll("$", String.raw`\$`);
+  const field = String.raw`(?:[\w$]+\s*\.\s*)?\b${name}(?![\w$])(?:\s*\.\s*[\w$]+|\s*\[[^\]]*\])*`;
+
+  return (
+    raw.toLowerCase().includes(`"${variable.toLowerCase()}"`) ||
+    [
+      String.raw`${field}\s*:=`,
+      String.raw`(?:^|;|\b(?:BEGIN|THEN|ELSE|LOOP)\b)\s*${field}\s*=`,
+      String.raw`\bINTO\s+(?:STRICT\s+)?(?:[\w$.]+\s*,\s*)*${field}`,
+      String.raw`\bFOR(?:EACH)?\s+(?:[\w$.]+\s*,\s*)*${field}`,
+      String.raw`\bDECLARE\b(?:(?!\bBEGIN\b)[\s\S])*?(?<![\w$.])${name}\s`,
+    ].some((form) => new RegExp(form, "i").test(masked))
+  );
+};
+
+const isAgentEntry = (command, frame, outerBlockHasHandler, withoutEntity) => {
+  const opening = AGENT_ENTRY_OPENING.exec(frame?.raw ?? "");
+
+  if (opening === null) {
+    return false;
+  }
+
+  const [{ length }, , variable, capability] = opening;
+  const raw = frame.raw.slice(length);
+  const masked = frame.main.slice(length);
+
+  return (
+    command.schema === "tenant_guard" &&
+    command.owner === "tenant_guard" &&
+    command.definer &&
+    command.language === "plpgsql" &&
+    command.service_role &&
+    !command.authenticated &&
+    !command.anon &&
+    !command.public_execute &&
+    capabilities.has(capability) &&
+    raw
+      .replaceAll(/\s+/g, " ")
+      .trimStart()
+      .startsWith(refusalAnswer(variable)) &&
+    !NAMES_LEGAL_ENTITY.test(
+      command.function.slice(command.function.indexOf("(")),
+    ) &&
+    (masked.includes(`${variable}.legal_entity_id`) ||
+      Boolean(withoutEntity[command.function]?.trim())) &&
+    !/:=|=|\b(?:DEFAULT|ALIAS)\b/i.test(frame.declarations) &&
+    !outerBlockHasHandler(frame.main) &&
+    !changesVariable(variable, raw, masked) &&
+    !NAMES_AGENT_OPENING.test(raw)
+  );
+};
+
+export function agentOpeningExceptions(
+  { commands, wrappers, tokenReaders },
+  {
+    reviewed = reviewedAgentOpening,
+    readers = AGENT_TOKEN_READERS,
+    withoutEntity = AGENT_ENTRIES_WITHOUT_ENTITY,
+    stripComments = (body) => body,
+    entryStatement,
+    outerBlockHasHandler,
+  },
+) {
+  const failures = [];
+
+  const names = (row, pattern) =>
+    pattern.test(stripComments(String(row.body ?? "")));
+
+  const [[signature, pinned]] = Object.entries(reviewed);
+  const name = signature.slice(0, signature.indexOf("("));
+
+  const sameName = commands.filter(
+    (command) =>
+      command.function.slice(0, command.function.indexOf("(")) === name,
+  );
+
+  const callers = [
+    ...commands.filter(
+      (command) =>
+        command.function !== signature && names(command, NAMES_AGENT_OPENING),
+    ),
+    ...wrappers.filter((wrapper) => names(wrapper, NAMES_AGENT_OPENING)),
+  ];
+
+  const target = sameName.find((command) => command.function === signature);
+
+  if (
+    (sameName.length > 0 || callers.length > 0) &&
+    (!target ||
+      sameName.length !== 1 ||
+      target.owner !== "postgres" ||
+      target.definer ||
+      target.language !== "plpgsql" ||
+      target.authenticated ||
+      target.service_role ||
+      target.anon ||
+      target.public_execute ||
+      !pinned?.reason?.trim() ||
+      pinned.digest !== digest(target.body))
+  ) {
+    failures.push({
+      code: "COMMAND_EXCEPTION_UNREVIEWED",
+      function: signature,
+      detail:
+        "Missing or changed opening of agents' entries: the one postgres-owned SECURITY INVOKER plpgsql function of its name, which no API role may execute, with its reviewed body",
+    });
+  }
+
+  for (const caller of callers) {
+    if (
+      !isAgentEntry(
+        caller,
+        entryStatement(caller.body),
+        outerBlockHasHandler,
+        withoutEntity,
+      )
+    ) {
+      failures.push({
+        code: "AGENT_ENTRY_SHAPE",
+        function: caller.function,
+        detail:
+          "tenant_guard.begin_agent_command opens agents' entries only: a guard-owned SECURITY DEFINER plpgsql function in tenant_guard for service_role alone, whose first statements are PERFORM tenant_guard.enter(<tenant>), the opening for the same tenant with two arguments and one literal right, and exactly the RETURN of the refusal; it takes its Legal Entity from the opening and never from an argument (or says why not in AGENT_ENTRIES_WITHOUT_ENTITY), never changes the opening's answer, and has no initializers, no outer EXCEPTION section and no second call",
+      });
+    }
+  }
+
+  for (const reader of tokenReaders) {
+    if (
+      !readers.includes(reader.function) &&
+      names(reader, NAMES_AGENT_TOKENS)
+    ) {
+      failures.push({
+        code: "AGENT_TOKEN_READER",
+        function: reader.function,
+        detail:
+          "service_role may run it and it names authz.agent_tokens: only the functions in AGENT_TOKEN_READERS find a request's organization by its token",
+      });
+    }
+  }
+
+  for (const reader of readers) {
+    if (
+      !tokenReaders.some(
+        (row) => row.function === reader && names(row, NAMES_AGENT_TOKENS),
+      )
+    ) {
+      failures.push({
+        code: "AGENT_TOKEN_READER_STALE",
+        function: reader,
+        detail: "AGENT_TOKEN_READERS names a function that reads no token",
+      });
+    }
+  }
+
+  return { failures };
+}
+
 const cancelRecurring =
   "tenant_guard.cancel_recurring(p_tenant uuid, p_group uuid, p_rev integer, p_key text)";
 
