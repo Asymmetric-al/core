@@ -1,7 +1,9 @@
 -- Rollback of 20270357425000 (AL-2898). It takes away the commands and the triggers and keeps every
 -- row: requests, connections, tokens and audit rows are evidence. Afterwards nobody can end a
 -- connection by hand; stop_agent and the program's own revoke still do. Turn the setting for
--- agents' connections off first.
+-- agents' connections off first. A lost web address no longer ends its connections either: every
+-- use still compares the address, but a connection made for an address that is lost while the
+-- triggers are away stays open in the table, and applying the migration again doesn't end it.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';

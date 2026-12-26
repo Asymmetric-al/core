@@ -233,6 +233,16 @@ describe.skipIf(!ADMIN_URL)("AL-2898: a person and a program", () => {
       ["no redirect", { redirect: null }, { code: "22004" }],
       ["no challenge", { challenge: null }, { code: "22004" }],
       [
+        "a program on another port, whose host nobody would see",
+        { client: "https://client.example:8443/app.json" },
+        { code: "22023" },
+      ],
+      [
+        "a program without encryption",
+        { client: "http://client.example/app.json" },
+        { code: "22023" },
+      ],
+      [
         "more rights than anybody asks for",
         {
           capabilities: Array.from(
@@ -355,6 +365,9 @@ describe.skipIf(!ADMIN_URL)("AL-2898: a person and a program", () => {
         await expect(
           nameProgram(db, w.person, id, null),
         ).resolves.toMatchObject({ ok: false, code: "22004" });
+        await expect(
+          nameProgram(db, w.person, id, "\u200B"),
+        ).resolves.toMatchObject({ ok: false, code: "22023" });
         await expect(
           nameProgram(db, w.person, id, "Good\u202Eevil"),
         ).resolves.toMatchObject({ ok: false, code: "23514" });
@@ -1028,6 +1041,31 @@ describe.skipIf(!ADMIN_URL)("AL-2898: a person and a program", () => {
         ]);
       }));
 
+    it("names the long silence of the program when that came first", () =>
+      inTx(db, async () => {
+        const w = await asking(db);
+        const { request } = await connected(db, w);
+
+        await change(
+          db,
+          "UPDATE authz.agent_tokens SET refresh_expires_at = clock_timestamp() WHERE connection_id = $1",
+          [request],
+        );
+
+        const [silent] = await shown(w);
+        expect(silent).toMatchObject({ end_cause: "idle" });
+        answerOf(await stopAgent(db, w.ben, w.agent.id));
+        await expect(shown(w)).resolves.toEqual([silent]);
+        await change(
+          db,
+          "UPDATE authz.agent_connections SET expires_at = clock_timestamp() WHERE id = $1",
+          [request],
+        );
+        await expect(shown(w)).resolves.toMatchObject([
+          { end_cause: "idle", ended_at: readRow(silent).ended_at },
+        ]);
+      }));
+
     it("leaves out what ended more than 90 days ago", () =>
       inTx(db, async () => {
         const w = await asking(db);
@@ -1177,12 +1215,13 @@ describe.skipIf(!ADMIN_URL)("AL-2898: a person and a program", () => {
         await expect(endOf(db, request)).resolves.toEqual(LIVE_CONNECTION);
       }));
 
-    it("ends nothing when an organization gets its first address", () =>
+    it("ends nothing when another organization gets its first address", () =>
       inTx(db, async () => {
+        const w = await asking(db);
+        const { request } = await connected(db, w);
         const { tenant } = await administrators(db);
-        await expect(
-          websiteOf(db, tenant, `f-${randomUUID()}.example`),
-        ).resolves.toHaveProperty("generation");
+        await websiteOf(db, tenant, `f-${randomUUID()}.example`);
+        await expect(endOf(db, request)).resolves.toEqual(LIVE_CONNECTION);
       }));
   });
 
