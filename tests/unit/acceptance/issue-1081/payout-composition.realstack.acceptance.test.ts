@@ -767,6 +767,48 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
       });
     });
 
+    it("freezes a payout of 10,000 movements in under 10 seconds and reads it in under one", async () => {
+      const giving = await givingFor(db, A);
+      const pi = await giving.cardGift([{ amount: 600 }, { amount: 400 }]);
+      const paid = payout({ amount: 9_410_000 });
+      await pass({ components: [debitOf(paid)], payouts: [paid] });
+
+      await db.query(
+        `INSERT INTO private.settlement_components (tenant_id, settlement_account_id, component_id,
+           revision, amount, fee, net, currency, balance_type, type, reporting_category, first_status,
+           provider_created_at, available_on, payment_intent_id, fee_parts, evidence_sha256, recorded_at)
+         SELECT a.tenant_id, a.id, 'txn_many' || n, 1, 1000, 59, 941, 'usd', 'payments', 'charge',
+                'charge', 'available', now() - n * interval '1 second', now(), $2, '[]', $3, now()
+           FROM private.settlement_accounts AS a, generate_series(1, 10000) AS n
+          WHERE a.tenant_id = $1`,
+        [A.tenant, pi, "a".repeat(64)],
+      );
+      await db.query("ANALYZE private.settlement_components");
+
+      const frozen = performance.now();
+      await db.query(
+        `SELECT private.keep_settlement_snapshot(a.tenant_id, a.id, $2,
+                  ARRAY(SELECT 'txn_many' || n FROM generate_series(1, 10000) AS n), 100, now())
+           FROM private.settlement_accounts AS a WHERE a.tenant_id = $1`,
+        [A.tenant, paid.id],
+      );
+      expect(performance.now() - frozen, "freezing").toBeLessThan(10_000);
+
+      const opened = performance.now();
+      const answer = await told(paid.id);
+      expect(performance.now() - opened, "opening").toBeLessThan(1000);
+      expect(answer.payout).toMatchObject({
+        state: "exact",
+        transaction_count: 10_000,
+      });
+      expect(shares(answer)["R1a fund"]).toMatchObject({ total: 10_000_000 });
+      expect(answer.composition?.transactions).toHaveLength(100);
+
+      const listed = performance.now();
+      await readPayouts(db, finance, { entity: A.entity });
+      expect(performance.now() - listed, "the list").toBeLessThan(1000);
+    });
+
     it("puts the bank lines beside a payout with their difference and confirms none", async () => {
       const { second } = await twoPayouts(db, A);
       await pass(providerOf(second));

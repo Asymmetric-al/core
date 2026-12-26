@@ -238,6 +238,9 @@ COMMENT ON FUNCTION private.settlement_payout_listed(BOOLEAN, TEXT, TEXT) IS
 
 -- Whether a fact the newest snapshot of a payout stands on has a newer revision: the
 -- payout's amount, currency or own movement, or a member. NULL without a snapshot.
+-- Here and below, OFFSET 0 keeps the look-up of each member by its whole key. Without
+-- it, a database that has no statistics yet, as after the first long history, compares
+-- every member with every movement of the account.
 CREATE FUNCTION private.settlement_snapshot_stale(p_account_id UUID, p_payout_id TEXT)
 RETURNS BOOLEAN
 LANGUAGE sql STABLE PARALLEL UNSAFE SECURITY INVOKER SET search_path = ''
@@ -252,10 +255,13 @@ AS $$
       OR EXISTS (
         SELECT 1
           FROM private.settlement_snapshot_members AS m
-          JOIN private.settlement_components AS c
-            ON c.settlement_account_id = m.settlement_account_id
-           AND c.component_id = m.component_id
-           AND c.revision > m.component_revision
+          CROSS JOIN LATERAL (
+            SELECT 1 FROM private.settlement_components AS c
+             WHERE c.settlement_account_id = m.settlement_account_id
+               AND c.component_id = m.component_id
+               AND c.revision > m.component_revision
+            OFFSET 0
+          ) AS later
          WHERE m.settlement_account_id = p_account_id
            AND m.payout_id = p_payout_id
            AND m.snapshot_revision = n.revision)
@@ -551,7 +557,7 @@ AS $$
             AND later.revision > p.revision)
      ORDER BY p.provider_created_at DESC, p.payout_id COLLATE "C" DESC
      LIMIT p_limit
-  ), told AS (
+  ), told AS MATERIALIZED (
     SELECT p.*, n.revision AS snapshot, n.problems, n.member_count, n.net AS listed_net,
            n.recorded_at AS read_at, l.class AS list_class, l.since AS list_since,
            CASE
@@ -567,10 +573,13 @@ AS $$
              WHEN EXISTS (
                SELECT 1
                  FROM private.settlement_snapshot_members AS m
-                 JOIN private.settlement_components AS c
-                   ON c.settlement_account_id = m.settlement_account_id
-                  AND c.component_id = m.component_id
-                  AND c.revision = m.component_revision
+                 CROSS JOIN LATERAL (
+                   SELECT k.type, k.reporting_category FROM private.settlement_components AS k
+                    WHERE k.settlement_account_id = m.settlement_account_id
+                      AND k.component_id = m.component_id
+                      AND k.revision = m.component_revision
+                   OFFSET 0
+                 ) AS c
                 WHERE m.settlement_account_id = p.settlement_account_id
                   AND m.payout_id = p.payout_id
                   AND m.snapshot_revision = n.revision
@@ -653,9 +662,12 @@ BEGIN
         JOIN private.settlement_snapshot_members AS m
           ON m.settlement_account_id = s.settlement_account_id
          AND m.payout_id = s.payout_id AND m.snapshot_revision = s.revision
-        JOIN private.settlement_components AS c
-          ON c.settlement_account_id = m.settlement_account_id
-         AND c.component_id = m.component_id AND c.revision = m.component_revision
+        CROSS JOIN LATERAL (
+          SELECT k.* FROM private.settlement_components AS k
+           WHERE k.settlement_account_id = m.settlement_account_id
+             AND k.component_id = m.component_id AND k.revision = m.component_revision
+          OFFSET 0
+        ) AS c
        WHERE s.tenant_id = p_tenant_id
          AND s.settlement_account_id = p_account_id
          AND s.payout_id = p_payout_id
