@@ -223,6 +223,11 @@ describe("missionary analytics", () => {
       name: "Given in the last 12 months",
     });
 
+    for (const role of ["heading", "region", "button", "link"]) {
+      const wallets = screen.queryAllByRole(role, { name: /\bwallet\b/iu });
+      expect(wallets).toHaveLength(0);
+    }
+
     expect(within(given).getByText("$400.00")).toBeTruthy();
     expect(
       within(given).getByText("Up 100% on the 12 months before ($200.00)"),

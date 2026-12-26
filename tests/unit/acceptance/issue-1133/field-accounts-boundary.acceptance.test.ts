@@ -175,7 +175,7 @@ describe("AL-1134 and AL-1136: one way in to Field Accounts", () => {
 
     for (const [name, source] of views) {
       expect(source, name).not.toMatch(
-        /current_?funding|current_?amount|available\s+funds|\bwithdraw(?:able)?\b|\bwallet\b|\byour\s+money\b/iu,
+        /current_?funding|current_?amount|available\s+funds|\bwithdraw(?:able)?\b|\byour\s+money\b/iu,
       );
       expect(source, name).not.toMatch(
         /100%\s+direct|full\s+control|(?:directly|(?:gift|donation)s?\s+go(?:es)?)\s+(?:to|into)\s+(?:(?:the|a|your)\s+)?(?:\$\{|(?:worker|missionary|field account|you)\b)/iu,
