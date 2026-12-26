@@ -17,7 +17,7 @@ const ASSIGNMENTS_MIGRATION =
   "supabase/migrations/20270357270000_al1136_support_assignments.sql";
 
 const SOURCES_MIGRATION =
-  "supabase/migrations/20270357365535_al1144_support_sources.sql";
+  "supabase/migrations/20270357365582_al1144_support_sources.sql";
 
 const read = (file: string) => readFileSync(path.resolve(ROOT, file), "utf-8");
 
