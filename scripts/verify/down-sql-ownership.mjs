@@ -46,7 +46,7 @@ function isTenantGuardName(name) {
 
 function stripNonCodeFromSql(
   sql,
-  { stripLineComments = true, allowMultilineQuotes = true } = {},
+  { stripLineComments = true, allowMultilineQuotes = true, maskLiteral } = {},
 ) {
   let out = "";
   let i = 0;
@@ -131,7 +131,7 @@ function stripNonCodeFromSql(
           }
         }
 
-        out += "''";
+        out += maskLiteral?.(sql.slice(i + 1, j - 1)) ?? "''";
         i = j;
         continue;
       }
@@ -748,8 +748,81 @@ export function findDownOwnershipViolations(
 }
 
 const PATCHED_FUNCTION_BLOCK_RE = /\bDO\s+(\$\w*\$)([\s\S]*?)\1/gi;
-const SET_GUARD_ROLE_RE = /\bSET\s+LOCAL\s+ROLE\s+"?tenant_guard"?\s*;/i;
-const ROLE_CHANGE_RE = /\b(?:SET\s+(?:LOCAL\s+)?ROLE\s+\S+|RESET\s+ROLE)/gi;
+
+const MIXED_GUARD_SWITCH_RE =
+  /\bIF\s+starts_with\s*\(\s*change\.target\s*,\s*'tenant_guard\.'\s*\)\s+THEN\s+SET\s+LOCAL\s+ROLE\s+tenant_guard\s*;\s*END\s+IF\s*;/gi;
+
+function guardRoleAfter(text, active) {
+  const command = text.trim();
+
+  if (/^SET\s+LOCAL\s+ROLE\s+(?:tenant_guard|"tenant_guard")$/i.test(command)) {
+    return true;
+  }
+
+  if (
+    /\b(?:SET\s+(?:(?:LOCAL|SESSION)\s+)?ROLE|RESET\s+(?:ROLE|ALL))\b/i.test(
+      command,
+    ) ||
+    /^(?:COMMIT|ROLLBACK|ABORT|END(?!\s+(?:IF|LOOP|CASE)\b))\b/i.test(command)
+  ) {
+    return false;
+  }
+
+  return active;
+}
+
+function unguardedPatchTargets(body, outerSql) {
+  const targets = new Set();
+
+  const commands = stripNonCodeFromSql(body, {
+    maskLiteral(value) {
+      if (value === "tenant_guard.") {
+        return "'tenant_guard.'";
+      }
+
+      if (/^"?tenant_guard"?\s*\./i.test(value)) {
+        for (const fn of extractTenantGuardFunctionsFromList(value)) {
+          targets.add(fn);
+        }
+
+        return "'guard-target'";
+      }
+
+      return "''";
+    },
+  });
+
+  if (targets.size === 0 || !/\bpg_get_functiondef\s*\(/i.test(commands)) {
+    return [];
+  }
+
+  let active = false;
+
+  for (const { text } of splitStatementsWithLines(
+    stripNonCodeFromSql(outerSql),
+  )) {
+    active = guardRoleAfter(text, active);
+  }
+
+  const guardPath = commands.replaceAll(
+    MIXED_GUARD_SWITCH_RE,
+    "SET LOCAL ROLE tenant_guard;",
+  );
+
+  let guardTargetSeen = false;
+
+  for (const { text } of splitStatementsWithLines(guardPath)) {
+    guardTargetSeen ||= text.includes("'guard-target'");
+
+    if (guardTargetSeen && /\bEXECUTE\b/i.test(text) && !active) {
+      return targets;
+    }
+
+    active = guardRoleAfter(text, active);
+  }
+
+  return [];
+}
 
 export function findPatchedOwnershipViolations(
   sql,
@@ -757,10 +830,6 @@ export function findPatchedOwnershipViolations(
 ) {
   const code = String(sql).replaceAll(/^[ \t]*--.*$/gm, (line) =>
     " ".repeat(line.length),
-  );
-
-  const postgresOwnedNames = new Set(
-    [...postgresOwnedFunctions].map((fn) => fn.split("(")[0]),
   );
 
   const violations = [];
@@ -772,22 +841,13 @@ export function findPatchedOwnershipViolations(
       continue;
     }
 
-    const [outerRole = ""] =
-      code.slice(0, block.index).match(ROLE_CHANGE_RE)?.slice(-1) ?? [];
+    const outerSql = code.slice(0, block.index);
 
-    if (/tenant_guard/i.test(outerRole) || SET_GUARD_ROLE_RE.test(body)) {
-      continue;
-    }
-
-    const targets = new Set(
-      [...body.matchAll(/'(tenant_guard\.\w+)\s*\(/g)].map((match) => match[1]),
-    );
-
-    for (const fn of targets) {
-      if (!postgresOwnedNames.has(fn)) {
+    for (const fn of unguardedPatchTargets(body, outerSql)) {
+      if (!postgresOwnedFunctions.has(fn)) {
         violations.push({
           file,
-          line: code.slice(0, block.index).split("\n").length,
+          line: outerSql.split("\n").length,
           kind: "REPLACE FUNCTION",
           fn,
           detail: `${fn} is replaced from its own text outside SET LOCAL ROLE tenant_guard ... RESET ROLE`,
