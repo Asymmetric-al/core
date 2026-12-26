@@ -165,7 +165,7 @@ export const GHOST_DIFF_ALLOWLIST = new Map<string, GhostDifference[]>([
   ...inBothSchemas("start_agent_connection", [
     {
       argument: "p_request_id",
-      answer: "refused P0002 no request with that id",
+      answer: "refused p0002 no request with that id",
       reason:
         "The ID of a new request is one the caller makes up, a UUID: a refusal tells nothing about a record they could have known",
     },
