@@ -8,8 +8,9 @@ the import calls. This page says what each call promises, because a type can't.
 
 No live owner exists yet (#2437, #2606). Whoever connects one keeps every promise
 here. The owner in `tests/unit/acceptance/issue-2558/memory-custody.ts` holds the
-bytes in memory for the tests. It keeps the promises too, so it shows how the page
-and the commands behave. It can't show that a real store keeps them.
+bytes in memory for the tests. It checks upload state separately from deletion
+so the tests can exercise late writes even when deletion fails. It can't show
+that a real store enforces these rules.
 
 ## How a file is sent
 
@@ -28,9 +29,12 @@ Storage, in the bucket `staff-import-files`. It sends no cookie and follows no
 redirect. A part may take 15 minutes, and an answer of Core 2 minutes. The page
 shows only the bytes that Core counted.
 
-A lost connection or a new sign-in goes on with the same file while the page stays
-open. A reload or a new choice begins again, even for a file of the same name and
-size: neither proves that it is the same file.
+After a lost connection the page can retry with the same open file. If sign-in
+expires, the page stops sending. Even if the same person returns while a part is
+being read or sent, they must choose **Continue sending**. The page then asks
+Core for current progress before sending more. This works while the page still
+has the chosen file. A reload or a new choice starts over, even for a file of
+the same name and size.
 
 ## What each call promises
 
@@ -44,17 +48,23 @@ size: neither proves that it is the same file.
 | `read`    | Gives the sealed bytes in parts, from the first to the last. A read that breaks off throws, and never ends early: missing bytes would count as changed bytes                                                                                                                                                 |
 
 Each call names the ministry and the file. The owner answers only for a file of
-that ministry. An address gives no right by itself: it works only while its place
-is open.
+that ministry. The store must check that the place is still open for the current
+upload, draft revision and offset. Cancellation, confirmation, replacement or
+deletion must stop new writes immediately, even if `discard` failed.
 
 ## What the import does itself
 
 - It checks the import profile and the stated size before the first place is given,
   and the sealed size again after `finish`.
+- It checks Prepare again after waiting for custody, before recording progress,
+  giving out an address or attaching a file. It checks the draft revision while
+  the upload is receiving. If another tab changed the draft, the person must
+  start again. A repeat request for a completed upload can still recover the
+  result without starting a second read.
 - It gives a place only where the counted bytes end. When the owner answers
   `arrived` or `closed`, it looks once more, and never oftener in one request.
-- It discards the file when an upload is cancelled. When that failed, the next
-  request for this upload discards it again.
+- It asks custody to discard a cancelled file. A later authorized request can
+  retry a failed discard. Cleanup must also run if the page never comes back.
 - It ends the upload when the owner holds fewer bytes than were counted.
 - It reads nothing before a clean verdict on exactly the sealed size, digest and
   generation. It asks for the verdict again before every later read, and compares
@@ -62,9 +72,10 @@ is open.
 
 ## When the person loses the right
 
-Core then counts nothing more and gives no place. It doesn't end the upload, because
-ending it needs the same right. One part can still arrive at an address given
-before. It is never counted or read, and it goes with the unfinished upload.
+Core stops counting, giving places and attaching the file. Ending the upload
+also requires permission. One part can still arrive at an earlier address while
+the upload remains open. Only a fresh authorized request can reconcile those
+bytes and continue. Otherwise they stay with the unfinished upload until cleanup.
 
 ## Not here yet
 
