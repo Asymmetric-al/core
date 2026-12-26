@@ -152,12 +152,14 @@ describe.skipIf(!ADMIN_URL)("#2568 add only on a real database", () => {
       );
 
     const held = { p_dispatch_request_id: request, p_fencing_token: token };
+    const read = async () => await world.work.rpc("read_import_chunk", held);
+    await expect(read()).resolves.toMatchObject({ data: { outcome: "found" } });
 
     return {
       world,
       s,
       id,
-      read: async () => await world.work.rpc("read_import_chunk", held),
+      read,
       record: async (...outcomes: JsonObject[]) =>
         await world.work.rpc("record_import_outcomes", {
           ...held,

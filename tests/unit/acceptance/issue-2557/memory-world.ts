@@ -452,9 +452,11 @@ export function memoryWorld(
     });
   };
 
-  const requestLookUp = async ({ row }: Stored) => {
+  const requestLookUp = async ({
+    row,
+  }: Stored): Promise<RequestRow | undefined> => {
     if (await hasOpenRequest(row.id)) {
-      return;
+      return undefined;
     }
 
     const size = (await chunkSizeOf(row.id)) ?? 1;
@@ -528,11 +530,14 @@ export function memoryWorld(
     };
   };
 
-  const askToStop = async (stored: Stored, code: string) => {
+  const askToStop = async (
+    stored: Stored,
+    code: string,
+  ): Promise<RequestRow | undefined> => {
     const { row } = stored;
 
     if (!["waiting_to_start", "importing"].includes(row.status)) {
-      return;
+      return undefined;
     }
 
     const isWritten = row.handed_out_to > 0 && (await isBeingWritten(row.id));
@@ -546,7 +551,7 @@ export function memoryWorld(
     return isWritten ? undefined : await requestLookUp(stored);
   };
 
-  const giveUp = async (stored: Stored) => {
+  const giveUp = async (stored: Stored): Promise<RequestRow | undefined> => {
     const { row } = stored;
 
     if (
@@ -554,7 +559,7 @@ export function memoryWorld(
       (await hasOpenRequest(row.id)) ||
       (await isBeingWritten(row.id))
     ) {
-      return;
+      return undefined;
     }
 
     const isUnknown = await hasUnknownRows(stored);
@@ -1014,32 +1019,23 @@ export function memoryWorld(
 
   const givenUpStarts = async (limit: number): Promise<string[]> => {
     const requests = await workflows.requests();
-    const open = turns.filter(({ row }) => !ENDED.has(row.status));
+    const latest = new Map<string, (typeof requests)[number]>();
 
-    const first = new Map<string, Stored>();
-
-    for (const stored of open) {
-      const { tenant_id: tenant, status } = stored.row;
-
-      if (!first.has(tenant) || RUNNING.has(status)) {
-        first.set(tenant, stored);
+    for (const asked of requests) {
+      if (asked.subject_type === "import") {
+        latest.set(asked.subject_id, asked);
       }
     }
 
-    const found: string[] = [];
+    const found = new Map<string, string>();
 
-    for (const { row } of first.values()) {
-      const latest = requests.findLast(
-        ({ subject_type: type, subject_id: subject }) =>
-          type === "import" && subject === row.id,
-      );
-
-      if (latest !== undefined && !(await hasOpenRequest(row.id))) {
-        found.push(latest.id);
+    for (const asked of latest.values()) {
+      if (asked.status === "dead_letter") {
+        found.set(asked.tenant_id, asked.id);
       }
     }
 
-    return found.slice(0, limit);
+    return [...found.values()].slice(0, limit);
   };
 
   const work = async (
@@ -1114,7 +1110,10 @@ export function memoryWorld(
     const { row, plans, outcomes } = stored;
 
     if (name === "request_waiting_import") {
-      const next = (await giveUp(stored)) ?? (await requestNext(tenant));
+      const running = runningImport(tenant);
+
+      const next =
+        (running && (await giveUp(running))) ?? (await requestNext(tenant));
 
       return {
         data:

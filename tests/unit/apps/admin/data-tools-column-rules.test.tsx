@@ -112,6 +112,7 @@ const importWith = (
   },
   whatChanged: null,
   accessEnds: null,
+  end: null,
   confirmUnchecked: false,
   confirm: null,
   notice: null,

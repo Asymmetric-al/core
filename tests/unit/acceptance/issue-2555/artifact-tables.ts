@@ -29,6 +29,11 @@ export const STATUS_RULES: ReadonlyMap<string, string> = new Map([
     "In use: its staging stays until the import has started and ended.",
   ],
   ["importing", "In use: its staging stays until the import has ended."],
+  ["stopping", "In use: its staging stays until the import has ended."],
+  [
+    "failed",
+    "Nothing of it was written. Its staging and its held rows: 30 days after it failed.",
+  ],
   [
     "stopped",
     "Nothing of it was written. Its staging and its held rows: 30 days after it stopped.",
@@ -38,6 +43,6 @@ export const STATUS_RULES: ReadonlyMap<string, string> = new Map([
 ]);
 
 export const REVIEWED_RULES = {
-  version: 2,
-  digest: "8679fdd026346702b783fe00f53316c48bd567375a00f47e8becbfa01e9838cb",
+  version: 3,
+  digest: "65ce04d5c7d606afd061a545e9a859def6597e987f9efd1591b3f8381f4bbfa8",
 } as const;

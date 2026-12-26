@@ -20,16 +20,16 @@
 --    It works while the kind is switched off. It answers with the request that is to be sent now.
 -- 6. Two worker entries. settle_import_stop ends an import that is stopping after its look-up.
 --    give_up_import is called when a request has no retry left.
--- 7. The net below: public.list_given_up_import_starts reads the imports as well as the ledger, so
---    it is SECURITY DEFINER from here on, for service_role alone and with identifiers only.
---    request_waiting_import then does the same as give_up_import for an import that runs.
+-- 7. The net below: public.list_given_up_import_starts names a request that was given up at any
+--    batch, not only at the first, and still reads the ledger alone. request_waiting_import then
+--    does the same as give_up_import for the import that runs in that ministry.
 -- 8. hold_import answers ended for an import that ended early, so a late event is quiet. An
 --    import that ended with every row decided is still held while the right is intact, because
 --    its possible duplicates are filed afterwards.
 -- 9. list_sweep_artifacts: the rows of an import are in use only while it waits, runs or is
 --    stopping. private.imports_deletion_rule_version is 3 from here on.
--- 10. needs_attention is no longer terminal, and no move out of it is declared here: the way
---    back to importing comes with the command that resumes an import.
+-- 10. needs_attention stays terminal here: the way back to importing comes with the command that
+--    resumes an import.
 --
 -- Lock order, as before: the dispatch request, its lease, the organization, the assignment, the
 -- own import, the advisory lock. Another import is read after that lock and never locked.
@@ -113,7 +113,7 @@ CREATE TRIGGER imports_migration_imports_status_forward_only
   AFTER UPDATE ON public.imports_migration_imports
   FOR EACH ROW EXECUTE FUNCTION private.imports_migration_forward_only(
     'status',
-    '{"states": ["draft", "checking_file", "ready_to_review", "waiting_to_start", "importing", "stopping", "done", "needs_attention", "stopped", "failed"], "forward": ["draft>checking_file", "checking_file>ready_to_review", "ready_to_review>importing", "ready_to_review>waiting_to_start", "waiting_to_start>importing", "waiting_to_start>stopped", "importing>stopping", "importing>done", "importing>needs_attention", "importing>stopped", "importing>failed", "stopping>done", "stopping>needs_attention", "stopping>stopped", "stopping>failed"], "terminal": ["done", "stopped", "failed"]}'
+    '{"states": ["draft", "checking_file", "ready_to_review", "waiting_to_start", "importing", "stopping", "done", "needs_attention", "stopped", "failed"], "forward": ["draft>checking_file", "checking_file>ready_to_review", "ready_to_review>importing", "ready_to_review>waiting_to_start", "waiting_to_start>importing", "waiting_to_start>stopped", "importing>stopping", "importing>done", "importing>needs_attention", "importing>stopped", "importing>failed", "stopping>done", "stopping>needs_attention", "stopping>stopped", "stopping>failed"], "terminal": ["done", "needs_attention", "stopped", "failed"]}'
   );
 ALTER TABLE public.imports_migration_imports
   ENABLE ALWAYS TRIGGER imports_migration_imports_status_forward_only;
@@ -1736,7 +1736,6 @@ SECURITY DEFINER
 SET search_path = ''
 AS $$
 DECLARE
-  v_subject text;
   v_import public.imports_migration_imports%ROWTYPE;
   v_request_id uuid;
 BEGIN
@@ -1746,8 +1745,7 @@ BEGIN
     RAISE EXCEPTION 'read_committed_required' USING ERRCODE = '25001';
   END IF;
 
-  SELECT r.subject_id
-    INTO v_subject
+  PERFORM r.id
     FROM public.workflow_dispatch_requests AS r
    WHERE r.id = p_dispatch_request_id
      AND r.tenant_id = p_tenant_id
@@ -1759,13 +1757,13 @@ BEGIN
     RETURN pg_catalog.jsonb_build_object('outcome', 'not_found');
   END IF;
 
+  -- The request may be one of an import that is over. The import that runs is the one to help.
   SELECT i.*
     INTO v_import
     FROM public.imports_migration_imports AS i
    WHERE i.tenant_id = p_tenant_id
      AND i.environment = private.imports_environment()
-     AND i.id::text = v_subject
-     AND i.confirmed_at IS NOT NULL
+     AND i.status IN ('importing', 'stopping')
      FOR UPDATE OF i;
 
   v_request_id := coalesce(
@@ -2015,53 +2013,36 @@ REVOKE ALL ON FUNCTION public.give_up_import(uuid)
   FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public.give_up_import(uuid) TO service_role;
 
--- One request for each ministry in which an import can't go on by itself: it runs or is stopping,
--- or it is the oldest that waits, and none of its requests is open. The scan reads this across the
--- organizations, so it gives identifiers only, and request_waiting_import decides again inside the
--- ministry. The order is by chance: a scan that is full can't leave the same ones out every time.
+-- One request for each ministry that has an import whose last request was given up. The scan
+-- reads this across the organizations, so it reads the ledger alone and gives identifiers only;
+-- request_waiting_import decides inside the ministry whether an import still waits for help.
+-- The order is by chance: a scan that is full can't leave the same ones out every time.
 CREATE OR REPLACE FUNCTION public.list_given_up_import_starts(
   p_limit integer
 )
 RETURNS uuid[]
 LANGUAGE sql
 VOLATILE
-SECURITY DEFINER
+SECURITY INVOKER
 SET search_path = ''
 AS $$
   SELECT coalesce(pg_catalog.array_agg(g.id), ARRAY[]::uuid[])
     FROM (
-      SELECT latest.id
+      SELECT o.id
         FROM (
-          SELECT DISTINCT ON (i.tenant_id) i.tenant_id, i.id::text AS subject_id
-            FROM public.imports_migration_imports AS i
-           WHERE i.environment = private.imports_environment()
-             AND i.status IN ('waiting_to_start', 'importing', 'stopping')
-           ORDER BY i.tenant_id, (i.status = 'waiting_to_start'), i.confirmed_at, i.id
+          SELECT DISTINCT ON (r.tenant_id) r.id
+            FROM public.workflow_dispatch_requests AS r
+           WHERE r.status = 'dead_letter'
+             AND r.workflow_name = 'workflows/chunk.requested'
+             AND r.subject_type = 'import'
+             AND NOT EXISTS (
+               SELECT FROM public.workflow_dispatch_requests AS n
+                WHERE n.tenant_id = r.tenant_id
+                  AND n.subject_type = r.subject_type
+                  AND n.subject_id = r.subject_id
+                  AND n.created_at > r.created_at)
+           ORDER BY r.tenant_id, r.created_at DESC
         ) AS o
-       CROSS JOIN LATERAL (
-         SELECT r.id
-           FROM public.workflow_dispatch_requests AS r
-          WHERE r.tenant_id = o.tenant_id
-            AND r.workflow_name = 'workflows/chunk.requested'
-            AND r.subject_type = 'import'
-            AND r.subject_id = o.subject_id
-          ORDER BY r.created_at DESC, r.id
-          LIMIT 1) AS latest
-       WHERE NOT EXISTS (
-         SELECT FROM public.workflow_dispatch_requests AS n
-          WHERE n.tenant_id = o.tenant_id
-            AND n.subject_type = 'import'
-            AND n.subject_id = o.subject_id
-            AND (n.status IN ('pending', 'processing', 'failed')
-                 OR (n.status = 'dispatched' AND n.lease_expires_at IS NOT NULL))
-            AND NOT EXISTS (
-              SELECT FROM public.workflow_chunk_leases AS l
-               WHERE l.tenant_id = n.tenant_id
-                 AND l.subject_type = 'import'
-                 AND l.subject_id = n.subject_id
-                 AND l.plan_revision = (n.context ->> 'planRevision')::integer
-                 AND l.chunk_key = (n.context ->> 'chunk')::integer
-                 AND l.status = 'completed'))
        ORDER BY pg_catalog.random()
        LIMIT GREATEST(p_limit, 0)
     ) AS g;

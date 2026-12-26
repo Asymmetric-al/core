@@ -105,6 +105,7 @@ export const importWith = (
   confirm: null,
   confirmUnchecked: false,
   accessEnds: null,
+  end: null,
   notice: null,
   prepared: PREPARED,
   ...changes,

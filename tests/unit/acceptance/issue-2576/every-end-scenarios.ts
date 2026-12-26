@@ -379,9 +379,10 @@ export function describeEveryEnd(
 
         const outcomes = await world.outcomes(id);
 
+        expect(outcomes).toHaveLength(all.s.people.size);
         expect(
-          outcomes.map(({ added_record_id: person }) => person).toSorted(),
-        ).toEqual([...all.s.people.values()].toSorted());
+          new Set(outcomes.map(({ added_record_id: person }) => person)),
+        ).toEqual(new Set(all.s.people.values()));
       });
 
       it(PAPER_CASES.workerDiedOwnerSilent.given, async () => {
@@ -769,6 +770,35 @@ export function describeEveryEnd(
         }
 
         await net(all);
+        await expect(endOf(all, two)).resolves.toMatchObject({
+          status: "failed",
+          reason: "repeated_failure",
+        });
+      });
+
+      it("ends the import that runs, also when the scan names a request of an earlier one", async () => {
+        const all = setting();
+        const one = await confirmFile(all, SMALL);
+        const two = await confirmFile(all, SMALL);
+        await run(all);
+        await expect(
+          run(all, firstEvent(all), failingAt("claim_workflow_chunk")),
+        ).rejects.toThrow();
+
+        const [earlier] = await requestsOf(one);
+
+        for (const { id: request } of await requestsOf(two)) {
+          await world.work.setRequest(request, {
+            status: "dead_letter",
+            lease_expires_at: null,
+          });
+        }
+
+        await expect(
+          world.work.rpc("request_waiting_import", {
+            p_dispatch_request_id: earlier?.id,
+          }),
+        ).resolves.toMatchObject({ data: { outcome: "nothing_to_request" } });
         await expect(endOf(all, two)).resolves.toMatchObject({
           status: "failed",
           reason: "repeated_failure",

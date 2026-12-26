@@ -49,6 +49,7 @@ const DRAFT: ImportAnswer = {
   outcomes: NO_OUTCOMES,
   whatChanged: null,
   accessEnds: null,
+  end: null,
   confirmUnchecked: false,
   confirm: null,
   notice: null,

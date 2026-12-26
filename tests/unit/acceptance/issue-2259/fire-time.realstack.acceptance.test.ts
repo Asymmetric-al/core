@@ -246,12 +246,50 @@ describe.skipIf(!ADMIN_URL)("#2259 the stored assignment", () => {
         ),
       );
 
+  const JOB_LOST = { outcome: "authority_lost", waiting: null };
+
+  const jobFacts = (answer: Json) =>
+    z.object({ data: z.record(z.string(), z.json()) }).parse(answer).data;
+
+  const STILL_STOPPING = { data: { outcome: "recorded", status: "stopping" } };
+
+  const ended = (recorded: Json, id: string): Json =>
+    z
+      .array(z.array(z.record(z.string(), z.json())))
+      .parse(recorded)
+      .map((rows) =>
+        rows.map((row) =>
+          row.id === id
+            ? {
+                ...row,
+                status: "needs_attention",
+                importing_stopped: "authority_lost",
+                revision: Number(row.revision) + 1,
+                finished_at: null,
+                updated_at: null,
+              }
+            : row,
+        ),
+      );
+
+  const stopping = (recorded: Json, id: string): Json =>
+    z
+      .array(z.array(z.record(z.string(), z.json())))
+      .parse(ended(recorded, id))
+      .map((rows) =>
+        rows.map((row) =>
+          row.id === id ? { ...row, status: "stopping" } : row,
+        ),
+      );
+
   const settled = (recorded: Json, id: string): Json =>
     z
       .array(z.array(z.record(z.string(), z.json())))
       .parse(recorded)
       .map((rows) =>
-        rows.map((row) => (row.id === id ? { ...row, updated_at: null } : row)),
+        rows.map((row) =>
+          row.id === id ? { ...row, finished_at: null, updated_at: null } : row,
+        ),
       );
 
   const added = (row: number): JsonObject => ({
@@ -274,7 +312,7 @@ describe.skipIf(!ADMIN_URL)("#2259 the stored assignment", () => {
   });
 
   it.each(LOSSES)(
-    "pauses the next part of an import, and changes nothing else, when %s",
+    "ends an import before its next part, and changes nothing else, when %s",
     async (_, lose) => {
       const { world, s, id } = await importing(CHUNK_ROWS + 1);
       await s.start();
@@ -287,9 +325,7 @@ describe.skipIf(!ADMIN_URL)("#2259 the stored assignment", () => {
       ]);
 
       expect(s.asked).toHaveLength(CHUNK_ROWS);
-      expect(settled(await world.recorded(), id)).toEqual(
-        paused(kept, id, "importing_stopped"),
-      );
+      expect(settled(await world.recorded(), id)).toEqual(ended(kept, id));
     },
   );
 
@@ -341,15 +377,20 @@ describe.skipIf(!ADMIN_URL)("#2259 the stored assignment", () => {
       const kept = await world.recorded();
       await world.endAssignment(world.A);
 
-      await expect(
-        asService(db, name, {
-          p_dispatch_request_id: request,
-          ...more(token),
-        }),
-        name,
-      ).resolves.toEqual(LOST);
+      const answer = await asService(db, name, {
+        p_dispatch_request_id: request,
+        ...more(token),
+      });
+
+      const lost =
+        name === "read_import_job"
+          ? { data: { ...jobFacts(answer), ...JOB_LOST } }
+          : LOST;
+
+      expect(answer, name).toEqual(lost);
+
       expect(settled(await world.recorded(), id), name).toEqual(
-        paused(kept, id, "importing_stopped"),
+        ended(kept, id),
       );
     }
   });
@@ -399,7 +440,7 @@ describe.skipIf(!ADMIN_URL)("#2259 the stored assignment", () => {
     }
   });
 
-  it("stays paused when the assignment becomes live again", async () => {
+  it("stays ended when the assignment becomes live again", async () => {
     const { world, s, id } = await importing(3);
     await s.start();
     await world.endAssignment(world.A);
@@ -414,11 +455,11 @@ describe.skipIf(!ADMIN_URL)("#2259 the stored assignment", () => {
       asService(db, "read_import_job", {
         p_dispatch_request_id: await requestOf(id, "import"),
       }),
-    ).resolves.toEqual(LOST);
+    ).resolves.toMatchObject({ data: { outcome: "ended" } });
     expect(s.asked).toEqual([]);
   });
 
-  it("does not pause an import for a request that names another person", async () => {
+  it("does not end an import for a request that names another person", async () => {
     const { world, id } = await importing(3);
 
     const stray = await world.work.create({
@@ -446,7 +487,7 @@ describe.skipIf(!ADMIN_URL)("#2259 the stored assignment", () => {
     ["import", "acting_assignment_id", "importing_stopped"],
     ["import_plan", "checking_assignment_id", "checking_stopped"],
   ])(
-    "pauses the work of an import stored without an assignment (%s)",
+    "stops the work of an import stored without an assignment (%s)",
     async (type, column, reason) => {
       const { id } = type === "import" ? await importing(3) : await checking();
 
@@ -464,7 +505,7 @@ describe.skipIf(!ADMIN_URL)("#2259 the stored assignment", () => {
           type === "import" ? "read_import_job" : "read_import_plan_job",
           { p_dispatch_request_id: await requestOf(id, type) },
         ),
-      ).resolves.toEqual(LOST);
+      ).resolves.toMatchObject(LOST);
       await expect(storedImport(id)).resolves.toMatchObject({
         [reason]: "authority_lost",
       });
@@ -564,9 +605,11 @@ describe.skipIf(!ADMIN_URL)("#2259 the stored assignment", () => {
         await waits();
         await holder.query("commit");
 
-        await expect(writing).resolves.toEqual(LOST);
+        await expect(writing).resolves.toMatchObject(
+          kind === "an import" ? STILL_STOPPING : LOST,
+        );
         expect(settled(await world.recorded(), id)).toEqual(
-          paused(kept, id, reason),
+          kind === "an import" ? stopping(kept, id) : paused(kept, id, reason),
         );
       } finally {
         await holder.end();
@@ -574,7 +617,7 @@ describe.skipIf(!ADMIN_URL)("#2259 the stored assignment", () => {
     },
   );
 
-  it("stores a person who was added, and the pause with it, when an ending was under way", async () => {
+  it("stores a person who was added, and the stop with it, when an ending was under way", async () => {
     const { world, id, name, args } = await readyToWrite("an import", [
       added(2),
       refused(3),
@@ -591,12 +634,12 @@ describe.skipIf(!ADMIN_URL)("#2259 the stored assignment", () => {
       await waits();
       await holder.query("commit");
 
-      await expect(writing).resolves.toEqual(LOST);
+      await expect(writing).resolves.toMatchObject(STILL_STOPPING);
       await expect(world.outcomes(id)).resolves.toMatchObject([
         { row_number: 2, outcome: "added" },
       ]);
       await expect(storedImport(id)).resolves.toMatchObject({
-        status: "importing",
+        status: "stopping",
         written_count: 1,
         not_written_count: 0,
         importing_stopped: "authority_lost",
@@ -606,7 +649,7 @@ describe.skipIf(!ADMIN_URL)("#2259 the stored assignment", () => {
     }
   });
 
-  it("clears the pause when the people of a paused import complete it", async () => {
+  it("finishes a stopping import when its last people were added", async () => {
     const { world, id, name, args } = await readyToWrite("an import", [
       added(2),
       added(3),
@@ -618,7 +661,9 @@ describe.skipIf(!ADMIN_URL)("#2259 the stored assignment", () => {
       asService(db, "read_import_job", {
         p_dispatch_request_id: await requestOf(id, "import"),
       }),
-    ).resolves.toEqual(LOST);
+    ).resolves.toMatchObject({
+      data: { outcome: "found", is_stopping: true },
+    });
     await expect(storedImport(id)).resolves.toMatchObject({
       importing_stopped: "authority_lost",
     });
@@ -670,7 +715,9 @@ describe.skipIf(!ADMIN_URL)("#2259 the stored assignment", () => {
         await expect(storedImport(id)).resolves.toMatchObject({
           [reason]: null,
         });
-        await expect(asService(db, name, args)).resolves.toEqual(LOST);
+        await expect(asService(db, name, args)).resolves.toMatchObject(
+          kind === "an import" ? STILL_STOPPING : LOST,
+        );
       } finally {
         await holder.end();
       }
