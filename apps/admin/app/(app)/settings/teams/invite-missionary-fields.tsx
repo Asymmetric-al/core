@@ -1,6 +1,7 @@
 "use client";
 
 import { TenantLink as Link } from "@asym/auth/tenant-navigation";
+import { readKeptLoad } from "@asym/database/load-failure";
 import { Alert, AlertDescription } from "@asym/ui/components/shadcn/alert";
 import { Button, buttonVariants } from "@asym/ui/components/shadcn/button";
 import { Label } from "@asym/ui/components/shadcn/label";
@@ -11,20 +12,25 @@ import type { ReactNode } from "react";
 
 import { runDetached } from "../../_lib/route-guards";
 
-import { WorkerBadges } from "@/features/mission-control/workers/worker-display";
+import {
+  RereadFailed,
+  WorkerBadges,
+} from "@/features/mission-control/workers/worker-display";
 import { useWorkers } from "@/features/mission-control/workers/workers-api";
 import type { Worker } from "@/features/mission-control/workers/workers-api";
 
 function useWorkersToInvite() {
-  const { data, isError, isFetching, refetch } = useWorkers();
+  const query = useWorkers();
+  const { data, loadError, refreshError } = readKeptLoad(query);
   const workers = data?.filter((worker) => !worker.hasLogin);
 
   return {
     workers,
-    failed: isError,
+    failed: loadError !== null,
+    stale: refreshError !== null,
     none: workers?.length === 0,
-    reading: isFetching,
-    readAgain: () => runDetached(refetch()),
+    reading: query.isFetching,
+    readAgain: () => runDetached(query.refetch({ cancelRefetch: false })),
   };
 }
 
@@ -63,7 +69,9 @@ export function InviteMissionaryFields({
   const pickerId = useId();
   const labelId = useId();
   const hintId = useId();
-  const { workers, failed, none, reading, readAgain } = useWorkersToInvite();
+
+  const { workers, failed, stale, none, reading, readAgain } =
+    useWorkersToInvite();
 
   if (failed) {
     return (
@@ -86,7 +94,18 @@ export function InviteMissionaryFields({
     );
   }
 
+  const notice = stale ? (
+    <RereadFailed
+      title="Refresh the workers before creating an invitation"
+      onRetry={readAgain}
+    />
+  ) : null;
+
   if (none) {
+    if (notice) {
+      return notice;
+    }
+
     return (
       <Alert>
         <AlertDescription>
@@ -110,6 +129,7 @@ export function InviteMissionaryFields({
 
   return (
     <div className="flex flex-col gap-1.5">
+      {notice}
       <Label id={labelId} htmlFor={pickerId}>
         Worker record
       </Label>
@@ -128,7 +148,7 @@ export function InviteMissionaryFields({
         }}
         value={chosen?.assignmentId ?? null}
         onValueChange={onAssignmentIdChange}
-        disabled={disabled || !workers}
+        disabled={disabled || !workers || stale}
         required
         placeholder={workers ? "Choose a worker" : "Loading workers…"}
       />
@@ -146,14 +166,14 @@ export function InviteMissionarySubmit({
   disabled: boolean;
   children: ReactNode;
 }) {
-  const { workers, failed, none } = useWorkersToInvite();
+  const { workers, failed, stale, none } = useWorkersToInvite();
 
   if (failed || none) {
     return null;
   }
 
   return (
-    <Button type="submit" disabled={disabled || !workers}>
+    <Button type="submit" disabled={disabled || !workers || stale}>
       {children}
     </Button>
   );
