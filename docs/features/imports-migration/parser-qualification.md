@@ -101,6 +101,10 @@ of the rows reads the file twice more.
 | ------------------------- | ------- | -------- | ----------- | -------------- | ------------------- | --------------------------------------- |
 | 100,000 rows × 20 columns | 9.6 MB  | 192 MB   | 84 seconds  | 40 seconds     | 275 MB              | 1.6 seconds                             |
 | 233,893 rows × 20 columns | 13.8 MB | 995 MB   | 211 seconds | 102 seconds    | 277 MB              | 1.5 seconds                             |
+| 235,066 rows × 20 columns | 13.9 MB | 1,000 MB | 237 seconds | 107 seconds    | 321 MB              | 1.5 seconds                             |
+
+The last file unpacks to exactly 1,000,000,000 bytes. With one byte more it is refused after
+5 seconds, before a cell is read.
 
 The lease lasts 120 seconds. The first measurement showed 136 seconds without a renewal
 for the larger file, so the job now renews with every group of rows too. Nothing blocked
