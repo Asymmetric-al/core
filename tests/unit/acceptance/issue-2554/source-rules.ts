@@ -33,7 +33,10 @@ const ASSIGNMENTS = new Set([
 
 const PLATFORM_WRITES = new Set(["public.field_policies"]);
 
-const PLATFORM_INSERTS = new Set(["public.workflow_dispatch_requests"]);
+const PLATFORM_INSERTS = new Set([
+  "public.sensitive_read_audit",
+  "public.workflow_dispatch_requests",
+]);
 
 export function carrierProblems(file: string, text: string): string[] {
   return RETIRED_CARRIER.test(text)

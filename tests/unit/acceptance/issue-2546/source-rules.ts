@@ -22,7 +22,13 @@ interface OtherOwnerTable {
   readonly reason: string;
 }
 
-export const OTHER_OWNER_TABLES: readonly OtherOwnerTable[] = [];
+export const OTHER_OWNER_TABLES: readonly OtherOwnerTable[] = [
+  {
+    table: "public.sensitive_read_audit",
+    reason:
+      "AL-634's record of who asked for a protected person, for every surface that shows people; an import is its first writer.",
+  },
+];
 
 const OPERATIONS = new Set([
   "withImportsOperation",
