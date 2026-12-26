@@ -34,19 +34,21 @@ has no `main` branch; do not create or target one.
   - `integrity`
   - `lint`
   - `typecheck`
-  - `test-unit` (all three shards)
+  - `test-unit` (all shards)
   - `acceptance-tests` (including the fixed-seed oracle laws)
 - `integration-gate` covers:
   - `migrate` (DB migrations + seed verification)
   - `smoke` (app boot + health check)
-  - `e2e-smoke-gate` (summary gate for the six database jobs, `smoke` and `test-e2e-smoke`)
+  - `e2e-smoke-gate` (summary gate for the eight database jobs, `smoke` and `test-e2e-smoke`)
 - `e2e-smoke-gate` covers:
   - `migrate` (DB migrations + seed verification)
   - `migrate-release` (release database suites and Payload qualification)
-  - `migrate-program-1` ([non-`w` files of issue 2681](../../ci.md#parallel-database-jobs))
-  - `migrate-program-2` (issues 2674 through 2679)
-  - `migrate-program-3` (issues 2670 through 2673 and the `w*` files of issue 2681)
-  - `migrate-program-4` (issue 2680, issues 2682 through 2689 and the feature-issue suites)
+  - `migrate-program-1` (issue 2676 and [issue 2681 files ending in a–e](../../ci.md#parallel-database-jobs))
+  - `migrate-program-2` (issues 2670 through 2674, 2677 and 2678)
+  - `migrate-program-3` (issue 2680 and issue 2681 files ending in f–r)
+  - `migrate-program-4` (issue 2675 and the feature-issue suites)
+  - `migrate-program-5` (issues 2679 and 2686 through 2689, and issue 2681 files ending in s)
+  - `migrate-program-6` (issues 2682 through 2685 and all other issue 2681 files)
   - `smoke` (app boot + health check)
   - `test-e2e-smoke` (`bun run test:e2e:smoke`)
 - `e2e-gate` covers:

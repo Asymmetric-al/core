@@ -586,13 +586,18 @@ describe("#2714's real-stack steps (AL-2671 stage 1)", () => {
   const MIGRATED = `\${{ env.DATABASE_URL }}`;
 
   it.each([
-    ["1", /\/issue-620\/|\/issue-2681\/[^w/]/],
-    ["2", /\/issue-267[4-9]\//],
-    ["3", /\/issue-2562\/|\/issue-267[0-3]\/|\/issue-2681\/w/],
+    ["1", /\/issue-(?:620|2676)\/|\/issue-2681\/[^/]*[a-e]\.realstack\./],
+    ["2", /\/issue-267(?:[0-4]|7|8)\//],
+    ["3", /\/issue-(?:2562|2680)\/|\/issue-2681\/[^/]*[f-r]\.realstack\./],
     [
       "4",
-      /\/issue-2680\/|\/issue-268[2-9]\/|\/issue-(?:669|694|1041|1047|1055|1080|1086|1090|1133|2070|2145|2147|3581|3702)\//,
+      /\/issue-(?:669|694|1041|1047|1055|1080|1086|1090|1133|1144|2070|2145|2147|2675|3581|3702)\//,
     ],
+    [
+      "5",
+      /\/issue-2679\/|\/issue-268[6-9]\/|\/issue-2681\/[^/]*s\.realstack\./,
+    ],
+    ["6", /\/issue-268[2-5]\/|\/issue-2681\/[^/]*[^a-s/]\.realstack\./],
   ] as const)(
     "shard %s runs exactly its files, one at a time",
     (shard, pattern) => {

@@ -15,6 +15,13 @@ export type DeferredAction =
       readonly reason?: string;
     };
 
+const IMPORT_CHUNK_FUNCTIONS = [
+  "tenant_guard.claim_import_chunk",
+  "tenant_guard.stage_import_chunk",
+  "tenant_guard.apply_import_chunk",
+  "tenant_guard.reverse_import_chunk",
+];
+
 export const DEFERRED_ACTIONS: readonly DeferredAction[] = [
   {
     name: "workflows/chunk.requested/import_plan",
@@ -41,12 +48,12 @@ export const DEFERRED_ACTIONS: readonly DeferredAction[] = [
   {
     name: "import-schedule",
     class: "proves_assignment",
-    functions: [
-      "tenant_guard.claim_import_chunk",
-      "tenant_guard.stage_import_chunk",
-      "tenant_guard.apply_import_chunk",
-      "tenant_guard.reverse_import_chunk",
-    ],
+    functions: IMPORT_CHUNK_FUNCTIONS,
+  },
+  {
+    name: "imports/run.requested",
+    class: "proves_assignment",
+    functions: IMPORT_CHUNK_FUNCTIONS,
   },
   {
     name: "site-publish",
@@ -66,6 +73,12 @@ export const DEFERRED_ACTIONS: readonly DeferredAction[] = [
       "The facts, the file and the receiver of the receipt are fixed when the person asks. A request for a first receipt may name only the gift. Its receipt is sent only while it is still version 1.",
   },
   {
+    name: "workflows/chunk.requested/import_legal_hold",
+    class: "decided_when_asked",
+    reason:
+      "The hold or its release is recorded when the person asks. The job only tells storage which files a hold covers now.",
+  },
+  {
     name: "mail-schedule",
     class: "decided_when_asked",
     reason:
@@ -81,6 +94,7 @@ export const DEFERRED_ACTIONS: readonly DeferredAction[] = [
     name: "email/inbound-email.process.requested",
     class: "system",
   },
+  { name: "workflows/chunk.requested/import_sweep", class: "system" },
   { name: "workflows/smoke.requested", class: "system" },
   { name: "workflow-dispatch-recovery-scan", class: "system" },
   { name: "website-recheck", class: "system" },
