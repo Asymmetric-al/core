@@ -500,17 +500,24 @@ describe.skipIf(!ADMIN_URL)("monthly giving from checkout to support", () => {
       }
 
       async function deadLetter(id: string): Promise<number> {
-        const claimed = await claimEvent(db, id);
-        const attemptNo = readInteger(claimed.attempt);
+        const maxAttempts = 8;
 
-        const failed = await asService(
-          "SELECT public.record_provider_event_failure($1::uuid, $2::integer, 'XX000', 'Database unavailable', true, 0) AS r",
-          [id, attemptNo],
-        );
+        for (let attemptNo = 1; attemptNo <= maxAttempts; attemptNo += 1) {
+          const claimed = await claimEvent(db, id);
 
-        return failed.outcome === "dead_letter"
-          ? attemptNo
-          : await deadLetter(id);
+          expect(claimed).toMatchObject({ claimed: true, attempt: attemptNo });
+
+          const failed = await asService(
+            "SELECT public.record_provider_event_failure($1::uuid, $2::integer, 'XX000', 'Database unavailable', true, 0) AS r",
+            [id, attemptNo],
+          );
+
+          expect(failed.outcome).toBe(
+            attemptNo === maxAttempts ? "dead_letter" : "failed",
+          );
+        }
+
+        return maxAttempts;
       }
 
       const pays = async (
