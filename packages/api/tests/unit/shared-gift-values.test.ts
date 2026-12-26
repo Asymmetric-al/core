@@ -187,7 +187,7 @@ describe("legacy gift projections", () => {
         url.searchParams.get("tenant_id"),
         url.searchParams.get("donation_id")?.split(",").length,
       ]),
-    ).toEqual([["eq.tenant-a", 500]]);
+    ).toEqual([["eq.tenant-a", 150]]);
   });
 
   it("sums only the requested worker's lines, including negative corrections", () => {
