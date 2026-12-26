@@ -51,6 +51,20 @@ const DELETES_ONLY_STAGING: ReadonlyMap<string, readonly string[]> = new Map([
   ],
 ]);
 
+const HOLD_REPORT_FIELDS: ReadonlyMap<string, readonly string[]> = new Map([
+  [
+    `${DOMAIN}legal-hold-records.ts`,
+    [
+      "already_deleted",
+      "partly_deleted",
+      "alreadyDeleted",
+      "partlyDeleted",
+      "import_deleted",
+    ],
+  ],
+  [`${DOMAIN}outcome-codes.ts`, ["import_already_deleted"]],
+]);
+
 function commandsIn(file: string, text: string): readonly string[] {
   const found: string[] = [];
 
@@ -63,7 +77,8 @@ function commandsIn(file: string, text: string): readonly string[] {
       ts.isPropertySignature(node) ||
       ts.isMethodSignature(node) ||
       ts.isMethodDeclaration(node) ||
-      ts.isPropertyAssignment(node)
+      (ts.isPropertyAssignment(node) &&
+        !HOLD_REPORT_FIELDS.get(file)?.includes(node.name.getText()))
     ) {
       found.push(node.name.getText());
     }
@@ -131,6 +146,13 @@ describe("#2569 what an import can't do", () => {
     ]) {
       expect(refusedIn("a.ts", forbidden), forbidden).not.toEqual([]);
     }
+
+    expect(
+      refusedIn(
+        `${DOMAIN}legal-hold-records.ts`,
+        'owners.alreadyDeleted(); rpc("import_deleted", {});',
+      ),
+    ).toEqual(["alreadyDeleted", "import_deleted"]);
 
     expect(modules).toContain(`${DOMAIN}import-owners.ts`);
     expect(
