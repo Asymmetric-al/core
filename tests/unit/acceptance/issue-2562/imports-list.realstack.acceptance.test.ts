@@ -13,9 +13,16 @@ import {
 } from "vitest";
 import { z } from "zod";
 
-import { LISTED_KINDS } from "../../../../packages/api/src/admin/imports-migration/import-list-answer";
+import { createImportsList } from "../../../../packages/api/src/admin/imports-migration/import-list";
+import {
+  LISTED_KINDS,
+  wantedIn,
+} from "../../../../packages/api/src/admin/imports-migration/import-list-answer";
 import { IN_MIGRATE_JOB } from "../../helpers/migrate-jobs";
-import { addMember, callAs } from "../issue-2557/real-world";
+import { stage, toReview, turnOn } from "../issue-2557/harness";
+import type { Stage } from "../issue-2557/harness";
+import { confirmedImport, peopleFile } from "../issue-2557/job-scenarios";
+import { addMember, callAs, realWorld } from "../issue-2557/real-world";
 import type { Member } from "../issue-2557/real-world";
 import type { Arguments } from "../issue-2552/harness";
 import { FILE_NAME, listRealWorld } from "./list-real-world";
@@ -23,6 +30,16 @@ import { describeImportsList } from "./list-scenarios";
 import { STATUS_NEEDS_ATTENTION } from "./list-world";
 
 const ADMIN_URL = process.env.TENANT_GUARD_IT_ADMIN_DATABASE_URL ?? "";
+
+const IMPORTS = "public.imports_migration_imports";
+
+const CONTENT = [
+  "held_rows",
+  "plan_decisions",
+  "staged_rows",
+  "plan_revisions",
+  "mapping_versions",
+].map((name) => `public.imports_migration_${name}`);
 
 const SIGNATURE =
   "read_data_imports(uuid, boolean, text, text, uuid, date, date, integer, integer)";
@@ -71,7 +88,94 @@ describe.skipIf(!ADMIN_URL)("#2562 the Imports list on a real database", () => {
       ...changes,
     });
 
+  const shown = async ({ ports, caller }: Stage) =>
+    await createImportsList(ports).read(
+      caller(),
+      wantedIn(new URLSearchParams()),
+    );
+
+  const deleteContent = async (importId: string) => {
+    const deleted: Record<string, number> = {};
+
+    for (const table of CONTENT) {
+      await db.query(`alter table ${table} disable trigger user`);
+
+      const { rowCount } = await db.query(
+        `delete from ${table} where import_id = $1`,
+        [importId],
+      );
+
+      deleted[table] = rowCount ?? 0;
+    }
+
+    return deleted;
+  };
+
   describeImportsList(async () => await listRealWorld(db));
+
+  it("gives a finished import the same row after its content was deleted", async () => {
+    const world = await realWorld(db);
+    await turnOn(world);
+    const s = await confirmedImport(world, peopleFile(3), 1);
+    await s.start();
+    await s.drain();
+
+    const before = await shown(s);
+
+    expect(before).toMatchObject({
+      total: 1,
+      imports: [
+        {
+          id: s.id,
+          status: { code: "done" },
+          rows: 3,
+          outcomes: [
+            { code: "added", count: 3 },
+            { code: "not_added", count: 0 },
+          ],
+        },
+      ],
+    });
+
+    await expect(deleteContent(s.id)).resolves.toMatchObject({
+      "public.imports_migration_staged_rows": 3,
+      "public.imports_migration_plan_revisions": 1,
+    });
+
+    await expect(shown(s)).resolves.toEqual(before);
+  });
+
+  it("lists a draft while its content is being deleted, and not once it is gone", async () => {
+    const world = await realWorld(db);
+    await turnOn(world);
+    const s = stage(world);
+    const { id, name } = await toReview(s, peopleFile(3), 1);
+
+    await db.query(
+      `update ${IMPORTS}
+          set mapping_version = null, plan_revision = null, row_count = null,
+              new_count = null, needs_fixing_count = null,
+              revision = revision + 1
+        where id = $1`,
+      [id],
+    );
+
+    await deleteContent(id);
+
+    await expect(shown(s)).resolves.toMatchObject({
+      total: 1,
+      imports: [{ id, name, rows: null, outcomes: [] }],
+    });
+
+    await db.query(`alter table ${IMPORTS} disable trigger user`);
+    await db.query(`delete from ${IMPORTS} where id = $1`, [id]);
+
+    await expect(shown(s)).resolves.toMatchObject({
+      any: false,
+      total: 0,
+      imports: [],
+    });
+  });
 
   it("has a decision for every kind an import can have", async () => {
     const { rows } = await db.query(
