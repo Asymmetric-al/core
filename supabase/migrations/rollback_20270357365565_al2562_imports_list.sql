@@ -1,4 +1,4 @@
--- Rollback of 20270357398000_al2562_imports_list.sql.
+-- Rollback of 20270357365565_al2562_imports_list.sql.
 -- It removes a read only: no import is changed or lost. Roll the application back
 -- first, because the Imports list calls this function.
 

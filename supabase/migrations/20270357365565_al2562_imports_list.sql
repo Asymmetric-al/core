@@ -33,7 +33,7 @@
 -- Recovery. A second run stops at CREATE FUNCTION (42723) and changes nothing.
 -- This file has committed when this read-only check is true:
 --   SELECT to_regprocedure('public.read_data_imports(uuid, boolean, text, text, uuid, date, date, integer, integer)') IS NOT NULL;
--- Down: rollback_20270357398000_al2562_imports_list.sql, after the application is rolled back.
+-- Down: rollback_20270357365565_al2562_imports_list.sql, after the application is rolled back.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';
