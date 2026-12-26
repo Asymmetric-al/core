@@ -21,6 +21,7 @@ import {
 } from "@asym/ui/components/shadcn/field";
 import { Input } from "@asym/ui/components/shadcn/input";
 import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
+import { readKeptLoad, useListLoadOptions } from "@asym/database/load-failure";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useId, useState } from "react";
 import type { SubmitEvent } from "react";
@@ -224,10 +225,12 @@ export function DomainOnboardingSection({
     useState<HostingProviderVerification | null>(null);
 
   const query = useQuery({
+    ...useListLoadOptions(DOMAIN_ONBOARDING_QUERY_KEY, 0),
     queryKey: DOMAIN_ONBOARDING_QUERY_KEY,
     queryFn: ({ signal }) => loadDomainOnboarding(signal),
-    retry: false,
   });
+
+  const kept = readKeptLoad(query);
 
   async function refreshAll() {
     await queryClient.invalidateQueries({
@@ -427,7 +430,7 @@ export function DomainOnboardingSection({
     }
   }
 
-  const data = query.data;
+  const data = kept.data;
 
   const pendingAttempts =
     data?.attempts.filter(
@@ -441,7 +444,7 @@ export function DomainOnboardingSection({
         (item.attempt_status === "pending" && isAttemptExpired(item)),
     ) ?? [];
 
-  if (query.isPending) {
+  if (data === undefined && query.isPending) {
     return (
       <section aria-labelledby={headingId} className="flex flex-col gap-4">
         <div className="flex flex-col gap-1">
@@ -457,7 +460,7 @@ export function DomainOnboardingSection({
     );
   }
 
-  if (query.isError) {
+  if (kept.loadError) {
     return (
       <section aria-labelledby={headingId} className="flex flex-col gap-4">
         <div className="flex flex-col gap-1">
@@ -510,6 +513,25 @@ export function DomainOnboardingSection({
           and activate it when ready.
         </p>
       </div>
+
+      {kept.refreshError ? (
+        <Alert role="status">
+          <AlertTitle>Domains may be out of date</AlertTitle>
+          <AlertDescription>
+            <div className="flex flex-wrap items-center gap-2">
+              <span>{kept.refreshError.message}</span>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => runDetached(query.refetch())}
+              >
+                Retry
+              </Button>
+            </div>
+          </AlertDescription>
+        </Alert>
+      ) : null}
 
       {data.omitted_rows.domains + data.omitted_rows.attempts > 0 ? (
         <Alert role="status">
