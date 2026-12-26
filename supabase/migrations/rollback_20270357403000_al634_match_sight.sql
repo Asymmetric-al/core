@@ -18,7 +18,9 @@ $unused$;
 DROP FUNCTION public.crm_staff_parties(uuid, uuid[]);
 DROP FUNCTION public.crm_match_sight(uuid, uuid, uuid[]);
 DROP FUNCTION public.record_restricted_matches(uuid, uuid, uuid, text[], uuid[]);
+SET LOCAL ROLE tenant_guard;
 DROP FUNCTION tenant_guard.record_restricted_matches(uuid, uuid, uuid, text[], uuid[]);
+RESET ROLE;
 DROP TABLE public.sensitive_read_audit;
 DELETE FROM public.field_policies WHERE record_type = 'sensitive_read_audit';
 
