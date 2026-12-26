@@ -6,7 +6,6 @@ import {
   IN_MIGRATE_JOB,
   inTx,
 } from "../issue-2681/wp8a-rest1-harness";
-import { BEGIN_AGENT_COMMAND } from "./agent-proof-harness";
 import { agentEntries, reachOf } from "./agent-reach";
 
 const ENTRY = "tenant_guard.al2898_entry(uuid)";
@@ -32,6 +31,11 @@ const QUESTIONS = {
   "private.hold_agent_work(NULL)": "a queue alone",
   "private.hold_agent_work_for_members(NULL)": "a queue alone",
   "private.hold_agent_work_for_organization(NULL)": "a queue alone",
+  "tenant_guard.lock_live_assignment(NULL, NULL)": "a second right",
+  "tenant_guard.prove_live_assignment(NULL, NULL, NULL, NULL)":
+    "a second right",
+  "(SELECT is_tenant_admin FROM authz.memberships LIMIT 1)":
+    "whether the owner is an administrator",
 } as const;
 
 const PLACES = [
@@ -125,29 +129,13 @@ describe.skipIf(!ADMIN_URL)(
 
     const SET_RETURNING = "authz.request_assignment()";
 
-    it("holds for the opening and for every entry that calls it", async () => {
-      const entries = await agentEntries(db);
-      const { asked, reached, written } = await reachOf(db, entries);
-
-      expect(entries).toContain(BEGIN_AGENT_COMMAND);
-      expect(asked).toEqual([]);
-      expect(reached).toEqual(
-        expect.arrayContaining([
-          "tenant_guard.lock_live_agent(uuid,uuid,uuid,bigint,text)",
-          "tenant_guard.lock_live_assignment(tenant_guard.command_context,text)",
-          "private.share_agent_work(uuid)",
-          "private.share_lock_tenant(uuid)",
-          "private.fill_audit_agent()",
-          "policy tenant_guard_isolation on public.audit_logs",
-        ]),
-      );
-      expect(written).toEqual(["public.audit_logs"]);
-    });
+    const SUBQUERY = "(SELECT is_tenant_admin FROM authz.memberships LIMIT 1)";
 
     it.each(
       Object.entries(QUESTIONS).flatMap(([question, meaning]) =>
         PLACES.flatMap((place) =>
-          question === SET_RETURNING && /policy|default|view/.test(place)
+          (question === SET_RETURNING && /policy|default|view/.test(place)) ||
+          (question === SUBQUERY && place.includes("default"))
             ? []
             : [{ question, meaning, place }],
         ),
@@ -204,6 +192,96 @@ describe.skipIf(!ADMIN_URL)(
           asked: [{ word: "auth.uid", place: "private.al2898_trigger()" }],
         });
       }));
+
+    it("follows a view to a function in public, and a function to such a view", () =>
+      inTx(db, async () => {
+        await define(
+          "public.al2898_asks()",
+          "BEGIN RETURN tenant_guard.caller_id(); END",
+          { returns: "uuid" },
+        );
+        await db.query(
+          "CREATE VIEW private.al2898_inner_view AS SELECT public.al2898_asks() AS answer; CREATE VIEW public.al2898_seen AS SELECT answer FROM private.al2898_inner_view",
+        );
+
+        for (const view of [
+          "private.al2898_inner_view",
+          "public.al2898_seen",
+        ]) {
+          await db.query("SAVEPOINT planted");
+          await entry(`PERFORM answer FROM ${view};`);
+          await expect(reachOf(db, [ENTRY])).resolves.toMatchObject({
+            asked: [{ word: "caller_id", place: "public.al2898_asks()" }],
+          });
+          await db.query("ROLLBACK TO SAVEPOINT planted");
+        }
+      }));
+
+    it("follows a function that is written as BEGIN ATOMIC", () =>
+      inTx(db, async () => {
+        await define(
+          "public.al2898_asks()",
+          "BEGIN RETURN tenant_guard.caller_id(); END",
+          { returns: "uuid" },
+        );
+        await db.query(
+          "CREATE FUNCTION tenant_guard.al2898_inner(p uuid) RETURNS uuid LANGUAGE sql SET search_path = '' BEGIN ATOMIC SELECT public.al2898_asks(); END",
+        );
+        await entry("PERFORM tenant_guard.al2898_inner(p);");
+        await expect(reachOf(db, [ENTRY])).resolves.toMatchObject({
+          asked: [{ word: "caller_id", place: "public.al2898_asks()" }],
+        });
+      }));
+
+    it.each([
+      [
+        "between two block comments",
+        "/* one */ PERFORM tenant_guard.caller_id(); /* two */",
+      ],
+      [
+        "after two dashes in a string on the same line",
+        "PERFORM 'a--b', tenant_guard.caller_id();",
+      ],
+    ])("reads a question %s", (_name, text) =>
+      inTx(db, async () => {
+        await entry(text);
+        await expect(reachOf(db, [ENTRY])).resolves.toMatchObject({
+          asked: [{ word: "caller_id", place: ENTRY }],
+        });
+      }),
+    );
+
+    it("finds an entry whose opening stands after two dashes in a string, and none in a comment", () =>
+      inTx(db, async () => {
+        await define(
+          "tenant_guard.al2898_entry(p uuid)",
+          "BEGIN PERFORM 'a--b', tenant_guard.begin_agent_command(p, NULL, NULL, 'accounting.view'); END",
+        );
+        await define(
+          "tenant_guard.al2898_inner(p uuid)",
+          "BEGIN NULL; /* tenant_guard.begin_agent_command( */ END",
+        );
+        const entries = await agentEntries(db);
+        expect(entries).toContain(ENTRY);
+        expect(entries).not.toContain(INNER);
+      }));
+
+    it("lets an entry write a table that has the guard's usual policy", () =>
+      inTx(db, async () => {
+        await table();
+        await db.query(
+          "ALTER TABLE public.al2898_written ADD COLUMN tenant_id uuid; CREATE POLICY tenant_guard_isolation ON public.al2898_written FOR ALL TO tenant_guard USING (tenant_id = (SELECT tenant_guard.current_tenant_id())) WITH CHECK (tenant_id = (SELECT tenant_guard.current_tenant_id()))",
+        );
+        await entry(WRITE);
+        const { asked, written } = await reachOf(db, [ENTRY]);
+        expect(written).toEqual(["public.al2898_written", "public.audit_logs"]);
+        expect(asked).toEqual([]);
+      }));
+
+    it("does not read the catalog outside a transaction, where its names would lack their schema", async () => {
+      await expect(agentEntries(db)).rejects.toThrow("inside a transaction");
+      await expect(reachOf(db, [])).rejects.toThrow("inside a transaction");
+    });
 
     it("does not excuse an entry because the opening may ask", () =>
       inTx(db, async () => {

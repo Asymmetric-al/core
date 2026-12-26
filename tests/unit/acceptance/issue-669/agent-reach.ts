@@ -1,13 +1,14 @@
 import type pg from "pg";
 
+import { stripComments } from "../../../../scripts/verify/tenant-rls-catalog.mjs";
 import { readRow, readRows, readText } from "../issue-2681/postgres-result";
 
 const FUNCTIONS = `
   SELECT p.oid::regprocedure::text AS place,
          lower(n.nspname) AS schema, lower(p.proname) AS name,
          COALESCE(setting.value IN ('""', ''), false) AS is_closed,
-         regexp_replace(concat_ws(' ', COALESCE(pg_get_function_sqlbody(p.oid), p.prosrc),
-           pg_get_expr(p.proargdefaults, 0)), '--[^\\n]*|/\\*.*?\\*/', '', 'g') AS body
+         concat_ws(E'\\n', COALESCE(pg_get_function_sqlbody(p.oid), p.prosrc),
+           pg_get_expr(p.proargdefaults, 0)) AS body
     FROM pg_proc AS p
     JOIN pg_namespace AS n ON n.oid = p.pronamespace
     LEFT JOIN LATERAL (
@@ -62,6 +63,23 @@ const RUN_BY_WRITES = `
       WHERE r.ev_class = c.oid AND r.ev_type <> '1'
    ) AS ran(place, text)`;
 
+const LIVE_AGENT = "tenant_guard.lock_live_agent(";
+
+const FOLLOWED = {
+  "a second right": {
+    words: /\b(?:lock|prove)_live_assignment\b/g,
+    reviewed: { [LIVE_AGENT]: "the one check of the right an agent asked for" },
+  },
+  "whether the owner is an administrator": {
+    words: /\bis_tenant_admin\b/g,
+    reviewed: {
+      [LIVE_AGENT]: "fills the owner's command context",
+      "authz.assignment_capabilities(":
+        "answers which rights the owner has, an administrator's among them",
+    },
+  },
+} as const;
+
 const FORBIDDEN = {
   "a caller": /\b(?:\w+_)?caller_\w+/g,
   "the login": /\bauth\.(?:uid|jwt|role)\b/g,
@@ -97,14 +115,44 @@ const group = <T>(entries: readonly (readonly [string, T])[]) => {
 const readList = (value: unknown) =>
   Array.isArray(value) ? value.map((entry) => readText(entry)) : [];
 
+async function writeEverySchema(db: pg.Client) {
+  await db.query("SELECT set_config('search_path', '', true)");
+
+  const { rows } = await db.query(
+    "SELECT current_setting('search_path') AS path",
+  );
+
+  if (readRow(rows[0]).path !== "") {
+    throw new Error("read the catalog inside a transaction");
+  }
+}
+
+const stripped = new Map<string, string>();
+
+function withoutComments(body: string) {
+  const text = stripped.get(body) ?? stripComments(body);
+  stripped.set(body, text);
+
+  return text;
+}
+
+export async function readFunctions(db: pg.Client) {
+  await writeEverySchema(db);
+
+  return readRows((await db.query(FUNCTIONS)).rows).map((row) => ({
+    place: readText(row.place),
+    schema: readText(row.schema),
+    name: readText(row.name),
+    isClosed: row.is_closed === true,
+    body: withoutComments(readText(row.body)),
+  }));
+}
+
 async function readCatalog(db: pg.Client) {
   const [functions, relations, ran] = [
-    readRows((await db.query(FUNCTIONS)).rows).map((row) => ({
-      place: readText(row.place),
-      schema: readText(row.schema),
-      name: readText(row.name),
-      isClosed: row.is_closed === true,
-      text: plain(row.body),
+    (await readFunctions(db)).map(({ body, ...row }) => ({
+      ...row,
+      text: plain(body),
     })),
     readRows((await db.query(RELATIONS)).rows).map((row) => ({
       key: `${readText(row.schema)}.${readText(row.name)}`,
@@ -170,8 +218,17 @@ function relationsOf(
 const isForbidden = (name: string) =>
   Object.values(FORBIDDEN).some((words) => name.match(words) !== null);
 
+const wordsFor = (place: string) => [
+  ...Object.entries(FORBIDDEN),
+  ...Object.entries(FOLLOWED).flatMap(([meaning, { words, reviewed }]) =>
+    Object.keys(reviewed).some((name) => place.startsWith(name))
+      ? []
+      : [[meaning, words] as const],
+  ),
+];
+
 function forbiddenIn({ place, text, path }: Text) {
-  return Object.entries(FORBIDDEN).flatMap(([meaning, words]) =>
+  return wordsFor(place).flatMap(([meaning, words]) =>
     [...new Set(text.match(words))].map((word) => ({
       meaning,
       word,
@@ -184,7 +241,7 @@ function forbiddenIn({ place, text, path }: Text) {
 export type Asked = ReturnType<typeof forbiddenIn>[number];
 
 function walk(catalog: Catalog, roots: readonly string[]) {
-  const reached = new Set<string>();
+  const reached = new Map<string, string>();
   const written = new Set<string>();
   const asked: Asked[] = [];
 
@@ -210,7 +267,7 @@ function walk(catalog: Catalog, roots: readonly string[]) {
     written.add(key);
 
     for (const { place, text } of catalog.ran.get(key) ?? []) {
-      follow(from, { place: `${place} on ${key}`, text, isClosed: false });
+      follow(from, { place: `${place} on ${key}`, text, isClosed: true });
     }
 
     for (const child of catalog.relations.get(key)?.children ?? []) {
@@ -223,7 +280,7 @@ function walk(catalog: Catalog, roots: readonly string[]) {
       continue;
     }
 
-    reached.add(item.place);
+    reached.set(item.place, item.text);
 
     if (!item.place.startsWith(OPENING)) {
       asked.push(...forbiddenIn(item));
@@ -258,7 +315,8 @@ function walk(catalog: Catalog, roots: readonly string[]) {
 
   return {
     asked,
-    reached: [...reached].toSorted(),
+    reached: [...reached.keys()].toSorted(),
+    texts: reached,
     written: [...written].toSorted(),
   };
 }
@@ -268,14 +326,11 @@ export async function reachOf(db: pg.Client, roots: readonly string[]) {
 }
 
 export async function agentEntries(db: pg.Client) {
-  const { rows } = await db.query(
-    `SELECT p.oid::regprocedure::text AS place
-       FROM pg_proc AS p
-      WHERE p.oid = 'tenant_guard.begin_agent_command(uuid,bytea,text,text)'::regprocedure
-         OR regexp_replace(COALESCE(pg_get_function_sqlbody(p.oid), p.prosrc), '--[^\\n]*', '', 'g')
-            ~* '\\mbegin_agent_command\\M'
-      ORDER BY 1`,
-  );
-
-  return rows.map((row) => readText(readRow(row).place));
+  return (await readFunctions(db))
+    .filter(
+      ({ place, body }) =>
+        place.startsWith(OPENING) || /\bbegin_agent_command\b/i.test(body),
+    )
+    .map(({ place }) => place)
+    .toSorted();
 }
