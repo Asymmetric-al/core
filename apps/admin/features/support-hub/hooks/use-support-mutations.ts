@@ -41,6 +41,7 @@ import type {
   QueryKey,
 } from "@tanstack/react-query";
 import { useEffect, useEffectEvent } from "react";
+import { z } from "zod";
 
 import { useSupportAgents } from "./use-support-agents";
 import { useSupportCannedResponses } from "./use-support-canned-responses";
@@ -100,7 +101,6 @@ import type {
   SupportConversation,
   SupportMacro,
 } from "@asym/database/hooks";
-import type { z } from "zod";
 
 import { isUnknownOutcome } from "@/features/mission-control/route-answer";
 import type { RouteBody } from "@/features/mission-control/route-answer";
@@ -580,6 +580,33 @@ export function useAssignSupportConversation() {
       conversationTarget(input.conversationId),
     (input: AssignConversationInput) =>
       writeConversation(input.conversationId, "assign", "PATCH", input),
+  );
+}
+
+interface MoveConversationInput {
+  conversationId: string;
+  sourceInboxId: string;
+  destinationInboxId: string;
+  reason: string;
+  confirmResolved: boolean;
+}
+
+export function useMoveSupportConversation() {
+  return useSupportWrite(
+    (input: MoveConversationInput) => conversationTarget(input.conversationId),
+    ({ sourceInboxId, ...command }: MoveConversationInput) =>
+      supportApiWrite(
+        "/api/admin/support-hub/conversations/move",
+        "POST",
+        command,
+        z.object({
+          status: z.literal("moved"),
+          conversationId: z.literal(command.conversationId),
+          sourceInboxId: z.literal(sourceInboxId),
+          destinationInboxId: z.literal(command.destinationInboxId),
+          assigneeCleared: z.boolean(),
+        }),
+      ),
   );
 }
 
