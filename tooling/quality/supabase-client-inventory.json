@@ -1173,6 +1173,33 @@
     "database": "generated"
   },
   {
+    "file": "packages/api/src/auth/doorway-monthly-gift-proof.ts",
+    "scope": "production",
+    "line": 105,
+    "column": 24,
+    "kind": "call",
+    "name": "signedInPerson",
+    "database": "generated"
+  },
+  {
+    "file": "packages/api/src/auth/doorway-monthly-gift-proof.ts",
+    "scope": "production",
+    "line": 183,
+    "column": 24,
+    "kind": "call",
+    "name": "signedInPerson",
+    "database": "generated"
+  },
+  {
+    "file": "packages/api/src/auth/doorway-monthly-gift-proof.ts",
+    "scope": "production",
+    "line": 219,
+    "column": 26,
+    "kind": "call",
+    "name": "signedInPerson",
+    "database": "generated"
+  },
+  {
     "file": "packages/api/src/auth/doorway-password.ts",
     "scope": "production",
     "line": 510,

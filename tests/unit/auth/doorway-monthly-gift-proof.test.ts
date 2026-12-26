@@ -51,7 +51,10 @@ const h = {
 };
 
 const TENANT = "1f1e2d3c-4b5a-4968-8776-655443322110";
+const OTHER_TENANT = "9c8b7a6d-5e4f-4321-8765-432109876543";
 const ASSIGNMENT = "2a2b2c2d-2e2f-4a3b-8c4d-5e6f7a8b9c0d";
+const STAFF_ASSIGNMENT = "3a3b3c3d-3e3f-4a3b-8c4d-5e6f7a8b9c0e";
+const OTHER_DONOR_ASSIGNMENT = "4a4b4c4d-4e4f-4a3b-8c4d-5e6f7a8b9c0f";
 
 const USER = {
   id: "6b2a1c0d-9e8f-4a7b-8c6d-5e4f3a2b1c0d",
@@ -248,7 +251,7 @@ async function send(input: RequestInfo | URL, init?: RequestInit) {
 
     if (
       endpoint ===
-      "POST https://example.supabase.co/rest/v1/rpc/read_active_assignments"
+      "POST https://example.supabase.co/rest/v1/rpc/current_user_assignments"
     ) {
       const { data, error } = h.assignments();
 
@@ -282,17 +285,35 @@ async function send(input: RequestInfo | URL, init?: RequestInit) {
   throw new Error(`Unexpected provider request: ${endpoint}`);
 }
 
-const assignmentsRow = [
-  {
-    assignment_id: ASSIGNMENT,
-    tenant_id: TENANT,
-    role_class: "donor",
-    tenant_status: "active",
-    role: "donor",
-    name_generation: 0,
-    scope_generation: 0,
-  },
-];
+const donorAssignment = (
+  id = ASSIGNMENT,
+  tenantId = TENANT,
+  userId = USER.id,
+) => ({
+  id,
+  user_id: userId,
+  tenant_id: tenantId,
+  role: "donor",
+  staff_role: null,
+  is_tenant_admin: false,
+  updated_at: "2026-12-26T00:00:00Z",
+});
+
+const staffAssignment = (
+  id = STAFF_ASSIGNMENT,
+  tenantId = TENANT,
+  userId = USER.id,
+) => ({
+  id,
+  user_id: userId,
+  tenant_id: tenantId,
+  role: "staff",
+  staff_role: "finance",
+  is_tenant_admin: true,
+  updated_at: "2026-12-26T00:00:00Z",
+});
+
+const assignmentsRow = [donorAssignment()];
 
 beforeEach(() => {
   vi.stubGlobal("fetch", send);
@@ -383,10 +404,60 @@ describe("AL-3339 ISM-29: the monthly gift proof link's landing step", () => {
       p_token: TOKEN,
       p_selector: SELECTOR,
     });
-    expect(h.calls[0]?.headers).toMatchObject({ "x-asym-tenant": TENANT });
+    expect(h.calls[0]?.headers).toMatchObject({
+      "x-asym-tenant": TENANT,
+      "x-asym-assignment": ASSIGNMENT,
+    });
     expect(response.status).toBe(303);
     expect(response.headers.get("location")).toBe("/donor-dashboard/pledges");
     expect(clearsLanding(response)).toBe(true);
+  });
+
+  it("carries the link's organization donor assignment when the login also holds staff and other-organization donor assignments", async () => {
+    h.assignments.mockReturnValue({
+      data: [
+        staffAssignment(),
+        donorAssignment(OTHER_DONOR_ASSIGNMENT, OTHER_TENANT),
+        donorAssignment(),
+      ],
+      error: null,
+    });
+
+    const response = await producer().act(context(), form({ step: "prove" }));
+    expect(h.calls).toHaveLength(1);
+    expect(h.calls[0]?.headers).toMatchObject({
+      "x-asym-tenant": TENANT,
+      "x-asym-assignment": ASSIGNMENT,
+    });
+    expect(response.status).toBe(303);
+    expect(clearsLanding(response)).toBe(true);
+  });
+
+  it("refuses without calling redeem_recurring_proof when the login has no live donor assignment in the link's organization", async () => {
+    h.assignments.mockReturnValue({
+      data: [
+        staffAssignment(),
+        donorAssignment(OTHER_DONOR_ASSIGNMENT, OTHER_TENANT),
+      ],
+      error: null,
+    });
+
+    const response = await producer().act(context(), form({ step: "prove" }));
+    expect(response.status).toBe(410);
+    expect(clearsLanding(response)).toBe(true);
+    expect(h.calls).toEqual([]);
+  });
+
+  it("answers unavailable without clearing the landing when active assignments cannot be read", async () => {
+    h.assignments.mockReturnValue({
+      data: null,
+      error: { message: "database unavailable" },
+    });
+
+    const response = await producer().act(context(), form({ step: "prove" }));
+    expect(response.status).toBe(503);
+    expect(clearsLanding(response)).toBe(false);
+    expect(h.calls).toEqual([]);
   });
 
   it("answers a refused redemption with the neutral refusal, proving nothing", async () => {

@@ -1,4 +1,8 @@
-import { TENANT_HEADER } from "@asym/auth/request-headers";
+import {
+  createRpcAssignmentReader,
+  resolveActiveAssignment,
+} from "@asym/auth/principal";
+import { ASSIGNMENT_HEADER, TENANT_HEADER } from "@asym/auth/request-headers";
 import { appBasePath } from "@asym/database/app-base-path";
 import { z } from "zod";
 
@@ -119,6 +123,20 @@ async function redeem(
   token: string,
 ): Promise<"proven" | "refused" | "unavailable"> {
   try {
+    const assignment = await resolveActiveAssignment(
+      {
+        userId: person.id,
+        roleClass: "donor",
+        expectedTenantId: context.tenantId,
+        nameTenantId: context.tenantId,
+      },
+      createRpcAssignmentReader(person.supabase),
+    );
+
+    if (!assignment.ok) {
+      return assignment.reason === "reader_error" ? "unavailable" : "refused";
+    }
+
     const { data, error } = await person.supabase
       .rpc("redeem_recurring_proof", {
         p_tenant_id: context.tenantId,
@@ -126,7 +144,8 @@ async function redeem(
         p_selector: context.selector,
         p_landing_digest: `\\x${landingKey(context).landingDigest.toString("hex")}`,
       })
-      .setHeader(TENANT_HEADER, context.tenantId);
+      .setHeader(TENANT_HEADER, context.tenantId)
+      .setHeader(ASSIGNMENT_HEADER, assignment.assignment.assignmentId);
 
     if (error) {
       return error.code === "42501" ? "refused" : "unavailable";
