@@ -1888,16 +1888,33 @@ describe.skipIf(!ADMIN_URL)("#2569 live matching on a real database", () => {
          select $1, id, 'Mary Smith', 'p' || row_number() over () || '@example.org' from made`,
         [live.tenant],
       );
+      await db.query(
+        `insert into public.crm_shared_mailboxes (tenant_id, party_id, email_normalized, identity)
+         select tenant_id, party_id, 'p' || row_number() over () * 20 || '@example.org', 'scan/' || party_id
+           from public.donors
+          where tenant_id = $1 and email like 'p%1@example.org'
+          limit 5000`,
+        [live.tenant],
+      );
       await db.query("set local session_replication_role = origin");
       await db.query("analyze public.donors");
+      await db.query("analyze public.crm_shared_mailboxes");
 
       const scans = async () => {
         const { rows } = await db.query(
-          "select pg_stat_get_xact_numscans('public.donors'::regclass)::int as full, pg_stat_get_xact_numscans('public.donors_tenant_email_normalized_uidx'::regclass)::int as indexed",
+          `select pg_stat_get_xact_numscans('public.donors'::regclass)::int as full,
+                  pg_stat_get_xact_numscans('public.donors_tenant_email_normalized_uidx'::regclass)::int as indexed,
+                  pg_stat_get_xact_numscans('public.crm_shared_mailboxes'::regclass)::int as mailboxes,
+                  pg_stat_get_xact_numscans('public.crm_shared_mailboxes_email_idx'::regclass)::int as markers`,
         );
 
         return z
-          .object({ full: z.number(), indexed: z.number() })
+          .object({
+            full: z.number(),
+            indexed: z.number(),
+            mailboxes: z.number(),
+            markers: z.number(),
+          })
           .parse(rows[0]);
       };
 
@@ -1919,6 +1936,8 @@ describe.skipIf(!ADMIN_URL)("#2569 live matching on a real database", () => {
         1000,
       );
       expect(after.full).toBe(before.full);
+      expect(after.mailboxes).toBe(before.mailboxes);
+      expect(after.markers - before.markers).toBeGreaterThanOrEqual(1000);
       expect(after.indexed - before.indexed).toBeGreaterThanOrEqual(1000);
       expect(took).toBeLessThan(5000);
     }, 60_000);
