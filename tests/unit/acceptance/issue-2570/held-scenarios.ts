@@ -665,74 +665,97 @@ export function describeHeldRows(
     });
 
     describe("counts", () => {
-      it("are the same for a viewer who may see the person and one who may not, before and after the import", async () => {
+      it("stay the same for everyone, while Confirm depends on access to the update and ignores held matches", async () => {
         const kinds: readonly KindName[] = [
           "Filled",
           "Mailbox",
           "Edited",
           "Same",
-          "Bare",
           "Gone",
           "Fresh",
           "Filled",
         ];
 
-        const { s, people, id } = await checked(
-          kinds.filter((kind) => kind !== "Bare"),
-          (known) => {
-            known.hide("Filled2x");
-            known.hide("Mailbox3x");
-            known.joinStaff("Edited4x");
-          },
-        );
+        const { s, people, id } = await checked(kinds, (known) => {
+          known.hide("Filled2x");
+          known.hide("Mailbox3x");
+          known.joinStaff("Edited4x");
+        });
 
-        const forBoth = async () => {
-          const seen: unknown[] = [];
+        const summary = async () => {
+          const current = await view(s, id);
 
-          for (const change of [people.show, people.hide]) {
-            for (const name of [
-              "Filled2x",
-              "Mailbox3x",
-              "Edited4x",
-              "Same5x",
-              "Filled8x",
-            ]) {
-              change(name);
-            }
+          expect(
+            current.groups.reduce((total, { rows }) => total + rows, 0),
+          ).toBe(kinds.length);
 
-            const { groups, plan, outcomes, status, confirm } = await view(
-              s,
-              id,
-            );
-
-            seen.push({
-              groups,
-              plan,
-              outcomes,
-              status,
-              confirm,
-              held: await pageOf(s, id, "held"),
-            });
-            expect(groups.reduce((total, { rows }) => total + rows, 0)).toBe(
-              kinds.length - 1,
-            );
-          }
-
-          return seen;
+          return { ...current, held: await pageOf(s, id, "held") };
         };
 
-        const [cleared, uncleared] = await forBoth();
-        expect(cleared).toMatchObject({ plan: { groups: { held: 3 } } });
-        expect(uncleared).toEqual(cleared);
+        const bySight = async () => {
+          const held = ["Filled2x", "Mailbox3x", "Edited4x"];
+
+          for (const name of [...held, "Same5x", "Filled8x"]) {
+            people.show(name);
+          }
+
+          const visible = await summary();
+          expect(
+            visible.held.rows.map(({ row, notice, match }) => [
+              row,
+              notice,
+              match,
+            ]),
+          ).toEqual([
+            [2, HELD_WORDS, undefined],
+            [3, HELD_WORDS, undefined],
+            [4, HELD_WORDS, undefined],
+          ]);
+
+          people.hide("Filled8x");
+          const hidden = await summary();
+          people.show("Filled8x");
+
+          for (const name of held) {
+            people.hide(name);
+          }
+
+          await expect(summary()).resolves.toEqual(visible);
+          people.hide("Same5x");
+          await expect(summary()).resolves.toEqual(visible);
+          people.hide("Filled8x");
+          await expect(summary()).resolves.toEqual(hidden);
+
+          return { visible, hidden };
+        };
+
+        await expect(pageOf(s, id, "fill_in")).resolves.toMatchObject({
+          rows: [{ row: 8, changes: [{ now: NOW_VALUE }] }],
+        });
+        const before = await bySight();
+        expect(before.visible).toMatchObject({
+          plan: { rows: 7, new: 1, updates: 1, groups: { held: 3 } },
+          confirm: "Add 1 person and update 1",
+          confirmNote: undefined,
+          cannotConfirm: undefined,
+        });
+        expect(before.hidden).toEqual({
+          ...before.visible,
+          confirm: "Add or update people you can access",
+        });
+        await expect(pageOf(s, id, "fill_in")).resolves.toMatchObject({
+          rows: [],
+        });
 
         await runImport(s, id);
 
-        const [clearedAfter, unclearedAfter] = await forBoth();
-        expect(clearedAfter).toMatchObject({
+        const after = await bySight();
+        expect(after.visible).toMatchObject({
           plan: { groups: { held: 3 } },
-          outcomes: { written: 1 },
+          outcomes: { written: 1, notWritten: 0, filledIn: 0, notFilledIn: 1 },
+          confirm: undefined,
         });
-        expect(unclearedAfter).toEqual(clearedAfter);
+        expect(after.hidden).toEqual(after.visible);
       });
     });
 
