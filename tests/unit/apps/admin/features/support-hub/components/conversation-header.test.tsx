@@ -77,16 +77,27 @@ const conversation: typeof supportConversation = {
 };
 
 describe("ConversationHeader", () => {
-  it("names the status in sentence case in the crumb", () => {
-    render(
+  it("names the status once, in sentence case, on its picker and not in a crumb", () => {
+    const { container } = render(
       <ConversationHeader
-        conversation={conversation}
+        conversation={{ ...conversation, status: "snoozed" }}
         onClose={vi.fn<() => void>()}
       />,
     );
-    const crumb = screen.getByText("Open", { selector: "span" });
-    expect(crumb).toBeTruthy();
-    expect(screen.queryByText("open", { exact: true })).toBeNull();
+
+    const header = container.querySelector("header");
+
+    assert.isNotNull(header);
+
+    expect(screen.getAllByText("Snoozed")).toHaveLength(1);
+    expect(
+      within(
+        screen.getByRole("group", { name: "Conversation settings" }),
+      ).getByRole("button", { name: "Snoozed" }),
+    ).toBeTruthy();
+    expect(screen.queryByText("snoozed", { exact: true })).toBeNull();
+    expect(screen.queryByText("Inbox")).toBeNull();
+    expect(header.textContent).not.toContain("/");
   });
 
   it("wraps a long subject to two lines instead of cutting it off", () => {

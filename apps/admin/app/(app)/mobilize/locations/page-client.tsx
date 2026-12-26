@@ -304,7 +304,7 @@ export function LocationsWorkspace({
         </div>
 
         <TabsContent value="map" className="m-0 flex flex-col gap-3">
-          <div className="aspect-square max-h-150 w-full">
+          <div className="aspect-square max-h-locations-map w-full">
             <Card className="h-full w-full overflow-hidden py-0">
               <div className="relative h-full">
                 <Map fitContainer zoom={1.5} onClick={handleMapClick}>

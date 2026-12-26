@@ -13,6 +13,7 @@ import {
   fireEvent,
   render,
   screen,
+  waitFor,
 } from "@testing-library/react";
 import {
   afterEach,
@@ -30,6 +31,8 @@ const fixture = vi.hoisted<{
   amount: number;
   onlyMonthly: boolean;
   failedRead: boolean;
+  notSetUp: boolean;
+  truncated: boolean;
   expected: number;
   support: Record<
     string,
@@ -40,6 +43,8 @@ const fixture = vi.hoisted<{
   amount: 70_667,
   onlyMonthly: false,
   failedRead: false,
+  notSetUp: false,
+  truncated: false,
   expected: 141_334,
   support: {},
 }));
@@ -62,6 +67,13 @@ function monthlySupport(path: string, init: RequestInit) {
     throw new Error(`Unexpected request: ${init.method ?? "GET"} ${path}`);
   }
 
+  if (fixture.notSetUp) {
+    return Response.json(
+      { error: "Not set up", code: "WORKER_RECORD_NOT_SET_UP" },
+      { status: 409 },
+    );
+  }
+
   return fixture.failedRead
     ? Response.json({}, { status: 503 })
     : Response.json({
@@ -76,6 +88,7 @@ function monthlySupport(path: string, init: RequestInit) {
             ...fixture.support,
           },
         ],
+        truncated: fixture.truncated,
       });
 }
 
@@ -127,7 +140,7 @@ async function renderRecurring() {
     monthlySupport,
   );
 
-  if (fixture.failedRead) {
+  if (fixture.failedRead || fixture.notSetUp) {
     const key = ["missionary", "monthly-support", "partner"];
     const defaults = client.getQueryDefaults(key);
     client.setQueryDefaults(key, { ...defaults, retry: false });
@@ -163,6 +176,8 @@ afterEach(() => {
   fixture.currency = "USD";
   fixture.onlyMonthly = false;
   fixture.failedRead = false;
+  fixture.notSetUp = false;
+  fixture.truncated = false;
   fixture.amount = 70_667;
   fixture.expected = 141_334;
 });
@@ -193,6 +208,44 @@ describe("recurring gift currency", () => {
     ).resolves.toBeTruthy();
     expect(screen.getByText(/payments may continue/i)).toBeTruthy();
     expect(screen.queryByText("No upcoming gift")).toBeNull();
+  });
+
+  it("ISM-08: hands a monthly read refused as not set up to the page, which asks again, instead of a generic retry", async () => {
+    fixture.onlyMonthly = true;
+    fixture.notSetUp = true;
+
+    await renderRecurring();
+    const served = globalThis.fetch;
+    const rosterReads = vi.fn();
+    vi.stubGlobal("fetch", (path: string, init: RequestInit = {}) => {
+      if (path === "/api/missionary/donors?limit=50&offset=0") {
+        rosterReads();
+      }
+
+      return served(path, init);
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Monthly gifts" }));
+    await expect(screen.findByText("Not set up")).resolves.toBeTruthy();
+    await waitFor(() => expect(rosterReads).toHaveBeenCalledOnce());
+    expect(screen.queryByText("Could not load monthly gifts.")).toBeNull();
+  });
+
+  it("says when only the newest monthly gifts are shown", async () => {
+    fixture.truncated = true;
+    await renderRecurring();
+    fireEvent.click(screen.getByRole("button", { name: "Monthly gifts" }));
+    await expect(
+      screen.findByText(
+        "Showing the newest 100 monthly gifts. This partner has more.",
+      ),
+    ).resolves.toBeTruthy();
+  });
+
+  it("adds no note when every monthly gift is shown", async () => {
+    await renderRecurring();
+    fireEvent.click(screen.getByRole("button", { name: "Monthly gifts" }));
+    await screen.findByText(/last confirmed.*\$50\.00/i);
+    expect(screen.queryByText(/Showing the newest/)).toBeNull();
   });
 
   it("shows no payment method, also when the answer still carries one", async () => {

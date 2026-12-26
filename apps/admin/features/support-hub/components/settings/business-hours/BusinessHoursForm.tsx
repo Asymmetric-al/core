@@ -1,5 +1,6 @@
 "use client";
 
+import { isSupportTimeZone } from "@asym/database/collections/support-hub.schema";
 import { Button } from "@asym/ui/components/shadcn/button";
 import { FieldError, FieldLabel } from "@asym/ui/components/shadcn/field";
 import { Input } from "@asym/ui/components/shadcn/input";
@@ -49,6 +50,8 @@ function businessHoursIssues(draft: BusinessHoursDraft) {
 
   if (!draft.timezone.trim()) {
     errors["biz-tz"] = "Enter a timezone.";
+  } else if (!isSupportTimeZone(draft.timezone)) {
+    errors["biz-tz"] = "Enter an IANA timezone, such as America/Chicago.";
   }
 
   const validTime = (time: string) => /^([01]\d|2[0-3]):[0-5]\d$/.test(time);
@@ -555,8 +558,8 @@ export function BusinessHoursForm({
               }
               aria-label="Default business hours"
             />
-            <span className="text-xs text-muted-foreground">
-              {isDefault ? "Default" : "Not default"}
+            <span aria-hidden="true" className="text-xs text-muted-foreground">
+              {isDefault ? "On" : "Off"}
             </span>
           </div>
         </SettingsRow>

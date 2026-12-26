@@ -28,6 +28,7 @@ export function ChangeForm<Change>({
   destructive = false,
   sending: { pending, send, stored, onStored },
   problems: given,
+  reasonKept,
   changeOf,
   onCancel,
   renderFields,
@@ -44,6 +45,7 @@ export function ChangeForm<Change>({
   destructive?: boolean;
   sending: Sending<Change>;
   problems: readonly MaybeProblem[];
+  reasonKept?: readonly [string, (reason: string) => void];
   changeOf: (reason: string) => Change | null;
   onCancel: () => void;
   renderFields?: (problemOf: (id: string) => string | undefined) => ReactNode;
@@ -53,7 +55,8 @@ export function ChangeForm<Change>({
   const titleId = useId();
   const summary = useRef<HTMLDivElement>(null);
   const submitButton = useFocusBack(pending);
-  const [reason, setReason] = useState("");
+  const reasonHere = useState("");
+  const [reason, setReason] = reasonKept ?? reasonHere;
   const [checked, setChecked] = useState(false);
   const reasonId = `${id}-reason`;
 
