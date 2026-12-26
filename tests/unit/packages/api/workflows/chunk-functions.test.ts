@@ -54,6 +54,7 @@ const sweep = vi.fn(async () => refunds);
 const run = vi.fn<typeof runChunkEvent<string>>();
 
 const scanFunction = createDispatchRecoveryScan({
+  requestSweeps: async () => ({ requested: 0, failed: 0 }),
   requireClient,
   scan: async () => ledger,
   sweep,
