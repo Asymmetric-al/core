@@ -606,6 +606,19 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
       request_command_id: randomUUID(),
       status: "decision_pending",
     }),
+    "public.crm_audit_events": ({ rows, staff: actor }) => ({
+      actor_profile_id: actor.user,
+      actor_kind: "human",
+      operation: "person.create",
+      resource_type: "party",
+      resource_id: rows.get("public.parties")?.id,
+      source_surface: "crm_record",
+    }),
+    "public.crm_person_receipts": ({ rows }) => ({
+      identity: `crm/${randomUUID()}`,
+      values_digest: "a".repeat(64),
+      party_id: rows.get("public.parties")?.id,
+    }),
     "public.crm_command_logs": () => ({
       idempotency_key: randomUUID(),
       request_id: randomUUID(),

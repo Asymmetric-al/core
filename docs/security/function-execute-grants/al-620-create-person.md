@@ -1,0 +1,18 @@
+## AL-620: the command that creates a person
+
+| Function                                                                        | Security | EXECUTE grantees (exact)                |
+| ------------------------------------------------------------------------------- | -------- | --------------------------------------- |
+| `public.create_crm_person(uuid, uuid, jsonb)`                                   | INVOKER  | `postgres` (owner), `authenticated`     |
+| `tenant_guard.create_crm_person(uuid, uuid, jsonb)`                             | DEFINER  | `tenant_guard` (owner), `authenticated` |
+| `public.create_imported_person(uuid, uuid, integer, uuid, jsonb, uuid[])`       | INVOKER  | `postgres` (owner), `service_role`      |
+| `tenant_guard.create_imported_person(uuid, uuid, integer, uuid, jsonb, uuid[])` | DEFINER  | `tenant_guard` (owner), `service_role`  |
+| `tenant_guard.create_person(uuid, text, uuid, text, jsonb, uuid[])`             | INVOKER  | `postgres` (owner), `tenant_guard`      |
+| `tenant_guard.person_receipt_answer(uuid, text, jsonb)`                         | INVOKER  | `postgres` (owner), `tenant_guard`      |
+| `tenant_guard.person_values(jsonb)`                                             | INVOKER  | `postgres` (owner), `tenant_guard`      |
+| `private.crm_name_text(text)`                                                   | INVOKER  | `postgres` (owner), `tenant_guard`      |
+| `private.crm_phone_text(text)`                                                  | INVOKER  | `postgres` (owner), `tenant_guard`      |
+| `private.crm_email_key(text)`                                                   | INVOKER  | `postgres` (owner), `tenant_guard`      |
+| `private.crm_person_state(uuid, uuid)`                                          | DEFINER  | `postgres` (owner), `tenant_guard`      |
+| `private.guard_crm_person_receipt()`                                            | INVOKER  | `postgres` (owner)                      |
+
+Migration `20270357401000_al620_create_person.sql` adds one command with two entries. `create_crm_person` opens with `tenant_guard.begin_human_command` for `admin.crm.manage`. `create_imported_person` is a worker entry: its wrapper reads the organization from the import's stored dispatch request, and the caller's organization is only an expectation. `guard_crm_person_receipt` is a trigger function and needs no grant.

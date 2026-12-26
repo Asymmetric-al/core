@@ -152,6 +152,10 @@ export const LARGE_TABLES = Object.freeze({
     "one row per decision about a file row of a checked import plan",
   "public.imports_migration_held_rows":
     "one row per file row that is held for review in a checked import plan",
+  "public.crm_audit_events":
+    "one row per change to a CRM record, kept as its history",
+  "public.crm_person_receipts":
+    "one row per person made by a call, added for every row of an import",
   "public.imports_migration_row_outcomes":
     "one row per file row an import has dealt with, kept as run evidence",
 });

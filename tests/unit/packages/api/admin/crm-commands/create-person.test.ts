@@ -1,0 +1,251 @@
+import { randomUUID } from "node:crypto";
+
+import type { Json } from "@asym/database/types";
+import { describe, expect, it } from "vitest";
+import { z } from "zod";
+
+import {
+  createCrmPerson,
+  createImportedPerson,
+  PERSON_FIELDS,
+} from "../../../../../../packages/api/src/admin/crm/commands/create-person";
+import type {
+  ImportedPersonValue,
+  NewPerson,
+} from "../../../../../../packages/api/src/admin/crm/commands/create-person";
+import type { ActorContext } from "../../../../../../packages/api/src/crm/types";
+import {
+  createFakeSupabaseClient,
+  parsePostgrestJsonBody,
+  postgrestRequestUrl,
+} from "../../../../../../packages/api/tests/fixtures/fake-supabase-client";
+
+const tenantId = randomUUID();
+const personId = randomUUID();
+
+const ADDED = { outcome: "added", personId, repeated: false, state: "present" };
+
+const actor: ActorContext = {
+  action: "crm.person.create",
+  authTenantId: tenantId,
+  isTenantAdministrator: false,
+  profileId: randomUUID(),
+  role: "staff",
+  tenantId,
+  userId: randomUUID(),
+};
+
+interface Sent {
+  readonly name: string;
+  readonly args: Record<string, Json>;
+}
+
+const answering = (answer: Json, status = 200) => {
+  const sent: Sent[] = [];
+
+  const client = createFakeSupabaseClient(async (input, init) => {
+    sent.push({
+      name: postgrestRequestUrl(input).pathname.split("/").at(-1) ?? "",
+      args: await parsePostgrestJsonBody(init, z.record(z.string(), z.json())),
+    });
+
+    return Response.json(answer, { status });
+  });
+
+  return { client, sent };
+};
+
+const imported = {
+  tenantId,
+  actingProfileId: randomUUID(),
+  importId: randomUUID(),
+  row: 2,
+  values: [{ field: "first_name", value: "Ana" }] as const,
+  separateFrom: [randomUUID()],
+};
+
+describe("createCrmPerson", () => {
+  const operationId = randomUUID();
+
+  it("sends every given field once, by its stored name", async () => {
+    const { client, sent } = answering(ADDED);
+
+    await expect(
+      createCrmPerson({
+        actor,
+        client,
+        operationId,
+        person: {
+          firstName: "1",
+          lastName: "2",
+          email: "3",
+          phone: "4",
+          address: {
+            street: "5",
+            street2: "6",
+            city: "7",
+            state: "8",
+            zip: "9",
+            country: "10",
+          },
+        },
+      }),
+    ).resolves.toEqual(ADDED);
+    expect(sent).toEqual([
+      {
+        name: "create_crm_person",
+        args: {
+          p_tenant_id: tenantId,
+          p_operation_id: operationId,
+          p_values: PERSON_FIELDS.map((field, index) => ({
+            field,
+            value: String(index + 1),
+          })),
+        },
+      },
+    ]);
+  });
+
+  it("sends an empty text and leaves out what was not given", async () => {
+    const { client, sent } = answering(ADDED);
+    await createCrmPerson({
+      actor,
+      client,
+      operationId,
+      person: { firstName: "Ana", phone: "" },
+    });
+
+    expect(sent[0]?.args.p_values).toEqual([
+      { field: "first_name", value: "Ana" },
+      { field: "phone", value: "" },
+    ]);
+  });
+
+  it.each([
+    ["a restriction", { doNotEmail: true }],
+    ["a tag", { tags: ["Friend"] }],
+    ["a household", { householdId: "4" }],
+    ["a further part of the address", { address: { county: "Kent" } }],
+  ])("refuses %s before it asks the database", async (_, more) => {
+    const { client, sent } = answering(ADDED);
+    const person: NewPerson = { firstName: "Ana", ...more };
+
+    await expect(
+      createCrmPerson({ actor, client, operationId, person }),
+    ).resolves.toEqual({ outcome: "refused", code: "value_not_accepted" });
+    expect(sent).toEqual([]);
+  });
+
+  it.each([
+    { ...ADDED, repeated: true, state: "merged" },
+    { outcome: "erased" },
+    { outcome: "refused", code: "email_taken" },
+    { outcome: "refused", code: "identity_used" },
+  ])("gives the answer $outcome $code $state back", async (answer) => {
+    await expect(
+      createCrmPerson({
+        actor,
+        client: answering(answer).client,
+        operationId,
+        person: { firstName: "Ana" },
+      }),
+    ).resolves.toEqual(answer);
+  });
+
+  it("answers 403 to an assignment without the right", async () => {
+    const { client } = answering({ code: "42501", message: "no" }, 403);
+
+    await expect(
+      createCrmPerson({
+        actor,
+        client,
+        operationId,
+        person: { firstName: "Ana" },
+      }),
+    ).rejects.toMatchObject({ status: 403 });
+  });
+
+  it("asks nothing for another organization or without an operation id", async () => {
+    const { client, sent } = answering(ADDED);
+    const person = { firstName: "Ana" };
+
+    await expect(
+      createCrmPerson({
+        actor: { ...actor, authTenantId: randomUUID() },
+        client,
+        operationId,
+        person,
+      }),
+    ).rejects.toMatchObject({ status: 403 });
+    await expect(
+      createCrmPerson({ actor, client, operationId: "", person }),
+    ).rejects.toThrow(z.ZodError);
+    expect(sent).toEqual([]);
+  });
+
+  it("trusts no answer it does not know", async () => {
+    await expect(
+      createCrmPerson({
+        actor,
+        client: answering({ outcome: "erased", personId }).client,
+        operationId,
+        person: { firstName: "Ana" },
+      }),
+    ).rejects.toThrow(z.ZodError);
+  });
+});
+
+describe("createImportedPerson", () => {
+  it("names the import, its row, the acting person and the people to leave out", async () => {
+    const { client, sent } = answering(ADDED);
+
+    await expect(
+      createImportedPerson({ ...imported, client }),
+    ).resolves.toEqual(ADDED);
+    expect(sent).toEqual([
+      {
+        name: "create_imported_person",
+        args: {
+          p_expected_tenant_id: tenantId,
+          p_import_id: imported.importId,
+          p_row_number: 2,
+          p_acting_profile_id: imported.actingProfileId,
+          p_values: [...imported.values],
+          p_separate_from: imported.separateFrom,
+        },
+      },
+    ]);
+  });
+
+  it("refuses a value with more than a field and a text before it asks", async () => {
+    const { client, sent } = answering(ADDED);
+
+    const phone = { field: "phone", value: "5", country: "TH" } as const;
+    const values: ImportedPersonValue[] = [phone];
+
+    await expect(
+      createImportedPerson({ ...imported, client, values }),
+    ).resolves.toEqual({ outcome: "refused", code: "value_not_accepted" });
+    expect(sent).toEqual([]);
+  });
+
+  it.each([
+    { outcome: "authority_lost" },
+    { outcome: "import_not_running" },
+    { outcome: "row_not_open" },
+    { outcome: "unknown_anchor" },
+    { outcome: "refused", code: "changed_since_check" },
+  ])("gives the answer $outcome $code back", async (answer) => {
+    await expect(
+      createImportedPerson({ ...imported, client: answering(answer).client }),
+    ).resolves.toEqual(answer);
+  });
+
+  it("fails when the database fails", async () => {
+    const { client } = answering({ code: "57014", message: "canceled" }, 500);
+
+    await expect(
+      createImportedPerson({ ...imported, client }),
+    ).rejects.toMatchObject({ code: "57014" });
+  });
+});

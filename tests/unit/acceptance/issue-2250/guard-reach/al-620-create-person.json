@@ -1,0 +1,11 @@
+{
+  "reasons": [
+    "AL-620: the command that creates a person cleans names and phones and compares e-mail addresses through three postgres-owned private invokers, which read nothing. private.crm_person_state(uuid,uuid), a postgres-owned definer, says for the entered organization whether a person was archived or merged, so that a repeated call can answer. It gives no name and no other ID."
+  ],
+  "entries": [
+    "private.crm_email_key(text) EXECUTE",
+    "private.crm_name_text(text) EXECUTE",
+    "private.crm_person_state(uuid,uuid) EXECUTE",
+    "private.crm_phone_text(text) EXECUTE"
+  ]
+}
