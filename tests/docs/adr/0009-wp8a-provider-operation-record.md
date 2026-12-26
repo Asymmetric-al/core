@@ -528,7 +528,10 @@ writes a line-based intake, a provider request or a connected payment event.
     budget does not reach is not reconciled or stamped and keeps its place
     at the front (WP8c pull request 1, issue 2857 item 28), a failing read
     goes to the back, and two reconciliations of one account open one task
-    (fix round F5).
+    (fix round F5). A later reading that matches the binding completes that
+    task, so the next mismatch opens its own (AL-3339 ISM-21f); a task staff
+    have taken, or one that records a closed account or lost access, stays
+    as it is, and a failed read completes nothing.
 56. **`donations.tenant_id` is NOT NULL behind its migration's count gate
     (W8-R16, record line 964):** it refuses with the count and changes
     nothing while a gift has no organization; the database's three writers
@@ -710,7 +713,8 @@ writes a line-based intake, a provider request or a connected payment event.
     - `auto_post_staged_gift` posts in approval's locks: a late commit
       leaves the gift posted, and a second call answers `already_posted`.
     - `reconcile_payment_account` stamps the account and opens at most one
-      drift task, reusing an open one.
+      drift task, reusing an open one, or completes an untouched one when
+      the reading matches; a second matching reading finds nothing to do.
     - `compare_provider_payments`: a late commit moves the stored cursor,
       so the next tick resumes from it, and a page from the cursor it moved
       away from is refused; each case is opened once.
