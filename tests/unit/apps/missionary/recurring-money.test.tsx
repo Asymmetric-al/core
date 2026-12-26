@@ -6,6 +6,7 @@ import {
   DonorsPageViewProvider,
   useDonorsPageViewFields,
 } from "../../../../apps/missionary/app/donors/use-donors-page-view";
+import { getQueryClient } from "@asym/database/providers";
 import { useEffect } from "react";
 import {
   act,
@@ -36,7 +37,12 @@ const fixture = vi.hoisted<{
   expected: number;
   support: Record<
     string,
-    string | boolean | string[] | Record<string, string | boolean | null> | null
+    | string
+    | number
+    | boolean
+    | string[]
+    | Record<string, string | boolean | null>
+    | null
   >;
 }>(() => ({
   currency: "USD",
@@ -56,13 +62,23 @@ function SelectedPartner() {
 
   useEffect(() => selectById("partner"), [selectById]);
 
-  return <DonorsPageDetailRecurring />;
+  return (
+    <>
+      <button type="button" onClick={() => selectById("partner")}>
+        Open the first partner
+      </button>
+      <button type="button" onClick={() => selectById("other-partner")}>
+        Open the other partner
+      </button>
+      <DonorsPageDetailRecurring />
+    </>
+  );
 }
 
 function monthlySupport(path: string, init: RequestInit) {
   if (
     (init.method ?? "GET") !== "GET" ||
-    path !== "/api/missionary/recurring?donorId=partner"
+    !/^\/api\/missionary\/recurring\?donorId=(?:other-)?partner$/.test(path)
   ) {
     throw new Error(`Unexpected request: ${init.method ?? "GET"} ${path}`);
   }
@@ -95,48 +111,48 @@ function monthlySupport(path: string, init: RequestInit) {
 const olderAnswer = { payment_method: "Visa ending in 4242" };
 
 async function renderRecurring() {
+  const partner = {
+    id: "partner",
+    name: "Partner",
+    initials: "P",
+    type: "Individual" as const,
+    status: "Active" as const,
+    total_given: null,
+    last_gift_date: null,
+    last_gift_amount: null,
+    frequency: "Monthly",
+    email: "",
+    phone: "",
+    preferred_contact: null,
+    location: "",
+    address: {},
+    joined_date: "2026-01-01",
+    tags: [],
+    score: 0,
+    activities: [],
+    has_active_pledge: false,
+    recurring_donations: fixture.onlyMonthly
+      ? []
+      : [
+          {
+            id: "commitment",
+            amount: fixture.amount,
+            currency: fixture.currency,
+            frequency: "Monthly",
+            status: "active",
+            start_date: "2026-01-01",
+            total_paid: fixture.amount,
+            total_expected: fixture.expected,
+            payments_completed: 1,
+            payments_remaining: 1,
+            ...olderAnswer,
+          },
+        ],
+  };
+
   const client = servePartners(
     "missionary-1",
-    [
-      {
-        id: "partner",
-        name: "Partner",
-        initials: "P",
-        type: "Individual",
-        status: "Active",
-        total_given: null,
-        last_gift_date: null,
-        last_gift_amount: null,
-        frequency: "Monthly",
-        email: "",
-        phone: "",
-        preferred_contact: null,
-        location: "",
-        address: {},
-        joined_date: "2026-01-01",
-        tags: [],
-        score: 0,
-        activities: [],
-        has_active_pledge: false,
-        recurring_donations: fixture.onlyMonthly
-          ? []
-          : [
-              {
-                id: "commitment",
-                amount: fixture.amount,
-                currency: fixture.currency,
-                frequency: "Monthly",
-                status: "active",
-                start_date: "2026-01-01",
-                total_paid: fixture.amount,
-                total_expected: fixture.expected,
-                payments_completed: 1,
-                payments_remaining: 1,
-                ...olderAnswer,
-              },
-            ],
-      },
-    ],
+    [partner, { ...partner, id: "other-partner", name: "Other partner" }],
     monthlySupport,
   );
 
@@ -465,4 +481,112 @@ describe("recurring gift currency", () => {
       screen.getByText("Ongoing recurring gift; no fixed total to compare."),
     ).toBeTruthy();
   });
+});
+
+describe("monthly gifts already loaded when a later read fails (AL-3339, ISM-04)", () => {
+  const key = ["missionary", "monthly-support", "partner"];
+
+  async function openLoadedGifts() {
+    const client = getQueryClient();
+    const prefix = ["missionary", "monthly-support"];
+    client.setQueryDefaults(prefix, { retry: false });
+    onTestFinished(() => client.setQueryDefaults(prefix, { retry: undefined }));
+    await renderRecurring();
+    fireEvent.click(screen.getByRole("button", { name: "Monthly gifts" }));
+    await screen.findByText(/last confirmed.*\$50\.00/i);
+    const served = globalThis.fetch;
+
+    return {
+      client,
+      answerWith(answer: () => Response | Promise<Response>) {
+        vi.stubGlobal("fetch", async (path: string, init: RequestInit = {}) =>
+          path.startsWith("/api/missionary/recurring?")
+            ? await answer()
+            : await served(path, init),
+        );
+      },
+      recover: () => vi.stubGlobal("fetch", served),
+      async refresh() {
+        await act(async () => {
+          await client.refetchQueries({ queryKey: key });
+          await new Promise<void>((resolve) => {
+            setTimeout(resolve, 0);
+          });
+        });
+      },
+    };
+  }
+
+  it.each<[string, () => Response | Promise<Response>]>([
+    ["the server fails", () => Response.json({}, { status: 500 })],
+    ["the server is busy", () => Response.json({}, { status: 429 })],
+    ["the answer is not JSON", () => new Response("<html>")],
+    ["the answer has another shape", () => Response.json({ support: "none" })],
+    [
+      "the connection drops",
+      () => Promise.reject(new TypeError("Failed to fetch")),
+    ],
+  ])("keeps them beside a Retry that works when %s", async (_case, failure) => {
+    fixture.truncated = true;
+    const gifts = await openLoadedGifts();
+    gifts.answerWith(failure);
+    await gifts.refresh();
+
+    expect(screen.getByRole("alert").textContent).toContain(
+      "may be out of date",
+    );
+    expect(screen.getByText(/last confirmed.*\$50\.00/i)).toBeTruthy();
+    expect(screen.getByText(/Showing the newest 100/)).toBeTruthy();
+
+    gifts.recover();
+    const retry = screen.getByRole("button", { name: "Retry" });
+    retry.focus();
+    fireEvent.click(retry);
+    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+    expect(screen.getByText(/last confirmed.*\$50\.00/i)).toBeTruthy();
+    expect(document.activeElement).toBe(
+      screen.getByRole("button", { name: "Monthly gifts" }),
+    );
+  });
+
+  it.each([403, 404])(
+    "removes them on a %i, keeps another partner's, and a later failure does not bring them back",
+    async (status) => {
+      const gifts = await openLoadedGifts();
+      fixture.support = { amount_cents: 7500 };
+      onTestFinished(() => {
+        fixture.support = {};
+      });
+      fireEvent.click(
+        screen.getByRole("button", { name: "Open the other partner" }),
+      );
+      await screen.findByText(/last confirmed.*\$75\.00/i);
+      fireEvent.click(
+        screen.getByRole("button", { name: "Open the first partner" }),
+      );
+      await screen.findByText(/last confirmed.*\$50\.00/i);
+      gifts.answerWith(() => Response.json({}, { status }));
+      await gifts.refresh();
+
+      expect(screen.getByRole("alert").textContent).toContain(
+        "Could not load monthly gifts.",
+      );
+      expect(screen.queryByText(/last confirmed/i)).toBeNull();
+      expect(gifts.client.getQueryData(key)).toBeUndefined();
+
+      gifts.answerWith(() => Response.json({}, { status: 500 }));
+      await gifts.refresh();
+      expect(screen.queryByText(/last confirmed/i)).toBeNull();
+      expect(screen.queryByText(/may be out of date/i)).toBeNull();
+      expect(screen.getByRole("alert").textContent).toContain(
+        "Could not load monthly gifts.",
+      );
+
+      fireEvent.click(
+        screen.getByRole("button", { name: "Open the other partner" }),
+      );
+      expect(screen.getByText(/last confirmed.*\$75\.00/i)).toBeTruthy();
+      expect(screen.queryByRole("alert")).toBeNull();
+    },
+  );
 });

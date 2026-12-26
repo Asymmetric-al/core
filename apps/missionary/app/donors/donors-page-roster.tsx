@@ -3,6 +3,7 @@
 import { useMediaQuery } from "@asym/lib/hooks";
 import { motion, AnimatePresence } from "@asym/lib/motion";
 import { PausableDropdownMenu } from "@asym/missionary/components/paused-overlays";
+import { DataGridRefreshNotice } from "@asym/ui/components/data-grid-panel";
 import { Badge } from "@asym/ui/components/shadcn/badge";
 import { Button } from "@asym/ui/components/shadcn/button";
 import { Card, CardHeader, CardTitle } from "@asym/ui/components/shadcn/card";
@@ -33,7 +34,12 @@ import {
   InputGroupInput,
 } from "@asym/ui/components/shadcn/input-group";
 import { Spinner } from "@asym/ui/components/shadcn/spinner";
-import { focusIsLost, useLoadRetry } from "@asym/ui/hooks";
+import {
+  focusIsLost,
+  focusOn,
+  useFocusHandoff,
+  useLoadRetry,
+} from "@asym/ui/hooks";
 import { cn } from "@asym/ui/lib/utils";
 import { Search, Filter, ArrowDownUp, Users, X } from "lucide-react";
 import * as React from "react";
@@ -401,8 +407,16 @@ function DonorRosterEmpty({
   );
 }
 
+function rosterHeading(from: HTMLElement | null) {
+  return from
+    ?.closest('[data-slot="card"]')
+    ?.querySelector<HTMLElement>('[role="heading"]');
+}
+
 function DonorRosterResults({
   error,
+  outdated,
+  retrying,
   refreshDonors,
   isLoading,
   filteredDonors,
@@ -417,6 +431,8 @@ function DonorRosterResults({
   retryRef,
 }: {
   error: ReturnType<typeof useDonorsPageViewFields>["status"]["error"];
+  outdated: boolean;
+  retrying: boolean;
   refreshDonors: ReturnType<
     typeof useDonorsPageViewFields
   >["actions"]["refreshDonors"];
@@ -444,11 +460,10 @@ function DonorRosterResults({
     error,
     loading: isLoading,
     onRetry: refreshDonors,
-    landing: (from) =>
-      from
-        ?.closest('[data-slot="card"]')
-        ?.querySelector<HTMLElement>('[role="heading"]'),
+    landing: rosterHeading,
   });
+
+  const noticeView = useFocusHandoff((from) => focusOn(rosterHeading(from)));
 
   let resultsContent: React.ReactNode;
 
@@ -520,18 +535,30 @@ function DonorRosterResults({
     );
   }
 
-  return <div className="flex-1 min-h-0">{resultsContent}</div>;
+  return (
+    <>
+      {outdated ? (
+        <div ref={noticeView}>
+          <DataGridRefreshNotice
+            error={{
+              title: "Couldn’t refresh your partners",
+              message:
+                "These are the partners loaded last. The list may be out of date.",
+              onRetry: () => {
+                if (!retrying) {
+                  refreshDonors().catch(() => undefined);
+                }
+              },
+              retryLabel: retrying ? "Trying again…" : "Retry",
+            }}
+          />
+        </div>
+      ) : null}
+      <div className="flex-1 min-h-0">{resultsContent}</div>
+    </>
+  );
 }
 
-/**
- * Load more stays focused while the page loads, then hands focus to the first
- * partner it added that is rendered, in roster order (sorting can place them
- * anywhere, and the virtualized table renders only rows near the scroll
- * position). When none is rendered (all filtered out, or outside the table's
- * window) focus stays on Load more, or lands on the list heading if the last
- * page took the button away. A page that fails to load puts the list in error,
- * whose view replaces Load more: focus moves to its Try again.
- */
 function useLoadMoreFocus({
   allDonors,
   filteredDonors,
@@ -662,6 +689,7 @@ function useLoadMoreFocus({
 function DonorRosterLoadMore({
   hasMoreDonors,
   error,
+  failed,
   isLoading,
   loadMoreDonors,
   isLoadingMoreDonors,
@@ -671,6 +699,7 @@ function DonorRosterLoadMore({
     typeof useDonorsPageViewFields
   >["donors"]["hasMore"];
   error: ReturnType<typeof useDonorsPageViewFields>["status"]["error"];
+  failed: boolean;
   isLoading: ReturnType<typeof useDonorsPageViewFields>["status"]["isLoading"];
   loadMoreDonors: () => void;
   isLoadingMoreDonors: ReturnType<
@@ -678,11 +707,27 @@ function DonorRosterLoadMore({
   >["donors"]["isLoadingMore"];
   buttonRef: React.RefObject<HTMLButtonElement | null>;
 }) {
+  const noticeView = useFocusHandoff(() => focusOn(buttonRef.current));
+
   return (
     hasMoreDonors &&
     !error &&
     !isLoading && (
-      <div className="border-t border-border p-3 shrink-0">
+      <div className="flex shrink-0 flex-col gap-3 border-t border-border p-3">
+        {failed ? (
+          <div ref={noticeView}>
+            <DataGridRefreshNotice
+              className="px-0"
+              error={{
+                title: "Couldn’t load more partners",
+                message:
+                  "The partners already loaded are still shown. The list may be out of date.",
+                onRetry: loadMoreDonors,
+                retryLabel: isLoadingMoreDonors ? "Trying again…" : "Retry",
+              }}
+            />
+          </div>
+        ) : null}
         <Button
           ref={buttonRef}
           variant="outline"
@@ -708,7 +753,7 @@ function DonorRosterLoadMore({
 
 export function DonorsPageRoster() {
   const view = useDonorsPageViewFields();
-  const { isLoading, error } = view.status;
+  const { isLoading, error, outdatedAfter, isFetching } = view.status;
 
   const {
     all: allDonors,
@@ -779,8 +824,6 @@ export function DonorsPageRoster() {
 
   const rosterRef = React.useRef<HTMLDivElement>(null);
   const loadMoreRef = React.useRef<HTMLButtonElement>(null);
-  // The error view's Try again: its own retry and a failed Load more both
-  // hand focus to it.
   const loadRetryRef = React.useRef<HTMLButtonElement>(null);
 
   const loadMore = useLoadMoreFocus({
@@ -853,6 +896,8 @@ export function DonorsPageRoster() {
         <RosterOpenPartnerContext.Provider value={rosterOpenPartner}>
           <DonorRosterResults
             error={error}
+            outdated={outdatedAfter === "refresh"}
+            retrying={isFetching}
             refreshDonors={refreshDonors}
             isLoading={isLoading}
             filteredDonors={filteredDonors}
@@ -870,6 +915,7 @@ export function DonorsPageRoster() {
         <DonorRosterLoadMore
           hasMoreDonors={hasMoreDonors}
           error={error}
+          failed={outdatedAfter === "load-more"}
           isLoading={isLoading}
           loadMoreDonors={loadMore}
           isLoadingMoreDonors={isLoadingMoreDonors}

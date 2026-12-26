@@ -5,6 +5,7 @@ import {
   MONTHLY_SUPPORT_LIMIT,
 } from "@asym/api/donate/recurring-contract";
 import type { MissionarySupportRow } from "@asym/api/donate/recurring-contract";
+import { readKeptLoad, useListLoadOptions } from "@asym/database/load-failure";
 import { ownApiFetch } from "@asym/database/own-api";
 import {
   isWorkerRecordNotSetUpError,
@@ -25,6 +26,7 @@ import {
   EmptyTitle,
   EmptyDescription,
 } from "@asym/ui/components/shadcn/empty";
+import { DataGridRefreshNotice } from "@asym/ui/components/data-grid-panel";
 import { Alert, AlertDescription } from "@asym/ui/components/shadcn/alert";
 import { Badge } from "@asym/ui/components/shadcn/badge";
 import { Button } from "@asym/ui/components/shadcn/button";
@@ -36,6 +38,7 @@ import {
 } from "@asym/ui/components/shadcn/collapsible";
 import { Progress } from "@asym/ui/components/shadcn/progress";
 import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
+import { focusOn, useFocusHandoff } from "@asym/ui/hooks";
 import { cn } from "@asym/ui/lib/utils";
 import { useQuery } from "@tanstack/react-query";
 import { format, formatDistanceToNow } from "date-fns";
@@ -89,10 +92,12 @@ async function loadMonthlySupport(donorId: string) {
     );
   }
 
-  const answer = supportAnswer.safeParse(await response.json());
+  const answer = supportAnswer.safeParse(
+    await response.json().catch(() => null),
+  );
 
   if (!answer.success) {
-    throw new Error("Could not read monthly gifts.");
+    throw new Error("Could not read monthly gifts.", { cause: answer.error });
   }
 
   return {
@@ -142,12 +147,28 @@ function skippedGifts(line: MissionarySupportRow) {
 function MonthlySupportLines({ donorId }: { donorId: string }) {
   const { refusedNotSetUp } = useDonorsPageViewFields().status;
 
+  const queryKey = ["missionary", "monthly-support", donorId];
+
   const support = useQuery({
-    queryKey: ["missionary", "monthly-support", donorId],
+    ...useListLoadOptions(queryKey),
+    queryKey,
     queryFn: () => loadMonthlySupport(donorId),
   });
 
+  const { data, loadError, refreshError } = readKeptLoad(support);
   const refused = isWorkerRecordNotSetUpError(support.error);
+
+  const noticeView = useFocusHandoff((from) =>
+    focusOn(
+      from
+        .closest('[data-testid="monthly-support"]')
+        ?.querySelector<HTMLElement>('[data-slot="collapsible-trigger"]'),
+    ),
+  );
+
+  const retry = () => {
+    support.refetch().catch(() => undefined);
+  };
 
   useEffect(() => {
     if (refused) {
@@ -155,22 +176,16 @@ function MonthlySupportLines({ donorId }: { donorId: string }) {
     }
   }, [refused, refusedNotSetUp]);
 
-  if (support.isPending) {
-    return <Skeleton className="h-16 w-full" />;
-  }
-
-  if (support.isError) {
+  if (loadError) {
     return (
       <Alert variant="destructive">
         <AlertDescription>
-          {support.error.message}
+          {loadError.message}
           <Button
             type="button"
             variant="outline"
             disabled={support.isFetching}
-            onClick={() => {
-              support.refetch().catch(() => undefined);
-            }}
+            onClick={retry}
           >
             Retry
           </Button>
@@ -179,19 +194,40 @@ function MonthlySupportLines({ donorId }: { donorId: string }) {
     );
   }
 
-  if (support.data.lines.length === 0) {
-    return <p className="text-sm text-muted-foreground">No monthly gifts.</p>;
+  if (!data) {
+    return <Skeleton className="h-16 w-full" />;
   }
 
   return (
     <div className="flex flex-col gap-3">
-      {support.data.truncated ? (
+      {refreshError ? (
+        <div ref={noticeView}>
+          <DataGridRefreshNotice
+            className="px-0"
+            error={{
+              title: "Couldn’t refresh monthly gifts",
+              message:
+                "These are the monthly gifts loaded last. They may be out of date.",
+              onRetry: () => {
+                if (!support.isFetching) {
+                  retry();
+                }
+              },
+              retryLabel: support.isFetching ? "Trying again…" : "Retry",
+            }}
+          />
+        </div>
+      ) : null}
+      {data.lines.length === 0 ? (
+        <p className="text-sm text-muted-foreground">No monthly gifts.</p>
+      ) : null}
+      {data.truncated ? (
         <p className="text-sm text-muted-foreground">
           Showing the newest {MONTHLY_SUPPORT_LIMIT} monthly gifts. This partner
           has more.
         </p>
       ) : null}
-      {support.data.lines.map((line, index) => (
+      {data.lines.map((line, index) => (
         <Card key={`${line.status}-${line.amount_cents}-${index}`}>
           <CardContent className="flex flex-wrap items-center justify-between gap-2">
             <p className="text-sm font-semibold text-foreground">

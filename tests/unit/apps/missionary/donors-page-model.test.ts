@@ -274,11 +274,25 @@ describe("nextPartnerLinkStep", () => {
         hasMore: true,
       }),
     ).toBe("wait");
+    expect(
+      nextPartnerLinkStep("p-9", ["p-1"], {
+        ...loaded,
+        hasError: true,
+        hasMore: true,
+      }),
+    ).toBe("wait");
   });
 
   it("opens a partner who is already loaded", () => {
     expect(
       nextPartnerLinkStep("p-2", ["p-1", "p-2"], { ...loaded, hasMore: true }),
+    ).toBe("open");
+    expect(
+      nextPartnerLinkStep("p-2", ["p-1", "p-2"], {
+        ...loaded,
+        hasError: true,
+        hasMore: true,
+      }),
     ).toBe("open");
   });
 

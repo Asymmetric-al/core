@@ -9,7 +9,11 @@ import { z } from "zod";
 
 import { ownApiFetch } from "@asym/database/own-api";
 
-import { readRouteRefusal } from "../worker-record-state";
+import { readKeptLoad, useListLoadOptions } from "../load-failure";
+import {
+  isWorkerRecordNotSetUpError,
+  readRouteRefusal,
+} from "../worker-record-state";
 
 /**
  * Missionary "Partners" donor rows.
@@ -205,12 +209,18 @@ async function fetchMissionaryDonorRowsPage(
     });
   }
 
-  const body = partnersPageSchema.parse(await response.json());
+  const body = partnersPageSchema.safeParse(
+    await response.json().catch(() => null),
+  );
+
+  if (!body.success) {
+    throw new Error("Could not read your partners.", { cause: body.error });
+  }
 
   return {
-    donors: body.donors ?? [],
-    hasMore: body.hasMore ?? false,
-    nextOffset: body.nextOffset,
+    donors: body.data.donors ?? [],
+    hasMore: body.data.hasMore ?? false,
+    nextOffset: body.data.nextOffset,
   };
 }
 
@@ -218,9 +228,11 @@ export function useMissionaryDonorRows(
   missionaryId: string | null | undefined,
 ) {
   const client = useQueryClient();
+  const queryKey = ["donors", "missionary", missionaryId ?? null, "redacted"];
 
   const options = infiniteQueryOptions({
-    queryKey: ["donors", "missionary", missionaryId ?? null, "redacted"],
+    ...useListLoadOptions(queryKey),
+    queryKey,
     queryFn: ({ pageParam }) => fetchMissionaryDonorRowsPage(pageParam),
     initialPageParam: 0,
     getNextPageParam: (lastPage) => lastPage.nextOffset ?? undefined,
@@ -233,7 +245,13 @@ export function useMissionaryDonorRows(
   const refetchInBackground = () =>
     client.infiniteQuery({ ...options, staleTime: 0 });
 
-  const data = query.data?.pages.flatMap((page) => page.donors) ?? [];
+  const kept = readKeptLoad(query);
+
+  const loaded = isWorkerRecordNotSetUpError(query.error)
+    ? query.data
+    : kept.data;
+
+  const data = loaded?.pages.flatMap((page) => page.donors) ?? [];
 
   async function loadMore() {
     if (!query.hasNextPage || query.isFetchingNextPage) {
@@ -254,7 +272,10 @@ export function useMissionaryDonorRows(
      * TanStack's `isLoading`, yet it has not answered.
      */
     isLoading: query.isLoading || (query.isPending && query.isPaused),
-    error: query.error,
+    error: kept.loadError,
+    refreshError: kept.refreshError,
+    isLoadMoreError: query.isFetchNextPageError,
+    isFetching: query.isFetching,
     dataUpdatedAt: query.dataUpdatedAt,
     refetch: query.refetch,
     refetchInBackground,

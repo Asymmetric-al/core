@@ -37,6 +37,8 @@ type DonorsPageViewModel = {
   status: {
     isLoading: boolean;
     error: string | null;
+    outdatedAfter: "refresh" | "load-more" | null;
+    isFetching: boolean;
     notSetUp: boolean;
     unavailable: boolean;
     sessionReadFailed: boolean;
@@ -172,6 +174,12 @@ function useDonorsPageView(): DonorsPageViewModel {
     (refusedAt === null || refusedAt < donorsQuery.dataUpdatedAt)
   ) {
     setRefusedAt(donorsQuery.dataUpdatedAt);
+  } else if (
+    !firstReadRefused &&
+    refusedAt !== null &&
+    refusedAt < donorsQuery.dataUpdatedAt
+  ) {
+    setRefusedAt(null);
   }
 
   const notSetUp =
@@ -186,6 +194,11 @@ function useDonorsPageView(): DonorsPageViewModel {
   );
 
   const error = donorsQuery.error ? donorsQuery.error.message : null;
+  let outdatedAfter: DonorsPageViewModel["status"]["outdatedAfter"] = null;
+
+  if (donorsQuery.refreshError) {
+    outdatedAfter = donorsQuery.isLoadMoreError ? "load-more" : "refresh";
+  }
 
   const handleRefreshDonors = React.useCallback(async () => {
     await Promise.all([
@@ -401,6 +414,8 @@ function useDonorsPageView(): DonorsPageViewModel {
     status: {
       isLoading,
       error,
+      outdatedAfter,
+      isFetching: donorsQuery.isFetching,
       notSetUp,
       unavailable: !authLoading && !profile?.id,
       sessionReadFailed: readFailed,

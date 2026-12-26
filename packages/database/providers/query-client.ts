@@ -58,6 +58,7 @@ function makeQueryClient() {
 
       if (
         (list === undefined && failed.meta?.withdrawWithList === undefined) ||
+        isWorkerRecordNotSetUpError(error) ||
         isTransientLoadFailure(error)
       ) {
         return;
