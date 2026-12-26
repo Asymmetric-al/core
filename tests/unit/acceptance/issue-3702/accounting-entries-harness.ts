@@ -331,6 +331,7 @@ export async function stored(db: Client, org: Pick<Org, "tenant">) {
 type PlantedLine = {
   account: { id: string; accountRole: string };
   fund: string;
+  missionary?: string;
   debit?: number;
   credit?: number;
   restriction?: string;
@@ -353,6 +354,7 @@ type Planted = {
   text?: (content: string) => string;
   digest?: string;
   extraLines?: PlantedLine[];
+  seal?: string | null;
 };
 
 export const plantedSpending = (
@@ -380,6 +382,7 @@ const plantedRow = (one: PlantedLine, index: number) => {
     debit_amount: one.debit ?? null,
     credit_amount: one.credit ?? null,
     fund_id: one.fund,
+    missionary_id: one.missionary ?? null,
     donor_restriction: one.restriction ?? "not_applicable",
     expense_function:
       one.purpose === undefined ? answers.expense_function : one.purpose,
@@ -399,12 +402,12 @@ export async function plantLines(
     db,
     `INSERT INTO ${LINES}
        (tenant_id, entry_id, ordinal, account_id, account_role, debit_amount, credit_amount,
-        fund_id, donor_restriction, expense_function, activity_region)
+        fund_id, missionary_id, donor_restriction, expense_function, activity_region)
      SELECT $1, $2, l.ordinal, l.account_id, l.account_role, l.debit_amount, l.credit_amount,
-            l.fund_id, l.donor_restriction, l.expense_function, l.activity_region
+            l.fund_id, l.missionary_id, l.donor_restriction, l.expense_function, l.activity_region
        FROM jsonb_to_recordset($3::jsonb) AS l(ordinal INTEGER, account_id UUID,
          account_role TEXT, debit_amount BIGINT, credit_amount BIGINT, fund_id UUID,
-         donor_restriction TEXT, expense_function TEXT, activity_region TEXT)`,
+         missionary_id UUID, donor_restriction TEXT, expense_function TEXT, activity_region TEXT)`,
     [
       tenant,
       entry,
@@ -428,6 +431,7 @@ export async function plant(
     text = (content) => content,
     digest,
     extraLines = [],
+    seal = randomUUID(),
   }: Planted,
 ) {
   await role(db, null);
@@ -441,7 +445,7 @@ export async function plant(
               ROW($1::uuid, $2::uuid, $3::uuid, $4::bigint, $5::text, $6::text, $7::date,
                 'usd', $8::bigint, 'Planted.', NULL, $9::text, $10::uuid, 1::bigint, $11::text,
                 $11::text, NULL, NULL, $12::uuid, transaction_timestamp(), $13::uuid,
-                $14::uuid, NULL)::${ENTRIES}, $15::jsonb) AS content`,
+                $14::uuid, NULL, $16::uuid)::${ENTRIES}, $15::jsonb) AS content`,
     [
       org.tenant,
       id,
@@ -458,6 +462,7 @@ export async function plant(
       person?.user ?? null,
       person?.assignment ?? null,
       JSON.stringify(lines.map((one, index) => plantedRow(one, index))),
+      seal,
     ],
   );
 
@@ -467,7 +472,7 @@ export async function plant(
     db,
     `INSERT INTO ${ENTRIES}
      VALUES ($1, $2, $3, $4, $5, $6, $7, 'usd', $8, 'Planted.', NULL, $9, $10, 1, $11, $11,
-             $12, $13, $2, transaction_timestamp(), $14, $15)`,
+             $12, $13, $2, transaction_timestamp(), $14, $15, NULL, $16)`,
     [
       org.tenant,
       id,
@@ -484,6 +489,7 @@ export async function plant(
       digest ?? sha256(content),
       person?.user ?? null,
       person?.assignment ?? null,
+      seal,
     ],
   );
 
