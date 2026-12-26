@@ -68,6 +68,8 @@ const POST_SELECT = `
   post_type,
   visibility,
   status,
+  review_state,
+  worker_withheld,
   created_at,
   like_count,
   prayer_count,
