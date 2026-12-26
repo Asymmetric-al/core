@@ -469,10 +469,7 @@ function createFakeClient(
         return new FakeQuery(rows);
       }
 
-      if (
-        fn === "missionary_partners_with_gifts" ||
-        fn === "missionary_removed_update_readers"
-      ) {
+      if (/_partners_with_gifts$|_removed_update_readers$/.test(fn)) {
         return new FakeQuery([]);
       }
 
