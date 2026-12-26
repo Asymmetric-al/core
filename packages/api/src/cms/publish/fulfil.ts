@@ -154,6 +154,13 @@ export async function fulfilSitePublish(
     }
 
     if (
+      rpcError.code === "22023" &&
+      rpcError.hint === "navigation_page_link_only"
+    ) {
+      throw new ApiHttpError(400, rpcError.message);
+    }
+
+    if (
       rpcError.code === "22023" ||
       rpcError.code === "22004" ||
       rpcError.code === "23514"
