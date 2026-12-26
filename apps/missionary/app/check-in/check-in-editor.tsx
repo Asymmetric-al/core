@@ -186,9 +186,10 @@ export function CheckInEditor({ draft }: { draft: CheckInDraft | null }) {
             value={writing.text}
             readOnly={!writing.canWrite}
             autoComplete="off"
-            aria-describedby={`${id}-help`}
+            aria-describedby={
+              writing.storable ? `${id}-help` : `${id}-status ${id}-help`
+            }
             aria-invalid={writing.storable ? undefined : true}
-            aria-errormessage={writing.storable ? undefined : `${id}-status`}
             className="grow"
             onChange={(event) => writing.write(event.target.value)}
             onCompositionStart={writing.startComposing}

@@ -363,6 +363,12 @@ describe("AL-2141: a missionary's private check-in", () => {
     await says(/Not saved\. This is 2 characters over the limit of 4,000/);
     expect(field().value).toBe(long);
     expect(field().getAttribute("aria-invalid")).toBe("true");
+    expect(
+      screen.getByRole("textbox", {
+        name: "Your check-in",
+        description: /2 characters over the limit of 4,000/,
+      }),
+    ).toBe(field());
     await wait(20_000);
     fireEvent.blur(field());
     expect(server.saves).toEqual([]);
