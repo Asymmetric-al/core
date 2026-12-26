@@ -87,6 +87,8 @@ describe("hosted Supabase default privileges (one source)", () => {
       "Review H2: every other statement of default privileges in public",
     "tests/unit/acceptance/issue-2671/public-function-execute.realstack.acceptance.test.ts":
       "the default privileges the migration chain leaves on a hosted project",
+    "tests/unit/acceptance/issue-2671/service-role-declared-writes.realstack.acceptance.test.ts":
+      'profile: "hosted default privileges"',
   } satisfies Record<string, string>;
 
   it("names every other statement of default privileges in public, and each says what it is", () => {
