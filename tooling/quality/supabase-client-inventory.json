@@ -5732,7 +5732,7 @@
   {
     "file": "tests/integration/api-contract/staff-gift-channels.live.test.ts",
     "scope": "test",
-    "line": 123,
+    "line": 124,
     "column": 22,
     "kind": "call",
     "name": "dataApiClient",
@@ -5741,7 +5741,7 @@
   {
     "file": "tests/integration/api-contract/staff-gift-channels.live.test.ts",
     "scope": "test",
-    "line": 175,
+    "line": 176,
     "column": 31,
     "kind": "call",
     "name": "dataApiClient",
