@@ -189,12 +189,15 @@ a 4,000,000-byte file and at most 65,536 more bytes for multipart framing.
 | admin      | `/api/admin/accounting/connection/confirm`                     | Node.js (no `runtime` segment export) | Caller-session confirmation of a company (`withOperation`)              |
 | admin      | `/api/admin/accounting/connection/quickbooks/callback`         | Node.js (no `runtime` segment export) | Caller-session return from QuickBooks (`withOperation`)                 |
 | admin      | `/api/admin/accounting/connection/xero/callback`               | Node.js (no `runtime` segment export) | Caller-session return from Xero (`withOperation`)                       |
+| admin      | `/api/admin/agents`                                            | Node.js (no `runtime` segment export) | Caller-session agents, list and make (`withOperation`)                  |
 | admin      | `/api/admin/agents/connections`                                | Node.js (no `runtime` segment export) | Caller-session list of an agent’s programs (`withOperation`)            |
 | admin      | `/api/admin/agents/connections/allow`                          | Node.js (no `runtime` segment export) | Caller-session permission for one program (`withOperation`)             |
 | admin      | `/api/admin/agents/connections/end`                            | Node.js (no `runtime` segment export) | Caller-session end of one connection (`withOperation`)                  |
 | admin      | `/api/admin/agents/connections/refuse`                         | Node.js (no `runtime` segment export) | Caller-session refusal of a program’s request (`withOperation`)         |
 | admin      | `/api/admin/agents/connections/start`                          | Node.js (no `runtime` segment export) | Caller-session look at a program’s request (`withOperation`)            |
 | admin      | `/api/admin/agents/programs/end`                               | Node.js (no `runtime` segment export) | Caller-session end of a program’s connections (`withOperation`)         |
+| admin      | `/api/admin/agents/rights`                                     | Node.js (no `runtime` segment export) | Caller-session change of an agent’s rights (`withOperation`)            |
+| admin      | `/api/admin/agents/stop`                                       | Node.js (no `runtime` segment export) | Caller-session stop of one agent (`withOperation`)                      |
 | admin      | `/api/admin/agents/stop-all`                                   | Node.js (no `runtime` segment export) | Caller-session stop of every agent (`withOperation`)                    |
 | admin      | `/api/admin/comments`                                          | Node.js (no `runtime` segment export) | Admin client                                                            |
 | admin      | `/api/admin/comments/[commentId]`                              | Node.js (no `runtime` segment export) | Admin client                                                            |
