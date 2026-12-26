@@ -1,6 +1,7 @@
 "use client";
 
 import { TenantLink as Link } from "@asym/auth/tenant-navigation";
+import { readKeptLoad } from "@asym/database/load-failure";
 import { useMC } from "@asym/lib/mission-control/context";
 import { PageShell } from "@asym/ui/components/primitives/page-shell";
 import { Button, buttonVariants } from "@asym/ui/components/shadcn/button";
@@ -30,7 +31,7 @@ import {
 } from "./fund-names";
 import { AliasCheckFailed, AliasWarningsSummary } from "./worker-alias";
 import { CreateWorkerDialog } from "./worker-dialogs";
-import { WorkerBadges } from "./worker-display";
+import { RereadFailed, WorkerBadges } from "./worker-display";
 import { workerViewOf, workersHref } from "./worker-view";
 import type { WorkerView } from "./worker-view";
 import {
@@ -207,9 +208,12 @@ export function WorkersDirectory() {
   const workers = useWorkers();
   const warnings = useAliasWarnings(canChange);
   const fundNames = useFundNames(canChange);
-  const funds = fundNames.data ?? [];
+  const keptWorkers = readKeptLoad(workers);
+  const keptWarnings = readKeptLoad(warnings);
+  const keptFunds = readKeptLoad(fundNames);
+  const funds = keptFunds.data ?? [];
   const openFunds = funds.filter((fund) => fund.isActive).length;
-  const warned = new Set(warnings.data?.map((item) => item.assignmentId));
+  const warned = new Set(keptWarnings.data?.map((item) => item.assignmentId));
 
   const isShown: Record<WorkerView, (worker: Worker) => boolean> = {
     all: () => true,
@@ -218,7 +222,14 @@ export function WorkersDirectory() {
     funds: () => false,
   };
 
-  const shown = (workers.data ?? []).filter(isShown[view]);
+  const shown = (keptWorkers.data ?? []).filter(isShown[view]);
+
+  const viewCheck = {
+    all: null,
+    unreviewed: null,
+    alias: keptWarnings,
+    funds: keptFunds,
+  }[view];
 
   let listArea: ReactNode = (
     <DataTableResponsive
@@ -245,7 +256,7 @@ export function WorkersDirectory() {
     />
   );
 
-  if (workers.isError) {
+  if (keptWorkers.loadError) {
     listArea = (
       <div role="alert" className="flex flex-wrap items-center gap-2 text-sm">
         <span>Workers could not be loaded.</span>
@@ -260,15 +271,11 @@ export function WorkersDirectory() {
         </Button>
       </div>
     );
-  } else if (
-    (view === "alias" && warnings.isError) ||
-    (view === "funds" && fundNames.isError)
-  ) {
+  } else if (viewCheck?.loadError) {
     listArea = null;
   } else if (
-    workers.isPending ||
-    (view === "alias" && warnings.isPending) ||
-    (view === "funds" && fundNames.isPending)
+    keptWorkers.data === undefined ||
+    (viewCheck !== null && viewCheck.data === undefined)
   ) {
     listArea = (
       <div className="flex flex-col gap-2" aria-hidden="true">
@@ -277,15 +284,16 @@ export function WorkersDirectory() {
       </div>
     );
   } else if (view === "funds" && funds.length > 0) {
-    listArea = <FundNamesList funds={funds} workers={workers.data} />;
+    listArea = <FundNamesList funds={funds} workers={keptWorkers.data} />;
   } else if (shown.length === 0) {
-    listArea = (
-      <Empty>
-        <EmptyHeader>
-          <EmptyTitle>{VIEW_EMPTY[view]}</EmptyTitle>
-        </EmptyHeader>
-      </Empty>
-    );
+    listArea =
+      keptWorkers.refreshError || viewCheck?.refreshError ? null : (
+        <Empty>
+          <EmptyHeader>
+            <EmptyTitle>{VIEW_EMPTY[view]}</EmptyTitle>
+          </EmptyHeader>
+        </Empty>
+      );
   }
 
   return (
@@ -298,28 +306,38 @@ export function WorkersDirectory() {
       <div className="flex flex-col gap-4">
         {warnings.isError ? (
           <AliasCheckFailed
+            stale={keptWarnings.refreshError !== null}
             onRetry={() => {
               warnings.refetch().catch(globalThis.reportError);
             }}
           />
         ) : null}
-        {!warnings.isError && warned.size > 0 && view !== "alias" ? (
+        {warned.size > 0 && view !== "alias" ? (
           <AliasWarningsSummary count={warned.size} />
         ) : null}
         {fundNames.isError ? (
           <FundNamesCheckFailed
+            stale={keptFunds.refreshError !== null}
             onRetry={() => {
               fundNames.refetch().catch(globalThis.reportError);
             }}
           />
         ) : null}
-        {!fundNames.isError && openFunds > 0 && view !== "funds" ? (
+        {openFunds > 0 && view !== "funds" ? (
           <FundNamesSummary count={openFunds} />
         ) : null}
         <ReviewFilter
           view={view}
           offered={{ alias: warned.size > 0, funds: funds.length > 0 }}
         />
+        {keptWorkers.refreshError ? (
+          <RereadFailed
+            title="Couldn’t refresh the workers"
+            onRetry={() => {
+              workers.refetch().catch(globalThis.reportError);
+            }}
+          />
+        ) : null}
         {listArea}
       </div>
     </PageShell>

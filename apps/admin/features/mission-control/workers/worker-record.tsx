@@ -1,6 +1,7 @@
 "use client";
 
 import { TenantLink as Link } from "@asym/auth/tenant-navigation";
+import { readKeptLoad } from "@asym/database/load-failure";
 import { useMC } from "@asym/lib/mission-control/context";
 import { PageShell } from "@asym/ui/components/primitives/page-shell";
 import { Button } from "@asym/ui/components/shadcn/button";
@@ -74,22 +75,23 @@ function Row({ label, value }: { label: string; value: string }) {
 
 function AliasNotice({ assignmentId }: { assignmentId: string }) {
   const warnings = useAliasWarnings(true);
+  const kept = readKeptLoad(warnings);
 
-  if (warnings.isError) {
-    return (
-      <AliasCheckFailed
-        onRetry={() => {
-          warnings.refetch().catch(globalThis.reportError);
-        }}
-      />
-    );
-  }
+  const warning = kept.data?.find((item) => item.assignmentId === assignmentId);
 
-  const warning = warnings.data?.find(
-    (item) => item.assignmentId === assignmentId,
+  return (
+    <>
+      {warnings.isError ? (
+        <AliasCheckFailed
+          stale={kept.refreshError !== null}
+          onRetry={() => {
+            warnings.refetch().catch(globalThis.reportError);
+          }}
+        />
+      ) : null}
+      {warning ? <AliasWarningNotice warning={warning} /> : null}
+    </>
   );
-
-  return warning ? <AliasWarningNotice warning={warning} /> : null;
 }
 
 function WorkerControls({

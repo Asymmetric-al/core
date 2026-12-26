@@ -17,6 +17,7 @@ import {
 } from "@asym/ui/components/shadcn/item";
 import { AlertTriangle } from "lucide-react";
 
+import { RereadFailed } from "./worker-display";
 import { workersHref } from "./worker-view";
 import type { FundName, Worker } from "./workers-api";
 
@@ -41,7 +42,22 @@ function placeOf({ inName, inPublicNote }: FundName) {
   return inName ? "In the name" : "In the public note";
 }
 
-export function FundNamesCheckFailed({ onRetry }: { onRetry: () => void }) {
+export function FundNamesCheckFailed({
+  stale,
+  onRetry,
+}: {
+  stale: boolean;
+  onRetry: () => void;
+}) {
+  if (stale) {
+    return (
+      <RereadFailed
+        title="Couldn’t check the fund names again"
+        onRetry={onRetry}
+      />
+    );
+  }
+
   return (
     <div role="alert" className="flex flex-wrap items-center gap-2 text-sm">
       <span>Fund names could not be checked.</span>

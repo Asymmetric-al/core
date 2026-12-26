@@ -22,6 +22,7 @@ import type {
   SecurityLevel,
   Worker,
 } from "@asym/api/admin/workers/envelopes";
+import { useListLoadOptions } from "@asym/database/load-failure";
 import { ownApiFetch } from "@asym/database/own-api";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
@@ -63,6 +64,13 @@ export const MEMBERS_CAPABILITY = "people.manage_members";
 
 export const WORKERS_QUERY_KEY = ["admin", "workers"] as const;
 
+const ALIAS_WARNINGS_QUERY_KEY = [
+  ...WORKERS_QUERY_KEY,
+  "alias-warnings",
+] as const;
+
+const FUND_NAMES_QUERY_KEY = [...WORKERS_QUERY_KEY, "fund-names"] as const;
+
 export function workerQueryKey(assignmentId: string) {
   return [...WORKERS_QUERY_KEY, assignmentId] as const;
 }
@@ -77,8 +85,13 @@ export class WorkerRequestError extends Error {
   readonly status: number;
   readonly code: string | null;
 
-  constructor(status: number, code: string | null, message: string) {
-    super(message);
+  constructor(
+    status: number,
+    code: string | null,
+    message: string,
+    options?: ErrorOptions,
+  ) {
+    super(message, options);
     this.name = "WorkerRequestError";
     this.status = status;
     this.code = code;
@@ -113,7 +126,9 @@ async function getJson<T>(path: string, schema: z.ZodType<T>): Promise<T> {
   const parsed = schema.safeParse(await response.json().catch(() => null));
 
   if (!parsed.success) {
-    throw new WorkerRequestError(response.status, null, FAILURE_TEXT);
+    throw new WorkerRequestError(response.status, null, FAILURE_TEXT, {
+      cause: parsed.error,
+    });
   }
 
   return parsed.data;
@@ -162,6 +177,7 @@ export function useWorkers() {
     queryKey: WORKERS_QUERY_KEY,
     queryFn: async () =>
       (await getJson("/api/admin/workers", workerListEnvelopeSchema)).workers,
+    ...useListLoadOptions(WORKERS_QUERY_KEY, 0),
   });
 }
 
@@ -182,7 +198,7 @@ export function useWorker(assignmentId: string) {
 export function useAliasWarnings(enabled: boolean) {
   return useQuery({
     ...FRESH,
-    queryKey: [...WORKERS_QUERY_KEY, "alias-warnings"] as const,
+    queryKey: ALIAS_WARNINGS_QUERY_KEY,
     enabled,
     queryFn: async () =>
       (
@@ -191,17 +207,19 @@ export function useAliasWarnings(enabled: boolean) {
           aliasWarningsEnvelopeSchema,
         )
       ).warnings,
+    ...useListLoadOptions(ALIAS_WARNINGS_QUERY_KEY, 0),
   });
 }
 
 export function useFundNames(enabled: boolean) {
   return useQuery({
     ...FRESH,
-    queryKey: [...WORKERS_QUERY_KEY, "fund-names"] as const,
+    queryKey: FUND_NAMES_QUERY_KEY,
     enabled,
     queryFn: async () =>
       (await getJson("/api/admin/workers/fund-names", fundNamesEnvelopeSchema))
         .funds,
+    ...useListLoadOptions(FUND_NAMES_QUERY_KEY, 0),
   });
 }
 
