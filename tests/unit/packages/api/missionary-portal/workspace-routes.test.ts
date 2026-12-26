@@ -765,7 +765,8 @@ describe("AL-2678 WP5 rest part C: the workspace routes", () => {
       fullReads.filter((path) => path !== page).toSorted(),
     );
     const slimBody: unknown = await slim.json();
-    assert(isObjectValue(slimBody) && isObjectValue(slimBody.portal));
+    assert(isObjectValue(slimBody) && "portal" in slimBody);
+    assert(isObjectValue(slimBody.portal));
     expect(slimBody.portal).not.toHaveProperty("tasks");
     expect(fullBody).toEqual({ portal: { ...slimBody.portal, tasks: [] } });
 
