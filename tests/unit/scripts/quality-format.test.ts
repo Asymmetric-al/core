@@ -79,6 +79,24 @@ test("a clean format request finishes with the checked selection", () => {
 });
 
 test(
+  "checks and writes small explicit file batches with one worker",
+  { timeout },
+  () => {
+    const sibling = "apps/admin/sibling.ts";
+    write(sibling, invalid);
+    const check = run(["format:check", source, sibling]);
+    expect(check.status, check.output).toBe(1);
+    expect(check.output).toMatch(/on 2 files using 1 threads?\./);
+    expect(read(sibling)).toBe(invalid);
+
+    const fixed = run(["format", "--", source, sibling]);
+    expect(fixed.status, fixed.output).toBe(0);
+    expect(fixed.output).toMatch(/on 2 files using 1 threads?\./);
+    expect(read(sibling)).toBe(valid);
+  },
+);
+
+test(
   "rejects nonexistent, ignored and unsupported files even in a mixed selection",
   { timeout },
   () => {

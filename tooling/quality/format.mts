@@ -3,13 +3,22 @@ import { realpathSync, statSync } from "node:fs";
 import path from "node:path";
 import { stripVTControlCharacters } from "node:util";
 import { invokedDirectly } from "../../scripts/lib/invoked-directly.mjs";
-import { checkFixScope, checkPathCase, repoPath } from "./lint.mts";
+import {
+  checkFixScope,
+  checkPathCase,
+  repoPath,
+  smallFileBatchLimit,
+} from "./lint.mts";
 import { partitionTargets } from "./targets.mts";
 
 const root = realpathSync(path.resolve(import.meta.dirname, "../.."));
 const formatter = path.join(root, "node_modules/oxfmt/bin/oxfmt");
 
-function oxfmt(paths: string[], mode: "--write" | "--check") {
+function oxfmt(
+  paths: string[],
+  mode: "--write" | "--check",
+  hasDirectory = false,
+) {
   const result = spawnSync(
     process.execPath,
     [
@@ -18,6 +27,9 @@ function oxfmt(paths: string[], mode: "--write" | "--check") {
       "oxfmt.config.mts",
       "--disable-nested-config",
       "--no-error-on-unmatched-pattern",
+      ...(!hasDirectory && paths.length <= smallFileBatchLimit
+        ? ["--threads=1"]
+        : []),
       mode,
       "--",
       ...paths.map((file) => `./${file}`),
@@ -57,7 +69,7 @@ function oxfmt(paths: string[], mode: "--write" | "--check") {
 }
 
 function inspect(paths: string[], changed: boolean, directory: boolean) {
-  const result = oxfmt(paths, "--check");
+  const result = oxfmt(paths, "--check", directory);
 
   if (directory ? result.count > 0 : result.count === paths.length) {
     return result;
@@ -166,7 +178,7 @@ function runFormat([mode, ...args]: string[]) {
   const needsFormatting = checks.some((check) => check.status !== 0);
 
   if (mode === "--write" && needsFormatting) {
-    process.stdout.write(oxfmt(targets, mode).output);
+    process.stdout.write(oxfmt(targets, mode, directories.size > 0).output);
 
     return 0;
   }
