@@ -1,0 +1,367 @@
+import { NextRequest } from "next/server";
+import { Client } from "pg";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+} from "vitest";
+
+import {
+  GET,
+  PAYOUT,
+} from "../../../../packages/api/src/admin/accounting/payouts";
+import {
+  payoutAnswerSchema,
+  payoutsAnswerSchema,
+} from "../../../../packages/api/src/admin/accounting/payouts-answer";
+import {
+  staffRequests,
+  staffRpc,
+} from "../../packages/api/admin/staff-requests";
+import {
+  callerOf,
+  grantAllEntities,
+} from "../issue-1041/accounting-doorway-harness";
+import {
+  DAY,
+  accountId,
+  component,
+  nowSeconds,
+  payout,
+  readAll,
+} from "../issue-1080/settlement-kit";
+import {
+  ADMIN_URL,
+  IN_MIGRATE_JOB,
+  asCaller,
+  role,
+  seedTwoTenants,
+  staff,
+} from "../issue-2681/wp8a-rest2a-harness";
+import type { Side, Staff } from "../issue-2681/wp8a-rest2a-harness";
+import {
+  charge,
+  disputed,
+  givingFor,
+  providerOf,
+  twoPayouts,
+} from "./payout-story";
+
+const ROUTE = "https://admin.example.test/api/admin/accounting/payouts";
+
+const COMMANDS = {
+  read_payouts: [
+    "p_tenant_id",
+    "p_legal_entity_id",
+    "p_before_created_at",
+    "p_before_payout_id",
+    "p_limit",
+  ],
+  read_payout: [
+    "p_tenant_id",
+    "p_legal_entity_id",
+    "p_payout_id",
+    "p_after",
+    "p_limit",
+  ],
+} as const;
+
+const isRead = (name: string): name is keyof typeof COMMANDS =>
+  name in COMMANDS;
+
+const isArgument = (name: keyof typeof COMMANDS, given: string) =>
+  COMMANDS[name].some((argument) => argument === given);
+
+describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
+  "#1081: payouts through the routes",
+  () => {
+    const db = new Client({ connectionString: ADMIN_URL });
+    let A: Side;
+    let B: Side;
+    let id: string;
+    let signedIn: Staff;
+    const asked: string[] = [];
+
+    const caller = staffRequests("caller-token", async (url, request) => {
+      const who = signedIn;
+
+      return await staffRpc(
+        url,
+        request,
+        who.user,
+        who.tenant,
+        async (name, args) => {
+          if (!isRead(name)) {
+            throw new Error(`Unexpected call ${name}`);
+          }
+
+          asked.push(name);
+
+          if (Object.keys(args).some((given) => !isArgument(name, given))) {
+            throw new Error(`Unexpected arguments for ${name}`);
+          }
+
+          const answer = await asCaller(
+            db,
+            who,
+            `SELECT public.${name}(${COMMANDS[name]
+              .map((argument, place) => `${argument} => $${place + 1}`)
+              .join(", ")}) AS r`,
+            COMMANDS[name].map((argument) => args[argument] ?? null),
+          );
+
+          await role(db, null);
+
+          return answer.ok
+            ? { data: answer.rows[0]?.r ?? null, error: null }
+            : {
+                data: null,
+                error: {
+                  code: answer.code ?? null,
+                  message: answer.message ?? null,
+                  hint: null,
+                  details: null,
+                },
+              };
+        },
+      );
+    });
+
+    const signIn = (
+      who: Staff,
+      kind: "finance" | "development" = "finance",
+    ) => {
+      signedIn = who;
+      caller.select(callerOf(who, kind));
+    };
+
+    const list = async (query: Record<string, string> = {}) =>
+      await GET(
+        new NextRequest(
+          `${ROUTE}?${new URLSearchParams({ legalEntityId: A.entity, ...query })}`,
+          { headers: caller.headers() },
+        ),
+      );
+
+    const open = async (payoutId: string, query: Record<string, string> = {}) =>
+      await PAYOUT(
+        new NextRequest(
+          `${ROUTE}/${payoutId}?${new URLSearchParams({ legalEntityId: A.entity, ...query })}`,
+          { headers: caller.headers() },
+        ),
+        { params: Promise.resolve({ payoutId }) },
+      );
+
+    const opened = async (payoutId: string, query?: Record<string, string>) => {
+      const response = await open(payoutId, query);
+      expect(response.status).toBe(200);
+      expect(response.headers.get("cache-control")).toContain("no-store");
+
+      return payoutAnswerSchema.parse(await response.json());
+    };
+
+    beforeAll(() => db.connect());
+
+    beforeEach(async () => {
+      await db.query("BEGIN");
+      ({ A, B } = await seedTwoTenants(db));
+      id = await accountId(db, A.account);
+      const finance = await staff(db, A, "finance");
+      await grantAllEntities(db, finance);
+      signIn(finance);
+      asked.length = 0;
+    });
+
+    afterEach(async () => {
+      await db.query("ROLLBACK");
+    });
+
+    afterAll(() => db.end());
+
+    it("carries a dispute that was won and a kind nobody knows, each with its own answer", async () => {
+      const giving = await givingFor(db, A);
+      const gift = await giving.cardGift([{ amount: 2500 }]);
+      const dispute = await giving.dispute(gift, 2500, "needs_response");
+      await giving.dispute(gift, 2500, "won", dispute);
+      const at = nowSeconds() - 4 * DAY;
+
+      const members = [
+        charge(gift, 2500, 0, at),
+        disputed(dispute, gift, 2500, 1500, at),
+        component({
+          amount: 7000,
+          fee: 0,
+          type: "something_new",
+          reporting_category: "something_new",
+        }),
+      ];
+
+      const paid = payout({ amount: 5500 });
+      await readAll(db, id, A.account, providerOf({ paid, members }));
+
+      const answer = await opened(paid.id);
+
+      expect(answer).toMatchObject({
+        detail: {
+          payout: { state: "unknown_kind", differenceMinor: 0 },
+          composition: {
+            unattributed: [
+              { reason: "dispute_won", count: 1, amountMinor: -2500 },
+            ],
+            other: [{ class: null, count: 1, amountMinor: 7000 }],
+          },
+        },
+      });
+
+      const rows =
+        answer.state === "found"
+          ? answer.detail.composition?.transactions
+          : undefined;
+
+      expect(rows?.find((row) => row.class === null)).toMatchObject({
+        reason: null,
+        parts: [],
+        contributionId: null,
+      });
+    });
+
+    it("lists the payouts and opens one to the cent, never for a cache", async () => {
+      const { first, second } = await twoPayouts(db, A);
+      await readAll(db, id, A.account, providerOf(first, second));
+      const response = await list();
+      expect(response.status).toBe(200);
+      expect(response.headers.get("cache-control")).toContain("no-store");
+      expect(payoutsAnswerSchema.parse(await response.json())).toMatchObject({
+        state: "found",
+        payouts: {
+          legalEntityId: A.entity,
+          hasMore: false,
+          readings: [{ livemode: false, failure: null }],
+          payouts: [
+            { payoutId: second.paid.id, amountMinor: 6592, state: "exact" },
+            { payoutId: first.paid.id, amountMinor: 16_702, state: "exact" },
+          ],
+        },
+      });
+
+      await expect(opened(second.paid.id)).resolves.toMatchObject({
+        state: "found",
+        detail: {
+          payout: { differenceMinor: 0, transactionCount: 4 },
+          composition: {
+            funds: [
+              { name: "Clean water", totalMinor: -601 },
+              { name: "School meals", totalMinor: 3600 },
+              { name: "Teacher training", totalMinor: 5501 },
+            ],
+            unattributed: [],
+            transactionFeesMinor: 1908,
+            ownFeesMinor: 0,
+            nextAfter: null,
+          },
+          bankAccountCount: 0,
+          bankLines: [],
+        },
+      });
+    });
+
+    it("goes on where a page ended, and says when the list changed meanwhile", async () => {
+      const members = Array.from({ length: 51 }, (_, n) =>
+        component({
+          amount: 100,
+          fee: 0,
+          created: nowSeconds() - 3 * DAY - n,
+        }),
+      );
+
+      const one = { paid: payout({ amount: 5000 }), members };
+      await readAll(db, id, A.account, providerOf(one));
+      const page = await opened(one.paid.id);
+
+      if (page.state !== "found" || !page.detail.composition?.nextAfter) {
+        throw new Error("Expected a page that goes on");
+      }
+
+      expect(page.detail.composition.transactions).toHaveLength(50);
+      const after = page.detail.composition.nextAfter;
+      await expect(opened(one.paid.id, { after })).resolves.toMatchObject({
+        detail: {
+          composition: {
+            nextAfter: null,
+            transactions: [{ transactionId: members[50]?.id }],
+          },
+        },
+      });
+
+      await db.query(
+        "UPDATE private.settlement_member_lists SET ask_after = now() - interval '1 hour' WHERE tenant_id = $1",
+        [A.tenant],
+      );
+      await readAll(
+        db,
+        id,
+        A.account,
+        providerOf({ ...one, members: members.slice(1) }),
+      );
+      await expect(opened(one.paid.id, { after })).resolves.toStrictEqual({
+        state: "changed",
+      });
+    });
+
+    it("pages the payouts from the last one shown", async () => {
+      const { first, second } = await twoPayouts(db, A);
+      await readAll(db, id, A.account, providerOf(first, second));
+      const whole = payoutsAnswerSchema.parse(await (await list()).json());
+
+      if (whole.state !== "found") {
+        throw new Error("Expected payouts");
+      }
+
+      const older = await list({
+        beforeCreatedAt: whole.payouts.payouts[0]?.createdAt ?? "",
+        beforePayoutId: second.paid.id,
+      });
+
+      expect(payoutsAnswerSchema.parse(await older.json())).toMatchObject({
+        payouts: { payouts: [{ payoutId: first.paid.id }], hasMore: false },
+      });
+    });
+
+    it("answers a stranger, another role and a wrong address alike, and asks the database for nothing it needn't", async () => {
+      const { first } = await twoPayouts(db, A);
+      await readAll(db, id, A.account, providerOf(first));
+
+      for (const [payoutId, query] of [
+        ["po_never1seen", {}],
+        ["not-a-payout", {}],
+        [first.paid.id, { after: "txn_1" }],
+        [first.paid.id, { limit: "5" }],
+        [first.paid.id, { legalEntityId: B.entity }],
+      ] as const) {
+        expect((await open(payoutId, query)).status).toBe(404);
+      }
+
+      expect((await list({ beforePayoutId: first.paid.id })).status).toBe(404);
+      expect(asked).toStrictEqual(["read_payout", "read_payout"]);
+
+      const foreign = await staff(db, B, "finance");
+      await grantAllEntities(db, foreign);
+      signIn(foreign);
+      expect((await open(first.paid.id)).status).toBe(404);
+      expect(
+        (await open(first.paid.id, { legalEntityId: B.entity })).status,
+      ).toBe(404);
+
+      const development = await staff(db, A, "development");
+      signIn(development, "development");
+      asked.length = 0;
+      expect((await open(first.paid.id)).status).toBe(403);
+      expect((await list()).status).toBe(403);
+      expect(asked).toStrictEqual([]);
+    });
+  },
+);

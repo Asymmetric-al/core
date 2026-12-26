@@ -13,6 +13,8 @@ const BANK_SERVICES = [
   "packages/api/src/admin/accounting/bank-statement-service.ts",
 ];
 
+const PAYOUTS_SERVICE = "packages/api/src/admin/accounting/payouts-service.ts";
+
 const CORRECTION_CAUSES =
   "packages/api/src/admin/accounting/corrections-answer.ts";
 
@@ -20,7 +22,7 @@ const CORRECTIONS_SERVICE =
   "packages/api/src/admin/accounting/corrections-service.ts";
 
 const DATABASE_NAMES =
-  /accounting_roots|accounting_source_|accounting_policy|accounting_gift_|accounting_books_position|accounting_posting_intent|accounting_effect_line|accounting_coverage_unit|admit_posted_gift_to_accounting|read_accounting_doorway|start_accounting_setup|accounting_destinations|accounting_native_|accounting_books_state|read_accounting_books|(prepare|abandon|approve)_native_books|native_books_can_start|accounting_accounts|accounting_account_commands|accounting_board_designations|accounting_designations_on|native_posting_admission|native_policy_|read_accounting_chart|change_accounting_account|record_board_designation|accounting_period_changes|native_period|accounting_entry_(lines|closed|complete)|native_entry|(read|preview|post)_accounting_entr|read_accounting_report|accounting_gifts_not_released|accounting_posted_gifts_changed|accounting_report_figure|read_accounting_periods|change_accounting_period|accounting_mapping_|(read|activate)_accounting_fund_mapping|accounting_connection_attempts|accounting_provider_grants|accounting_grant_credentials|accounting_destination_connections|(read|begin|consume|stage|reject|confirm)_accounting_connection|outside_books_can_connect|accounting_release|accounting_evidence_artifacts|accounting_terms_|accounting_line_terms|(read|decide)_accounting_donor_terms|native_expense_problems|native_shared_cost_left|accounting_connection_candidates|place_accounting_login|tenant_bank_accounts|bank_statements|bank_statement_(withdrawals|repeats)|bank_evidence_observations|read_bank_evidence|add_bank_account|(check|import|withdraw)_bank_statement|(start|pending|open)_bank_statement_file|(confirm|withdraw)_bank_evidence/u;
+  /accounting_roots|accounting_source_|accounting_policy|accounting_gift_|accounting_books_position|accounting_posting_intent|accounting_effect_line|accounting_coverage_unit|admit_posted_gift_to_accounting|read_accounting_doorway|start_accounting_setup|accounting_destinations|accounting_native_|accounting_books_state|read_accounting_books|(prepare|abandon|approve)_native_books|native_books_can_start|accounting_accounts|accounting_account_commands|accounting_board_designations|accounting_designations_on|native_posting_admission|native_policy_|read_accounting_chart|change_accounting_account|record_board_designation|accounting_period_changes|native_period|accounting_entry_(lines|closed|complete)|native_entry|(read|preview|post)_accounting_entr|read_accounting_report|accounting_gifts_not_released|accounting_posted_gifts_changed|accounting_report_figure|read_accounting_periods|change_accounting_period|accounting_mapping_|(read|activate)_accounting_fund_mapping|accounting_connection_attempts|accounting_provider_grants|accounting_grant_credentials|accounting_destination_connections|(read|begin|consume|stage|reject|confirm)_accounting_connection|outside_books_can_connect|accounting_release|accounting_evidence_artifacts|accounting_terms_|accounting_line_terms|(read|decide)_accounting_donor_terms|native_expense_problems|native_shared_cost_left|accounting_connection_candidates|place_accounting_login|tenant_bank_accounts|bank_statements|bank_statement_(withdrawals|repeats)|bank_evidence_observations|read_bank_evidence|add_bank_account|(check|import|withdraw)_bank_statement|(start|pending|open)_bank_statement_file|(confirm|withdraw)_bank_evidence|processor_payouts|settlement_(accounts|components|snapshot|member|payout)|"read_payouts?"/u;
 
 const read = (file: string) => readFileSync(path.resolve(ROOT, file), "utf-8");
 
@@ -49,6 +51,7 @@ describe("AL-1041: one way in to Accounting", () => {
       ...BANK_SERVICES,
       CORRECTION_CAUSES,
       CORRECTIONS_SERVICE,
+      PAYOUTS_SERVICE,
       SERVICE,
       "packages/api/src/files/kinds.ts",
       "packages/database/types/supabase.generated.ts",
@@ -124,6 +127,18 @@ describe("AL-1041: one way in to Accounting", () => {
       '.rpc("withdraw_bank_evidence"',
       '.rpc("check_bank_statement"',
       '.rpc("import_bank_statement"',
+    ]);
+  });
+
+  it("reads payouts through their two commands and writes nothing", () => {
+    const service = read(PAYOUTS_SERVICE);
+
+    expect(service).not.toMatch(
+      /processor_payouts|settlement_[a-z]+|\.from\(/u,
+    );
+    expect(service.match(/\.rpc\(\s*"[a-z_]+"/gu)).toStrictEqual([
+      '.rpc("read_payouts"',
+      '.rpc("read_payout"',
     ]);
   });
 
@@ -223,6 +238,17 @@ describe("AL-1041: one way in to Accounting", () => {
     }
 
     for (const [route, exported] of [
+      ["payouts", "GET"],
+      ["payouts/[payoutId]", "PAYOUT as GET"],
+    ]) {
+      expect(
+        read(`apps/admin/app/api/admin/accounting/${route}/route.ts`).trim(),
+      ).toBe(
+        `export { ${exported} } from "@asym/api/admin/accounting/payouts";`,
+      );
+    }
+
+    for (const [route, exported] of [
       ["entries", "GET, POST"],
       ["entries/preview", "PREVIEW as POST"],
       ["entries/[entryId]", "ENTRY as GET"],
@@ -283,6 +309,9 @@ describe("AL-1041: one way in to Accounting", () => {
       "connection-rows.ts",
       "connection-setup.ts",
       "mapping.ts",
+      "payouts.ts",
+      "payouts-answer.ts",
+      "payouts-rows.ts",
       "periods.ts",
       "provider.ts",
       "release-review.ts",
@@ -387,6 +416,17 @@ describe("AL-1041: one way in to Accounting", () => {
       "reports/trial-balance.tsx",
       "reports/use-reports.ts",
       "rule-list.tsx",
+      "settlements/page-client.tsx",
+      "settlements/page.tsx",
+      "settlements/payout-address.ts",
+      "settlements/payout-amount.tsx",
+      "settlements/payout-detail.tsx",
+      "settlements/payout-list.tsx",
+      "settlements/payout-parts.tsx",
+      "settlements/payout-transactions.tsx",
+      "settlements/payout-words.ts",
+      "settlements/payouts-api.ts",
+      "settlements/use-payouts.ts",
       "started-books.tsx",
       "text-field.tsx",
       "use-bank.ts",
@@ -414,6 +454,7 @@ describe("AL-1041: one way in to Accounting", () => {
         "@asym/api/admin/accounting/native-choices",
         "@asym/api/admin/accounting/mapping-answer",
         "@asym/api/admin/accounting/terms-answer",
+        "@asym/api/admin/accounting/payouts-answer",
         "@asym/api/admin/accounting/periods-answer",
         "@asym/api/money",
         "@asym/api/admin/accounting/native-choices",

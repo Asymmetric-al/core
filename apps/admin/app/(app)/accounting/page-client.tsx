@@ -66,6 +66,8 @@ import { FundMappingSection } from "./fund-mapping";
 import { GiftRules } from "./gift-rules";
 import { Moment } from "./moment";
 import { reportHref } from "./reports/report-address";
+import { payoutsHref } from "./settlements/payout-address";
+import { usePayoutsStatus } from "./settlements/use-payouts";
 import { StartedBooks } from "./started-books";
 import { useBankStatus } from "./use-bank";
 import { useConnectResult } from "./use-connection";
@@ -105,8 +107,13 @@ const RECORDS: Record<AccountingAuthority["authority"], RecordWords> = {
   },
   payment_processor: {
     title: "Payment processor",
-    description: "Fees and payouts from the service that takes your payments.",
-    status: "Not checked here yet",
+    description: (
+      <>
+        Fees and payouts from the service that takes your payments are in{" "}
+        <Link href={payoutsHref({})}>Payouts</Link>.
+      </>
+    ),
+    status: "Not read yet",
     icon: CreditCard,
   },
   bank: {
@@ -233,11 +240,13 @@ function RecordList({
   authorities,
   booksStatus,
   bankStatus,
+  payoutsStatus,
   keptInAsym,
 }: {
   authorities: readonly AccountingAuthority[];
   booksStatus: string;
   bankStatus: string;
+  payoutsStatus: string;
   keptInAsym: boolean;
 }) {
   const headingId = useId();
@@ -261,6 +270,9 @@ function RecordList({
               ? RELEASES_IN_ASYM
               : {})}
             {...(authority === "bank" ? { status: bankStatus } : {})}
+            {...(authority === "payment_processor"
+              ? { status: payoutsStatus }
+              : {})}
           />
         ))}
         <RecordItem
@@ -421,6 +433,7 @@ function Doorway({
 
   const books = useBooks(started);
   const bankStatus = useBankStatus(legalEntity.id);
+  const payoutsStatus = usePayoutsStatus(legalEntity.id);
   const [connectResult, clearConnectResult] = useConnectResult();
 
   const [connecting, setConnecting] = useState(false);
@@ -561,6 +574,7 @@ function Doorway({
         authorities={authorities}
         booksStatus={booksStatusOf(started, books)}
         bankStatus={bankStatus}
+        payoutsStatus={payoutsStatus}
         keptInAsym={inAsym === "books_exist"}
       />
       <div className="flex flex-col gap-1 text-sm text-muted-foreground">

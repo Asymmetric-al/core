@@ -148,6 +148,8 @@
     "./admin/accounting/corrections-answer": "./src/admin/accounting/corrections-answer.ts",
     "./admin/accounting/mapping": "./src/admin/accounting/mapping.ts",
     "./admin/accounting/mapping-answer": "./src/admin/accounting/mapping-answer.ts",
+    "./admin/accounting/payouts": "./src/admin/accounting/payouts.ts",
+    "./admin/accounting/payouts-answer": "./src/admin/accounting/payouts-answer.ts",
     "./admin/accounting/periods": "./src/admin/accounting/periods.ts",
     "./admin/accounting/periods-answer": "./src/admin/accounting/periods-answer.ts",
     "./admin/accounting/release": "./src/admin/accounting/release.ts",
