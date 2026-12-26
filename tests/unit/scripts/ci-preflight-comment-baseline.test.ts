@@ -42,10 +42,8 @@ function setCount(count: number) {
 }
 
 function stage(id: string) {
-  const changedFiles = readCompilationChanges({
-    cwd: root,
-    includeWorkingTree: true,
-  });
+  const options = { cwd: root, includeWorkingTree: true };
+  const changedFiles = readCompilationChanges(options);
 
   return getFastStages({ changedFiles, root }).find((item) => item.id === id);
 }
