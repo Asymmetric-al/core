@@ -464,6 +464,15 @@ export async function realWorld(
       return trailSchema.parse(rows);
     },
     evidence: async () => await Promise.resolve([]),
+    loseUpload: async (importId) => {
+      const uploads = "public.imports_migration_uploads";
+
+      await withoutTriggers(db, [uploads], async () => {
+        await db.query(`delete from ${uploads} where import_id = $1`, [
+          importId,
+        ]);
+      });
+    },
     agePlan: async (importId, hours) => {
       if (commits) {
         await db.query("begin");

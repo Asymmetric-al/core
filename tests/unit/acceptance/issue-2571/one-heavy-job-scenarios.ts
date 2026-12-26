@@ -613,6 +613,15 @@ export function describeOneHeavyJob(
             await Promise.resolve();
           },
         ],
+        [
+          "its upload is gone",
+          "changed_elsewhere",
+          NOT_STARTED_WORDS.happened.changed_elsewhere,
+          NOT_STARTED_WORDS.nextStep,
+          async (_all, two) => {
+            await world.loseUpload(two);
+          },
+        ],
       ];
 
       it.each(stops)(
