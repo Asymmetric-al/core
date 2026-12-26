@@ -160,14 +160,19 @@ describe("the sign-in limits' ended windows go on a schedule that already runs (
     await oneTick();
     expect(state.trimCredentials).toHaveBeenCalledOnce();
     trimRequest.mockClear();
-    state.trimCredentials.mockRejectedValueOnce(new Error("a secret"));
+    state.trimCredentials.mockRejectedValueOnce(
+      Object.assign(new Error("a secret"), { code: "57014" }),
+    );
 
     const errors = vi.spyOn(console, "error").mockReturnValue(undefined);
 
     const { result } = await oneTick();
     expect(result).toMatchObject({ retried: 0 });
     expect(errors.mock.calls).toEqual([
-      ["[agents] agent_credentials_trim_failed"],
+      [
+        "[agents.trim_credentials] Request failed",
+        { operation: "agents.trim_credentials", name: "Error", code: "57014" },
+      ],
     ]);
   });
 });

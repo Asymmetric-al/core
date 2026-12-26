@@ -333,14 +333,16 @@ A program connects on Core's own admin name, never on an organization's name (`p
 | Path                                          | Who calls it | With the setting off                                                  |
 | --------------------------------------------- | ------------ | --------------------------------------------------------------------- |
 | `GET /.well-known/oauth-authorization-server` | the program  | 404                                                                   |
-| `GET /oauth/authorize`                        | the person   | 404, with a page that says so                                         |
+| `GET /oauth/authorize`                        | the person   | 404 after sign-in, with a page that says so                           |
 | `POST /oauth/token`                           | the program  | 503 for an hour. A used code or refresh token still ends a connection |
 | `POST /oauth/revoke`                          | the program  | works                                                                 |
 
 - **`/oauth/authorize` asks the person to sign in and brings the whole request back.** It finds the organization by the address in `resource` and sends the person to that organization's page only if they are staff there. Someone with several organizations is not asked to choose. Core never sends a browser to the program's address from here, because nobody has checked it yet.
 - **The three other paths ignore a person's session.** The proxy takes the cookies off before the sign-in layer sees the request.
 - **The page's handlers** read the program's request again from its query, on the server. `connections/start` keeps it and reads the program's document. `connections/allow` makes the code, stores its digest and returns the address to go to: the code is in that answer and nowhere else. Starting and allowing stop with the setting. Refusing, disconnecting and stopping don't.
-- **Answers to a program:** `invalid_grant` (400) means connect again, and `invalid_scope` (400) that the agent can use none of its rights now. `temporarily_unavailable` keeps the credential and names the seconds to wait in `Retry-After`: 429 past 20 tries, 503 when the organization is suspended, a lock is not free, the database doesn't answer or the setting is off.
+- **Answers to a program:** `invalid_grant` (400) means connect again, and `invalid_scope` (400) that the agent can use none of its rights now. `temporarily_unavailable` asks to try again and names the seconds to wait in `Retry-After`: 429 past 20 tries with a refresh token, 503 when the organization is suspended, a lock is not free, the database doesn't answer or the setting is off. A code past 20 tries is over (`invalid_grant`).
+- **A lost answer can cost the connection.** If the database exchanged a credential and its answer got lost, the next try shows a used one, and that ends the connection. The person connects the program again. There is no grace, because Core can't tell this from a stolen credential.
+- **It works only while `CORE_SERVE_UNDER_PATHS` is off.** With it on, the admin app lives under `/admin` and the paths that programs know are gone, so nothing can be connected, renewed or revoked by a program. Stopping and disconnecting on the page still work.
 - **Core tells the program's server nothing about itself.** The document is asked for with four fixed headers. Sentry adds its trace headers to no request of the admin server (`tracePropagationTargets: []`).
 
 ### Who acted, in the audit log

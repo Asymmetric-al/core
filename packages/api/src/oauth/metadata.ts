@@ -1,4 +1,4 @@
-import { AGENT_CAPABILITIES } from "@asym/auth/capabilities";
+import { AGENT_CAPABILITIES } from "@asym/auth/context";
 
 import { serverMetadata } from "../agent-access";
 import { agentConnectionsIssuer } from "../agent-access/connections-open";
