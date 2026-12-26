@@ -39,9 +39,11 @@ export, deletion, retention, and authorization must receive an explicit later
 decision before that scope can become live.
 
 Automatic saves additionally require the ADR-0019 release gate, no emergency
-state, no `all_automation` stop, and an enabled category setting. Manual admin
-curation remains available while release is disabled because it is an explicit
-human action and grants no runtime autonomy.
+state, no `all_automation`, `production_writes`, `force_approval` or
+`active_runs` kill switch, the ADR-0020 policy in a `ready` state, and an
+enabled category setting. Manual admin curation remains available while
+release is disabled because it is an explicit human action and grants no
+runtime autonomy.
 
 ## Failure behavior
 

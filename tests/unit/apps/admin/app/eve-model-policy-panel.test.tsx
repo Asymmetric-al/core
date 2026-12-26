@@ -752,7 +752,7 @@ describe("Eve model-policy catalog window (ISM-49)", () => {
     stubRoute({
       readCatalog: () =>
         failing
-          ? refused(503)
+          ? refused(403)
           : Response.json({ ...catalog, requestId: "catalog" }),
       readOlder: () => olderPage([evaluated ? passedOf(2) : draftOf(2)]),
       write: () => {
@@ -994,5 +994,209 @@ describe("Eve model-policy catalog window (ISM-49)", () => {
         "true",
       ),
     );
+  });
+});
+
+describe("AL-3339 Unit 5: Eve model policy keeps the form mounted on a failed read", () => {
+  it("keeps the active policy visible and focus inside the form on a 503 poll", async () => {
+    let calls = 0;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = requestUrl(input);
+
+        if (init?.method !== undefined && init.method !== "GET") {
+          return Response.json({ error: "unexpected write" }, { status: 500 });
+        }
+
+        if (url.includes("?beforeVersion=")) {
+          return Response.json({ policies: [], requestId: "older" });
+        }
+
+        calls += 1;
+
+        if (calls === 1) {
+          return Response.json({ ...view, requestId: "catalog-1" });
+        }
+
+        return Response.json(
+          { error: "temporarily unavailable" },
+          {
+            status: 503,
+          },
+        );
+      }),
+    );
+
+    renderPanel();
+    await screen.findByText(/Active policy v1/);
+
+    const scope = screen.getByRole("combobox", { name: /Scope type/ });
+    scope.focus();
+
+    await act(() =>
+      getQueryClient().refetchQueries({
+        exact: true,
+        queryKey: ["admin", "eve", "model-policy"],
+      }),
+    );
+
+    await waitFor(() => expect(calls).toBe(2));
+    expect(screen.getByText(/Active policy v1/)).toBeTruthy();
+    expect(document.activeElement).toBe(scope);
+  });
+
+  it("removes the panel when a background read is refused with 403", async () => {
+    let calls = 0;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = requestUrl(input);
+
+        if (init?.method !== undefined && init.method !== "GET") {
+          return Response.json({ error: "unexpected write" }, { status: 500 });
+        }
+
+        if (url.includes("?beforeVersion=")) {
+          return Response.json({ policies: [], requestId: "older" });
+        }
+
+        calls += 1;
+
+        if (calls === 1) {
+          return Response.json({ ...view, requestId: "catalog-1" });
+        }
+
+        return Response.json({ error: "forbidden" }, { status: 403 });
+      }),
+    );
+
+    renderPanel();
+    await screen.findByText(/Active policy v1/);
+
+    await act(() =>
+      getQueryClient().refetchQueries({
+        exact: true,
+        queryKey: ["admin", "eve", "model-policy"],
+      }),
+    );
+
+    await waitFor(() => expect(calls).toBe(2));
+    await screen.findByText("Could not load Eve model policy");
+    expect(screen.queryByText(/Active policy v1/)).toBeNull();
+  });
+
+  it("does not re-scroll to #eve-model-policy after a recovered poll", async () => {
+    window.history.replaceState(null, "", "/#eve-model-policy");
+    const scroll = vi.fn();
+
+    const originalScrollDescriptor = Object.getOwnPropertyDescriptor(
+      Element.prototype,
+      "scrollIntoView",
+    );
+
+    Object.defineProperty(Element.prototype, "scrollIntoView", {
+      configurable: true,
+      writable: true,
+      value(this: Element) {
+        scroll(this.id);
+      },
+    });
+
+    const frames: FrameRequestCallback[] = [];
+
+    vi.stubGlobal(
+      "requestAnimationFrame",
+      vi.fn((frame: FrameRequestCallback) => {
+        frames.push(frame);
+
+        return frames.length;
+      }),
+    );
+    vi.stubGlobal("cancelAnimationFrame", vi.fn());
+
+    let calls = 0;
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = requestUrl(input);
+
+        if (init?.method !== undefined && init.method !== "GET") {
+          return Response.json({ error: "unexpected write" }, { status: 500 });
+        }
+
+        if (url.includes("?beforeVersion=")) {
+          return Response.json({ policies: [], requestId: "older" });
+        }
+
+        calls += 1;
+
+        if (calls === 2) {
+          return Response.json(
+            { error: "temporarily unavailable" },
+            { status: 503 },
+          );
+        }
+
+        return Response.json({ ...view, requestId: `catalog-${calls}` });
+      }),
+    );
+
+    try {
+      renderPanel();
+      await screen.findByText(/Active policy v1/);
+
+      const runAllFrames = () => {
+        const pending = frames.splice(0);
+
+        for (const frame of pending) {
+          frame(0);
+        }
+      };
+
+      runAllFrames();
+
+      const loadScrolls = scroll.mock.calls.filter(
+        ([id]) => id === "eve-model-policy",
+      ).length;
+
+      expect(loadScrolls).toBeGreaterThanOrEqual(1);
+
+      await act(() =>
+        getQueryClient().refetchQueries({
+          exact: true,
+          queryKey: ["admin", "eve", "model-policy"],
+        }),
+      );
+      await waitFor(() => expect(calls).toBe(2));
+      await act(() =>
+        getQueryClient().refetchQueries({
+          exact: true,
+          queryKey: ["admin", "eve", "model-policy"],
+        }),
+      );
+      await waitFor(() => expect(calls).toBe(3));
+
+      runAllFrames();
+
+      const totalScrolls = scroll.mock.calls.filter(
+        ([id]) => id === "eve-model-policy",
+      ).length;
+
+      expect(totalScrolls).toBe(loadScrolls);
+    } finally {
+      if (originalScrollDescriptor) {
+        Object.defineProperty(
+          Element.prototype,
+          "scrollIntoView",
+          originalScrollDescriptor,
+        );
+      } else {
+        Reflect.deleteProperty(Element.prototype, "scrollIntoView");
+      }
+
+      window.history.replaceState(null, "", "/");
+    }
   });
 });
