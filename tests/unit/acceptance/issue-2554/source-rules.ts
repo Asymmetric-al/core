@@ -33,9 +33,13 @@ const ASSIGNMENTS = new Set([
 
 const PLATFORM_WRITES = new Set(["public.field_policies"]);
 
-const PLATFORM_INSERTS = new Set([
-  "public.sensitive_read_audit",
-  "public.workflow_dispatch_requests",
+const PLATFORM_INSERTS = new Set(["public.workflow_dispatch_requests"]);
+
+const OWNER_WRITES: ReadonlyMap<string, ReadonlySet<string>> = new Map([
+  [
+    "20270357403000_al634_match_sight.sql",
+    new Set(["public.sensitive_read_audit"]),
+  ],
 ]);
 
 export function carrierProblems(file: string, text: string): string[] {
@@ -129,6 +133,7 @@ export function migrationProblems(migrations: Sources): string[] {
 
           return table.startsWith(`public.${PHASE_30_TABLE_PREFIX}`) ||
             PLATFORM_WRITES.has(table) ||
+            OWNER_WRITES.get(file)?.has(table) ||
             (onlyInserts && PLATFORM_INSERTS.has(table))
             ? []
             : [table];

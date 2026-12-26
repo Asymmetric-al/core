@@ -143,6 +143,7 @@ describe("#2554 direct writes", () => {
       0,
     ],
     ["DELETE FROM public.workflow_dispatch_requests;", 1],
+    ["INSERT INTO public.sensitive_read_audit (id) VALUES (p_id);", 1],
   ])("judges a migration that holds %s", (sql, count) => {
     const text = `-- imports_migration_\n${sql}`;
 
