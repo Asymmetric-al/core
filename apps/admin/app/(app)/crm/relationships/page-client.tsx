@@ -627,10 +627,12 @@ export default function CrmRelationshipsPageClient() {
   const {
     clearDomains,
     configured,
+    dataUpdatedAt,
     domains,
     hasMore,
     isFetchingMore,
     isLoading,
+    listKey,
     loadMore,
     missing,
     mode,
@@ -860,6 +862,8 @@ export default function CrmRelationshipsPageClient() {
               hasMore,
               isFetchingMore,
               loadMore,
+              listKey,
+              dataUpdatedAt,
               noun: ["relationship", "relationships"],
               allowance: virtualAllowance,
               // The summary strip, a wrapping toolbar and the sources footer

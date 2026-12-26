@@ -1,7 +1,11 @@
 import { createHash } from "node:crypto";
 
 import { traceEveAuditEvent } from "../audit";
-import { recheckEveGovernance, runGovernedEveAction } from "../governance";
+import {
+  EVE_GITHUB_WRITE_DOMAINS,
+  recheckEveGovernance,
+  runGovernedEveAction,
+} from "../governance";
 import { evaluateEveStrictAutoMerge } from "./policy";
 
 import type { EveGovernanceEvaluation } from "../governance";
@@ -14,12 +18,6 @@ import type {
 } from "./types";
 
 const SHA_PATTERN = /^[0-9a-f]{40}$/u;
-
-const GITHUB_WRITE_DOMAINS = [
-  "github_actions",
-  "active_runs",
-  "production_writes",
-] as const;
 
 function validateInput(input: EveStrictAutoMergeInput): void {
   if (input.owner !== "Asymmetric-al" || input.repo !== "core") {
@@ -181,7 +179,10 @@ export async function executeEveStrictAutoMerge(
   validateInput(input);
 
   const recheckGovernance = () =>
-    recheckEveGovernance(dependencies.governanceStore, GITHUB_WRITE_DOMAINS);
+    recheckEveGovernance(
+      dependencies.governanceStore,
+      EVE_GITHUB_WRITE_DOMAINS,
+    );
 
   const governed = await runGovernedEveAction({
     accountableTrigger: input.accountableTrigger,

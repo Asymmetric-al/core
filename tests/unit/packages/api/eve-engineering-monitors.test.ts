@@ -15,6 +15,7 @@ import { describe, expect, it, vi } from "vitest";
 import { strictReadFetch } from "./admin/organization-funds-fixture";
 import { createFakeSupabaseClient } from "../../../../packages/api/tests/fixtures/fake-supabase-client";
 import { assertNever } from "../../../../packages/api/src/eve/value-guards";
+import { STOPS_DURING_RUN } from "../../helpers/eve-governance-stops";
 import { defined } from "../../../../packages/api/tests/fixtures/defined";
 
 import type { EveAuditEventRecord } from "@asym/api/eve/audit";
@@ -372,7 +373,9 @@ describe("Eve engineering health monitors", () => {
       .fn<(record: EveAuditEventRecord) => Promise<void>>()
       .mockResolvedValue(undefined);
 
-    const postComment = vi.fn().mockResolvedValue({ resourceId: "99" });
+    const postComment = vi
+      .fn()
+      .mockResolvedValue({ posted: true, resourceId: "99" });
 
     const result = await publishEveGithubMonitorComment(monitorComment, {
       auditStore: { append },
@@ -454,6 +457,57 @@ describe("Eve engineering health monitors", () => {
       expect(append.mock.calls[0]?.[0].decisionSummary).toContain(
         "kill_switch_active",
       );
+    },
+  );
+
+  it.each(STOPS_DURING_RUN)(
+    "withholds the comment when $stop arrives while earlier comments are read",
+    async ({ loadStopped, reason }) => {
+      const append = vi
+        .fn<(record: EveAuditEventRecord) => Promise<void>>()
+        .mockResolvedValue(undefined);
+
+      const consultPolicy = vi.fn().mockResolvedValue({
+        actionId: "engineering.github_operation.write",
+        decision: "allow",
+        reason: "operational_policy_allowed",
+        trustZone: "engineering",
+        writeClass: "operational",
+      });
+
+      const comments: string[] = [];
+      let stopped = false;
+
+      await expect(
+        publishEveGithubMonitorComment(monitorComment, {
+          auditStore: { append },
+          consultPolicy,
+          governanceStore: {
+            loadSnapshot: async () =>
+              stopped ? await loadStopped() : governance,
+            recordDecision: async () => undefined,
+          },
+          async postComment({ body }, recheckGovernance) {
+            stopped = true;
+            const recheck = await recheckGovernance();
+
+            if (!recheck.allowed) {
+              return { posted: false, reason: recheck.reason };
+            }
+
+            comments.push(body);
+
+            return { posted: true };
+          },
+        }),
+      ).resolves.toEqual({ published: false, reason });
+      expect(comments).toEqual([]);
+      expect(consultPolicy).toHaveBeenCalledOnce();
+      expect(append.mock.calls).toMatchObject([
+        [{ result: "started" }],
+        [{ policyId: "eve-governance-kernel", result: "blocked" }],
+      ]);
+      expect(append.mock.lastCall?.[0].decisionSummary).toContain(reason);
     },
   );
 });

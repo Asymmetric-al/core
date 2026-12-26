@@ -175,6 +175,8 @@ export function crmVirtualOptions({
   hasMore,
   isFetchingMore,
   loadMore,
+  listKey,
+  dataUpdatedAt,
   noun,
   allowance = null,
   minViewportShare = 0,
@@ -184,6 +186,8 @@ export function crmVirtualOptions({
   hasMore: boolean;
   isFetchingMore: boolean;
   loadMore: () => void;
+  listKey: string;
+  dataUpdatedAt: number;
   /** Singular and plural, e.g. ["note", "notes"]. */
   noun: readonly [string, string];
   /** From `useCrmVirtualAllowance`; null keeps the fixed fallback. */
@@ -204,6 +208,8 @@ export function crmVirtualOptions({
     return {
       estimateSize: rowHeight,
       height,
+      listKey,
+      dataUpdatedAt,
       fetchingMoreMessage: `Loading ${noun[1]}…`,
     };
   }
@@ -211,6 +217,8 @@ export function crmVirtualOptions({
   return {
     estimateSize: rowHeight,
     height,
+    listKey,
+    dataUpdatedAt,
     hasMore,
     isFetchingMore,
     onFetchMore: loadMore,

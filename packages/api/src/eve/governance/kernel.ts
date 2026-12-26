@@ -44,6 +44,12 @@ export function evaluateEveGovernance(
   return { allowed: true, reason: "governance_allowed" };
 }
 
+export const EVE_GITHUB_WRITE_DOMAINS = [
+  "github_actions",
+  "active_runs",
+  "production_writes",
+] as const satisfies readonly EveAutonomousDomain[];
+
 export async function recheckEveGovernance(
   store: EveGovernanceStore,
   domains: readonly EveAutonomousDomain[],

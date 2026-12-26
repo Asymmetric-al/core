@@ -294,6 +294,24 @@ describe("ContributionDetailSheet staged gift workflow", () => {
     expect(view.queryByText(/invalid|missing donation|not found/i)).toBeNull();
   });
 
+  it("does not say that an imported gift still waits for its processed record", () => {
+    const view = render(
+      <ContributionDetailSheet
+        contribution={{
+          ...firstContribution,
+          shared: { ...firstContribution.shared, recordedOutsideAsym: true },
+        }}
+        onClose={vi.fn<() => void>()}
+        actionAvailability={noStagedGiftAvailability}
+      />,
+    );
+
+    expect(view.getByText("Recorded outside Asym")).toBeTruthy();
+    expect(view.queryByText(NO_STAGED_GIFT_REASON)).toBeNull();
+    expect(view.queryByText(NO_STAGED_GIFT_NEXT_STEP)).toBeNull();
+    expect(view.queryByRole("button", { name: /receipt|approve/i })).toBeNull();
+  });
+
   it("shows approval and receipt actions together for a staged gift awaiting review", () => {
     const contribution = {
       ...firstContribution,
@@ -2070,7 +2088,10 @@ describe("ContributionDetailSheet receipt file field (note 9)", () => {
 });
 
 describe("ContributionDetailSheet posted vs retired legacy approval panel", () => {
-  it("mounts PostedGiftApprovalPanel when postedChangeIntakeId is set", async () => {
+  it.each([
+    ["a gift with an intake row", false, "donationId"],
+    ["a gift without one", true, "giftId"],
+  ])("asks for the requests of %s", async (_gift, postedOnly, parameter) => {
     const giftId = "10000000-0000-4000-8000-000000000501";
 
     const fetchMock = vi.fn(async () =>
@@ -2093,6 +2114,7 @@ describe("ContributionDetailSheet posted vs retired legacy approval panel", () =
           contribution={firstContribution}
           onClose={vi.fn<() => void>()}
           postedChangeIntakeId={giftId}
+          postedOnly={postedOnly}
         />,
       );
 
@@ -2105,7 +2127,7 @@ describe("ContributionDetailSheet posted vs retired legacy approval panel", () =
       ).resolves.toBeTruthy();
       expect(view.queryByTestId("correction-approval-panel")).toBeNull();
       expect(fetchMock).toHaveBeenCalledWith(
-        `/api/admin/contribution-operations/posted-changes?donationId=${encodeURIComponent(giftId)}`,
+        `/api/admin/contribution-operations/posted-changes?${parameter}=${encodeURIComponent(giftId)}`,
         expect.anything(),
       );
     } finally {

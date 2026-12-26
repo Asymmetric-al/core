@@ -1,11 +1,16 @@
 import { traceEveAuditEvent } from "../audit";
-import { runGovernedEveAction } from "../governance";
+import {
+  EVE_GITHUB_WRITE_DOMAINS,
+  recheckEveGovernance,
+  runGovernedEveAction,
+} from "../governance";
 import {
   eveGithubOperationTargetKey,
   prepareEveGithubOperation,
 } from "./guardrails";
 
 import type { EveAuditPolicySnapshot } from "../audit/types";
+import type { EveGovernanceBlockReason } from "../governance/types";
 import type {
   EveGithubOperatorDependencies,
   EveGithubOperatorInput,
@@ -49,6 +54,29 @@ export async function executeEveGithubOperation(
       target,
       toolName: "github_operator",
     }) as const;
+
+  const refuseForGovernance = async (
+    reason: EveGovernanceBlockReason,
+  ): Promise<EveGithubOperatorResult> => {
+    await traceEveAuditEvent({
+      store: dependencies.auditStore,
+      event: {
+        ...auditBase(
+          { id: "eve-governance-kernel", status: "blocked" },
+          reason,
+        ),
+        result: "blocked",
+      },
+    }).catch(() => undefined);
+
+    return { executed: false, operation: request.operation, reason };
+  };
+
+  const recheckGovernance = () =>
+    recheckEveGovernance(
+      dependencies.governanceStore,
+      EVE_GITHUB_WRITE_DOMAINS,
+    );
 
   const governed = await runGovernedEveAction({
     accountableTrigger: input.accountableTrigger,
@@ -102,13 +130,26 @@ export async function executeEveGithubOperation(
       });
 
       try {
-        const resource = await dependencies.performOperation(input);
+        const outcome = await dependencies.performOperation(
+          input,
+          recheckGovernance,
+        );
+
+        if (!outcome.performed) {
+          return await refuseForGovernance(outcome.reason);
+        }
+
         await traceEveAuditEvent({
           store: dependencies.auditStore,
           event: { ...policyAudit, result: "succeeded" },
         });
 
-        return { executed: true, operation: request.operation, ...resource };
+        return {
+          executed: true,
+          operation: request.operation,
+          resourceId: outcome.resourceId,
+          resourceUrl: outcome.resourceUrl,
+        };
       } catch (error) {
         await traceEveAuditEvent({
           store: dependencies.auditStore,
@@ -119,24 +160,7 @@ export async function executeEveGithubOperation(
     },
   });
 
-  if (!governed.executed) {
-    await traceEveAuditEvent({
-      store: dependencies.auditStore,
-      event: {
-        ...auditBase(
-          { id: "eve-governance-kernel", status: "blocked" },
-          governed.reason,
-        ),
-        result: "blocked",
-      },
-    }).catch(() => undefined);
-
-    return {
-      executed: false,
-      operation: request.operation,
-      reason: governed.reason,
-    };
-  }
-
-  return governed.value;
+  return governed.executed
+    ? governed.value
+    : await refuseForGovernance(governed.reason);
 }

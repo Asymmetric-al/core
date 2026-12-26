@@ -148,6 +148,22 @@ beforeEach(() => {
       );
     }
 
+    if (path === "/api/missionary/donors/partner/gifts") {
+      return Promise.resolve(
+        Response.json({
+          gifts: [
+            {
+              gift_id: "00000000-0000-4000-8000-000000000001",
+              gift_date: "2026-11-01",
+              currency: "usd",
+              amount_cents: 100,
+              is_recurring: false,
+            },
+          ],
+        }),
+      );
+    }
+
     const request = `${init?.method ?? "GET"} ${path}`;
     unexpected.push(request);
 
@@ -242,15 +258,12 @@ describe.each(zones)(
     });
 
     it("gives a gift in the giving history its own day", async () => {
-      await openPartner({ activities: [activity({})], last_gift_date: null });
+      await openPartner({ last_gift_date: null });
       fireEvent.click(screen.getByRole("tab", { name: /giving/i }));
 
-      const cell = await screen.findByRole("gridcell", {
-        name: "Gift received",
-      });
-
-      assert.isNotNull(cell.parentElement);
-      expect(cell.parentElement.textContent).toContain("Nov 1, 2026");
+      await expect(
+        screen.findByRole("gridcell", { name: "Nov 1, 2026" }),
+      ).resolves.toBeTruthy();
     });
   },
 );

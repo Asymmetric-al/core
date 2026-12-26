@@ -1084,6 +1084,92 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
   });
 });
 
+describe("AL-3339 ISM-03: a publish that would lose content answers 400 with the reason", () => {
+  async function publish(
+    page: { layout: Record<string, string>[] } | null,
+    navigation: { items: { label: string; href: string }[] } | null,
+  ): Promise<Response> {
+    mocks.readPublishDocuments.mockResolvedValue({
+      ok: true,
+      pageVersion: page && {
+        id: PAGE_VER,
+        updatedAt: PAGE_SAVED_AT,
+        parent: PAGE_DOC,
+        version: {
+          id: PAGE_DOC,
+          tenant: TENANT,
+          site: SITE,
+          family: "standard",
+          title: "About",
+          slug: "about",
+          ...page,
+        },
+      },
+      navigationDoc: navigation && {
+        id: NAV_DOC,
+        tenant: TENANT,
+        site: SITE,
+        label: "Main",
+        updatedAt: PAGE_SAVED_AT,
+        ...navigation,
+      },
+      sitePageSubjects: new Map(),
+      sitePagePaths: new Map([[PAGE_DOC, "/about"]]),
+      mediaAltById: new Map(),
+    });
+
+    return await webStudioPublishEndpoint.handler(
+      await makeReq(
+        "https://admin.test/web-studio/api/web-studio/publish",
+        "POST",
+        {
+          siteId: SITE,
+          ...(page && { page: { docId: PAGE_DOC, versionId: PAGE_VER } }),
+          ...(navigation && {
+            navigation: { docId: NAV_DOC, updatedAt: PAGE_SAVED_AT },
+          }),
+          reach: "listed",
+        },
+      ),
+    );
+  }
+
+  it.each([
+    [
+      "a call to action nobody can open",
+      {
+        layout: [
+          {
+            blockType: "call-to-action",
+            headline: "Help us build",
+            buttonLabel: "Give",
+            buttonHref: "example.org/give",
+          },
+        ],
+      },
+      null,
+      'Call-to-action block "Give" has a button link visitors cannot open: example.org/give. Write a page address such as /about-us, or a full https:// address.',
+    ],
+    [
+      "a menu of 13 links",
+      null,
+      {
+        items: Array.from({ length: 13 }, (_, index) => ({
+          label: `Page ${index}`,
+          href: `https://partner.example/${index}`,
+        })),
+      },
+      "A menu shows at most 12 links. Remove some.",
+    ],
+  ])("refuses %s", async (_case, page, navigation, error) => {
+    const response = await publish(page, navigation);
+
+    expect(response.status).toBe(400);
+    await expect(response.json()).resolves.toEqual({ error });
+    expect(mocks.rpc).not.toHaveBeenCalled();
+  });
+});
+
 describe("FR-80: before a publish, the heads answer names the pages this page links to that nobody can open", () => {
   const OTHER_PAGE = randomUUID();
 
