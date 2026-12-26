@@ -58,7 +58,9 @@ describe("the staff idle limit runner", () => {
 
       loadLocalEnvFiles({ env, repoRoot });
       expect(env).not.toHaveProperty("LOCAL_ONLY");
-      expect(env).not.toHaveProperty("PAYLOAD_DATABASE_URI");
+      expect(env.PAYLOAD_DATABASE_URI).toBe(
+        "postgresql://127.0.0.1:1/staff_idle_fixture",
+      );
       expect(env.PAYLOAD_SECRET).toBe("staff-idle-limit-e2e-payload-secret");
     } finally {
       rmSync(repoRoot, { recursive: true, force: true });

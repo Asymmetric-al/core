@@ -17,7 +17,11 @@ afterEach(() => {
   }
 });
 
-function loadAfterAppDirectory(override?: string, compile = false) {
+function loadAfterAppDirectory(
+  override?: string,
+  compile = false,
+  fixtureMode = false,
+) {
   const root = mkdtempSync(path.join(os.tmpdir(), "core-workspace-env-"));
   temporaryRoots.push(root);
   const app = path.join(root, "apps", "admin");
@@ -55,7 +59,7 @@ function loadAfterAppDirectory(override?: string, compile = false) {
       const {loadWorkspaceEnvironment}=await import(pathToFileURL(loaderPath));
       loadWorkspaceEnvironment(root);
     }
-    console.log(JSON.stringify({value:process.env.CORE_ENV_LOADER_FIXTURE,development:process.env.CORE_ENV_DEV_FIXTURE,ambient:process.env.CORE_ENV_AMBIENT_FIXTURE}));
+    console.log(JSON.stringify({value:process.env.CORE_ENV_LOADER_FIXTURE ?? null,development:process.env.CORE_ENV_DEV_FIXTURE ?? null,ambient:process.env.CORE_ENV_AMBIENT_FIXTURE}));
   `;
 
   const result = spawnSync(
@@ -80,6 +84,7 @@ function loadAfterAppDirectory(override?: string, compile = false) {
       env: {
         PATH: process.env.PATH,
         NODE_ENV: "development",
+        ASYM_USE_CI_ENV_DEFAULTS: fixtureMode ? "1" : undefined,
         CORE_ENV_AMBIENT_FIXTURE: "keep-shell-value",
         CORE_ENV_LOADER_FIXTURE: override || undefined,
       },
@@ -90,8 +95,8 @@ function loadAfterAppDirectory(override?: string, compile = false) {
 
   return z
     .looseObject({
-      value: z.string(),
-      development: z.string(),
+      value: z.string().nullable(),
+      development: z.string().nullable(),
       ambient: z.string(),
     })
     .parse(JSON.parse(result.stdout));
@@ -113,6 +118,14 @@ describe("workspace environment loading", () => {
 
     loadWorkspaceEnvironment(root);
     expect(process.env.CORE_CONFIG_UNIT_PROBE).toBe(before);
+  });
+
+  it("keeps both workspace files out when Next compiles a fixture build", () => {
+    expect(loadAfterAppDirectory(undefined, true, true)).toEqual({
+      value: null,
+      development: null,
+      ambient: "keep-shell-value",
+    });
   });
 
   it("loads the workspace when Next compiles next.config.ts to CommonJS", () => {

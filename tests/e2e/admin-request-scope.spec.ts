@@ -202,12 +202,31 @@ async function serveScopedMemberCare(
   return seen;
 }
 
+function trackAssignmentRequests(page: Page, assignmentId: string) {
+  const staleRequests: string[] = [];
+  const origin = new URL(baseURL()).origin;
+
+  page.on("request", (request) => {
+    const url = new URL(request.url());
+
+    if (
+      url.origin === origin &&
+      url.pathname.startsWith("/api/") &&
+      request.headers()["x-asym-assignment"] === assignmentId
+    ) {
+      staleRequests.push(url.pathname);
+    }
+  });
+
+  return staleRequests;
+}
+
 async function triggerSecondTabNavigation(
   page: Page,
   documents: readonly string[],
   destination: string,
 ) {
-  if (documents.length > 0) {
+  if (signsInThroughStub || documents.length > 0) {
     return;
   }
 
@@ -229,9 +248,11 @@ async function triggerSecondTabNavigation(
 function verifyRequestsAfterSecondSignIn(
   after: readonly { tenant?: string; assignment?: string; refused?: boolean }[],
   assignmentId: string,
+  staleRequests: readonly string[],
 ) {
   if (signsInThroughStub) {
     expect(after).toEqual([]);
+    expect(staleRequests).toEqual([]);
 
     return;
   }
@@ -434,6 +455,7 @@ test("two tabs: the second signs in as a person of the other organization, and n
   scopes.delete(first.id);
   scopes.set(second.id, { tenant: SECOND, rows: personnel("Harbor") });
   const callsBefore = seen.length;
+  const staleRequests = trackAssignmentRequests(page, first.id);
   await other.close();
 
   await triggerSecondTabNavigation(
@@ -454,7 +476,7 @@ test("two tabs: the second signs in as a person of the other organization, and n
   }
 
   const after = seen.slice(callsBefore);
-  verifyRequestsAfterSecondSignIn(after, first.id);
+  verifyRequestsAfterSecondSignIn(after, first.id, staleRequests);
 });
 
 async function signedInUser(route: Route): Promise<string | null> {
