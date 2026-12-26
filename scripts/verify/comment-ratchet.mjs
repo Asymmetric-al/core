@@ -7,11 +7,7 @@ import {
   commentBaselineFile,
   inCommentBanScope,
 } from "../../tooling/eslint-config/no-comments.mjs";
-import {
-  bannedIn,
-  mayHoldComments,
-  parseSource,
-} from "../lib/source-comments.mjs";
+import { commentsIn } from "../lib/read-comments.mjs";
 import { invokedDirectly } from "../lib/invoked-directly.mjs";
 import {
   DEFAULT_BASE,
@@ -74,12 +70,6 @@ function commentOnlyLines(text, comments) {
   }
 
   return lines;
-}
-
-function commentsIn(text, file) {
-  return mayHoldComments(text)
-    ? bannedIn(parseSource(text, file), text, file)
-    : [];
 }
 
 function measure(text, comments) {
