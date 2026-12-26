@@ -46,7 +46,7 @@
 --   out public.contribution_refund_attempts.provider_reference_id: names a refund, on a gift that names the payment
 --   out private.provider_comparison_seen.payment_intent: every payment on the account, also those from outside Core
 --   out private.listed_payment_invoices.payment_intent: listed payments Core has no gift for, also those from outside Core
---   out private.settlement_components.payment_intent_id: every movement of the account's balance, also of payments from outside Core
+--   out private.settlement_components.payment_intent_id: the account's statement; a payment in it doesn't mean that Core recorded the gift, and it may be from outside Core
 -- End list
 --
 -- private.stopped_provider_message decides both what the list shows and what the command
@@ -275,7 +275,9 @@ END $$;
 
 -- What a person may see of a stopped refund or dispute message, and what the database lets
 -- them decide. NULL when Giving hasn't given up on it. "seen" names everything the decision
--- rests on; the command compares it under the lock.
+-- rests on; the command compares it under the lock. The digest of the whole message is in it,
+-- because the provider's IDs in that message are shown to nobody: without it a person who
+-- may not see amounts could find one by trying.
 CREATE FUNCTION private.stopped_provider_message(p_tenant_id uuid, p_event_id uuid)
 RETURNS jsonb
 LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = ''
@@ -473,7 +475,7 @@ BEGIN
    'contributionId',CASE WHEN d.intake_format='legacy_header' OR d.status IN ('processing','completed','failed','refunded') THEN d.id END));
  RETURN result||jsonb_build_object('identifies',CASE WHEN may_identify THEN target->>'id' END,'donation',d.id,'payment',pi,
    'seen',encode(sha256(convert_to((result||jsonb_build_object('event',e.id,'attempt',e.process_attempts,'status',e.processing_status,
-     'donation',d.id,'refunded',d.refund_amount))::text,'UTF8')),'hex'));
+     'donation',d.id,'refunded',d.refund_amount,'payload',e.payload_sha256))::text,'UTF8')),'hex'));
 END $$;
 
 CREATE FUNCTION private.decide_provider_message(ctx tenant_guard.command_context, p_event_id uuid, p_generation integer,

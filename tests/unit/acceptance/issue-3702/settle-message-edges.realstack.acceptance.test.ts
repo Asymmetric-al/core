@@ -23,6 +23,7 @@ import {
   readInteger,
   readRow,
   readRowId,
+  readRows,
   readStagedGift,
 } from "../issue-2681/postgres-result";
 import { answerOf, reference, settleKit } from "./settle-message-harness";
@@ -424,6 +425,29 @@ describe.skipIf(!ADMIN_URL)("the edges of settling a stopped message", () => {
       expect(hidden).not.toHaveProperty("amount");
       expect(hidden).not.toHaveProperty("giftAmount");
       expect(hidden.core).not.toHaveProperty("amount");
+    }));
+
+  it("gives nobody a value by which a hidden amount can be found by trying", () =>
+    inTx(db, async () => {
+      const f = await kit.gift();
+      const { id } = await kit.refund(f, { currency: "eur" });
+      await db.query(
+        "update public.field_policies set visible=false where surface='mission_control' and record_type='donations' and field_key='amount'",
+      );
+      const { generation, message } = await kit.stopped(f.finance, id);
+      expect(message).not.toHaveProperty("amount");
+      expect(message).not.toHaveProperty("giftAmount");
+
+      const { rows } = await db.query(
+        `select encode(sha256(convert_to((($1::jsonb-'seen')||jsonb_build_object('amount',4000,'giftAmount',10000,
+             'event',$2::uuid,'attempt',$3::int,'status','deferred','donation',$4::uuid,'refunded',refunded))::text,'UTF8')),'hex') tried
+           from (values (null::int),(0)) guesses(refunded)`,
+        [JSON.stringify(message), id, generation, f.id],
+      );
+
+      expect(readRows(rows).map(({ tried }) => tried)).not.toContain(
+        message.seen,
+      );
     }));
 
   it("isn't settled as taken outside Core while a parked payment request has no known end", () =>
