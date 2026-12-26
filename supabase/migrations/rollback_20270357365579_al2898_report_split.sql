@@ -1,4 +1,4 @@
--- Rollback of 20270357364765_al2898_report_split.sql. Operator use only; the migration
+-- Rollback of 20270357365579_al2898_report_split.sql. Operator use only; the migration
 -- runner never applies it. Run it only after everything that calls the inner functions
 -- from another entry is rolled back. The functions only read, so nothing is lost.
 BEGIN;
