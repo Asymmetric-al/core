@@ -17,7 +17,7 @@ import {
   RestrictDialog,
   RevealDialog,
 } from "./worker-dialogs";
-import { RestrictionEffects, WorkerBadges } from "./worker-display";
+import { RestrictionEffects, WorkerBadges, loginLabel } from "./worker-display";
 import { workerViewOf, workersHref } from "./worker-view";
 import type { WorkerView } from "./worker-view";
 import {
@@ -41,10 +41,16 @@ const BACK_LABELS: Record<WorkerView, string> = {
   all: "Workers",
   unreviewed: "Unreviewed workers",
   alias: "Workers who need a different alias",
+  funds: "Funds that show a worker’s withheld name",
 };
 
 function BackToWorkers() {
-  const view = workerViewOf(useSearchParams().get("review"));
+  const { capabilities } = useMC();
+
+  const view = workerViewOf(
+    useSearchParams().get("review"),
+    capabilities.includes(SAFETY_CAPABILITY),
+  );
 
   return (
     <Link
@@ -152,7 +158,7 @@ function WorkerDetails({
           label="Do not publish"
           value={unlessHeld(worker.doNotPublish ? "Yes" : "No")}
         />
-        <Row label="Login" value={worker.hasLogin ? "Linked" : "None"} />
+        <Row label="Login" value={loginLabel(worker)} />
         {canChange && worker.hasLegalIdentity !== null ? (
           <Row
             label="Legal name"

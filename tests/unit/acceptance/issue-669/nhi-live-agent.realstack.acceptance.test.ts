@@ -29,15 +29,19 @@ import { depsIn, refOf } from "./nhi-ceiling-reader";
 import {
   LIVE_AGENT_CHECK,
   REFUSED,
+  STOPPED_FIELDS,
   accountOf,
   actAsAgent,
   agentAtWork,
   grantTo,
   liveAgentBackward,
   liveAgentForward,
+  limitStopBackward,
+  limitStopForward,
   lockAgent,
   lockAgentOrThrow,
   memberOf,
+  offerToAgents,
   one,
   organization,
 } from "./nhi-harness";
@@ -45,7 +49,22 @@ import type { AgentClaim } from "./nhi-harness";
 
 const RIGHT = "admin.crm.manage";
 
+const OFFERED = [
+  RIGHT,
+  "admin.reports.view",
+  "sites.manage",
+  "partners.add",
+  "care.access",
+  "retired.right",
+];
+
 const MISSING = { ok: false, code: "22023" };
+
+const STOPPED = {
+  is_active: false,
+  stopped_at: "2027-01-01T00:00:00Z",
+  stop_cause: "person",
+};
 
 const HOUR = 3_600_000;
 
@@ -124,7 +143,7 @@ const CONDITIONS: readonly [
     "the agent is switched off",
     async (db, { claim }) => {
       await db.query(
-        "UPDATE authz.service_accounts SET is_active = false WHERE id = $1",
+        `UPDATE authz.service_accounts SET ${STOPPED_FIELDS} WHERE id = $1`,
         [claim.agent],
       );
 
@@ -164,6 +183,17 @@ const CONDITIONS: readonly [
     },
   ],
   [
+    "the right was taken off the list of what an agent may have",
+    async (db) => {
+      await offerToAgents(
+        db,
+        OFFERED.filter((right) => right !== RIGHT),
+      );
+
+      return {};
+    },
+  ],
+  [
     "the agent was given the right, but its owner does not hold it",
     async (db, { admin, claim }) => {
       await grantTo(db, admin, claim.agent, { capability: "sites.manage" });
@@ -187,8 +217,14 @@ describe.skipIf(!ADMIN_URL)(
 
     afterAll(() => db.end());
 
-    it("allows what the owner holds and the agent was given, and nothing else, from one moment to the next", () =>
+    const inOfferedTx = (work: () => Promise<void>) =>
       inTx(db, async () => {
+        await offerToAgents(db, OFFERED);
+        await work();
+      });
+
+    it("allows what the owner holds and the agent was given, and nothing else, from one moment to the next", () =>
+      inOfferedTx(async () => {
         const { tenant, admin } = await organization(db);
         const owner = await staff(db, { tenant }, "admin");
         const agent = await accountOf(db, owner);
@@ -245,11 +281,11 @@ describe.skipIf(!ADMIN_URL)(
           "UPDATE authz.memberships SET is_tenant_admin = true WHERE id = $1",
           [owner.assignment],
         );
-        await expect(allowed()).resolves.toEqual([both]);
+        await expect(allowed()).resolves.toEqual([]);
       }));
 
     it("answers with the owner's context, as a command of the owner has it", () =>
-      inTx(db, async () => {
+      inOfferedTx(async () => {
         const { claim, owner, tenant } = await agentAtWork(db, RIGHT);
 
         await expect(actAsAgent(db, claim)).resolves.toEqual({
@@ -268,7 +304,7 @@ describe.skipIf(!ADMIN_URL)(
       }));
 
     it("allows an agent of a missionary the missionary's own right", () =>
-      inTx(db, async () => {
+      inOfferedTx(async () => {
         const { tenant, admin } = await organization(db);
         const missionary = await memberOf(db, tenant, "missionary");
         const agent = await accountOf(db, missionary);
@@ -289,7 +325,7 @@ describe.skipIf(!ADMIN_URL)(
       }));
 
     it("allows a grant that ends later", () =>
-      inTx(db, async () => {
+      inOfferedTx(async () => {
         const { claim } = await agentAtWork(db, RIGHT);
         await db.query(
           `UPDATE authz.service_account_capability_grants
@@ -304,7 +340,7 @@ describe.skipIf(!ADMIN_URL)(
     it.each(CONDITIONS)(
       "refuses, with the one text and no reason, when %s",
       (_, change) =>
-        inTx(db, async () => {
+        inOfferedTx(async () => {
           const world = await agentAtWork(db, RIGHT);
           await expect(actAsAgent(db, world.claim)).resolves.toMatchObject({
             ok: true,
@@ -331,7 +367,7 @@ describe.skipIf(!ADMIN_URL)(
       ["right (empty)", { capability: "" }],
       ["right (blank)", { capability: " \t\n" }],
     ])("asks for the missing %s", (_, change) =>
-      inTx(db, async () => {
+      inOfferedTx(async () => {
         const { claim, tenant } = await agentAtWork(db, RIGHT);
         await enterAs(db, "tenant_guard", tenant);
         await expect(
@@ -341,7 +377,7 @@ describe.skipIf(!ADMIN_URL)(
     );
 
     it("does not take a missionary's agent for allowed when no right is named", () =>
-      inTx(db, async () => {
+      inOfferedTx(async () => {
         const { tenant } = await organization(db);
         const missionary = await memberOf(db, tenant, "missionary");
         const agent = await accountOf(db, missionary);
@@ -358,7 +394,7 @@ describe.skipIf(!ADMIN_URL)(
       }));
 
     it("refuses across organizations with the one text, whichever part is foreign", () =>
-      inTx(db, async () => {
+      inOfferedTx(async () => {
         const [here, there] = [
           await agentAtWork(db, RIGHT),
           await agentAtWork(db, RIGHT),
@@ -411,10 +447,8 @@ describe.skipIf(!ADMIN_URL)(
       });
     });
 
-    it("goes away with the rollback, also while an agent exists, and leaves nobody a privilege or a policy", () =>
-      inTx(db, async () => {
-        await agentAtWork(db, RIGHT);
-
+    it("goes away with the two rollbacks, and leaves nobody a privilege or a policy", () =>
+      inOfferedTx(async () => {
         const present = () =>
           one(
             db,
@@ -437,6 +471,7 @@ describe.skipIf(!ADMIN_URL)(
         };
 
         await expect(present()).resolves.toEqual(all);
+        await db.query(limitStopBackward());
         await db.query(liveAgentBackward());
         await expect(present()).resolves.toEqual({
           check: false,
@@ -446,6 +481,7 @@ describe.skipIf(!ADMIN_URL)(
           policies: 0,
         });
         await db.query(liveAgentForward());
+        await db.query(limitStopForward());
         await expect(present()).resolves.toEqual(all);
       }));
 
@@ -487,7 +523,7 @@ describe.skipIf(!ADMIN_URL)(
       it(
         "gives the resolver's answer for each right, in a few hundred random worlds",
         () =>
-          inTx(db, async () => {
+          inOfferedTx(async () => {
             const { tenant, admin } = await organization(db);
             const stranger = await staff(db, { tenant }, "admin");
             const counts = { allowed: 0, refused: 0 };
@@ -503,7 +539,7 @@ describe.skipIf(!ADMIN_URL)(
                       : await staff(db, { tenant }, world.owner);
 
                   const agent = await accountOf(db, owner, {
-                    is_active: !world.switchedOff,
+                    ...(world.switchedOff && STOPPED),
                     credential_epoch: world.otherEpoch ? 1 : 0,
                   });
 
@@ -575,7 +611,7 @@ describe.skipIf(!ADMIN_URL)(
       );
 
       it("judges only the right it is asked about, while a stored right the app does not know empties the resolver's ceiling", () =>
-        inTx(db, async () => {
+        inOfferedTx(async () => {
           const { admin, claim, owner, tenant } = await agentAtWork(db, RIGHT);
           await grantTo(db, admin, claim.agent, {
             capability: "retired.right",

@@ -92,6 +92,10 @@ function answer(path: string): Reply {
       : { status: page.warningsStatus, body: { error: "unavailable" } };
   }
 
+  if (path === "/api/admin/workers/fund-names") {
+    return { status: 200, body: { funds: [] } };
+  }
+
   if (path === "/api/admin/workers/legal-entities") {
     return {
       status: 200,

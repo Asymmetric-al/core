@@ -732,6 +732,13 @@ describe.skipIf(!ADMIN_URL)("#2561 the review plan on a real database", () => {
         p_content: '{"schemaVersion": 1, "rows": []}',
         p_first_position: 1,
         p_rows: [2],
+        p_needs_attention: false,
+        p_status: null,
+        p_started_by: null,
+        p_from: null,
+        p_to: null,
+        p_page: 1,
+        p_page_size: 100,
       }),
     );
 
@@ -743,6 +750,7 @@ describe.skipIf(!ADMIN_URL)("#2561 the review plan on a real database", () => {
       "read_data_import_outcomes",
       "read_data_import_plan",
       "read_data_import_problems",
+      "read_data_imports",
       "record_data_import_columns",
       "record_data_import_file",
       "request_data_import_plan",

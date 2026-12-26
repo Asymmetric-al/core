@@ -880,7 +880,7 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
     );
   });
 
-  it("SitesPage renders Default publication reach below Sites with Set default reach button and preserves unique Save/Sites selectors", async () => {
+  it("SitesPage renders Default page visibility below All Sites with Set default visibility button and preserves unique Save/All Sites selectors", async () => {
     const queryClient = new QueryClient({
       defaultOptions: { queries: { retry: false } },
     });
@@ -942,27 +942,51 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
     );
 
     const reachSection = await screen.findByRole("region", {
-      name: "Default publication reach",
+      name: "Default page visibility",
     });
 
-    await within(reachSection).findByText("Link only");
-    expect(screen.getAllByRole("button", { name: "Save" })).toHaveLength(1);
-    expect(screen.getAllByRole("region", { name: "Sites" })).toHaveLength(1);
+    const visibility = within(reachSection);
+    await visibility.findByText("Link only");
+    expect(reachSection.textContent).toContain(
+      "Web Studio uses this default across your organization unless you choose a different option when publishing a page.",
+    );
+    expect(reachSection.textContent).toContain(
+      "Pages about workers marked Restricted or High risk can never be listed.",
+    );
 
-    const sitesRegion = screen.getByRole("region", { name: "Sites" });
+    const options = within(
+      visibility.getByRole("group", {
+        name: "How can people find published pages?",
+      }),
+    );
+
+    expect(
+      options.getByRole("radio", {
+        name: "Link only — anyone with the link can view and share the page",
+        checked: true,
+      }),
+    ).toBeTruthy();
+    expect(screen.getAllByRole("button", { name: "Save" })).toHaveLength(1);
+    expect(screen.getAllByRole("region", { name: "All Sites" })).toHaveLength(
+      1,
+    );
+
+    const sitesRegion = screen.getByRole("region", { name: "All Sites" });
     expect(
       sitesRegion.compareDocumentPosition(reachSection) &
         Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
 
     fireEvent.click(
-      within(reachSection).getByRole("radio", { name: /Listed/i }),
+      options.getByRole("radio", {
+        name: "Listed — pages can appear in directories and search results",
+      }),
     );
-    fireEvent.change(within(reachSection).getByLabelText("Reason"), {
+    fireEvent.change(visibility.getByLabelText("Reason"), {
       target: { value: "Public catalog approved" },
     });
     fireEvent.click(
-      within(reachSection).getByRole("button", { name: "Set default reach" }),
+      visibility.getByRole("button", { name: "Set default visibility" }),
     );
     await waitFor(() =>
       expect(fetchMock).toHaveBeenCalledWith(
@@ -978,7 +1002,7 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
     );
   });
 
-  it("SitesPage hides Default publication reach and makes no default-reach GET without safety.restrict_publication", async () => {
+  it("SitesPage hides Default page visibility and makes no default-reach GET without safety.restrict_publication", async () => {
     const queryClient = new QueryClient({
       defaultOptions: { queries: { retry: false } },
     });
@@ -1012,9 +1036,9 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
       </QueryClientProvider>,
     );
 
-    await screen.findByRole("region", { name: "Sites" });
+    await screen.findByRole("region", { name: "All Sites" });
     expect(
-      screen.queryByRole("region", { name: "Default publication reach" }),
+      screen.queryByRole("region", { name: "Default page visibility" }),
     ).toBeNull();
     expect(fetchMock).not.toHaveBeenCalledWith(
       "/api/admin/publication-reach-default",
@@ -1075,7 +1099,7 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
     );
 
     const reachSection = await screen.findByRole("region", {
-      name: "Default publication reach",
+      name: "Default page visibility",
     });
 
     const retryButton = await within(reachSection).findByRole("button", {
@@ -1090,7 +1114,7 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
     ).toBe(true);
     expect(
       within(reachSection).getByRole<HTMLButtonElement>("button", {
-        name: "Set default reach",
+        name: "Set default visibility",
       }).disabled,
     ).toBe(true);
 
@@ -1271,7 +1295,7 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
     expect(screen.queryByRole("button", { name: "Publish" })).toBeNull();
   });
 
-  it("N8: Default publication reach shows a loading placeholder with no form values while pending, the form on success, and error with Retry on failure", async () => {
+  it("N8: Default page visibility shows a loading placeholder with no form values while pending, the form on success, and error with Retry on failure", async () => {
     const queryClient = new QueryClient({
       defaultOptions: { queries: { retry: false } },
     });
@@ -1315,7 +1339,7 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
     );
 
     const reachSection = await screen.findByRole("region", {
-      name: "Default publication reach",
+      name: "Default page visibility",
     });
 
     const busy = within(reachSection).getByRole("status");
@@ -1384,7 +1408,7 @@ describe("AL-2680 publish, withdraw, contain and default reach UI controls", () 
     );
 
     const failedSection = await screen.findByRole("region", {
-      name: "Default publication reach",
+      name: "Default page visibility",
     });
 
     await within(failedSection).findByRole("button", { name: "Retry" });

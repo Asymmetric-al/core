@@ -1,4 +1,4 @@
--- Rollback of 20270357365550_al3702_openings.sql. Operator use only; the migration
+-- Rollback of 20270357366130_al3702_openings.sql. Operator use only; the migration
 -- runner never applies it. Run it only while that migration is the newest applied and
 -- after the application that prepares an opening package is rolled back. It refuses
 -- while an opening package, an evidence file (kept or being uploaded) or an entry
@@ -1448,10 +1448,10 @@ ALTER TABLE private.accounting_native_decisions
   ADD CONSTRAINT accounting_native_decisions_reason_check
     CHECK (reason ~ '[^[:space:]]' AND pg_catalog.char_length(reason) <= 500),
   ALTER COLUMN reason SET NOT NULL;
-COMMENT ON TABLE private.accounting_native_decisions IS 
+COMMENT ON TABLE private.accounting_native_decisions IS
   'How each preparation of Native books ended: approved or abandoned, once (AL-3702).';
 ALTER TABLE private.accounting_native_preparations DROP COLUMN attested;
-COMMENT ON TABLE private.accounting_native_preparations IS 
+COMMENT ON TABLE private.accounting_native_preparations IS
   'What a person attested to open a Legal Entity''s Native books from nothing, one appended row per preparation. It opens nothing (AL-3702).';
 
 COMMIT;

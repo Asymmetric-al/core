@@ -37,7 +37,7 @@
 -- 8. private.field_accounts_started_at(...): the cutover instant and frozen
 --    business zone for an entity and currency. It answers NULL until the
 --    Operational Cutover (D17, #1221) replaces it. Nothing else decides this.
--- 9. private.accounting_earlier_activity(...), replaced whole from 20270357365550,
+-- 9. private.accounting_earlier_activity(...), replaced whole from 20270357366130,
 --    also finds occurrences (field_accounts). So an entity with Field Account
 --    activity can't open its books from nothing, and the words 'field_accounts',
 --    'none' in private.native_books_opening(...) are true whenever they are written.

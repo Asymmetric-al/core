@@ -167,6 +167,7 @@ export type MissionaryPortalSnapshot = {
   };
   donorRelationships: MissionaryPortalDonorRelationship[] | null;
   recentGifts: MissionaryPortalGift[] | null;
+  giftHistoryComplete: boolean;
   tasks: MissionaryPortalTask<string | null>[] | null;
   ministryUpdates: MissionaryPortalUpdate[] | null;
   actions: {
@@ -390,6 +391,7 @@ export function buildMissionaryPortalSnapshot(input: {
   missionary: MissionaryPortalMissionaryRow;
   donations: MissionaryPortalDonationRow[] | null;
   donors: MissionaryPortalDonorRow[] | null;
+  giftHistoryComplete: boolean;
   monthlySupport: MonthlySupport | null;
   tasks: MissionaryPortalTaskRow[];
   posts: MissionaryPortalPostRow[] | null;
@@ -486,6 +488,7 @@ export function buildMissionaryPortalSnapshot(input: {
     },
     donorRelationships: donorRelationships ?? null,
     recentGifts: gifts ?? null,
+    giftHistoryComplete: input.giftHistoryComplete,
     tasks: input.tasks.map(mapMissionaryTask),
     ministryUpdates:
       input.posts?.map((post) => ({

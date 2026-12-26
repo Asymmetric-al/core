@@ -49,6 +49,7 @@ const reviewRequests = new Set([
   "GET /rest/v1/posts",
   "HEAD /rest/v1/posts",
   "POST /rest/v1/rpc/approve_ministry_update",
+  "POST /rest/v1/rpc/create_ministry_update",
   "POST /rest/v1/rpc/feed_post_authors",
   "POST /rest/v1/rpc/get_user_post_interactions",
   "POST /rest/v1/rpc/post_comments_for_reader",

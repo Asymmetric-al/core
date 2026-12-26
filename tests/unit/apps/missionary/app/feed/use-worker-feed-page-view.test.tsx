@@ -96,12 +96,28 @@ function StrictModeWrapper({ children }: { children: ReactNode }) {
 
 const unexpected: string[] = [];
 
+function ownUpdates(status: "published" | "draft", count: number) {
+  return Array.from({ length: count }, (_, index) => ({
+    id: `${status}-${index}`,
+    content: `${status} ${index}`,
+    status,
+  }));
+}
+
+function answerPage(url: string, rows: readonly { id: string }[]) {
+  const params = new URL(url, "https://missionary.test").searchParams;
+  const offset = Number(params.get("offset") ?? "0");
+  const limit = Number(params.get("limit") ?? "10");
+
+  return jsonResponse(200, { posts: rows.slice(offset, offset + limit) });
+}
+
 function feedRequest(method: string, path: string) {
   switch (method) {
     case "GET": {
       return (
         path === "/api/follower-requests?status=pending" ||
-        /^\/api\/posts\?status=(?:published|draft)&scope=own(?:&id=[^&]+&limit=1)?$/.test(
+        /^\/api\/posts\?status=(?:published|draft)&scope=own(?:&id=[^&]+&limit=1|&limit=100&offset=\d+)?$/.test(
           path,
         )
       );
@@ -177,8 +193,138 @@ describe("useWorkerFeedPageView initial loads", () => {
       .map(([url]) => url)
       .filter((url) => url.startsWith("/api/posts?"));
 
-    expect(postReads).toContain("/api/posts?status=published&scope=own");
-    expect(postReads).toContain("/api/posts?status=draft&scope=own");
+    expect(postReads).toContain(
+      "/api/posts?status=published&scope=own&limit=100&offset=0",
+    );
+    expect(postReads).toContain(
+      "/api/posts?status=draft&scope=own&limit=100&offset=0",
+    );
+  });
+
+  it("lists every own update when there are more than one page", async () => {
+    const published = ownUpdates("published", 101);
+    const drafts = ownUpdates("draft", 11);
+
+    fetchMock.mockImplementation(async (url) => {
+      if (url.startsWith("/api/follower-requests?")) {
+        return jsonResponse(200, { requests: [] });
+      }
+
+      return answerPage(url, url.includes("status=draft") ? drafts : published);
+    });
+    const { result } = renderHook(() => useWorkerFeedPageView());
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+    await waitFor(() => expect(result.current.isLoadingDrafts).toBe(false));
+
+    expect({
+      posts: result.current.posts.length,
+      drafts: result.current.drafts.length,
+    }).toStrictEqual({ posts: 101, drafts: 11 });
+    expect(result.current.posts).toStrictEqual(published);
+    expect(result.current.drafts).toStrictEqual(drafts);
+
+    await act(async () => {
+      await result.current.reloadPosts();
+      await result.current.reloadDrafts();
+    });
+
+    expect(result.current.posts).toStrictEqual(published);
+    expect(result.current.drafts).toStrictEqual(drafts);
+  });
+
+  it("shows an update once when a new one moves it onto the next page", async () => {
+    const before = ownUpdates("published", 101);
+
+    const after = [
+      { id: "new", content: "new", status: "published" },
+      ...before,
+    ];
+
+    fetchMock.mockImplementation(async (url) => {
+      if (url.startsWith("/api/follower-requests?")) {
+        return jsonResponse(200, { requests: [] });
+      }
+
+      if (url.includes("status=draft")) {
+        return jsonResponse(200, { posts: [] });
+      }
+
+      return answerPage(url, url.endsWith("&offset=100") ? after : before);
+    });
+    const { result } = renderHook(() => useWorkerFeedPageView());
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+
+    expect(result.current.posts.map((post) => post.id)).toStrictEqual(
+      before.map((post) => post.id),
+    );
+  });
+
+  it.each(["published", "draft"] as const)(
+    "shows the failure, not a shorter list, when a later page fails: %s",
+    async (failing) => {
+      const rows = ownUpdates(failing, 101);
+      vi.spyOn(console, "error").mockReturnValue(undefined);
+
+      fetchMock.mockImplementation(async (url) => {
+        if (url.startsWith("/api/follower-requests?")) {
+          return jsonResponse(200, { requests: [] });
+        }
+
+        if (!url.includes(`status=${failing}`)) {
+          return jsonResponse(200, { posts: [] });
+        }
+
+        return url.endsWith("&offset=100")
+          ? jsonResponse(500, { error: "database unavailable" })
+          : answerPage(url, rows);
+      });
+      const { result } = renderHook(() => useWorkerFeedPageView());
+      await waitFor(() => expect(result.current.isLoading).toBe(false));
+      await waitFor(() => expect(result.current.isLoadingDrafts).toBe(false));
+
+      expect(result.current.feedError).toBe(
+        failing === "published" ? "Couldn’t load published updates" : null,
+      );
+      expect(result.current.draftsError).toBe(failing === "draft");
+      expect(result.current.posts).toStrictEqual([]);
+      expect(result.current.drafts).toStrictEqual([]);
+    },
+  );
+
+  it("stops asking for pages after the page is left", async () => {
+    const firstPage = pendingResponse();
+
+    fetchMock.mockImplementation(async (url) => {
+      if (url.startsWith("/api/follower-requests?")) {
+        return jsonResponse(200, { requests: [] });
+      }
+
+      if (url.includes("status=draft")) {
+        return jsonResponse(200, { posts: [] });
+      }
+
+      return await firstPage.promise;
+    });
+    const { result, unmount } = renderHook(() => useWorkerFeedPageView());
+    await waitFor(() => expect(result.current.isLoadingDrafts).toBe(false));
+    unmount();
+
+    await act(async () => {
+      firstPage.resolve(
+        jsonResponse(200, { posts: ownUpdates("published", 100) }),
+      );
+      await new Promise((resolve) => {
+        setTimeout(resolve, 0);
+      });
+    });
+
+    const publishedReads = fetchMock.mock.calls
+      .map(([url]) => url)
+      .filter((url) => url.startsWith("/api/posts?status=published"));
+
+    expect(publishedReads).toStrictEqual([
+      "/api/posts?status=published&scope=own&limit=100&offset=0",
+    ]);
   });
 
   it("keeps partial feed rows, nested media, and pending requests exactly as received", async () => {
@@ -1466,6 +1612,264 @@ describe("withdrawing one's own update (AL-2680, WP7 pull request 1)", () => {
     expect(toast.error).toHaveBeenCalledWith(
       "Couldn’t withdraw that update. Try again.",
     );
+  });
+});
+
+describe("saving a new update again after an unconfirmed save (AL-3339 ISM-06)", () => {
+  const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+  const CHANGED =
+    "This update changed while you were editing. Reload it before saving again.";
+
+  const other = {
+    id: "other",
+    content: "<p>Another update</p>",
+    post_type: "Update",
+    visibility: "public",
+    status: "published",
+    updated_at: "2026-11-29T07:00:00.000Z",
+  };
+
+  type Answer = () => Response | Promise<Response>;
+
+  const lost: Answer = () => new Response('{"post":', { status: 201 });
+
+  const created =
+    (id: string, content: string, revision: string): Answer =>
+    () =>
+      jsonResponse(201, {
+        post: { id, content, status: "published", updated_at: revision },
+        revision,
+      });
+
+  const changed =
+    (id: string): Answer =>
+    () =>
+      jsonResponse(409, { error: CHANGED, id });
+
+  function serveCreates(answers: readonly Answer[]) {
+    const keys: (string | null)[] = [];
+    const remaining = [...answers];
+
+    fetchMock.mockImplementation(async (url, init) => {
+      if (url === "/api/posts" && init?.method === "POST") {
+        keys.push(new Headers(init.headers).get("Idempotency-Key"));
+        const answer = remaining.shift();
+        assert.isDefined(answer);
+
+        return await answer();
+      }
+
+      if (init?.method === "DELETE") {
+        return jsonResponse(200, { success: true });
+      }
+
+      if (url.startsWith("/api/posts?")) {
+        return jsonResponse(200, {
+          posts: url.includes("status=published") ? [other] : [],
+        });
+      }
+
+      return jsonResponse(200, { requests: [] });
+    });
+
+    return keys;
+  }
+
+  async function openPage() {
+    const { result } = renderHook(() => useWorkerFeedPageView());
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+    await waitFor(() => expect(result.current.isLoadingDrafts).toBe(false));
+
+    return result;
+  }
+
+  it("sends the same key when the save is sent again, changed words included, and a fresh one for the next new update", async () => {
+    const keys = serveCreates([
+      lost,
+      lost,
+      created("post-1", "<p>Rainy season</p>", "2026-11-29T08:01:00.000Z"),
+      created("post-2", "<p>Second update</p>", "2026-11-29T08:02:00.000Z"),
+    ]);
+
+    const result = await openPage();
+    act(() => result.current.setPostContent("<p>Rainy</p>"));
+    await act(() => result.current.handlePost("published"));
+    expect(result.current.editingPostId).toBeNull();
+    expect(result.current.postContent).toBe("<p>Rainy</p>");
+
+    await act(() => result.current.handlePost("published"));
+    act(() => result.current.setPostContent("<p>Rainy season</p>"));
+    await act(() => result.current.handlePost("published"));
+    expect(result.current.postContent).toBe("");
+
+    act(() => result.current.setPostContent("<p>Second update</p>"));
+    await act(() => result.current.handlePost("published"));
+
+    expect(keys).toHaveLength(4);
+    expect(keys[0]).toMatch(UUID);
+    expect(keys[1]).toBe(keys[0]);
+    expect(keys[2]).toBe(keys[0]);
+    expect(keys[3]).toMatch(UUID);
+    expect(keys[3]).not.toBe(keys[0]);
+  });
+
+  it("keeps the key when another update is deleted in between", async () => {
+    const keys = serveCreates([lost, lost]);
+    const result = await openPage();
+    act(() => result.current.setPostContent("<p>Rainy season</p>"));
+    await act(() => result.current.handlePost("published"));
+
+    act(() => result.current.requestDeletePost("other"));
+    await act(() => result.current.confirmDeletePost());
+    expect(result.current.posts).toEqual([]);
+
+    await act(() => result.current.handlePost("published"));
+
+    expect(keys).toHaveLength(2);
+    expect(keys[0]).toMatch(UUID);
+    expect(keys[1]).toBe(keys[0]);
+  });
+
+  it.each([
+    [
+      "discards it",
+      (page: ReturnType<typeof useWorkerFeedPageView>) => page.cancelEditing(),
+    ],
+    [
+      "opens another update",
+      (page: ReturnType<typeof useWorkerFeedPageView>) => {
+        page.handleEditDraft(firstDraft(page.posts));
+        page.cancelEditing();
+      },
+    ],
+    [
+      "clears the words but keeps the chosen type",
+      (page: ReturnType<typeof useWorkerFeedPageView>) => {
+        page.setPostType("Story");
+        page.setPostContent("<p></p>");
+      },
+    ],
+  ])(
+    "takes a fresh key once the missionary %s",
+    async (_name, leaveTheWords) => {
+      vi.spyOn(window, "scrollTo").mockReturnValue(undefined);
+      const keys = serveCreates([lost, lost]);
+      const result = await openPage();
+      act(() => result.current.setPostContent("<p>First words</p>"));
+      await act(() => result.current.handlePost("published"));
+
+      act(() => leaveTheWords(result.current));
+      act(() => result.current.setPostContent("<p>Unrelated words</p>"));
+      await act(() => result.current.handlePost("published"));
+
+      expect(keys).toHaveLength(2);
+      expect(keys[0]).toMatch(UUID);
+      expect(keys[1]).toMatch(UUID);
+      expect(keys[1]).not.toBe(keys[0]);
+    },
+  );
+
+  it.each([
+    ["after that save ended", false],
+    ["before that save ended", true],
+  ])(
+    "takes a fresh key when the composer was emptied during a save that failed, and new words were typed %s",
+    async (_name, typedDuringSave) => {
+      const saving = pendingResponse();
+      const keys = serveCreates([() => saving.promise, lost]);
+      const result = await openPage();
+      act(() => result.current.setPostContent("<p>First words</p>"));
+
+      let first = Promise.resolve();
+      act(() => {
+        first = result.current.handlePost("published");
+      });
+      act(() => result.current.setPostContent(""));
+
+      if (typedDuringSave) {
+        act(() => result.current.setPostContent("<p>Unrelated words</p>"));
+      }
+
+      await act(async () => {
+        saving.resolve(await lost());
+        await first;
+      });
+
+      if (!typedDuringSave) {
+        act(() => result.current.setPostContent("<p>Unrelated words</p>"));
+      }
+
+      await act(() => result.current.handlePost("published"));
+
+      expect(keys).toHaveLength(2);
+      expect(keys[0]).toMatch(UUID);
+      expect(keys[1]).toMatch(UUID);
+      expect(keys[1]).not.toBe(keys[0]);
+    },
+  );
+
+  it("points the composer at the update its key created when that changed elsewhere, and keeps the typed words", async () => {
+    const keys = serveCreates([lost, changed("post-1")]);
+    const result = await openPage();
+    act(() => result.current.setPostContent("<p>First words</p>"));
+    await act(() => result.current.handlePost("published"));
+    act(() => result.current.setPostContent("<p>Better words</p>"));
+    await act(() => result.current.handlePost("published"));
+
+    expect(keys[1]).toBe(keys[0]);
+    expect(result.current.editingPostId).toBe("post-1");
+    expect(result.current.postContent).toBe("<p>Better words</p>");
+    expect(result.current.hasUnsavedWriting).toBe(true);
+    expect(result.current.saveHold).toEqual({
+      message: CHANGED,
+      refreshing: false,
+      changed: true,
+    });
+    expect(toast.error).toHaveBeenLastCalledWith(CHANGED);
+
+    await act(() => result.current.handlePost("published"));
+    expect(keys).toHaveLength(2);
+  });
+
+  it("keeps words typed while the changed answer was on its way", async () => {
+    const saving = pendingResponse();
+    serveCreates([() => saving.promise]);
+    const result = await openPage();
+    act(() => result.current.setPostContent("<p>Sent words</p>"));
+
+    let save = Promise.resolve();
+    act(() => {
+      save = result.current.handlePost("published");
+    });
+    act(() => result.current.setPostContent("<p>Later words</p>"));
+    await act(async () => {
+      saving.resolve(await changed("post-1")());
+      await save;
+    });
+
+    expect(result.current.editingPostId).toBe("post-1");
+    expect(result.current.postContent).toBe("<p>Later words</p>");
+  });
+
+  it("leaves an emptied composer alone when the changed answer arrives", async () => {
+    const saving = pendingResponse();
+    serveCreates([() => saving.promise]);
+    const result = await openPage();
+    act(() => result.current.setPostContent("<p>Sent words</p>"));
+
+    let save = Promise.resolve();
+    act(() => {
+      save = result.current.handlePost("published");
+    });
+    act(() => result.current.setPostContent(""));
+    await act(async () => {
+      saving.resolve(await changed("post-1")());
+      await save;
+    });
+
+    expect(result.current.editingPostId).toBeNull();
+    expect(result.current.saveHold).toBeNull();
   });
 });
 

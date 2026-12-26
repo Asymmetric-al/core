@@ -9,9 +9,14 @@ export const IMPORTS_ADDRESS = "/data-tools/imports";
 
 export const NEW_IMPORT_ADDRESS = `${IMPORTS_ADDRESS}/new`;
 
+export const newImportAddress = (kind: string) =>
+  `${NEW_IMPORT_ADDRESS}?${new URLSearchParams({ kind })}`;
+
+export const SWITCH_ADDRESS = "/data-tools/switch";
+
 export const DATA_TOOLS_TABS: readonly DataToolsTab[] = [
   { label: DATA_TOOLS_WORDS.imports, href: IMPORTS_ADDRESS },
-  { label: DATA_TOOLS_WORDS.switch, href: "/data-tools/switch" },
+  { label: DATA_TOOLS_WORDS.switch, href: SWITCH_ADDRESS },
   {
     label: DATA_TOOLS_WORDS.rememberedMappings,
     href: "/data-tools/remembered-mappings",

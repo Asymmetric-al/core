@@ -19,7 +19,6 @@ import { supportHubQueryKeys as keys } from "@asym/database/query-keys";
 
 import type { ReactElement } from "react";
 
-const toastId: unknown = expect.any(Number);
 let beforeRule: number;
 
 const inbox = {
@@ -78,7 +77,7 @@ function describedText(element: HTMLElement): string {
 afterEach(cleanup);
 
 describe("Inbox rule editor", () => {
-  it("flags incomplete conditions and actions before anything is sent", () => {
+  it("summarizes incomplete rows inline and focuses the first remaining issue before sending", async () => {
     const fetchSupport = renderRule(
       <AutomationRuleForm
         rule={rule}
@@ -100,15 +99,16 @@ describe("Inbox rule editor", () => {
 
     expect(phrase.getAttribute("aria-invalid")).toBe("true");
     expect(describedText(phrase)).toContain("Enter a word or phrase.");
+    const label = screen.getByRole("combobox", { name: "Action 1 label" });
+    expect(describedText(label)).toContain("Pick a label.");
     expect(
-      describedText(screen.getByRole("combobox", { name: "Action 1 label" })),
-    ).toContain("Pick a label.");
-    expect(toast.getHistory().slice(beforeRule)).toContainEqual({
-      type: "error",
-      title: "Finish condition 2 and action 1 before saving.",
-      id: toastId,
-      dismissible: true,
-    });
+      screen.getByText("Finish condition 2 and action 1 before saving."),
+    ).toBeTruthy();
+    await waitFor(() => expect(document.activeElement).toBe(phrase));
+    fireEvent.change(phrase, { target: { value: "Receipt" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(document.activeElement).toBe(label));
+    expect(toast.getHistory()).toHaveLength(beforeRule);
     expect(fetchSupport).not.toHaveBeenCalled();
   });
 
@@ -137,13 +137,16 @@ describe("Inbox rule editor", () => {
     fireEvent.click(
       screen.getByRole("button", { name: "Save changes", hidden: true }),
     );
-    expect(
-      screen.getByText("Choose Snooze and enter the number of hours."),
-    ).toBeTruthy();
+    expect(status.getAttribute("aria-invalid")).toBe("true");
+    expect(describedText(status)).toContain(
+      "Choose Snooze and enter the number of hours.",
+    );
+    await waitFor(() => expect(document.activeElement).toBe(status));
+    expect(toast.getHistory()).toHaveLength(beforeRule);
     expect(fetchSupport).not.toHaveBeenCalled();
   });
 
-  it("flags a missing name inline instead of only in a toast", () => {
+  it("focuses the missing name then Add action with its inline error, without a toast", async () => {
     const fetchSupport = renderRule(
       <AutomationRuleForm
         rule={null}
@@ -156,7 +159,15 @@ describe("Inbox rule editor", () => {
     const name = screen.getByRole("textbox", { name: "Name" });
     expect(name.getAttribute("aria-invalid")).toBe("true");
     expect(describedText(name)).toContain("Give the rule a name.");
-    expect(screen.getByText("Add at least one action.")).toBeTruthy();
+    const add = screen.getByRole("button", { name: "Add action" });
+    expect(describedText(add)).toContain("Add at least one action.");
+    await waitFor(() => expect(document.activeElement).toBe(name));
+    fireEvent.change(name, { target: { value: "Receipt" } });
+    fireEvent.click(screen.getByRole("button", { name: "Create rule" }));
+    await waitFor(() => expect(document.activeElement).toBe(add));
+    expect(toast.getHistory()).toHaveLength(beforeRule);
+    fireEvent.click(add);
+    expect(describedText(add)).not.toContain("Add at least one action.");
     expect(fetchSupport).not.toHaveBeenCalled();
   });
 
