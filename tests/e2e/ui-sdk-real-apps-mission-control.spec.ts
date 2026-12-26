@@ -410,8 +410,7 @@ const LABELS = [
   },
 ];
 
-// The demo admin's bypass session is `e2e-admin-user`; with placeholder
-// Supabase its profile, and so its email, cannot load.
+// The demo session matches the second agent by ID, including when the profile has no email.
 const AGENTS = [
   {
     id: "agent-morgan",
@@ -567,6 +566,7 @@ function inboxConversations(): ConversationFixture[] {
  */
 class SupportApiStub {
   readonly sent: SentRequest[] = [];
+  hasCurrentAgent = true;
   macros: MacroFixture[];
   conversations: ConversationFixture[];
   private held: Promise<void> | null = null;
@@ -610,6 +610,86 @@ class SupportApiStub {
     await page.route("**/api/admin/support/**", (route) => this.answer(route));
   }
 
+  async installMoveAfterResolution(page: Page) {
+    const source = {
+      id: "inbox-care",
+      tenantId: TENANT,
+      name: "Donor care",
+      channel: "email",
+      inboundAddress: "care@example.test",
+      fromAddress: "care@example.test",
+      fromName: "Donor care",
+      replyToAddress: null,
+      description: null,
+      isDefault: true,
+      createdAt: STAMP,
+      updatedAt: STAMP,
+    };
+
+    const destination = {
+      ...source,
+      id: "inbox-receipts",
+      name: "Receipts",
+      inboundAddress: "receipts@example.test",
+      isDefault: false,
+    };
+
+    await page.route("**/api/admin/support/inboxes**", (route) =>
+      route.fulfill({ json: { inboxes: [source, destination] } }),
+    );
+
+    const moved = this.conversation("conversation-3");
+
+    if (!moved) {
+      throw new Error("Missing conversation fixture");
+    }
+
+    const requests: SentRequest[] = [];
+    await page.route(
+      "**/api/admin/support-hub/conversations/move",
+      async (route) => {
+        const request = route.request();
+        const body = parseOptionalJsonObject(request.postDataJSON());
+        requests.push({
+          method: request.method(),
+          path: new URL(request.url()).pathname,
+          body,
+        });
+
+        if (requests.length === 1) {
+          moved.status = "resolved";
+          await route.fulfill({
+            status: 409,
+            json: {
+              status: "failed",
+              code: "resolved_confirmation_required",
+              error: "Confirm moving the resolved conversation.",
+            },
+          });
+
+          return;
+        }
+
+        if (this.held) {
+          await this.held;
+        }
+
+        moved.inboxId = destination.id;
+        await route.fulfill({
+          json: {
+            status: "moved",
+            conversationId: moved.id,
+            sourceInboxId: source.id,
+            destinationInboxId: destination.id,
+            assigneeCleared: false,
+          },
+        });
+      },
+    );
+
+    return { moved, destination, requests };
+  }
+
   private async answer(route: Route) {
     const request = route.request();
     const url = new URL(request.url());
@@ -637,7 +717,11 @@ class SupportApiStub {
   }
 
   private read(path: string) {
-    const access = { agentId: "e2e-admin-user", canManageAll: true };
+    const access = {
+      agentId: this.hasCurrentAgent ? "e2e-admin-user" : null,
+      canManageAll: true,
+    };
+
     const conversation = /^conversations\/([^/]+)$/.exec(path);
     const conversationId = conversation?.[1];
 
@@ -668,7 +752,11 @@ class SupportApiStub {
       }
 
       case "agents": {
-        return { agents: AGENTS };
+        return {
+          agents: this.hasCurrentAgent
+            ? AGENTS
+            : AGENTS.filter((agent) => agent.id !== "e2e-admin-user"),
+        };
       }
 
       case "teams": {
@@ -1651,12 +1739,93 @@ test.describe("UI SDK flows in the real Mission Control", () => {
       expect(conversationWrites()).toHaveLength(WRITES);
     });
 
+    test(`Move a Support conversation after it was resolved elsewhere at ${viewport.label}`, async ({
+      page,
+    }) => {
+      const conversations = inboxConversations();
+      const api = new SupportApiStub({ conversations });
+      await api.install(page);
+
+      const { moved, destination, requests } =
+        await api.installMoveAfterResolution(page);
+
+      const card = page.getByRole("button", {
+        name: new RegExp(`^${SUBJECTS[2]}, from `),
+      });
+
+      await openMissionControl(page, "/support", viewport, card);
+      await card.click();
+
+      const open = composerDetailLocator(page, viewport).getByRole("button", {
+        name: "Move to inbox",
+      });
+
+      await open.click();
+      const dialog = page.getByRole("dialog", { name: "Move to inbox" });
+      const move = dialog.getByRole("button", { name: "Move conversation" });
+      await expect(dialog).toContainText("Current inbox: Donor care");
+      await expect(move).toBeDisabled();
+      await dialog.getByRole("combobox", { name: "Destination inbox" }).click();
+      await expect(
+        page.getByRole("option", { name: /Donor care/ }),
+      ).toHaveCount(0);
+      await page.getByRole("option", { name: /Receipts/ }).click();
+      const reason = dialog.getByRole("textbox", { name: "Reason" });
+      await reason.fill("  tiny  ");
+      await expect(move).toBeDisabled();
+      await reason.fill("  Request for a receipt  ");
+      await move.click();
+
+      const confirmation = dialog.getByRole("checkbox", {
+        name: /keep it resolved/,
+      });
+
+      await expect(confirmation).toBeVisible();
+      await expect(move).toBeDisabled();
+      await expect(reason).toHaveValue("  Request for a receipt  ");
+      await confirmation.check();
+
+      const release = api.holdWrites();
+
+      try {
+        await move.click();
+        await expect(
+          dialog.getByRole("button", { name: "Moving…" }),
+        ).toBeDisabled();
+        await page.keyboard.press("Escape");
+        await expect(dialog).toBeVisible();
+        await expect.poll(() => requests.length).toBe(2);
+      } finally {
+        release();
+      }
+
+      await expect(dialog).toBeHidden();
+      await expect(
+        page.getByText("Moved to Receipts.", { exact: true }),
+      ).toBeVisible();
+      await open.click();
+      await expect(dialog).toContainText("Current inbox: Receipts");
+      expect(requests).toEqual(
+        [false, true].map((confirmResolved) => ({
+          path: "/api/admin/support-hub/conversations/move",
+          method: "POST",
+          body: {
+            conversationId: moved.id,
+            destinationInboxId: destination.id,
+            reason: "Request for a receipt",
+            confirmResolved,
+          },
+        })),
+      );
+    });
+
     // The sends themselves, with an agent, are proven in the Base UI
     // compliance harness (specs/support-composer.spec.ts).
     test(`Support composer: Ctrl+Enter in Reply and Internal note runs the send once and inserts no line break at ${viewport.label}`, async ({
       page,
     }, testInfo) => {
       const api = new SupportApiStub({ conversations: inboxConversations() });
+      api.hasCurrentAgent = false;
       await api.install(page);
 
       const card = page.getByRole("button", {
@@ -1664,8 +1833,7 @@ test.describe("UI SDK flows in the real Mission Control", () => {
       });
 
       await openMissionControl(page, "/support", viewport, card);
-      // Placeholder Supabase serves no profile, so the demo admin has no
-      // email and Support Hub cannot match them to an agent: it says so.
+      // Exercise the unlinked agent even when a user ID alone can identify a linked one.
       await expect(page.getByText("Support agent setup")).toBeVisible();
 
       const setupToasts = page.locator("[data-sonner-toast]").filter({
