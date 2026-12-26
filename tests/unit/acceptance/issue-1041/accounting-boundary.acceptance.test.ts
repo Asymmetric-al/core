@@ -24,6 +24,9 @@ const CORRECTION_CAUSES = [
 const CORRECTIONS_SERVICE =
   "packages/api/src/admin/accounting/corrections-service.ts";
 
+const SETTLEMENT_SERVICE =
+  "packages/api/src/admin/accounting/settlement-schedule.ts";
+
 const read = (file: string) => readFileSync(path.resolve(ROOT, file), "utf-8");
 
 function filesNamingTheDatabase() {
@@ -41,6 +44,7 @@ describe("AL-1041: one way in to Accounting", () => {
       ...CORRECTION_CAUSES,
       CORRECTIONS_SERVICE,
       SERVICE,
+      SETTLEMENT_SERVICE,
       "packages/api/src/files/kinds.ts",
       "packages/database/types/supabase.generated.ts",
     ]);
