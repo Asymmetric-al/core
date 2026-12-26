@@ -83,21 +83,33 @@ export async function fetchStudioMissionaries(
   const missionaries: StudioMissionaryRow[] = [];
 
   for (let offset = 0; ; offset += PAGE_SIZE) {
-    const response = await fetcher(
-      `/api/admin/missionaries?limit=${PAGE_SIZE}&offset=${offset}`,
-      { credentials: "include", signal },
-    );
+    let response: Response;
 
-    if (!response.ok) {
-      throw new Error(LOAD_ERROR);
+    try {
+      response = await fetcher(
+        `/api/admin/missionaries?limit=${PAGE_SIZE}&offset=${offset}`,
+        { credentials: "include", signal },
+      );
+    } catch (error) {
+      throw new Error(LOAD_ERROR, { cause: error });
     }
 
-    const parsed = studioMissionariesPageSchema.safeParse(
-      await response.json(),
-    );
+    if (!response.ok) {
+      throw Object.assign(new Error(LOAD_ERROR), { status: response.status });
+    }
+
+    let body: unknown;
+
+    try {
+      body = await response.json();
+    } catch (error) {
+      throw new Error(LOAD_ERROR, { cause: error });
+    }
+
+    const parsed = studioMissionariesPageSchema.safeParse(body);
 
     if (!parsed.success) {
-      throw new Error(LOAD_ERROR);
+      throw new Error(LOAD_ERROR, { cause: parsed.error });
     }
 
     missionaries.push(...parsed.data.missionaries);

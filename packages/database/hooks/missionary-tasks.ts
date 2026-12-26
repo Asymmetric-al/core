@@ -7,6 +7,7 @@ import { ownApiFetch } from "@asym/database/own-api";
 
 import { runDetached } from "../detached";
 import { parseJsonResponse } from "../http/parse-json-response";
+import { useListLoadOptions } from "../load-failure";
 import {
   appendTasks,
   BOARD_STATUSES,
@@ -211,6 +212,7 @@ function narrowsSameView(held: TaskViewRequest, request: TaskViewRequest) {
 
 export function useMissionaryTaskView(request: TaskViewRequest | null) {
   return useQuery({
+    ...useListLoadOptions(VIEWS_KEY),
     queryKey: viewKey(request),
     queryFn: request
       ? ({ client, signal }) => readTaskView(client, request, signal)
@@ -235,6 +237,7 @@ export function useMissionaryTaskCounts({
   enabled?: boolean;
 }) {
   return useQuery({
+    ...useListLoadOptions(COUNTS_KEY),
     queryKey: [...COUNTS_KEY, { day, donorId }],
     enabled,
     queryFn: day

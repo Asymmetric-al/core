@@ -382,3 +382,35 @@ test("the overview requests five updates and renders the returned title", async 
   await latest().findByRole("heading", { name: update.title });
   expect(read).toHaveBeenCalledOnce();
 });
+
+test("keeps the loaded updates and shows a retained notice on a transient 500 refresh failure", () => {
+  feed.data = [update];
+  feed.error = Object.assign(new Error("Server error"), { status: 500 });
+  render(<DonorDashboardMainBody />, { wrapper: RouteLayer });
+
+  expect(latest().getByRole("heading", { name: update.title })).toBeTruthy();
+
+  const notice = screen.getByText(
+    "These are the last loaded updates. They may be out of date.",
+  );
+
+  expect(notice.closest("[role=status]")).not.toBeNull();
+  expect(
+    screen.queryAllByText(/Updates couldn['’]t load right now/),
+  ).toHaveLength(0);
+});
+
+test("clears the updates and shows the full error view on a 403 refusal", () => {
+  feed.data = [update];
+  feed.error = Object.assign(new Error("Forbidden"), { status: 403 });
+  render(<DonorDashboardMainBody />, { wrapper: RouteLayer });
+
+  expect(
+    screen.getAllByText(/Updates couldn['’]t load right now/),
+  ).toHaveLength(1);
+  expect(
+    screen.queryByText(
+      "These are the last loaded updates. They may be out of date.",
+    ),
+  ).toBeNull();
+});

@@ -8,6 +8,7 @@ import { ownApiFetch } from "@asym/database/own-api";
 
 import { runDetached } from "../detached";
 import { readErrorBody } from "../http/parse-json-response";
+import { useListLoadOptions } from "../load-failure";
 import { custodyImagePath } from "../media-address";
 
 /**
@@ -168,6 +169,7 @@ export function useDonorFeedPosts(
   const { enabled = true, status = "published", limit } = options;
 
   const query = useQuery({
+    ...useListLoadOptions([DONOR_FEED_POSTS_QUERY_KEY]),
     queryKey: [DONOR_FEED_POSTS_QUERY_KEY, status, limit ?? null],
     queryFn: () => fetchDonorFeedPostsResponse({ status, limit }),
     enabled,

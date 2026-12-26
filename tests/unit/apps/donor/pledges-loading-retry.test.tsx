@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import type { DonorPortalRecurringGift } from "@asym/database/hooks";
 import { getQueryClient } from "@asym/database/providers";
 import { QueryClientProvider } from "../../../../packages/database/node_modules/@tanstack/react-query/build/modern/index.js";
 import {
@@ -13,7 +14,33 @@ import type { ComponentType } from "react";
 import type { Mock } from "vitest";
 import { assert, afterEach, beforeAll, expect, test, vi } from "vitest";
 
-const loaded = { recurringGifts: [], recurringGiftsComplete: true };
+const gift: DonorPortalRecurringGift = {
+  id: "pledge-1",
+  amountCents: 4000,
+  amount: 40,
+  currency: "usd",
+  frequency: "monthly",
+  status: "active",
+  startedAt: null,
+  endsAt: null,
+  nextChargeAt: "2027-01-10",
+  stripeSubscriptionId: null,
+  paymentMethodLabel: "Card",
+  totalPaidCents: 0,
+  totalExpectedCents: 0,
+  paymentsCompleted: 0,
+  paymentsRemaining: null,
+  designation: {
+    id: "m-jordan",
+    name: "Jordan Hale",
+    type: "missionary",
+    avatarUrl: null,
+  },
+  missionary: { id: "m-jordan", name: "Jordan Hale", avatarUrl: null },
+  fund: null,
+};
+
+const loaded = { recurringGifts: [gift], recurringGiftsComplete: true };
 
 const state = vi.hoisted<{
   isLoading: boolean;
@@ -212,10 +239,10 @@ test("returns to Try again and says so again when the retry fails", async () => 
   const firstAlert = screen.getByRole("alert");
   fireEvent.click(retry);
 
-  state.error = new Error("Still offline");
+  state.error = new Error("Refused");
   await act(async () =>
     pending.resolve(
-      Response.json({ error: state.error?.message }, { status: 500 }),
+      Response.json({ error: state.error?.message }, { status: 422 }),
     ),
   );
   const again = screen.getByRole("button", { name: "Try again" });
@@ -249,10 +276,10 @@ test("leaves focus alone when the gifts recover on their own after a retry that 
   fireEvent.click(screen.getByRole("button", { name: "Try again" }));
   expect(document.activeElement).toBe(document.body);
 
-  state.error = new Error("Still offline");
+  state.error = new Error("Refused");
   await act(async () =>
     pending.resolve(
-      Response.json({ error: state.error?.message }, { status: 500 }),
+      Response.json({ error: state.error?.message }, { status: 422 }),
     ),
   );
   expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
@@ -266,15 +293,77 @@ test("leaves focus alone when the gifts recover on their own after a retry that 
   expect(heading().hasAttribute("tabindex")).toBe(false);
 });
 
+test("keeps a previously empty gift list distinct from a first load failure", () => {
+  state.data = { ...loaded, recurringGifts: [] };
+  state.error = Object.assign(new Error("Server error"), { status: 500 });
+  renderPage();
+  expect(screen.getByText("No recurring gifts yet")).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Retry" })).toBeTruthy();
+});
+
+test("keeps the loaded gifts and shows a retained notice on a transient 500 refresh failure", () => {
+  state.data = loaded;
+  state.error = Object.assign(new Error("Server error"), { status: 500 });
+  renderPage();
+
+  expect(heading()).toBeTruthy();
+  expect(screen.queryByRole("button", { name: /Try again/ })).toBeNull();
+
+  const notice = screen.getByText(
+    "These are your last loaded gifts. They may be out of date.",
+  );
+
+  expect(screen.getByText("Jordan Hale")).toBeTruthy();
+  expect(notice.closest("[role=status]")).not.toBeNull();
+  expect(screen.getByRole("button", { name: "Retry" })).toBeTruthy();
+});
+
+test("the retained Retry button triggers a refetch and clears the notice on success", async () => {
+  const pending = Promise.withResolvers<Response>();
+  state.refetch.mockReturnValue(pending.promise);
+  state.data = loaded;
+  state.error = Object.assign(new Error("Server error"), { status: 500 });
+  const view = renderPage();
+
+  expect(screen.getByText("Jordan Hale")).toBeTruthy();
+  const retainedRetry = screen.getByRole("button", { name: "Retry" });
+  fireEvent.click(retainedRetry);
+  expect(state.refetch).toHaveBeenCalledOnce();
+
+  state.error = null;
+  await act(async () => pending.resolve(Response.json({ portal: loaded })));
+  view.rerender(page());
+  expect(screen.getByText("Jordan Hale")).toBeTruthy();
+  expect(
+    screen.queryByText(
+      "These are your last loaded gifts. They may be out of date.",
+    ),
+  ).toBeNull();
+});
+
+test("clears the gifts and shows the Try again view on a 403 refusal", () => {
+  state.data = loaded;
+  state.error = Object.assign(new Error("Refused"), { status: 403 });
+  renderPage();
+  expect(screen.queryByText("Jordan Hale")).toBeNull();
+
+  expect(
+    screen.queryByText(
+      "These are your last loaded gifts. They may be out of date.",
+    ),
+  ).toBeNull();
+  expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
+});
+
 test("moves focus to the heading when the gifts recover on their own while Try again has focus", async () => {
   const pending = deferred<Response>();
   state.refetch.mockReturnValue(pending.promise);
   const { view, retry } = failToLoad({ cached: true });
   fireEvent.click(retry);
-  state.error = new Error("Still offline");
+  state.error = new Error("Refused");
   await act(async () =>
     pending.resolve(
-      Response.json({ error: state.error?.message }, { status: 500 }),
+      Response.json({ error: state.error?.message }, { status: 422 }),
     ),
   );
   expect(document.activeElement).toBe(retry);

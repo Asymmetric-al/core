@@ -1,7 +1,12 @@
 "use client";
 
 import { appPathname } from "@asym/database/document-reload";
+import {
+  readLoadFailure,
+  useListLoadOptions,
+} from "@asym/database/load-failure";
 import { readJsonBody } from "@asym/lib/http/fetch-result";
+import { Button } from "@asym/ui/components/shadcn/button";
 import {
   Field,
   FieldDescription,
@@ -11,6 +16,7 @@ import { Input } from "@asym/ui/components/shadcn/input";
 import { useConfig } from "@payloadcms/ui";
 import { useForm, useSelector } from "@tanstack/react-form";
 import { useQuery } from "@tanstack/react-query";
+import type { UseQueryResult } from "@tanstack/react-query";
 import { formatAdminURL } from "payload/shared";
 import { Suspense, useMemo, useState } from "react";
 import { z } from "zod";
@@ -61,6 +67,77 @@ const FIELD_IDS = {
 export const NO_SITE_NOTE =
   "This organization has no Site in Web Studio yet, so pages cannot be created.";
 
+type LoadFailurePair = {
+  blocking: Error | null;
+  retained: Error | null;
+};
+
+const RETAINED_REFERENCE_NOTE = {
+  missionary:
+    "Couldn't refresh the missionary directory. The choices shown may be out of date.",
+  project: "Couldn't refresh funds. The choices shown may be out of date.",
+} as const;
+
+type ChoiceQuery = Pick<UseQueryResult, "isFetching" | "refetch">;
+
+function RefreshChoices({
+  message,
+  label,
+  query,
+}: {
+  message: string;
+  label: string;
+  query: ChoiceQuery;
+}) {
+  return (
+    <div role="status" className="flex flex-wrap items-center gap-2">
+      <StudioFlowFieldNote tone="error">{message}</StudioFlowFieldNote>
+      <Button
+        type="button"
+        size="sm"
+        variant="outline"
+        disabled={query.isFetching}
+        focusableWhenDisabled
+        onClick={() => {
+          runDetached(query.refetch());
+        }}
+      >
+        {label}
+      </Button>
+    </div>
+  );
+}
+
+function referencePickerNote({
+  family,
+  failure,
+  query,
+}: {
+  family: "missionary" | "project";
+  failure: LoadFailurePair;
+  query: ChoiceQuery;
+}): React.ReactNode {
+  if (failure.blocking) {
+    return (
+      <StudioFlowFieldNote tone="error">
+        {failure.blocking.message}
+      </StudioFlowFieldNote>
+    );
+  }
+
+  if (failure.retained) {
+    return (
+      <RefreshChoices
+        message={RETAINED_REFERENCE_NOTE[family]}
+        label={family === "missionary" ? "Retry missionaries" : "Retry funds"}
+        query={query}
+      />
+    );
+  }
+
+  return null;
+}
+
 const draftResponseSchema = z.object({
   id: z.union([z.string(), z.number()]),
   collectionSlug: z.string(),
@@ -100,34 +177,58 @@ function StandardPageFromTemplateViewContent() {
   const family = template?.family ?? "standard";
 
   const sites = useStudioSites();
-  const [onlySite] = sites.data ?? [];
 
-  const defaultSiteId = sites.data?.length === 1 && onlySite ? onlySite.id : "";
+  const sitesFailure = readLoadFailure(sites.error, {
+    hasRows: sites.data !== undefined,
+  });
+
+  const sitesData = sitesFailure.blocking ? undefined : sites.data;
+  const [onlySite] = sitesData ?? [];
+
+  const defaultSiteId = sitesData?.length === 1 && onlySite ? onlySite.id : "";
 
   const siteId = chosenSite || defaultSiteId;
 
-  const noSite = sites.isSuccess && sites.data.length === 0;
+  const noSite = sitesData !== undefined && sitesData.length === 0;
 
   const missionaries = useQuery({
+    ...useListLoadOptions(["web-studio", "admin-missionaries"]),
     queryKey: ["web-studio", "admin-missionaries"],
     queryFn: ({ signal }) => fetchStudioMissionaries(signal),
     enabled: family === "missionary",
   });
 
   const funds = useQuery({
+    ...useListLoadOptions(["web-studio", "admin-funds"]),
     queryKey: ["web-studio", "admin-funds"],
     queryFn: ({ signal }) => fetchStudioFunds(signal),
     enabled: family === "project",
   });
 
+  const missionariesFailure = readLoadFailure(missionaries.error, {
+    hasRows: missionaries.data !== undefined,
+  });
+
+  const fundsFailure = readLoadFailure(funds.error, {
+    hasRows: funds.data !== undefined,
+  });
+
+  const missionariesData = missionariesFailure.blocking
+    ? undefined
+    : missionaries.data;
+
+  const fundsData = fundsFailure.blocking ? undefined : funds.data;
+
   const referenceReady =
     family === "standard" ||
-    (family === "missionary" ? missionaries.isSuccess : funds.isSuccess);
+    (family === "missionary"
+      ? missionariesData !== undefined
+      : fundsData !== undefined);
 
   const referenceOptions =
     family === "missionary"
-      ? studioMissionaryOptions(missionaries.data ?? [])
-      : (funds.data ?? []).map((fund) => ({
+      ? studioMissionaryOptions(missionariesData ?? [])
+      : (fundsData ?? []).map((fund) => ({
           value: fund.id,
           label: fund.name?.trim() || fund.id,
         }));
@@ -260,11 +361,19 @@ function StandardPageFromTemplateViewContent() {
 
   let siteFieldNote = null;
 
-  if (sites.isError) {
+  if (sitesFailure.blocking) {
     siteFieldNote = (
       <StudioFlowFieldNote tone="error">
-        {sites.error.message}
+        {sitesFailure.blocking.message}
       </StudioFlowFieldNote>
+    );
+  } else if (sitesFailure.retained) {
+    siteFieldNote = (
+      <RefreshChoices
+        message="Couldn't refresh Sites. The choices shown may be out of date."
+        label="Retry sites"
+        query={sites}
+      />
     );
   } else if (noSite) {
     siteFieldNote = <StudioFlowFieldNote>{NO_SITE_NOTE}</StudioFlowFieldNote>;
@@ -280,7 +389,11 @@ function StandardPageFromTemplateViewContent() {
       error={submitError}
       isSubmitting={isSubmitting}
       canSubmit={
-        Boolean(template) && !noSite && !sites.isPending && referenceReady
+        Boolean(template) &&
+        !noSite &&
+        !sites.isPending &&
+        sitesData !== undefined &&
+        referenceReady
       }
       onSubmit={(e) => {
         e.preventDefault();
@@ -307,11 +420,12 @@ function StandardPageFromTemplateViewContent() {
         galleryHref="/web-studio/templates"
         error={fieldErrors.errors.template}
       />
+      {defaultSiteId ? siteFieldNote : null}
       {sites.isPending || defaultSiteId ? null : (
         <StudioSelectField
           id={FIELD_IDS.site}
           label="Site"
-          items={(sites.data ?? []).map(({ id, label }) => ({
+          items={(sitesData ?? []).map(({ id, label }) => ({
             value: id,
             label,
           }))}
@@ -322,7 +436,7 @@ function StandardPageFromTemplateViewContent() {
           }}
           required
           error={fieldErrors.errors.site}
-          disabled={sites.isError || noSite}
+          disabled={sitesFailure.blocking !== null || noSite}
           placeholder="Choose a Site"
         >
           {siteFieldNote}
@@ -425,20 +539,19 @@ function StandardPageFromTemplateViewContent() {
           error={fieldErrors.errors.reference}
           disabled={
             family === "missionary"
-              ? missionaries.isPending || missionaries.isError
-              : funds.isPending || funds.isError
+              ? missionaries.isPending || missionariesFailure.blocking !== null
+              : funds.isPending || fundsFailure.blocking !== null
           }
           placeholder={
             family === "missionary" ? "Choose a missionary" : "Choose a fund"
           }
         >
-          {(family === "missionary" ? missionaries.isError : funds.isError) ? (
-            <StudioFlowFieldNote tone="error">
-              {family === "missionary"
-                ? "The missionary directory didn't load. Try again."
-                : "Funds didn't load. Try again."}
-            </StudioFlowFieldNote>
-          ) : null}
+          {referencePickerNote({
+            family,
+            failure:
+              family === "missionary" ? missionariesFailure : fundsFailure,
+            query: family === "missionary" ? missionaries : funds,
+          })}
         </StudioSelectField>
       )}
     </StudioFlowFrame>

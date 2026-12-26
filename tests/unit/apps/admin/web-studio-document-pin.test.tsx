@@ -143,6 +143,108 @@ test("keeps focus on the toggle while the pin saves", async () => {
   expect(document.activeElement).toBe(toggle);
 });
 
+test("stays usable on a transient 500 refresh failure over cached pins (no blocking hint)", async () => {
+  const fetchMock = vi.fn(async (url: string) => {
+    expect(url).toBe("/api/payload-preferences/pinned-documents");
+
+    return Response.json(
+      { error: "Server error" },
+      { status: 500, statusText: "Server error" },
+    );
+  });
+
+  vi.stubGlobal("fetch", fetchMock);
+
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+
+  client.setQueryData(
+    [
+      "web-studio",
+      "pinned-documents",
+      "/api/payload-preferences/pinned-documents",
+    ],
+    [{ id: 7, collectionSlug: "pages" }],
+  );
+
+  render(
+    <QueryClientProvider client={client}>
+      <ConfigProvider
+        config={{
+          ...config,
+          serverURL: "",
+          routes: { ...config.routes, api: "/api", admin: "/web-studio" },
+        }}
+      >
+        <TooltipProvider>
+          <DocumentPinToggle collectionSlug="pages" documentId={7} />
+        </TooltipProvider>
+      </ConfigProvider>
+    </QueryClientProvider>,
+  );
+
+  const toggle = await screen.findByRole("button", {
+    name: "Pin to Studio home",
+  });
+
+  expect(toggle.getAttribute("aria-pressed")).toBe("true");
+
+  await act(async () => {
+    await client.refetchQueries({
+      queryKey: ["web-studio", "pinned-documents"],
+    });
+  });
+
+  expect(toggle.hasAttribute("disabled")).toBe(false);
+  expect(toggle.getAttribute("aria-pressed")).toBe("true");
+  await screen.findByText(/pins may be out of date/i);
+  const before = fetchMock.mock.calls.length;
+  fetchMock.mockResolvedValueOnce(Response.json({ value: { items: [] } }));
+  fireEvent.click(screen.getByRole("button", { name: "Retry pins" }));
+  await waitFor(() =>
+    expect(toggle.getAttribute("aria-pressed")).toBe("false"),
+  );
+  expect(fetchMock).toHaveBeenCalledTimes(before + 1);
+  expect(screen.queryByText(/pins may be out of date/i)).toBeNull();
+});
+
+test("disables the toggle and shows the unavailable hint on a 403 refusal", async () => {
+  const fetchMock = vi.fn(async (url: string) => {
+    expect(url).toBe("/api/payload-preferences/pinned-documents");
+
+    return Response.json({ error: "Forbidden" }, { status: 403 });
+  });
+
+  vi.stubGlobal("fetch", fetchMock);
+
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+
+  render(
+    <QueryClientProvider client={client}>
+      <ConfigProvider
+        config={{
+          ...config,
+          serverURL: "",
+          routes: { ...config.routes, api: "/api", admin: "/web-studio" },
+        }}
+      >
+        <TooltipProvider>
+          <DocumentPinToggle collectionSlug="pages" documentId={7} />
+        </TooltipProvider>
+      </ConfigProvider>
+    </QueryClientProvider>,
+  );
+
+  const toggle = await screen.findByRole("button", {
+    name: "Pin to Studio home",
+  });
+
+  await waitFor(() => expect(toggle.hasAttribute("disabled")).toBe(true));
+});
+
 test("sends Payload only each pinned document's id and collection", async () => {
   const { fetchMock } = setup([{ id: "m9", collectionSlug: "media" }]);
   const toggle = screen.getByRole("button", { name: "Pin to Studio home" });

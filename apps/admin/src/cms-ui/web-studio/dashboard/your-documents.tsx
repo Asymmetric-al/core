@@ -32,6 +32,10 @@ import {
   TabsList,
   TabsTrigger,
 } from "@asym/ui/components/shadcn/tabs";
+import {
+  readLoadFailure,
+  useListLoadOptions,
+} from "@asym/database/load-failure";
 import { useAuth, useConfig, useServerFunctions } from "@payloadcms/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -142,6 +146,7 @@ function useDashboardDocuments(
   const { user } = useAuth();
 
   return useQuery({
+    ...useListLoadOptions(QUERY_KEY),
     queryKey: [...QUERY_KEY, tab, page],
     enabled: Boolean(user),
     initialData: page === 1 ? initialData : undefined,
@@ -206,6 +211,39 @@ function DocumentsError({
           </Button>
         </EmptyContent>
       </Empty>
+    </div>
+  );
+}
+
+function RefreshNotice({
+  busy,
+  onRetry,
+}: {
+  busy: boolean;
+  onRetry: () => void;
+}) {
+  return (
+    <div
+      role="status"
+      className="flex flex-wrap items-center gap-3 rounded-md border border-dashed p-3 text-sm text-muted-foreground"
+    >
+      <AlertCircle
+        aria-hidden="true"
+        className="size-4 shrink-0 text-destructive"
+      />
+      <p className="flex-1">
+        These are your last loaded documents. They may be out of date.
+      </p>
+      <Button
+        variant="outline"
+        size="sm"
+        disabled={busy}
+        focusableWhenDisabled
+        onClick={onRetry}
+      >
+        <RotateCw aria-hidden="true" />
+        Retry
+      </Button>
     </div>
   );
 }
@@ -361,6 +399,10 @@ function TabBody({
   onUnpin: (document: DashboardDocument) => void;
   onPageChange: (page: number) => void;
 }) {
+  const { blocking, retained } = readLoadFailure(query.error, {
+    hasRows: query.data !== undefined,
+  });
+
   // A retry after a failed load shows no data of its own: keep the error, so
   // the pressed Retry keeps focus until the retry settles.
   const retrying =
@@ -368,7 +410,7 @@ function TabBody({
     query.errorUpdateCount > 0 &&
     (query.isPending || query.isPlaceholderData);
 
-  if (query.isError || retrying) {
+  if (blocking || retrying) {
     return (
       <DocumentsError
         busy={query.isFetching}
@@ -385,30 +427,42 @@ function TabBody({
 
   const { items, page, totalDocs } = query.data;
 
+  const notice = retained ? (
+    <RefreshNotice
+      busy={query.isFetching}
+      onRetry={() => {
+        runDetached(query.refetch());
+      }}
+    />
+  ) : null;
+
   // One short line: an empty personal list should not push Collections down.
   if (items.length === 0 && totalDocs === 0) {
     const Icon = tab === "pinned" ? Pin : History;
 
     return (
-      <div
-        data-slot="your-documents-empty"
-        className="flex items-start gap-3 rounded-lg border border-dashed p-3 text-sm"
-      >
-        <Icon
-          aria-hidden="true"
-          className="mt-0.5 size-4 shrink-0 text-muted-foreground"
-        />
-        <p className="flex flex-col gap-0.5">
-          <span className="font-medium text-foreground">
-            {tab === "pinned" ? "No pinned documents" : "Nothing viewed yet"}
-          </span>
-          <span className="text-muted-foreground">
-            {tab === "pinned"
-              ? "Open a document and choose Pin to keep it here."
-              : "Documents you open will show up here."}
-          </span>
-        </p>
-      </div>
+      <>
+        {notice}
+        <div
+          data-slot="your-documents-empty"
+          className="flex items-start gap-3 rounded-lg border border-dashed p-3 text-sm"
+        >
+          <Icon
+            aria-hidden="true"
+            className="mt-0.5 size-4 shrink-0 text-muted-foreground"
+          />
+          <p className="flex flex-col gap-0.5">
+            <span className="font-medium text-foreground">
+              {tab === "pinned" ? "No pinned documents" : "Nothing viewed yet"}
+            </span>
+            <span className="text-muted-foreground">
+              {tab === "pinned"
+                ? "Open a document and choose Pin to keep it here."
+                : "Documents you open will show up here."}
+            </span>
+          </p>
+        </div>
+      </>
     );
   }
 
@@ -436,6 +490,7 @@ function TabBody({
   // remounts the button that was pressed.
   return (
     <div aria-busy={query.isFetching} className="flex flex-col gap-3">
+      {notice}
       <PagePublicationProvider
         pages={items.flatMap(({ id, collectionSlug, dateTime }) =>
           collectionSlug === "pages"

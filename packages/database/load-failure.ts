@@ -83,7 +83,12 @@ export function readRefusalKind(
 const TRANSIENT_FAILURE_STATUSES = new Set([408, 425, 429]);
 
 function isRejectedAnswer(error: Error): boolean {
-  return error instanceof z.ZodError || error.cause instanceof z.ZodError;
+  return (
+    error instanceof z.ZodError ||
+    error.cause instanceof z.ZodError ||
+    error instanceof SyntaxError ||
+    error.cause instanceof SyntaxError
+  );
 }
 
 export function isTransientLoadFailure(error: Error): boolean {

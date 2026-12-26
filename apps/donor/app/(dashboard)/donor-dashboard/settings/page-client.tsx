@@ -8,6 +8,7 @@ import {
   useDonorPortalSnapshot,
   useUpdateDonorPortal,
 } from "@asym/database/hooks";
+import { readLoadFailure } from "@asym/database/load-failure";
 import {
   custodyImagePath,
   custodyImageSource,
@@ -164,6 +165,7 @@ type SettingsRetry = ReturnType<typeof useLoadRetry>;
 type SettingsRetryState = {
   retry: SettingsRetry;
   keepFormOnRefreshError: boolean;
+  refreshNotice: SettingsRetry | null;
   beginSaveRefreshGuard: () => void;
   endSaveRefreshGuard: (refreshFailed?: boolean) => void;
 };
@@ -207,10 +209,29 @@ function SettingsRetryProvider({ children }: { children: React.ReactNode }) {
   const isAuthOrScopeRefusal =
     snapshotErrorStatus === 401 || snapshotErrorStatus === 403;
 
+  const retainedRefreshError =
+    readLoadFailure(snapshot.error, {
+      hasRows: snapshot.data !== undefined,
+    }).retained !== null;
+
   const keepFormOnRefreshError =
     Boolean(snapshot.data) &&
     !isAuthOrScopeRefusal &&
-    (activeSaves > 0 || effectiveRefreshFailedAfterSave);
+    (retainedRefreshError ||
+      activeSaves > 0 ||
+      effectiveRefreshFailedAfterSave);
+
+  const showRefreshNotice =
+    retainedRefreshError &&
+    activeSaves === 0 &&
+    !effectiveRefreshFailedAfterSave;
+
+  const refreshNotice = useLoadRetry({
+    error: showRefreshNotice && snapshot.error,
+    loading: snapshot.isFetching,
+    onRetry: refetch,
+    landing: tabPanel,
+  });
 
   const handleRetry = useCallback(() => {
     setRefreshFailedAfterSave(false);
@@ -244,10 +265,18 @@ function SettingsRetryProvider({ children }: { children: React.ReactNode }) {
     () => ({
       retry,
       keepFormOnRefreshError,
+      refreshNotice: showRefreshNotice ? refreshNotice : null,
       beginSaveRefreshGuard,
       endSaveRefreshGuard,
     }),
-    [retry, keepFormOnRefreshError, beginSaveRefreshGuard, endSaveRefreshGuard],
+    [
+      retry,
+      keepFormOnRefreshError,
+      showRefreshNotice,
+      refreshNotice,
+      beginSaveRefreshGuard,
+      endSaveRefreshGuard,
+    ],
   );
 
   return (
@@ -263,6 +292,30 @@ function useSettingsRetry(): SettingsRetryState {
   }
 
   return state;
+}
+
+function SettingsRefreshNotice({ retry }: { retry: SettingsRetry }) {
+  return (
+    <div ref={retry.failureView} className="flex flex-wrap items-center gap-2">
+      <p
+        key={retry.failedRetries}
+        role="status"
+        className="text-sm text-muted-foreground"
+      >
+        Your settings may be out of date. Refresh to check your current
+        preferences.
+      </p>
+      <Button
+        variant="outline"
+        size="sm"
+        focusableWhenDisabled
+        disabled={retry.retrying}
+        onClick={retry.retry}
+      >
+        {retry.retrying ? "Refreshing…" : "Refresh settings"}
+      </Button>
+    </div>
+  );
 }
 
 function TabError({
@@ -576,6 +629,7 @@ function ProfileTab() {
   const {
     retry,
     keepFormOnRefreshError,
+    refreshNotice,
     beginSaveRefreshGuard,
     endSaveRefreshGuard,
   } = useSettingsRetry();
@@ -728,7 +782,7 @@ function ProfileTab() {
   }
 
   if (
-    !snapshot.data?.profile ||
+    (!snapshot.data?.profile && !(signInEnded && retained.dirty)) ||
     (snapshot.error && !keepFormOnRefreshError && !signInEnded) ||
     retry.retrying
   ) {
@@ -744,6 +798,7 @@ function ProfileTab() {
       animate={{ opacity: 1, y: 0 }}
       className="space-y-6"
     >
+      {refreshNotice ? <SettingsRefreshNotice retry={refreshNotice} /> : null}
       {retained.canWrite ? null : (
         <p role="status">
           Your profile is read-only.{" "}
@@ -829,6 +884,7 @@ function EmailPrivacyTab() {
   const {
     retry,
     keepFormOnRefreshError,
+    refreshNotice,
     beginSaveRefreshGuard,
     endSaveRefreshGuard,
   } = useSettingsRetry();
@@ -946,6 +1002,7 @@ function EmailPrivacyTab() {
       animate={{ opacity: 1, y: 0 }}
       className="space-y-6"
     >
+      {refreshNotice ? <SettingsRefreshNotice retry={refreshNotice} /> : null}
       <SettingsCard
         title="Email"
         description={

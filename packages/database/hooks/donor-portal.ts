@@ -7,6 +7,7 @@ import { ownApiFetch } from "@asym/database/own-api";
 
 import { runDetached } from "../detached";
 import { parseJsonResponse } from "../http/parse-json-response";
+import { useListLoadOptions } from "../load-failure";
 import { jsonObjectSchema } from "../types/json";
 
 import type { JsonObject } from "../types/json";
@@ -543,6 +544,7 @@ export async function fetchDonorPortalSnapshot(
 
 export function useDonorPortalSnapshot() {
   return useQuery({
+    ...useListLoadOptions(DONOR_PORTAL_QUERY_KEY),
     queryKey: DONOR_PORTAL_QUERY_KEY,
     queryFn: async ({ client: queryClient, signal }) => {
       const generationAtStart = getDonorPortalMutationGeneration(queryClient);
@@ -573,6 +575,11 @@ export function useUpdateDonorPortal() {
     onMutate: async () => {
       bumpDonorPortalMutationGeneration(queryClient);
       await queryClient.cancelQueries({ queryKey: DONOR_PORTAL_QUERY_KEY });
+
+      return {
+        hadPortal:
+          queryClient.getQueryData(DONOR_PORTAL_QUERY_KEY) !== undefined,
+      };
     },
     mutationFn: async (patch: DonorPortalPatch) => {
       const response = await ownApiFetch("/api/donor/portal", {
@@ -600,12 +607,25 @@ export function useUpdateDonorPortal() {
           "Your changes were saved. Reload to see your latest giving history.",
       };
     },
-    onSuccess: async ({ portal }, patch) => {
+    onSuccess: async ({ portal }, patch, context) => {
+      const cached = queryClient.getQueryState(DONOR_PORTAL_QUERY_KEY);
+
+      if (
+        cached?.data === undefined &&
+        (context.hadPortal || (cached?.errorUpdateCount ?? 0) > 0)
+      ) {
+        return;
+      }
+
       bumpDonorPortalMutationGeneration(queryClient);
       await queryClient.cancelQueries({ queryKey: DONOR_PORTAL_QUERY_KEY });
 
       if (portal) {
-        queryClient.setQueryData(DONOR_PORTAL_QUERY_KEY, portal);
+        queryClient.setQueryData<DonorPortalSnapshot>(
+          DONOR_PORTAL_QUERY_KEY,
+          (previous) =>
+            context.hadPortal && previous === undefined ? undefined : portal,
+        );
 
         return;
       }
@@ -737,6 +757,7 @@ const DONOR_WALLET_QUERY_KEY = ["donor", "wallet"] as const;
 /** The donor's saved payment methods. Changes happen in Stripe's portal. */
 export function useDonorWallet() {
   return useQuery({
+    ...useListLoadOptions(DONOR_WALLET_QUERY_KEY),
     queryKey: DONOR_WALLET_QUERY_KEY,
     queryFn: fetchDonorWallet,
   });

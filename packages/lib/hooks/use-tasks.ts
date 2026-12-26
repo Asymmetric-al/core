@@ -13,6 +13,7 @@ import {
 } from "@asym/database/hooks";
 import type { MissionaryTaskCache } from "@asym/database/hooks";
 import { TaskSchema } from "@asym/database/missionary-tasks";
+import { readLoadFailure } from "@asym/database/load-failure";
 import {
   isBoardStatus,
   loadedTasks,
@@ -93,36 +94,31 @@ function useTaskDay(): TaskDay | null {
 
 const refusedStatus = z.looseObject({ status: z.literal(403) });
 
-function useCounts(
-  day: TaskDay | null,
-  donorId?: string,
-  enabled = true,
-): TaskCountsState {
-  const { data, error, isError, isFetching } = useMissionaryTaskCounts({
-    day,
-    donorId,
-    enabled,
-  });
-
-  if (isError) {
-    if (isFetching) {
-      return "loading";
-    }
-
-    if (isWorkerRecordNotSetUpError(error)) {
-      return "not_set_up";
-    }
-
-    return refusedStatus.safeParse(error).success
-      ? "not_allowed"
-      : "unavailable";
+function countsState({
+  data,
+  error,
+  isError,
+  isFetching,
+}: ReturnType<typeof useMissionaryTaskCounts>): TaskCountsState {
+  if (!isError) {
+    return data ?? "loading";
   }
 
-  return data ?? "loading";
+  if (isFetching) {
+    return "loading";
+  }
+
+  if (isWorkerRecordNotSetUpError(error)) {
+    return "not_set_up";
+  }
+
+  return refusedStatus.safeParse(error).success ? "not_allowed" : "unavailable";
 }
 
 export function useTaskCounts({ enabled = true }: { enabled?: boolean } = {}) {
-  return useCounts(useTaskDay(), undefined, enabled);
+  const counts = useMissionaryTaskCounts({ day: useTaskDay(), enabled });
+
+  return countsState(counts);
 }
 
 type TaskWrite =
@@ -488,7 +484,7 @@ function useTaskSource(
   const alsoRequest = useMemo(() => requestFor(also), [also, requestFor]);
   const main = useMissionaryTaskView(request);
   const second = useMissionaryTaskView(alsoRequest);
-  const counts = useCounts(day, donorId, signedIn);
+  const totals = useMissionaryTaskCounts({ day, donorId, enabled: signedIn });
   const [refreshing, setRefreshing] = useState(0);
   const [refusedAt, setRefusedAt] = useState<number | null>(null);
   const answered = main.data?.read ?? 0;
@@ -800,13 +796,40 @@ function useTaskSource(
 
   const loading = authLoading || (reading && !refusalStands);
 
+  const mainFailure = readLoadFailure(main.error ?? null, {
+    hasRows: main.data !== undefined,
+  });
+
+  const secondFailure =
+    also === null
+      ? { blocking: null, retained: null }
+      : readLoadFailure(second.error ?? null, {
+          hasRows: second.data !== undefined,
+        });
+
+  const blockingFailure = mainFailure.blocking ?? secondFailure.blocking;
+
+  const countsFailure = readLoadFailure(totals.error ?? null, {
+    hasRows: totals.data !== undefined,
+  });
+
+  const retainedFailure =
+    mainFailure.retained ?? secondFailure.retained ?? countsFailure.retained;
+
   return {
     view: main.data,
     secondView: second.data,
     changing: main.isPlaceholderData,
-    counts,
+    counts:
+      countsFailure.retained && totals.data ? totals.data : countsState(totals),
     loading,
-    error: loading ? null : (failure?.message ?? null),
+    refreshPending:
+      loading || (countsFailure.retained !== null && totals.isFetching),
+    error: loading ? null : (blockingFailure?.message ?? null),
+    refreshError:
+      blockingFailure || refusalStands || !signedIn
+        ? null
+        : (retainedFailure?.message ?? null),
     notSetUp: refusalStands,
     unavailable: !authLoading && !signedIn,
     sessionPending: authLoading,

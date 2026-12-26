@@ -354,7 +354,7 @@ function setup({
     </QueryClientProvider>,
   );
 
-  return { fetchMock, stored: () => stored };
+  return { client, fetchMock, stored: () => stored };
 }
 
 test("lists pinned documents with Studio names and the lists' status words (D-18: WP6 part 2b retires the giving-pages collection; navigation keeps a Studio name)", async () => {
@@ -685,6 +685,56 @@ test("shows an inline error with Retry when the lists cannot load", async () => 
   );
 });
 
+test("keeps the loaded documents and shows a retained notice on a network TypeError during refresh", async () => {
+  fixture.serverFunction.mockImplementationOnce(async () => ({
+    items: PINNED,
+    page: 1,
+    totalDocs: PINNED.length,
+  }));
+  fixture.serverFunction.mockImplementation(async () => {
+    throw new Error("Fetch failed", { cause: new TypeError("Network down") });
+  });
+
+  const fetchMock = vi.fn(async () =>
+    Response.json({
+      value: {
+        items: [
+          { id: 7, collectionSlug: "pages" },
+          { id: 3, collectionSlug: "navigation" },
+        ],
+      },
+    }),
+  );
+
+  stubPins(fetchMock, true);
+
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+
+  renderDocuments(
+    <QueryClientProvider client={client}>
+      <YourDocuments />
+    </QueryClientProvider>,
+  );
+
+  await screen.findByRole("list", { name: "Pinned documents" });
+
+  await act(async () => {
+    await client.refetchQueries({
+      queryKey: ["web-studio", "dashboard-documents"],
+    });
+  });
+
+  const notice = await screen.findByText(
+    "These are your last loaded documents. They may be out of date.",
+  );
+
+  expect(notice.closest("[role=status]")).not.toBeNull();
+  expect(screen.getByRole("list", { name: "Pinned documents" })).toBeTruthy();
+  expect(screen.queryByText("Couldn't load documents")).toBeNull();
+});
+
 async function pressRetryAfterFailedLoad() {
   setup({ failLoad: true });
   const alert = await screen.findByRole("alert");
@@ -976,5 +1026,23 @@ test("moves focus to Retry when the next page fails to load", async () => {
   const alert = await screen.findByRole("alert");
   expect(document.activeElement).toBe(
     within(alert).getByRole("button", { name: "Retry" }),
+  );
+});
+
+test("shows Retry when the last documents page was empty and a refresh fails", async () => {
+  const { client } = setup({ pinned: [], storedPins: [] });
+  await screen.findByText("No pinned documents");
+  fixture.serverFunction.mockRejectedValueOnce(new TypeError("Offline"));
+  await act(async () => {
+    await client.refetchQueries({
+      queryKey: ["web-studio", "dashboard-documents"],
+    });
+  });
+  const retry = await screen.findByRole("button", { name: "Retry" });
+  expect(screen.getByText("No pinned documents")).toBeTruthy();
+  expect(screen.getByText(/may be out of date/)).toBeTruthy();
+  fireEvent.click(retry);
+  await waitFor(() =>
+    expect(screen.queryByText(/may be out of date/)).toBeNull(),
   );
 });

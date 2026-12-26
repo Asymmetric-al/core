@@ -84,6 +84,7 @@ import {
 import { useState, useMemo, useCallback, useEffect } from "react";
 import * as React from "react";
 
+import { TaskRefreshNotice } from "../../components/task-refresh-notice";
 import { MissionaryTasksListBoneyardFixture } from "./boneyard-fixture";
 import { TasksStatsGrid } from "./tasks-stats";
 import type { TasksSummary } from "./tasks-stats";
@@ -1672,6 +1673,8 @@ export function TasksPageView({
                   setPriorityFilter={setPriorityFilter}
                   clearFilters={clearFilters}
                 />
+
+                <TaskRefreshNotice source={source} />
 
                 <TasksContent
                   board={board}

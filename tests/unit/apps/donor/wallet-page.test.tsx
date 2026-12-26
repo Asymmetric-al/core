@@ -555,7 +555,7 @@ describe("WalletPage", () => {
     state.wallet.error = new Error("still down");
     await act(async () =>
       pending.resolve(
-        Response.json({ error: state.wallet.error?.message }, { status: 500 }),
+        Response.json({ error: state.wallet.error?.message }, { status: 422 }),
       ),
     );
     const again = screen.getByRole("button", { name: "Try again" });
@@ -591,7 +591,7 @@ describe("WalletPage", () => {
     state.wallet.error = new Error("still down");
     await act(async () =>
       pending.resolve(
-        Response.json({ error: state.wallet.error?.message }, { status: 500 }),
+        Response.json({ error: state.wallet.error?.message }, { status: 422 }),
       ),
     );
     expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
@@ -613,7 +613,7 @@ describe("WalletPage", () => {
     state.wallet.error = new Error("still down");
     await act(async () =>
       pending.resolve(
-        Response.json({ error: state.wallet.error?.message }, { status: 500 }),
+        Response.json({ error: state.wallet.error?.message }, { status: 422 }),
       ),
     );
     expect(document.activeElement).toBe(retry);
@@ -681,6 +681,45 @@ describe("WalletPage", () => {
     ).toBeNull();
     expect(
       screen.queryByText(/Confirm or change which method will be charged/),
+    ).toBeNull();
+  });
+
+  it("keeps the loaded payment methods on a transient 500 refresh failure and shows a retained notice with Retry", async () => {
+    state.wallet.error = Object.assign(new Error("Server error"), {
+      status: 500,
+    });
+    assert.ok(state.wallet.data);
+    state.wallet.refetch.mockResolvedValueOnce(
+      Response.json({ status: "linked", methods: state.wallet.data.methods }),
+    );
+    renderPage();
+
+    expect(
+      screen.getByRole("listitem", { name: "Visa ending in 4242" }),
+    ).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+
+    const notice = screen.getByText(
+      "These are your last loaded payment methods. They may be out of date.",
+    );
+
+    expect(notice.closest("[role=status]")).not.toBeNull();
+    const retry = screen.getByRole("button", { name: "Retry" });
+    fireEvent.click(retry);
+    expect(state.wallet.refetch).toHaveBeenCalledOnce();
+  });
+
+  it("clears the loaded payment methods on a 403 refusal and shows Try again", () => {
+    state.wallet.error = Object.assign(new Error("Forbidden"), { status: 403 });
+    renderPage();
+    expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
+    expect(
+      screen.queryByRole("listitem", { name: "Visa ending in 4242" }),
+    ).toBeNull();
+    expect(
+      screen.queryByText(
+        "These are your last loaded payment methods. They may be out of date.",
+      ),
     ).toBeNull();
   });
 });

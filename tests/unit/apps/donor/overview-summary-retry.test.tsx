@@ -330,3 +330,52 @@ test("moves focus to the heading when the summary recovers on its own while Try 
   expect(screen.getByRole("region", { name: "Next gift" })).toBeTruthy();
   expect(document.activeElement).toBe(heading());
 });
+
+test("keeps the loaded summary and shows a retained notice on a transient 500 refresh failure", async () => {
+  client.setQueryData(portalKey, snapshot);
+  render(<Overview />);
+
+  expect(screen.getByRole("region", { name: "Next gift" })).toBeTruthy();
+  query(portalKey).setState({
+    status: "error",
+    error: Object.assign(new Error("Server error"), { status: 500 }),
+    errorUpdateCount: 1,
+  });
+
+  await waitFor(() =>
+    expect(
+      screen.getByText(
+        "These are your last loaded totals. They may be out of date.",
+      ),
+    ).toBeTruthy(),
+  );
+
+  const notice = screen.getByText(
+    "These are your last loaded totals. They may be out of date.",
+  );
+
+  expect(notice.closest("[role=status]")).not.toBeNull();
+  expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+  expect(screen.getByRole("region", { name: "Next gift" })).toBeTruthy();
+});
+
+test("clears the summary and shows Try again on a 403 refusal", async () => {
+  client.setQueryData(portalKey, snapshot);
+  render(<Overview />);
+
+  query(portalKey).setState({
+    status: "error",
+    error: Object.assign(new Error("Forbidden"), { status: 403 }),
+    errorUpdateCount: 1,
+  });
+
+  await waitFor(() =>
+    expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy(),
+  );
+
+  expect(
+    screen.queryByText(
+      "These are your last loaded totals. They may be out of date.",
+    ),
+  ).toBeNull();
+});

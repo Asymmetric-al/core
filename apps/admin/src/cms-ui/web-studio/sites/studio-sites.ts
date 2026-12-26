@@ -1,5 +1,6 @@
 "use client";
 
+import { useListLoadOptions } from "@asym/database/load-failure";
 import { useConfig } from "@payloadcms/ui";
 import { useQuery } from "@tanstack/react-query";
 import { z } from "zod";
@@ -12,6 +13,8 @@ export type StudioSite = z.infer<
   typeof studioSitesResponseSchema
 >["sites"][number];
 
+const SITES_ERROR = "Sites didn't load. Try again.";
+
 export async function fetchStudioSites({
   apiURL,
   fetcher,
@@ -23,13 +26,33 @@ export async function fetchStudioSites({
 }): Promise<StudioSite[]> {
   const url = `${apiURL}/web-studio/sites`;
   const init: RequestInit = { credentials: "include", signal };
-  const res = await (fetcher ? fetcher(url, init) : fetch(url, init));
+  let res: Response;
 
-  if (!res.ok) {
-    throw new Error("Sites didn't load. Try again.");
+  try {
+    res = await (fetcher ? fetcher(url, init) : fetch(url, init));
+  } catch (error) {
+    throw new Error(SITES_ERROR, { cause: error });
   }
 
-  return studioSitesResponseSchema.parse(await res.json()).sites;
+  if (!res.ok) {
+    throw Object.assign(new Error(SITES_ERROR), { status: res.status });
+  }
+
+  let body: unknown;
+
+  try {
+    body = await res.json();
+  } catch (error) {
+    throw new Error(SITES_ERROR, { cause: error });
+  }
+
+  const parsed = studioSitesResponseSchema.safeParse(body);
+
+  if (!parsed.success) {
+    throw new Error(SITES_ERROR, { cause: parsed.error });
+  }
+
+  return parsed.data.sites;
 }
 
 export function useStudioSites() {
@@ -40,6 +63,7 @@ export function useStudioSites() {
   const apiURL = `${serverURL}${routes.api}`;
 
   return useQuery({
+    ...useListLoadOptions(["web-studio", "sites"]),
     queryKey: ["web-studio", "sites", apiURL],
     queryFn: ({ signal }) => fetchStudioSites({ apiURL, signal }),
   });
