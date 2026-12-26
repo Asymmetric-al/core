@@ -15,7 +15,7 @@ on every push to `production`, and on the GitHub merge queue's
 | Workflow          | File                                   | Branches                                                       | Jobs                                                                                                                                                               | Target time                                                                              |
 | ----------------- | -------------------------------------- | -------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------- |
 | Fast checks       | `.github/workflows/ci.yml`             | all PR bases; pushes on `production`; `merge_group`            | `format`, `integrity`, `lint`, `typecheck`, `build`, `affected-tests`, `affected-database`, `affected-cms`, `test-unit` (3 shards), `acceptance-tests` → `ci-gate` | ~5 min on a pull request, ~20 min when it changes Web Studio; ~13 min in the merge queue |
-| Integration + E2E | `.github/workflows/ci-integration.yml` | all PR bases; pushes on `develop`, `production`; `merge_group` | `migrate → smoke`; `test-e2e-smoke → test-e2e`; `instant-nav`; `tenant-address-production`                                                                         | ~5–25 min                                                                                |
+| Integration + E2E | `.github/workflows/ci-integration.yml` | all PR bases; pushes on `develop`, `production`; `merge_group` | `migrate → smoke`; `test-e2e-smoke → test-e2e + test-e2e-cms`; `instant-nav`; `tenant-address-production`                                                          | ~5–25 min                                                                                |
 
 The local operator MFA and auth-mail jobs exercise real authentication against local Supabase. Domain and session tests cover website-only admission and refusal of signed-in routes on organization names. CI cannot attest to the assigned domains, surface mappings, key presence or response headers of a hosted environment. The release operator records those checks against the actual release. See [Release 11 domain preflight and read-back](ops/release-job.md#release-11-domain-preflight-and-read-back).
 
@@ -34,8 +34,8 @@ the commit that lands (AL-3450). The push to `develop` does not start
 | Event                                                      | Fast checks | Long tests                                           |
 | ---------------------------------------------------------- | ----------- | ---------------------------------------------------- |
 | Same-repository pull request, any base except `production` | run         | skipped                                              |
-| Merge queue (`merge_group`)                                | run         | run (`test-e2e` stays skipped)                       |
-| Push to `develop`                                          | not run     | only `ci-integration.yml`, which adds `test-e2e`     |
+| Merge queue (`merge_group`)                                | run         | run (both extended browser jobs skip)                |
+| Push to `develop`                                          | not run     | only `ci-integration.yml`, with both browser jobs    |
 | Push to `production`, manual dispatch                      | run         | run                                                  |
 | Pull request into `production`                             | run         | run                                                  |
 | Fork pull request                                          | run         | not deferred: required jobs fail at their first step |
@@ -74,7 +74,7 @@ branch first, dispatch the workflow on it:
 ### After a commit lands
 
 A push to `develop` starts four workflows: `ci-integration.yml`, the only one
-that runs `test-e2e` there, `oracles.yml`, `develop-alert.yml` (below), and
+that runs `test-e2e` and `test-e2e-cms` there, `oracles.yml`, `develop-alert.yml` (below), and
 `.github/workflows/develop-landed.yml`. The last has two jobs. Neither is a
 required check.
 
@@ -177,7 +177,7 @@ Current workflow semantics:
   first non-success need in dependency order, so an upstream `migrate` or
   `smoke` failure is not reported as an E2E failure. See § Branch protection
   for the dated live required-context inventory.
-- Every event that runs `test-e2e`, production PRs and pushes included, uses
+- Every event that runs the two extended browser jobs, production PRs and pushes included, uses
   the hermetic placeholder Supabase datasource (`example.supabase.co`,
   zero-config bypass, `ASYM_E2E_REQUIRE_HERMETIC_SUPABASE=1`) and the job's
   seeded local Postgres database with no hosted secrets. No event sets
@@ -185,14 +185,11 @@ Current workflow semantics:
   `ci-integration.yml` end-to-end job runs against a hosted database. The label-gated preview smoke of `qa-smoke-preview-deploy.yml` is
   the one end-to-end run that does (the disposable `preview` project), and it
   never runs for a `production` pull request or push.
-- `test-e2e` blocks no merge into `develop`, but a failure there fails the
-  `CI Integration` run of that push. On `production`, `e2e-gate` summarizes it.
-  Its job-level `if:` skips it on pull requests that do not target `production`
-  and in merge-queue (`merge_group`) runs; it still runs on the `develop` push that follows the
-  merge, its only run before a release. `e2e-gate` also skips in `merge_group` runs, but because its own
-  `if:` event and branch predicates (production PR or production push) are
-  false there, independently of `test-e2e`: with `always()`, a skipped
-  `test-e2e` alone would not skip it. Required checks `ci-gate`,
+- `test-e2e` and `test-e2e-cms` run side by side after `test-e2e-smoke`.
+  They skip the merge queue and pull requests into `develop`. Either job can
+  fail the push to `develop` after a merge. On production pull requests and
+  pushes, `e2e-gate` requires both jobs and `instant-nav` to succeed.
+  The production gate itself skips merge groups. Required checks `ci-gate`,
   `migrate`, `smoke`, and `e2e-smoke-gate` still run and report on
   merge-group commits; `e2e-smoke-gate` still needs all six database jobs, `smoke`, and
   `test-e2e-smoke` to succeed (fails closed). The required `api-contract`
@@ -803,10 +800,10 @@ workspace.
 
 ### `affected-cms`
 
-- _What it checks:_ The two Web Studio browser steps of [`test-e2e`](#test-e2e-needs-test-e2e-smoke), with the same seeds, servers and variables: `Run Playwright CMS E2E` (`bun run test:e2e:cms --project=chromium`) and `Web Studio tenant (admin app)` (`bun run test:e2e:web-studio-tenant`, no retries). The second runs after a failure of the first, so one run reports both.
+- _What it checks:_ The two Web Studio browser steps of [`test-e2e-cms`](#test-e2e-and-test-e2e-cms-needs-test-e2e-smoke), with the same seeds, servers and variables: `Run Playwright CMS E2E` (`bun run test:e2e:cms --project=chromium`) and `Web Studio tenant (admin app)` (`bun run test:e2e:web-studio-tenant`, no retries). The second runs after a failure of the first, so one run reports both.
 - _When it runs:_ On a same-repository pull request that leaves the long tests to the merge queue and changes a file in `CMS_BROWSER_INPUTS` (`scripts/verify/cms-browser-scope.mjs`): Web Studio and its Payload configuration, patches and migrations, the CMS code in `packages/`, the donor pages that show CMS content, the specs with their helpers and seeds, what starts the servers and the browser, and this job. `compilation-plan` decides, and asks for the job when it cannot read the change. The job is skipped everywhere else.
 - _Gate:_ `ci-gate` needs it. When the plan asked for it, or gave no clear answer, any result but `success` fails `ci-gate`, so the change cannot join the queue.
-- _Why it exists:_ The merge queue does not run `test-e2e`, so these specs ran only after a merge. Between 11 and 25 December 2026, 36 of about 43 red `CI Integration` runs on `develop` came from two pull requests that broke them, #3371 and #3731 (AL-3618). Both change files on the list.
+- _Why it exists:_ The merge queue skips `test-e2e-cms`, so these specs ran only after a merge. Between 11 and 25 December 2026, 36 of about 43 red `CI Integration` runs on `develop` came from two pull requests that broke them, #3371 and #3731 (AL-3618). Both change files on the list.
 - _Share and time:_ 32 of the 200 merges up to 25 December 2026 change a file on the list, about one in six. Its first run, on 25 December 2026, took 17 minutes: 2.5 for the setup, 3.5 for the first step and 11 for the second, and no test needed a retry. On `develop` the same two steps take 4 to 5 and 12 to 15 minutes. The limit is 45 minutes.
 - _What it does not cover:_ Code that Web Studio shares with the rest of Mission Control: `proxy.ts`, the tenant and session code in `packages/auth` and `packages/database`, `next.config.ts` and `bun.lock`. Listing the proxy, tenant and session files would run the job on 6 more of those 200 merges. The push to `develop` still runs both steps on every merge.
 - _Keeping it right:_ `tests/unit/scripts/cms-browser-scope.test.ts` fails when a `@cms` spec, or a test file it loads, is not on the list. No test checks the app and package files: when you add code outside the listed folders that only Web Studio or the CMS pages use, add it to the list. `tests/unit/workflows/tests-once-in-merge-queue.test.ts` fails when a step here differs from the step of the same name in `test-e2e`.
@@ -913,14 +910,14 @@ All six jobs start independently. Each rejects forks, builds the same Postgres s
 - _Coverage note:_ This bounded smoke gate is not the a11y, hydration, perf, or full auth signal. When a change affects those contracts, run the spec that covers it by path (the [browser-spec lookup](#local-checks-before-a-handback)), `bun run test:a11y` or `bun run test:perf`; the broad `bun run test:e2e` inventory is for a machine you do not share.
 - _Regression guards (unit):_ `tests/unit/scripts/ci-integration-workflow.contract.test.ts` locks `integration-gate` / `e2e-smoke-gate` / `e2e-gate` wiring; `tests/unit/e2e/e2e-flake-guards.test.ts` forbids `waitForTimeout` in `tests/e2e/**/*.spec.ts`; `tests/unit/scripts/ci-preflight.contract.test.ts` locks `ci:preflight` stage order; `tests/unit/scripts/local-gates.contract.test.ts` locks `bun run check`; `tests/unit/apps/donor-missionary-unit-smoke.contract.test.ts` keeps donor/missionary unit smoke coverage and API email mock posture.
 
-### `test-e2e` (needs: `test-e2e-smoke`)
+### `test-e2e` and `test-e2e-cms` (needs: `test-e2e-smoke`)
 
-- _What it does:_ Re-applies SQL migrations against a fresh Postgres container through `node scripts/verify/supabase-migrations.mjs`, runs Payload migrations + status checks, then applies seed data, starts `apps/donor` on port 3005 and `apps/admin` on port 3030, points donor CMS reads at that admin server (`CMS_BASE_URL=http://127.0.0.1:3030`), enables deterministic test auth mode (`E2E_AUTH_BYPASS=true`, with `E2E_AUTH_TENANT_ID` set to the seed's demo organization; a missing or malformed value makes the demo login answer `503`) against the placeholder Supabase datasource (`example.supabase.co`, `ASYM_E2E_REQUIRE_HERMETIC_SUPABASE=1`, no hosted secrets) for Playwright web servers, and sets `PLAYWRIGHT_REUSE_EXISTING_SERVER=1` so Playwright reuses the already-started servers instead of trying to bind those ports again. It executes demo-auth preflight (`bun run test:e2e:auth-preflight`), then runs bounded production-release suites, among them the three below; the job's other steps run the tenant-address, request-scope, layout-stability and Web Studio tenant specs (`.github/workflows/ci-integration.yml` lists every step):
-  1. `bun run test:e2e:production-gate` (donor usability, donation, home, giving-history and Wallet layout, admin Support Hub smoke, shared dialog-dismissal/dialog-containment/popover-positioning/combobox-list-end/primitive-contrast and table-control accessibility coverage, missionary dashboard/chart/loading geometry, the missionary workspace skip link, the retired public sample addresses and UI SDK controls)
-  2. `bun run test:e2e:boneyard:admin` and `bun run test:e2e:boneyard:missionary`. Each check looks for the capture heading, which may be hidden on the missionary route, and verifies that the page loaded and its `[data-boneyard]` root has the overlay position style or bone markers. Neither check compares screenshots. AL-2676 removed the donor capture route, its script and the donor smoke step. AL-3337 removed the remaining donor snapshots and registry.
-     The Missionary command also runs the standalone account-frame regressions.
-  3. `bun run test:e2e:cms --project=chromium` (portable CMS/admin suite tagged `@cms`, excluding `@manual` and local-seed-only `@cms-local`; CI reuses the same donor/admin servers)
-     The job has a 45-minute cap; the production gate has 10 minutes and the Web Studio tenant step has 20. On failure or cancellation it uploads two artifacts, kept 7 days: `playwright-report` (`playwright-report/` and `test-results/`) and `test-e2e-dev-logs` (the donor, admin and missionary dev servers' logs).
+The two jobs start together after browser smoke. Each has a fresh Postgres service, SQL and Payload migrations, the demo seed, CMS fixtures, and its own donor and admin servers on ports 3005 and 3030. Both use the hermetic Supabase placeholder and the seeded demo organization. Donor CMS reads go to the local admin server. Playwright reuses the running servers.
+
+- `test-e2e` runs the demo auth preflight and `bun run test:e2e:production-gate` with a ten-minute limit. Usability, donation and Support Hub already run in Chromium in the prerequisite smoke job. The extended job covers layout, accessibility, shared controls, tenant addresses, request scope, Data Tools, the admin and missionary boneyards, and the missionary account frame. It uploads `playwright-report` and `test-e2e-dev-logs` on failure or cancellation.
+- `test-e2e-cms` runs `bun run test:e2e:cms --project=chromium` before `bun run test:e2e:web-studio-tenant`. The first step warms the Web Studio views. The second runs the tenant race cases with zero retries. The steps have ten and twenty minutes respectively. On failure or cancellation, `test-e2e-cms-report` contains the reports, test results and both server logs.
+- Both jobs retain a 45-minute limit and seven-day artifact retention. Neither job can cancel its sibling on a test failure.
+
 - _Artifacts:_ Auth preflight, production gate, and CMS invocations use distinct
   `PLAYWRIGHT_REPORT_DIR` paths under `playwright-report/`. The default reporter
   streams each test's progress and writes an atomic, bounded
@@ -944,22 +941,14 @@ All six jobs start independently. Each rejects forks, builds the same Postgres s
   up to 50 per category with the rest in the job log, and an incomplete run
   that started the reporter says so. The report stage's
   basename must be unique when preserving multiple invocations in one checkout.
-- _Why it waits only for the browser smoke:_ It applies its own migrations and
-  seed and starts its own servers, so it uses neither `migrate`'s database nor
-  `smoke`'s server. It starts when `test-e2e-smoke` has passed (about five
-  minutes into a run) instead of after `migrate` and `smoke` (about fourteen),
-  which shortens a full round by about nine minutes. When `migrate` fails, this
-  job still runs; `migrate` and `smoke` are required checks in their own right
-  on `develop` and on `production`, so a failed migration still blocks the
-  merge and the release.
-- _Branch behavior:_ On `develop`, this job runs only on pushes, after the merge, so it blocks nothing. A failure fails the run (until AL-3537 `continue-on-error` hid it). A pull request that changes Web Studio runs the job's two Web Studio steps before the merge, in [`affected-cms`](#affected-cms). On `production`, `e2e-gate` requires both this job and the deterministic `instant-nav` job (`--retries=0`) to succeed.
+- Both jobs use independent databases, so a failure in `migrate` still blocks the release while browser diagnostics continue. A pull request that changes Web Studio runs both CMS steps before the merge in [`affected-cms`](#affected-cms).
 - _Donor-only default projects:_ When a local or CI caller sets
   `PLAYWRIGHT_INCLUDE_ADMIN=0`, `playwright.config.ts` omits the admin web
   server and the default `chromium`/`mobile-chrome` projects ignore specs that
   require admin, missionary, CMS, Support Hub, or boneyard servers. Dedicated
   admin, missionary, CMS, and boneyard scripts keep their own configs and should
   be run separately when those surfaces are in scope.
-- _Every failure in one run (AL-2671):_ every browser step of this job runs
+- _Every failure in one run (AL-2671):_ each browser job continues
   after an earlier one failed, each only when the servers it drives answered
   their health checks (`donor-ready`, `admin-ready`, `missionary-ready`), so
   a red production gate no longer hides the steps after it and a step never
@@ -991,8 +980,8 @@ All six jobs start independently. Each rejects forks, builds the same Postgres s
 
 ### Service container images
 
-- Sixteen jobs run one `postgres` service each: the six database jobs, `smoke`, `test-e2e-smoke`,
-  `test-e2e` and `tenant-address-production` here, `affected-database` and `affected-cms` (`ci.yml`), `api-contract` (`api-contract.yml`), `local-supabase`
+- Seventeen jobs each run a `postgres` service, including the six database jobs, `smoke`, `test-e2e-smoke`,
+  `test-e2e`, `test-e2e-cms` and `tenant-address-production` here, `affected-database` and `affected-cms` (`ci.yml`), `api-contract` (`api-contract.yml`), `local-supabase`
   (`local-supabase.yml`), `preview-database` (`qa-smoke-preview-deploy.yml`)
   and `release-database` (`release.yml`). Each pulls
   `ghcr.io/asymmetric-al/core-ci-postgres:17.11-alpine@sha256:b0f9560a2de083e2cc7382e75f808c7381a32852a7ec49117deedb300e552b24`,
@@ -1021,7 +1010,7 @@ All six jobs start independently. Each rejects forks, builds the same Postgres s
   the sixteen jobs can start for a fork's pull request: the six database jobs, `smoke`,
   `local-supabase` and `api-contract`. Each pulls its service image and then
   fails at its first step, "Reject fork pull requests". `affected-database`, `affected-cms`, `test-e2e-smoke`,
-  `test-e2e` and `tenant-address-production` skip forks in their job condition; `preview-database` needs the
+  `test-e2e`, `test-e2e-cms` and `tenant-address-production` skip forks in their job condition; `preview-database` needs the
   preview `deploy` job, which skips a fork's pull request; `release-database`
   never runs on a pull request. GitHub turns every write permission of a
   fork's run into read, so such a run can at most read these two packages and

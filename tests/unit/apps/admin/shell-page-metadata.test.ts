@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 import { CONTRIBUTIONS_PAGE_META } from "../../../../apps/admin/components/table-page-meta";
@@ -45,9 +45,5 @@ describe("shell-owned page metadata", () => {
     );
 
     expect(source).toContain('description: "Sign in to Mission Control."');
-  });
-
-  it("removes the old (app)/admin directory once pages move under (app)/settings", () => {
-    expect(existsSync(new URL("(app)/admin", root))).toBe(false);
   });
 });

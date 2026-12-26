@@ -19,14 +19,6 @@ function extractJsonLd(markup: string) {
 }
 
 describe("JSON-LD components", () => {
-  it("drops DonateActionJsonLd and every other unused JSON-LD export", () => {
-    expect("DonateActionJsonLd" in seo).toBe(false);
-    expect("OrganizationJsonLd" in seo).toBe(false);
-    expect("WebsiteJsonLd" in seo).toBe(false);
-    expect("WebPageJsonLd" in seo).toBe(false);
-    expect("ItemListJsonLd" in seo).toBe(false);
-  });
-
   it("escapes script-breaking less-than characters while using the caller-supplied origin instead of Core's demo URL", () => {
     const unsafeName = 'Policy </script><script>alert("xss")</script> page';
 

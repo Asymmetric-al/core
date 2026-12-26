@@ -16,8 +16,6 @@ const Allowlist = z.object({
   entries: z.array(z.object({ file: z.string() })),
 });
 
-const ApiManifest = z.object({ exports: z.record(z.string(), z.unknown()) });
-
 function routePattern(file: string): RegExp | null {
   const isApp = file.startsWith("app/");
 
@@ -101,16 +99,6 @@ describe("AL-2681: the staff offline gift entry, whose every save answered 501, 
         "pages/api/admin/contributions/offline/[id].js",
       ]),
     ).toEqual(matches);
-  });
-
-  it("packages/api exports no offline entry module", () => {
-    const { exports } = ApiManifest.parse(
-      JSON.parse(readFileSync("packages/api/package.json", "utf-8")),
-    );
-
-    expect(Object.keys(exports).filter((key) => /offline/i.test(key))).toEqual(
-      [],
-    );
   });
 
   it("the service-role allowlist and its ceiling hold no entry or row for the offline route", () => {

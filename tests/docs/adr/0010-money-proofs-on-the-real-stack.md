@@ -82,8 +82,7 @@ table.
    `tests/unit/acceptance/issue-2681/wp8b-3-p8a-snapshot-retirement.realstack.acceptance.test.ts`
    the assertion that one route file is absent stayed true when the route
    came back under another folder name, a route group, a catch-all, or a
-   rewrite in `apps/admin/next.config.ts`. The assertion stays, and beside it
-   a signed-in staff request for the retired URL goes the way the admin app
+   rewrite in `apps/admin/next.config.ts`. A signed-in staff request for the retired URL goes the way the admin app
    handles it: the redirects of the built admin config, the real admin proxy
    (`apps/admin/proxy.ts`, only Supabase's answer to the session check
    doubled), the config's rewrites, and Next's own route normalization,
@@ -93,8 +92,7 @@ table.
    so the router sees the real tree and the real session path. No Next
    server is started: Next's testing helpers
    (`next/experimental/testing/server`) evaluate the config's redirects and
-   rewrites. The export and file-absence checks in the same test, and the
-   test after it, are unchanged.
+   rewrites. The December 2026 test review removed the redundant checks for old filenames and export names. The request still exercises the entire route tree.
 6. **The sweep's seven days and Clear's 24 hours are shown on the real stack
    (D-18).** The tests "last list C4" and "bot round B6" in
    `tests/unit/acceptance/issue-2681/repeat-gift.static.acceptance.test.ts`

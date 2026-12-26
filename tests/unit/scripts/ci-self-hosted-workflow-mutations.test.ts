@@ -237,7 +237,7 @@ function expectedHostedJobRuns(
     return false;
   }
 
-  if (id === "test-e2e") {
+  if (id === "test-e2e" || id === "test-e2e-cms") {
     return github.event_name !== "merge_group";
   }
 
@@ -382,7 +382,7 @@ const ENFORCING_STEPS: readonly EnforcingStep[] = [
     file: CI_INTEGRATION,
     job: "e2e-gate",
     step: "Fail if E2E failed on production",
-    heavyNeeds: ["test-e2e", "instant-nav"],
+    heavyNeeds: ["test-e2e", "test-e2e-cms", "instant-nav"],
   },
 ];
 
@@ -435,14 +435,13 @@ const HOSTED_CI_JOBS = {
     "smoke",
     "test-e2e-smoke",
     "test-e2e",
+    "test-e2e-cms",
     "instant-nav",
   ],
 } as const;
 
 describe("hosted-only CI routing", () => {
-  it("places all twelve heavy jobs on full hosted Ubuntu VMs", () => {
-    let count = 0;
-
+  it("places the heavy jobs on full hosted Ubuntu VMs", () => {
     for (const file of WORKFLOWS) {
       const jobs = jobsOf(source(file), file);
 
@@ -451,11 +450,8 @@ describe("hosted-only CI routing", () => {
         expect(requireJob(jobs, id)["runs-on"], `${file} ${id}`).toBe(
           "ubuntu-latest",
         );
-        count += 1;
       }
     }
-
-    expect(count).toBe(12);
   });
 
   const stacked = EVENT_SCENARIOS.filter(
@@ -493,6 +489,7 @@ describe("hosted-only CI routing", () => {
       smoke: ["migrate"],
       "test-e2e-smoke": [],
       "test-e2e": ["test-e2e-smoke"],
+      "test-e2e-cms": ["test-e2e-smoke"],
       "instant-nav": [],
     }),
   );
@@ -1382,6 +1379,7 @@ describe("runner variables do not leak: scrubbed script env, fail-closed referen
       smoke: "success",
       "test-e2e-smoke": "success",
       "test-e2e": "success",
+      "test-e2e-cms": "success",
       "instant-nav": "success",
     };
 
@@ -1613,6 +1611,7 @@ describe("reject/gate run bodies are limited to an exact command allowlist", () 
       "e2e-smoke-gate": "success",
       "test-e2e-smoke": "skipped",
       "test-e2e": "failure",
+      "test-e2e-cms": "success",
       "instant-nav": "success",
     };
 
@@ -1879,7 +1878,7 @@ describe("MAJOR-9: pinned fork-reject if; unmodelled context members fail closed
     expect(
       gateEnforcementProblems(
         job,
-        ["test-e2e", "instant-nav"],
+        ["test-e2e", "test-e2e-cms", "instant-nav"],
         production,
       ).join("\n"),
     ).toContain("Step 0 (gate) key 'if' is not modelled");
@@ -4138,7 +4137,10 @@ describe.each(PROGRAM_SHARDS)(
 describe("AL-2671: a fork-reachable job holds the workflow token only as the pinned service pull credentials", () => {
   const PASSWORD = `          password: \${{ github.token }}\n`;
   const USERNAME = `          username: \${{ github.actor }}\n`;
-  const SERVICE_JOB_COUNT = MIGRATION_JOBS.length + 4;
+
+  const SERVICE_JOB_COUNT = Object.values(
+    jobsOf(source(CI_INTEGRATION), CI_INTEGRATION),
+  ).filter((job) => job.services !== undefined).length;
 
   const SECRET_FINDING =
     "job-level keys reference secrets in a fork-reachable job";

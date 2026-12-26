@@ -1,6 +1,3 @@
-import { existsSync } from "node:fs";
-import path from "node:path";
-
 import { assert, afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { isObjectValue } from "../../../apps/admin/lib/value-guards";
@@ -180,17 +177,6 @@ describe("Payload's REST routes (AL-2675, WP2b slice C; plan 5.2)", () => {
     expect(jobs?.workflows ?? []).toEqual([]);
     expect(jobs?.enabled).not.toBe(true);
     expect(jobs?.autoRun).toBeUndefined();
-  });
-
-  it("keeps the retired prototype public CMS and Payload GraphQL route directories absent from apps/admin after WP6 part 2a", () => {
-    expect(existsSync(path.resolve("apps/admin/app/api/cms/public"))).toBe(
-      false,
-    );
-    expect(
-      existsSync(
-        path.resolve("apps/admin/app/(payload)/web-studio/api/graphql"),
-      ),
-    ).toBe(false);
   });
 });
 

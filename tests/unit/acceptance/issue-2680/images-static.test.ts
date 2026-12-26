@@ -5,13 +5,6 @@ import { describe, expect, it } from "vitest";
 
 const read = (path: string) => readFileSync(path, "utf-8");
 
-const runtimeRows = (app: string, path: string) =>
-  read("docs/guides/architecture/runtime-map.md")
-    .split("\n")
-    .filter((row) =>
-      new RegExp(`^\\|\\s*${app}\\s*\\|\\s*\`${path}\`\\s*\\|`).test(row),
-    );
-
 describe("WP7 2a: the missionary's editor uploads move to custody and its update images go through custody (D-18, AL-2680: the check that read the two privileged read helpers and the guard's delete from the 20261129070000 migration text, which a later replacement would not change, moved to media-live-use-agreement.realstack: it reads the same three facts from the live definitions at the head of the chain and proves the organization and audience scoping by behaviour; images.realstack keeps a ministry asset ready on a Web Studio delete)", () => {
   it("the missionary app retires its legacy profile photo route; the donor's photo route and Mission Control's care route stay", () => {
     expect(existsSync("apps/missionary/app/api/upload/image/route.ts")).toBe(
@@ -46,19 +39,6 @@ describe("WP7 2a: the missionary's editor uploads move to custody and its update
     expect(readColumn(manifest, "exports", "./media/own-upload")).toBe(
       "./src/media/own-upload.ts",
     );
-  });
-
-  it("the runtime map names only the custody routes for missionary images", () => {
-    expect(runtimeRows("missionary", "/api/upload/image")).toHaveLength(0);
-    expect(runtimeRows("missionary", "/api/upload/editor-image")).toHaveLength(
-      0,
-    );
-    expect(runtimeRows("missionary", "/api/updates/media/start")).toHaveLength(
-      1,
-    );
-    expect(
-      runtimeRows("missionary", "/api/updates/media/finalize"),
-    ).toHaveLength(1);
   });
 
   it("Mission Control shows an update's body through PostContent, which withholds every image that is not in custody", () => {

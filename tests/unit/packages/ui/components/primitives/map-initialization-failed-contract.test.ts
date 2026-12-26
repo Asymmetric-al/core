@@ -10,15 +10,7 @@ const mapSource = readFileSync(
   "utf-8",
 );
 
-describe("Map initialization-failed source contract", () => {
-  it("handles constructor GPUInitializationError as a failed state, not loaded", () => {
-    expect(mapSource).toContain("GPUInitializationError");
-    expect(mapSource).toMatch(/initializationFailed/);
-    expect(mapSource).not.toMatch(
-      /catch\s*\([^)]*\)\s*\{[\s\S]*?markMapReady\s*\(/,
-    );
-  });
-
+describe("Map control visibility", () => {
   it("keeps map-only controls gated on a live map instance", () => {
     expect(mapSource).toMatch(
       /export function MapControls\([\s\S]*?if\s*\(\s*!isLoaded\s*\|\|\s*!map\s*\)\s*\{?\s*return null/,

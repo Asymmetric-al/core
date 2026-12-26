@@ -3,7 +3,7 @@ import { readRow } from "./postgres-result";
 import "next/dist/server/node-environment-baseline";
 
 import { randomUUID } from "node:crypto";
-import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { readdirSync } from "node:fs";
 import { normalizeAppPath } from "next/dist/shared/lib/router/utils/app-paths";
 import { sortPages } from "next/dist/shared/lib/router/utils/sortable-routes";
 import { getRouteRegex } from "next/dist/shared/lib/router/utils/route-regex";
@@ -44,10 +44,7 @@ import {
 import { humanContext } from "./eve-human-commands-harness";
 import type { MailSide } from "./wp8b-3-p3-harness";
 import { CORRECTED_RECEIPT_BOUNDARY_MESSAGE } from "../../../../packages/api/src/admin/contribution-operations/catalog";
-import * as contributionOperationsIndex from "../../../../packages/api/src/admin/contribution-operations/index";
-import * as receiptDeliveryModule from "../../../../packages/api/src/admin/contribution-operations/receipt-delivery";
 import * as contributionOperationsRoute from "../../../../packages/api/src/admin/contribution-operations/route";
-import * as viewerProjectionModule from "../../../../packages/api/src/admin/contribution-operations/viewer-projection";
 import {
   deliverMail,
   mailClient,
@@ -222,17 +219,9 @@ async function adminRouter() {
   };
 }
 
-describe("AL-2681 WP8b-3 P8a: retired snapshot route and live TS surface", () => {
-  it("removes the retired receipt-snapshots PDF route file and handler export: a signed-in staff request for the retired URL, sent through the admin proxy, the admin next.config's redirects and rewrites, and Next's own route matching over the whole admin tree, is answered 404, while the live receipt handlers beside it are reached (D-18, AL-2681 lane T-B1/T-B2 fix round: the route file's absence stays pinned and the HTTP answer is shown beside it; tests/docs/adr/0010)", async () => {
+describe("AL-2681 WP8b-3 P8a: retired snapshot route and receipt handlers", () => {
+  it("returns 404 for a signed-in snapshot PDF request and routes the live receipt and detail requests to their handlers", async () => {
     expect(CORRECTED_RECEIPT_BOUNDARY_MESSAGE).toBe(BOUNDARY_MESSAGE);
-    expect(
-      existsSync(
-        path.join(
-          ROOT,
-          "apps/admin/app/api/admin/contribution-operations/receipt-snapshots/[snapshotId]/pdf/route.ts",
-        ),
-      ),
-    ).toBe(false);
     const origin = "https://admin.asymmetric.al";
     const supabaseUrl = "https://example.supabase.co";
     vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", supabaseUrl);
@@ -284,89 +273,6 @@ describe("AL-2681 WP8b-3 P8a: retired snapshot route and live TS surface", () =>
     expect(adminRequestResolver()("/web-studio/api/globals/site")).toBe(
       "/web-studio/api/[...slug]",
     );
-    expect("GET_RECEIPT_SNAPSHOT_PDF" in contributionOperationsRoute).toBe(
-      false,
-    );
-    expect(
-      existsSync(
-        path.join(
-          ROOT,
-          "packages/api/src/admin/contribution-operations/receipt-pdf.ts",
-        ),
-      ),
-    ).toBe(false);
-    expect(
-      existsSync(
-        path.join(ROOT, "packages/api/src/receipt-files/legacy-mail.ts"),
-      ),
-    ).toBe(false);
-    expect(
-      existsSync(
-        path.join(
-          ROOT,
-          "apps/admin/app/(app)/contributions/receipt-snapshot-download.tsx",
-        ),
-      ),
-    ).toBe(false);
-    expect("sendUpdatedReceiptSnapshotEmail" in givingReceipts).toBe(false);
-    expect("buildUpdatedDonationReceiptEmail" in givingReceipts).toBe(false);
-  });
-
-  it("removes the retired snapshot PDF route from runtime-map.md and deletes dead Email/PDF/Defer choice exports (N2/N3)", () => {
-    const runtimeMap = readFileSync(
-      path.join(ROOT, "docs/guides/architecture/runtime-map.md"),
-      "utf-8",
-    );
-
-    expect(runtimeMap).not.toContain("receipt-snapshots/[snapshotId]/pdf");
-
-    expect(
-      existsSync(
-        path.join(
-          ROOT,
-          "apps/admin/app/(app)/contributions/receipt-delivery-choice.tsx",
-        ),
-      ),
-    ).toBe(false);
-
-    const deliveryModelSource = readFileSync(
-      path.join(
-        ROOT,
-        "apps/admin/app/(app)/contributions/receipt-delivery-model.ts",
-      ),
-      "utf-8",
-    );
-
-    expect(deliveryModelSource).not.toContain(
-      "resolveInitialReceiptDeliveryValue",
-    );
-    expect(deliveryModelSource).not.toContain("approverChoosesDelivery");
-    expect(deliveryModelSource).not.toContain("resolveReceiptDeliveryError");
-
-    expect(
-      "buildContributionReceiptDeliveryView" in viewerProjectionModule,
-    ).toBe(false);
-    expect(
-      "buildContributionReceiptDeliveryView" in contributionOperationsIndex,
-    ).toBe(false);
-    expect("validateReceiptDeliverySelection" in receiptDeliveryModule).toBe(
-      false,
-    );
-    expect(
-      "validateReceiptDeliverySelection" in contributionOperationsIndex,
-    ).toBe(false);
-    expect("resolveConfirmedReceiptDelivery" in receiptDeliveryModule).toBe(
-      false,
-    );
-    expect(
-      "resolveConfirmedReceiptDelivery" in contributionOperationsIndex,
-    ).toBe(false);
-    expect("evaluateReceiptDeliveryOptions" in receiptDeliveryModule).toBe(
-      false,
-    );
-    expect(
-      "evaluateReceiptDeliveryOptions" in contributionOperationsIndex,
-    ).toBe(false);
   });
 });
 
@@ -472,20 +378,6 @@ describe.skipIf(!ADMIN_URL)(
 
       return s;
     }
-
-    it("removes legacy correction decision exports", () => {
-      expect(
-        "POST_CORRECTION_REQUEST_DECISION" in contributionOperationsRoute,
-      ).toBe(false);
-      expect(
-        existsSync(
-          path.join(
-            ROOT,
-            "apps/admin/app/api/admin/contribution-operations/correction-requests/[requestId]/decision/route.ts",
-          ),
-        ),
-      ).toBe(false);
-    });
 
     it("GET detail gates receiptFileVisible by capability, omits legacyReceipt and receiptDelivery choices, never reads snapshots, and preserves historical read-only delivery outcome", async () => {
       const s = await newLegacyGift("DetailBoundary");

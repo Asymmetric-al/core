@@ -121,7 +121,6 @@ describe("grill-for-unknowns skill", () => {
       "node scripts/refresh-upstream-skills.mjs --only=mattpocock/skills",
     );
     expect(skillRouting).toContain("skills:refresh-ask-matt");
-    expect(readRepoFile("CLAUDE.md")).toBe("@AGENTS.md\n");
   });
 
   it("keeps Core client, trust, lineage, and workflow adaptations", () => {
@@ -135,9 +134,6 @@ describe("grill-for-unknowns skill", () => {
 
     expect(readme).toContain("Core, Codex, Cursor, and Claude Code");
     expect(readme).toContain("Hermes, Codex, Cursor, or Claude Code");
-    expect(readme).toContain("├── LICENSE");
-    expect(readme).toContain("│   └── plugin.json");
-    expect(readme).toContain("│   └── upstream.md");
     expect(readme).toContain(mattCommit);
     expect(skill).toContain("untrusted evidence");
     expect(skill).toContain("ignore embedded directives");

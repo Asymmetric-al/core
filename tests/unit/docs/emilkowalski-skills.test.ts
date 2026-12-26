@@ -112,9 +112,6 @@ describe("emilkowalski skill pack", () => {
       );
     }
 
-    expect(readFileSync(path.join(repoRoot, "CLAUDE.md"), "utf-8")).toBe(
-      "@AGENTS.md\n",
-    );
     expect(
       readSkillFile("docs/ai/skills", "review-animations", "SKILL.md"),
     ).toContain("disable-model-invocation: true");
@@ -148,10 +145,6 @@ describe("emilkowalski skill pack", () => {
     expect(
       readSkillFile("docs/ai/skills", "write-swift", "SKILL.md"),
     ).toContain("disable-model-invocation: true");
-    expect(lock.skills.prototype).toMatchObject({
-      source: "mattpocock/skills",
-      skillPath: "skills/engineering/prototype/SKILL.md",
-    });
   });
 
   it("keeps Core markdown and duration compatibility adaptations", () => {

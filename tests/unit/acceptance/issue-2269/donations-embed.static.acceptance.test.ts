@@ -7,7 +7,6 @@ import { z } from "zod";
 import { checkDonorsEmbed } from "../issue-2370/donors-embed-scan";
 
 const REST = "packages/api/src/donations/index.ts";
-const GQL = "packages/graphql/handler.ts";
 const SELECT_TS = "packages/api/src/donations/select.ts";
 const read = (f: string) => (existsSync(f) ? readFileSync(f, "utf-8") : "");
 
@@ -32,7 +31,7 @@ describe("#2269 static (C1, C2, C8; spec r1, issue comment 6385584133, approved 
     expect(donors.missing).toEqual([]);
   });
 
-  it("C1 and C3: D-18, AL-2677 WP4b PR 9: DONATION_WITH_PARTIES_SELECT (spec 1.1, site 3) and SUPPORTER_DONATION_SELECT (site 4) are deleted with the GraphQL handler, their one reader, so the pinned spec 1.1 case, the real-catalog C3 cases that resolved their embeds and the migrate-job guard for those cases retire, so this file reads no database, takes the static name in place of its real-stack one and leaves the migrate job's tenant-isolation step; the select module now exports only the gift worker mapper", async () => {
+  it("C1 and C3: the donations select module exports only the gift worker mapper and has no embedded selects", async () => {
     const mod = await import("../../../../packages/api/src/donations/select");
 
     expect(Object.keys(mod)).toEqual(["giftWorker"]);
@@ -40,9 +39,6 @@ describe("#2269 static (C1, C2, C8; spec r1, issue comment 6385584133, approved 
       /\bselect\s*\(|missionaries\(|donors\(/,
     );
   });
-
-  it("C1, C2, C3/C7 and C8: D-18, AL-2677 WP4b PR 9: D-07 retires the donor GraphQL endpoint, whose myDonations and mySupporters resolvers were sites 3 and 4, with its SDL, its tenant filters and its two admin-client calls", () =>
-    expect(existsSync(GQL)).toBe(false));
 
   it("C1/In 5: package.json exports ./donations/select", () => {
     const pkg = z

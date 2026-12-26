@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import path from "node:path";
 
 import { describe, expect, it } from "vitest";
@@ -29,16 +29,5 @@ describe("admin app contribution operation route exports", () => {
     ).toBe(
       'export { POST } from "@asym/api/admin/contribution-operations/route";',
     );
-  });
-
-  it("removes the retired legacy correction-request decision route", () => {
-    expect(
-      existsSync(
-        path.resolve(
-          import.meta.dirname,
-          "../../../../../apps/admin/app/api/admin/contribution-operations/correction-requests/[requestId]/decision/route.ts",
-        ),
-      ),
-    ).toBe(false);
   });
 });

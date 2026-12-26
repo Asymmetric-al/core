@@ -93,8 +93,8 @@ is unset).
   that cover it by path (see "Running E2E tests locally"), `bun run test:a11y`
   or `bun run test:perf`, and run the broad `bun run test:e2e` inventory only
   on a machine you do not share.
-- `test-e2e` runs a bounded list of suites (`docs/ci.md`, "`test-e2e`"), not the broad inventory. On `develop` it runs only after a merge: a failure turns that push's `CI Integration` run red and blocks no merge. On `production`, `e2e-gate` makes it required.
-- On failure, CI uploads the `playwright-smoke-report` artifact (smoke job), or the `playwright-report` and `test-e2e-dev-logs` artifacts (full job, also on cancellation).
+- After smoke passes, `test-e2e` and `test-e2e-cms` run on separate runners. Smoke owns usability, donation and Support Hub. The CMS job runs the portable CMS suite and then Web Studio tenant tests. On `develop` either job can fail the post-merge push. On `production` the gate requires both and `instant-nav`.
+- Failure artifacts are `playwright-smoke-report` for smoke, `playwright-report` and `test-e2e-dev-logs` for the extended app tests, and `test-e2e-cms-report` for CMS. Both extended jobs upload on cancellation too.
 
 ## Deterministic waits
 

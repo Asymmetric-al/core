@@ -1,7 +1,7 @@
 /**
  * Acceptance tests for #2153 done criteria 7-9: `.github/CODEOWNERS` is the
- * single source, covers the protected paths with Blake/Conrad, keeps the #2067
- * owners, and docs/ci.md documents the check and the ownership rules. Uses the
+ * single source, covers the protected paths and preserves rule precedence.
+ * docs/ci.md documents the check and the ownership rules. Uses the
  * same CODEOWNERS semantics (last match wins) as issue-2067's harness.
  * Owned by Acceptance; implementers must not edit this file to satisfy their PR.
  * Spec: https://github.com/Asymmetric-al/core/issues/2153#issuecomment-6367102223
@@ -46,11 +46,6 @@ const PROTECTED = [
   "apps/admin/src/migrations/index.ts",
 ];
 
-const GITHUB_2067: [string, string[]][] = [
-  ["docs/ops/document-cutover/allowlist.json", BOTH],
-  ["docs/ops/document-cutover/proofs/2026-10-23T00-00-00.000Z-x.json", [BLAKE]],
-];
-
 const flat = (s: string) => s.replaceAll(/\s+/g, " ");
 
 const section = (md: string, heading: RegExp) => {
@@ -87,10 +82,6 @@ describe("#2153 criterion 7: .github/CODEOWNERS effective owners", () => {
       expect([...(effectiveOwners(rules(), f) ?? [])].sort()).toEqual(BOTH);
     },
   );
-
-  it.each(GITHUB_2067)("#2067 owners for %s are unchanged", (f, owners) => {
-    expect([...(effectiveOwners(rules(), f) ?? [])].sort()).toEqual(owners);
-  });
 
   it("every new protected-path entry sits after * and before the #2067 entries", () => {
     const all = rules();

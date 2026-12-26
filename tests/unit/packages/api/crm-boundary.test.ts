@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
+import { readFileSync, readdirSync, statSync } from "node:fs";
 import path from "node:path";
 
 import { describe, expect, it } from "vitest";
@@ -15,47 +15,8 @@ const bannedAppPatterns = [
   /NEXT_PUBLIC_TWENTY_/,
 ];
 
-const retiredTwentyExports = [
-  "./admin/crm/gateway",
-  "./admin/crm/twenty-health",
-  "./admin/crm/projections",
-  "./admin/crm/webhooks/twenty",
-  "./admin/crm/sync/replay",
-  "./admin/crm/sync/reconcile",
-  "./health/crm",
-];
-
-const retiredTwentyPaths = [
-  "packages/api/src/crm/client/index.ts",
-  "packages/api/src/crm/gateway.ts",
-  "packages/api/src/crm/health.ts",
-  "packages/api/src/crm/webhooks/twenty.ts",
-  "packages/api/src/crm/schema/twenty-object-model.ts",
-  "packages/api/src/crm/projections/index.ts",
-  "packages/api/src/crm/sync/outbound.ts",
-  "packages/api/src/health/crm.ts",
-  "packages/api/src/admin/crm/gateway.ts",
-  "packages/api/src/admin/crm/twenty-health.ts",
-  "packages/api/src/admin/crm/projections/index.ts",
-  "packages/api/src/admin/crm/webhooks/twenty.ts",
-  "packages/api/src/admin/crm/sync/replay.ts",
-  "apps/admin/app/api/health/crm/route.ts",
-  "apps/admin/app/api/admin/crm/webhooks/twenty/route.ts",
-  "apps/admin/app/api/admin/crm/gateway/status/route.ts",
-  "apps/admin/app/api/admin/crm/gateway/development-health/route.ts",
-  "apps/admin/app/api/admin/crm/sync/replay/route.ts",
-  "apps/admin/app/api/admin/crm/sync/reconcile/route.ts",
-  "apps/admin/app/api/admin/crm/projections/route.ts",
-  "apps/admin/app/(app)/crm/projections/page.tsx",
-  "scripts/verify/twenty-crm-health.ts",
-];
-
 function readRepoFile(relativePath: string) {
   return readFileSync(path.join(repoRoot, relativePath), "utf-8");
-}
-
-function repoExists(relativePath: string) {
-  return existsSync(path.join(repoRoot, relativePath));
 }
 
 function collectSourceFiles(directoryPath: string): string[] {
@@ -85,7 +46,7 @@ function collectSourceFiles(directoryPath: string): string[] {
 }
 
 describe("Twenty CRM package and app boundary", () => {
-  it("keeps Asym CRM notes and relationships exports without Twenty surfaces", () => {
+  it("exports Asym CRM notes and relationships without a raw CRM client", () => {
     const packageJson = z
       .object({ exports: z.record(z.string(), z.unknown()) })
       .parse(JSON.parse(readRepoFile("packages/api/package.json")));
@@ -97,10 +58,6 @@ describe("Twenty CRM package and app boundary", () => {
     expect(packageJson.exports["./admin/crm/relationships"]).toBe(
       "./src/admin/crm/relationships/index.ts",
     );
-
-    for (const exportPath of retiredTwentyExports) {
-      expect(packageJson.exports[exportPath]).toBeUndefined();
-    }
 
     expect(
       Object.keys(packageJson.exports).filter((exportPath) =>
@@ -143,23 +100,6 @@ describe("Twenty CRM package and app boundary", () => {
     expect(
       readRepoFile("apps/admin/app/api/admin/crm/records/route.ts").trim(),
     ).toBe('export { GET } from "@asym/api/admin/crm";');
-  });
-
-  it("removes retired Twenty CRM runtime files and routes", () => {
-    expect(
-      retiredTwentyPaths.filter((relativePath) => repoExists(relativePath)),
-    ).toEqual([]);
-  });
-
-  it("does not re-export retired Twenty CRM surfaces from the CRM package barrel", () => {
-    const crmIndex = readRepoFile("packages/api/src/crm/index.ts");
-    expect(crmIndex).not.toContain("./gateway");
-    expect(crmIndex).not.toContain("./health");
-    expect(crmIndex).not.toContain("./webhooks");
-    expect(crmIndex).not.toContain("./projections");
-    expect(crmIndex).not.toContain("./sync");
-    expect(crmIndex).not.toContain("./client");
-    expect(crmIndex).not.toContain("twenty-object-model");
   });
 
   it("enforces the raw Twenty client import boundary in Oxlint and the verifier", () => {
