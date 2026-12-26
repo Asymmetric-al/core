@@ -12,6 +12,8 @@ function directory() {
     services: [
       [["org"], ["https://org.fixture/rdap/"]],
       [["uk"], ["http://uk.fixture/", "https://uk.fixture"]],
+      [["kg"], ["http://kg.fixture/"]],
+      [["mg"], ["http://mg.fixture/"]],
     ],
   });
 }
@@ -132,6 +134,27 @@ test.each([
   },
 );
 
+test("shares a directory with HTTP-only services without contacting them", async () => {
+  const read = vi.fn(readRdap);
+  const domains = Array.from({ length: 18 }, (_, i) => `site${i}.org`);
+  const saved = await recheck(["one.kg", "two.mg", ...domains], read);
+
+  expect(read.mock.calls.map(([url]) => url).sort()).toEqual(
+    [
+      bootstrapUrl,
+      ...domains.map((domain) => `https://org.fixture/rdap/domain/${domain}`),
+    ].sort(),
+  );
+  expect(saved.map((row) => row.p_registration)).toEqual([
+    "unknown",
+    "unknown",
+    ...domains.map(() => "ok"),
+  ]);
+  expect(saved.slice(0, 2).every((row) => row.p_expires_at === null)).toBe(
+    true,
+  );
+});
+
 test.each([
   ["malformed JSON", () => new Response("{")],
   ["invalid service", () => Response.json({ services: [["org"]] })],
@@ -140,6 +163,24 @@ test.each([
   [
     "unusable URL",
     () => Response.json({ services: [[["org"], ["https://"]]] }),
+  ],
+  [
+    "URL with credentials",
+    () =>
+      Response.json({
+        services: [[["org"], ["https://contact@org.fixture.invalid/"]]],
+      }),
+  ],
+  [
+    "invalid HTTPS alongside HTTP",
+    () =>
+      Response.json({
+        services: [[["org"], ["http://org.fixture/", "https://"]]],
+      }),
+  ],
+  [
+    "malformed HTTP-only service",
+    () => Response.json({ services: [[["org"], ["http://"]]] }),
   ],
   [
     "malformed service alongside a valid service",
@@ -191,6 +232,7 @@ test.each([
       "ok",
     ]);
     expect(saved[0]?.p_expires_at).toBeNull();
+    expect(read).toHaveBeenCalledTimes(6);
     expect(
       read.mock.calls.filter(([url]) => url === bootstrapUrl),
     ).toHaveLength(2);
@@ -339,9 +381,14 @@ test("starts fresh after both bootstrap requests in a batch stall", async () => 
   expect(saved[4]?.p_generation).toBe("5");
 });
 
-test.each([4450, 8100])(
-  "a failed fallback releases other hosts while the original fails after %i ms",
-  async (firstDelay) => {
+test.each([
+  [3900, 16_000],
+  [4450, 25],
+  [8100, 25],
+  [4450, 16_000],
+])(
+  "releases waiters when either directory attempt fails (original %i ms, fallback %i ms)",
+  async (firstDelay, secondDelay) => {
     useDeadlineClock();
 
     const read = vi
@@ -351,8 +398,13 @@ test.each([4450, 8100])(
         throw new Error("original dropped");
       })
       .mockImplementationOnce(async () => {
-        await delay(25);
+        await delay(secondDelay);
         throw new Error("fallback dropped");
+      })
+      .mockImplementationOnce(async () => {
+        await delay(200);
+
+        return directory();
       });
 
     const work = recheck(fiveHosts.slice(0, 4), read);

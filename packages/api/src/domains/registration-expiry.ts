@@ -1,8 +1,14 @@
 import { getDomain } from "tldts";
 import { z } from "zod";
 
-function isRegistryUrl(url: string) {
-  return url.startsWith("https://") && URL.canParse(url);
+function isServiceUrl(url: string) {
+  const parsed = URL.parse(url);
+
+  return (
+    (url.startsWith("http://") || url.startsWith("https://")) &&
+    parsed?.username === "" &&
+    parsed.password === ""
+  );
 }
 
 const registry = z.object({
@@ -137,7 +143,7 @@ async function lookupExpiry(
 
     const base = bootstrap.services
       .find(([names]) => names.includes(tld))?.[1]
-      .find(isRegistryUrl);
+      .find((url) => url.startsWith("https://") && isServiceUrl(url));
 
     if (!base) {
       return unknownExpiry;
@@ -176,14 +182,15 @@ async function lookupExpiry(
 }
 
 export function createPageRegistrationExpiry(read: Reader = fetch) {
-  let bootstrap: Promise<Registry> | undefined;
+  const pending = new Set<Promise<Registry>>();
   let validated: Registry | undefined;
   const cancelRetries = new AbortController();
 
   const request = async (signal: AbortSignal) => {
-    const deadline = bootstrap
-      ? AbortSignal.any([signal, cancelRetries.signal])
-      : signal;
+    const deadline =
+      pending.size > 0
+        ? AbortSignal.any([signal, cancelRetries.signal])
+        : signal;
 
     const response = readJson(
       "https://data.iana.org/rdap/dns.json",
@@ -192,17 +199,25 @@ export function createPageRegistrationExpiry(read: Reader = fetch) {
       registry,
     );
 
+    const attempt = beforeAbort(response, deadline);
+    pending.add(attempt);
+
     try {
-      const result = await beforeAbort(response, deadline);
+      const result = await attempt;
 
       if (
         result.services.every(
-          ([names, urls]) => names.some(Boolean) && urls.some(isRegistryUrl),
+          ([names, urls]) =>
+            names.some(Boolean) && urls.length > 0 && urls.every(isServiceUrl),
         )
       ) {
         validated ??= result;
-        bootstrap = undefined;
-        cancelRetries.abort();
+
+        const [oldest] = pending;
+
+        if (oldest === attempt) {
+          cancelRetries.abort();
+        }
       }
 
       return validated ?? result;
@@ -212,35 +227,43 @@ export function createPageRegistrationExpiry(read: Reader = fetch) {
       }
 
       throw error;
+    } finally {
+      pending.delete(attempt);
     }
   };
 
   const loadRegistry = async (signal: AbortSignal) => {
     const expires = performance.now() + lookupTimeoutMs;
+    let halfway: AbortSignal | undefined;
 
-    for (let pending = bootstrap; pending; pending = bootstrap) {
-      const halfway = AbortSignal.timeout(lookupTimeoutMs / 2);
+    for (;;) {
+      if (validated) {
+        return validated;
+      }
+
+      if (
+        pending.size === 0 ||
+        (pending.size === 1 && halfway?.aborted === true)
+      ) {
+        return await request(signal);
+      }
+
+      halfway ??= AbortSignal.any([
+        signal,
+        AbortSignal.timeout(lookupTimeoutMs / 2),
+      ]);
 
       try {
-        await beforeAbort(pending, AbortSignal.any([signal, halfway]));
+        await beforeAbort(
+          Promise.race(pending),
+          halfway.aborted ? signal : halfway,
+        );
       } catch (error) {
         if (signal.aborted || performance.now() >= expires) {
           throw error;
         }
       }
-
-      if (pending === bootstrap) {
-        break;
-      }
     }
-
-    if (validated) {
-      return validated;
-    }
-
-    bootstrap = request(signal);
-
-    return await bootstrap;
   };
 
   return (host: string, now = Date.now()) =>

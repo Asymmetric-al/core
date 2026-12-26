@@ -18,16 +18,19 @@ body to 256 KiB.
 - A failed directory read gives its initiating host an `unknown` result.
   A waiting host can start a new attempt within its remaining time. Other
   waiters join that attempt. Each host starts at most one directory request.
-- The page shares a directory only when every service has a name and a
-  usable HTTPS URL. If a service is damaged, the caller can still use a
-  valid entry for its own domain. Waiting hosts fetch a fresh directory.
-  A missing top-level domain in an otherwise valid directory needs no retry.
-- If a request is still pending after four seconds, one waiting host can
-  start a fallback. The first valid answer wins. A slow original request
+- Each service must have a name and at least one URL. The page can share
+  the directory when all URLs are valid HTTP or HTTPS endpoints without
+  credentials. Domain requests use HTTPS only. A missing or HTTP-only
+  service yields `unknown` without a domain request or a directory retry.
+  If a service is malformed, the initiating host can still use a valid
+  entry for its own domain. Waiting hosts fetch a fresh directory.
+- After four seconds of waiting for a directory, a host can start a
+  fallback. Retries do not reset that timer. A slow original request
   keeps its own deadline, and a successful original cancels an outstanding
-  fallback. A failed fallback releases other waiters immediately, even
-  when the original is still pending. If both stall, the affected batch can
-  time out. The next batch can try again.
+  fallback. Other hosts watch both requests. If either fails, one waiting
+  host can retry within its remaining budget. At most two directory reads
+  are in flight at a time. If both stall, the affected batch can time out.
+  The next batch can try again.
 - An unsupported top-level domain, failed domain request, mismatched name
   or missing expiration yields `unknown` with a null expiration for that
   host. These outcomes leave the validated directory available.
