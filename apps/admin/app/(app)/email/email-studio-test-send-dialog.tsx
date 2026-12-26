@@ -71,7 +71,7 @@ export function EmailStudioTestSendDialog({
   } else if (error) {
     errorAlert = (
       <Alert variant="destructive">
-        <AlertTitle>The test email could not be queued</AlertTitle>
+        <AlertTitle>The test email could not be sent</AlertTitle>
         <AlertDescription>
           <p>{error}</p>
           <Link
@@ -100,7 +100,7 @@ export function EmailStudioTestSendDialog({
           <DialogHeader>
             <DialogTitle>Send test email</DialogTitle>
             <DialogDescription>
-              Queue a test email to a real inbox using your organization’s
+              Send this template to a real inbox through your organization’s
               Resend connection.
             </DialogDescription>
           </DialogHeader>
@@ -140,7 +140,7 @@ export function EmailStudioTestSendDialog({
               ) : (
                 <Send data-icon="inline-start" />
               )}
-              Send
+              Send test email
             </Button>
           </DialogFooter>
         </form>

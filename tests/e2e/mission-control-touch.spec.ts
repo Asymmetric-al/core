@@ -462,6 +462,34 @@ test("Support search keeps the query visible and shows full assignee options", a
   await expect(page.getByRole("menu")).toBeHidden();
 });
 
+test("Support settings show the first inbox control alongside the navigation and notice on a small phone", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 568 });
+  await page.goto(
+    new URL(demoTenantPath("/support/settings/inbox"), adminBaseURL).href,
+  );
+  const signature = page.getByRole("combobox", { name: "Default signature" });
+  await expect(signature).toBeVisible();
+  await page.evaluate(() => document.fonts.ready);
+
+  await expect(
+    page.getByRole("heading", { level: 1, name: "Inbox identity" }),
+  ).toBeInViewport();
+  const hub = page.getByRole("navigation", { name: "Support Hub section" });
+  await expect(hub.getByRole("link", { name: "Settings" })).toHaveAttribute(
+    "aria-current",
+    "page",
+  );
+  await expect(
+    page.getByRole("combobox", { name: "Support settings page" }),
+  ).toContainText("Inbox identity");
+  await expect(
+    page.getByRole("note").filter({ hasText: "Saved, not applied yet" }),
+  ).toBeInViewport({ ratio: 1 });
+  await expect(signature).toBeInViewport({ ratio: 1 });
+});
+
 test("Support settings fit the panel between the two navigation columns", async ({
   page,
 }) => {

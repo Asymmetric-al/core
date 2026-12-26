@@ -13,6 +13,7 @@ import { supportRouteServices } from "./route-services";
 import { SupportCannedResponseError } from "./canned-response-error";
 import { matchSupportAgentId, SupportHubForbiddenError } from "./ownership";
 import { runWithSupportHubRequestContext } from "./request-context";
+import { orEndedSession } from "../../shared/ended-session-answer";
 import {
   ApiHttpError,
   ensureJsonBody,
@@ -133,12 +134,12 @@ export async function withSupportHubAccess(
 
   const sessionClient = await createRequestSessionClient(request, auth.scope);
 
-  return markRouteRefusal(
-    await runWithSupportHubRequestContext(
-      { tenantId: auth.context.tenantId, sessionClient },
-      () => handler(auth.context),
-    ),
+  const response = await runWithSupportHubRequestContext(
+    { tenantId: auth.context.tenantId, sessionClient },
+    () => handler(auth.context),
   );
+
+  return markRouteRefusal(await orEndedSession(request, response));
 }
 
 export async function resolveCurrentSupportAgentId(

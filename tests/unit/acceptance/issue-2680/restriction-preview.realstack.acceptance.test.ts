@@ -912,7 +912,7 @@ describe.skipIf(!ADMIN_URL)(
         });
       });
 
-      it("a restricted worker who takes a page down by changing their own name is in no audit row that staff read", async () => {
+      it("a restricted worker who takes a page down by changing their own name is in no audit row, and staff read none about it directly", async () => {
         await aside(async () => {
           await restrict(id.pMN, {
             level: "restricted",
@@ -939,19 +939,25 @@ describe.skipIf(!ADMIN_URL)(
           expect(changed).toEqual({ code: null, rows: [{ saved: true }] });
           await expect(statusOf(doc)).resolves.toBe("withdrawn");
 
-          const read = await act(
-            editor,
-            "select * from public.audit_logs where action = 'site_release.withdrawn'",
+          const written = await db.query(
+            "select * from public.audit_logs where tenant_id = $1 and action = 'site_release.withdrawn'",
+            [id.TA],
           );
 
-          expect(read).toMatchObject({
-            code: null,
-            rows: [{ user_id: null, details: { doc_id: doc } }],
-          });
+          expect(written.rows).toMatchObject([
+            { user_id: null, details: { doc_id: doc } },
+          ]);
 
           for (const own of [id.UMN, id.mMN, id.pMN, id.mN]) {
-            expect(JSON.stringify(read.rows)).not.toContain(own);
+            expect(JSON.stringify(written.rows)).not.toContain(own);
           }
+
+          await expect(
+            act(
+              editor,
+              "select id from public.audit_logs where action = 'site_release.withdrawn'",
+            ),
+          ).resolves.toEqual({ code: null, rows: [] });
 
           await expect(workerPages(id.pMN)).resolves.toMatchObject([
             { doc_id: doc, basis: "name" },

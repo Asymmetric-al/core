@@ -133,6 +133,7 @@ function warnPreferenceDev(context: string, cause: unknown) {
 
 export type NativeCollectionEditViewProps = DocumentViewClientProps & {
   documentActions?: ReactNode;
+  hideMediaPreview?: boolean;
   studioCollection: WebStudioCollectionSlug;
 };
 
@@ -1173,6 +1174,7 @@ function NativeDocumentFormBridge({
 
 export function NativeCollectionEditView({
   documentActions,
+  hideMediaPreview,
   studioCollection,
   ...props
 }: NativeCollectionEditViewProps) {
@@ -1435,7 +1437,9 @@ export function NativeCollectionEditView({
                 docPermissions={docPermissions}
                 heading={model.heading}
                 inspectorItems={model.inspectorItems}
-                mediaPreviewUrl={model.mediaPreviewUrl}
+                mediaPreviewUrl={
+                  hideMediaPreview ? null : model.mediaPreviewUrl
+                }
                 previewSupported={previewSupported}
                 previewURL={previewURL}
                 publicPreviewURL={model.publicPreviewURL}

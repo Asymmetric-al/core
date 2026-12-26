@@ -25,3 +25,5 @@ export function createPortalGet(readAuth = getAuthContext) {
 export const GET = createPortalGet();
 
 export { GET as recurringSupportGET } from "./recurring-support";
+
+export { GET as partnerGiftsGET } from "./partner-gifts";

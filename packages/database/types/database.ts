@@ -517,6 +517,7 @@ export interface ParkedProviderWorkItem {
   requestKind?: "create_payment" | "cancel_payment" | "refund";
   refundCanRetry?: boolean;
   refundCanAbandon?: boolean;
+  canDismiss?: boolean;
   refundCheck?:
     | "scheduled"
     | "checking"

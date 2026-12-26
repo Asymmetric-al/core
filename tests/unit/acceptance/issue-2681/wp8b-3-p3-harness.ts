@@ -657,7 +657,7 @@ const access = {
       "contribution_receipt_delivery_policies",
     ],
     commands: [
-      "staff_contribution_list",
+      "staff_gift_list",
       "staff_staged_gift_holds",
       "staff_receipt_delivery_states",
       "staff_contribution_agreement",
@@ -756,7 +756,7 @@ export async function mailRequest(
 
   if (pathname.startsWith("/rest/v1/rpc/")) {
     const name = /^\/rest\/v1\/rpc\/([a-z_]+)$/.exec(pathname)?.[1];
-    const allowPostgrestFilter = name === "staff_contribution_list";
+    const allowPostgrestFilter = name === "staff_gift_list";
 
     if (
       request.method !== "POST" ||

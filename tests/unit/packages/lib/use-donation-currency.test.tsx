@@ -50,7 +50,7 @@ describe("donation metrics currency containment", () => {
       expect(result.thisMonth.change).toBeNull();
       expect(result.thisMonth.data).toEqual([]);
       expect(result.monthlyBreakdown).toEqual([]);
-      expect(result.gifts).toHaveLength(gifts.length);
+      expect(result.givingDays).toHaveLength(gifts.length);
     },
   );
 
@@ -58,7 +58,7 @@ describe("donation metrics currency containment", () => {
     const result = await metrics("JPY", [gift(1000, "JPY")]);
     expect(result.currency).toBe("JPY");
     expect(result.thisMonth.total).toBe(1000);
-    expect(result.gifts[0]).toMatchObject({
+    expect(result.givingDays[0]).toMatchObject({
       amountCents: 1000,
       currency: "JPY",
     });
@@ -77,7 +77,7 @@ describe("donation metrics with no received gifts", () => {
       expect(result.noGifts).toBe(true);
       expect(result.currency).toBeNull();
       expect(result.thisMonth.total).toBeNull();
-      expect(result.gifts).toHaveLength(gifts.length);
+      expect(result.givingDays).toHaveLength(gifts.length);
     },
   );
 
