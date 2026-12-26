@@ -32,7 +32,7 @@ const seen = (html: string) => {
 
 async function run(db: Client, sample: SampleOrganization) {
   const { kit, ours, finance, neighbour, neighbourFinance } = sample;
-  const worker = receiptWorker(db);
+  const worker = receiptWorker(db, sample);
 
   const give = async (side: Side, who: Staff, amount: number) =>
     await kit.stage(side, who, { lines: [{ amount }] });
@@ -48,7 +48,7 @@ async function run(db: Client, sample: SampleOrganization) {
       [given.donation],
     );
 
-    const { ok } = await asCaller(
+    const { ok, code, message } = await asCaller(
       db,
       who,
       "select public.set_gift_line_deductibility($1,$2,$3::jsonb,'Asked the donor') r",
@@ -57,7 +57,7 @@ async function run(db: Client, sample: SampleOrganization) {
 
     await role(db, null);
 
-    return ok;
+    return ok ? "answered" : `${code} ${message}`;
   }
 
   const print = async () => (await worker.work()).map(seen);
@@ -121,8 +121,8 @@ tellStory({
   title: "a banquet seat, 275.37 with a seat worth 30.12",
   expected: {
     whileNobodyHasAnswered: [],
-    neighbourAnswers: false,
-    financeAnswers: true,
+    neighbourAnswers: "P0002 gift_line_not_found",
+    financeAnswers: "answered",
     onceAnswered: [THE_BANQUET_RECEIPT],
     donorOpens: [THE_BANQUET_RECEIPT],
     smallAndUnanswered: [

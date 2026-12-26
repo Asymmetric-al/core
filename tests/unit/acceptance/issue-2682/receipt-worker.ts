@@ -1,4 +1,5 @@
 import type { Client } from "pg";
+import { expect } from "vitest";
 
 import { runReceiptFileJob } from "../../../../packages/api/src/receipt-files/render-job";
 import type {
@@ -11,6 +12,7 @@ import {
 } from "../../../../packages/api/tests/fixtures/fake-supabase-client";
 import { readRow } from "../issue-2681/postgres-result";
 import { attempt, role } from "../issue-2681/wp8a-rest2a-harness";
+import type { SampleOrganization } from "./sample-organization";
 
 const OBJECT_PATH = /^\/storage\/v1\/object\/gift-files\//u;
 
@@ -45,9 +47,12 @@ function receiptStorage(db: Client, stored: Map<string, string>) {
   }).storage;
 }
 
-export function receiptWorker(db: Client) {
+export function receiptWorker(
+  db: Client,
+  { ours, neighbour }: SampleOrganization,
+) {
   const stored = new Map<string, string>();
-  const printed: string[] = [];
+  const printed: { tenantId: string; html: string }[] = [];
 
   const client: ReceiptFileJobClient = {
     storage: receiptStorage(db, stored),
@@ -72,8 +77,8 @@ export function receiptWorker(db: Client) {
   };
 
   const renderer: ReceiptRenderer = {
-    render: async ({ html }) => {
-      printed.push(html);
+    render: async ({ html, tenantId }) => {
+      printed.push({ html, tenantId });
 
       return await Promise.resolve(
         new TextEncoder().encode(`%PDF-1.7\n${html}\n%%EOF`),
@@ -84,12 +89,22 @@ export function receiptWorker(db: Client) {
   async function work() {
     const already = printed.length;
 
-    await runReceiptFileJob({
+    const result = await runReceiptFileJob({
       client,
       resolveRenderer: async () => await Promise.resolve(renderer),
     });
 
-    return printed.slice(already);
+    const pages = printed.slice(already);
+    expect(result, "every printed receipt is stored and ready").toMatchObject({
+      outcome: "ran",
+      ready: pages.length,
+      failed: 0,
+      skipped: 0,
+    });
+
+    return pages.flatMap(({ html, tenantId }) =>
+      [ours.tenant, neighbour.tenant].includes(tenantId) ? [html] : [],
+    );
   }
 
   return { work, stored };
