@@ -311,7 +311,7 @@ describe.skipIf(!ADMIN_URL)(
         }),
     );
 
-    it("refuses an administrator without Member Care access, and the service key", () =>
+    it("refuses an administrator without Member Care access, and the service key at the functions and the table", () =>
       tx(async () => {
         const sealed = await caseOf(db, id);
         const file = await addTo(db, id, sealed);
@@ -539,6 +539,7 @@ describe.skipIf(!ADMIN_URL)(
                   (select count(*)::int from private.file_kinds where kind = 'sealed_care_file') as kinds,
                   (select count(*)::int from pg_attribute where attrelid = 'private.sealed_care_log'::regclass and attname = 'file_id' and not attisdropped) as mark,
                   (select pg_get_functiondef('tenant_guard.sealed_care_case_log(uuid, uuid, timestamptz, uuid)'::regprocedure) like '%file_name%') as names_files,
+                  (select pg_get_constraintdef(oid) like '%file_opened%' from pg_constraint where conname = 'sealed_care_log_action_check') as logs_files,
                   (select proowner::regrole::text from pg_proc where oid = 'tenant_guard.sealed_care_case_log(uuid, uuid, timestamptz, uuid)'::regprocedure) as log_owner`,
         );
 
@@ -562,6 +563,7 @@ describe.skipIf(!ADMIN_URL)(
           kinds: 1,
           mark: 1,
           names_files: true,
+          logs_files: true,
           log_owner: "tenant_guard",
         });
         await db.query(back);
@@ -571,6 +573,7 @@ describe.skipIf(!ADMIN_URL)(
           kinds: 0,
           mark: 0,
           names_files: false,
+          logs_files: false,
           log_owner: "tenant_guard",
         });
         await db.query(migrationBody(`supabase/migrations/${FILES}`));

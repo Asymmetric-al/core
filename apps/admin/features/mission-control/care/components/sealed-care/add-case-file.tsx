@@ -17,13 +17,11 @@ import {
   DialogTitle,
 } from "@asym/ui/components/shadcn/dialog";
 import { FieldError } from "@asym/ui/components/shadcn/field";
-import { useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { toast } from "sonner";
 
-import {
-  sealedCareFileProblem,
-  useAddSealedCareFile,
-} from "../../hooks/use-care";
+import { sealedCareFileProblem } from "../../hooks/use-care";
+import type { useAddSealedCareFile } from "../../hooks/use-care";
 import { sealedCareFailure } from "./run-change";
 
 const WORDS: FileDropZoneWords = {
@@ -45,13 +43,13 @@ const FAILURE =
   "The file may not have been added. Try again with the same file, and it is added only once.";
 
 export function AddCaseFileDialog({
-  caseId,
+  add,
   onClose,
 }: {
-  caseId: string;
+  add: ReturnType<typeof useAddSealedCareFile>;
   onClose: () => void;
 }) {
-  const add = useAddSealedCareFile(caseId);
+  const id = useId();
   const sending = useRef(false);
   const [file, setFile] = useState<File | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
@@ -120,7 +118,11 @@ export function AddCaseFileDialog({
               <AlertDescription>{refusal}</AlertDescription>
             </Alert>
           )}
-          <fieldset disabled={pending} className="contents">
+          <fieldset
+            disabled={pending}
+            aria-describedby={problem === null ? undefined : `${id}-problem`}
+            className="contents"
+          >
             <FileDropZone
               aria-label="File for this case"
               words={WORDS}
@@ -133,7 +135,7 @@ export function AddCaseFileDialog({
               }}
             />
           </fieldset>
-          <FieldError>{problem}</FieldError>
+          <FieldError id={`${id}-problem`}>{problem}</FieldError>
           <DialogFooter>
             <Button
               type="button"

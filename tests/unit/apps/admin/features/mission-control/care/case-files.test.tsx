@@ -101,7 +101,10 @@ function show() {
 }
 
 const pdf = (name = "Letter from home.pdf") =>
-  new File(["%PDF-1.7 letter"], name, { type: "application/pdf" });
+  new File(["%PDF-1.7 letter"], name, {
+    type: "application/pdf",
+    lastModified: Date.parse(AT),
+  });
 
 function choose(file: File) {
   const input = document.querySelector('input[type="file"]');
@@ -120,6 +123,18 @@ async function openDialog() {
   press("Add a file");
 
   return await screen.findByRole("dialog");
+}
+
+async function sendWithoutAnswer(dialog: HTMLElement) {
+  choose(pdf());
+
+  for (const [turn, status] of [500, 401, 429].entries()) {
+    answer(ADD, { error: "x" }, status);
+    press("Add file");
+    await waitFor(() => expect(calls()).toHaveLength(turn + 3));
+    await within(dialog).findByRole("alert");
+    await within(dialog).findByRole("button", { name: "Add file" });
+  }
 }
 
 beforeEach(() => {
@@ -171,6 +186,9 @@ describe("the files of a sealed case (AL-2899)", () => {
     expect(row.textContent).toContain("Lantern-word letter.pdf");
     expect(row.textContent).toContain(
       "PDF · 2.0 KB · Added by Cam Counselor on",
+    );
+    expect(files.textContent).toContain(
+      "Only the people on this case can open them, unless somebody uses emergency access.",
     );
     press("Load more files");
     await within(files).findByText("Photo.png");
@@ -250,7 +268,10 @@ describe("the files of a sealed case (AL-2899)", () => {
   it("asks for a file first, and sends nothing without one", async () => {
     const dialog = await openDialog();
     press("Add file");
-    await within(dialog).findByText("Choose a file first.");
+    const problem = await within(dialog).findByText("Choose a file first.");
+    expect(
+      dialog.querySelector("fieldset")?.getAttribute("aria-describedby"),
+    ).toBe(problem.id);
     expect(sent).not.toHaveBeenCalled();
   });
 
@@ -292,6 +313,91 @@ describe("the files of a sealed case (AL-2899)", () => {
     press("Add file");
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(calls()).toEqual([START, PUT, ADD, ADD]);
+  });
+
+  it("knows the same file again when it is chosen once more after a lost answer", async () => {
+    const dialog = await openDialog();
+    await sendWithoutAnswer(dialog);
+    choose(pdf());
+    answer(ADD, { file_id: UPLOAD }, 201);
+    press("Add file");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(calls()).toEqual([START, PUT, ADD, ADD, ADD, ADD]);
+  });
+
+  it("knows the same file again in a new dialog", async () => {
+    await sendWithoutAnswer(await openDialog());
+    press("Cancel");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    press("Add a file");
+    await screen.findByRole("dialog");
+    choose(pdf());
+    answer(ADD, { file_id: UPLOAD }, 201);
+    press("Add file");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(calls()).toEqual([START, PUT, ADD, ADD, ADD, ADD]);
+  });
+
+  it("uploads another file for itself after a lost answer", async () => {
+    const dialog = await openDialog();
+    choose(pdf());
+    answer(ADD, { error: "x" }, 500);
+    press("Add file");
+    await within(dialog).findByRole("alert");
+    choose(pdf("Another letter.pdf"));
+    answer(ADD, { file_id: UPLOAD }, 201);
+    press("Add file");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(calls()).toEqual([START, PUT, ADD, START, PUT, ADD]);
+  });
+
+  it("sends one file once when the form is submitted twice at the same moment", async () => {
+    const dialog = await openDialog();
+    choose(pdf());
+    const form = dialog.querySelector("form");
+    assert.instanceOf(form, HTMLFormElement);
+    act(() => {
+      form.requestSubmit();
+      form.requestSubmit();
+    });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(calls()).toEqual([START, PUT, ADD]);
+  });
+
+  it("says that the case was closed while the file was on its way", async () => {
+    const dialog = await openDialog();
+    choose(pdf());
+    answer(
+      ADD,
+      { error: "This case is closed. A lead can reopen it to add to it." },
+      409,
+    );
+    answer(`GET ${API}/sealed-cases/${CASE}`, { ...sealed, closed_at: AT });
+    press("Add file");
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("button", { name: "Add a file", hidden: true }),
+      ).toBeNull(),
+    );
+    expect((await within(dialog).findByRole("alert")).textContent).toContain(
+      "This case is closed.",
+    );
+    expect(dialog.isConnected).toBe(true);
+  });
+
+  it("asks for the list again after a refresh failed, and does not call it empty", async () => {
+    show();
+    await screen.findByText("No files yet.");
+    answer(`GET ${FILES}`, { error: "x" }, 500);
+    act(() => {
+      window.dispatchEvent(new Event("visibilitychange"));
+    });
+    await screen.findByText("Couldn’t load the files. Try again.");
+    answer(`GET ${FILES}`, { items: [letter], has_more: false });
+    const files = screen.getByRole("region", { name: "Files" });
+    fireEvent.click(within(files).getByRole("button", { name: "Try again" }));
+    await within(files).findByText("Lantern-word letter.pdf");
+    expect(within(files).queryByText("No files yet.")).toBeNull();
   });
 
   it("uploads again after the upload was refused", async () => {

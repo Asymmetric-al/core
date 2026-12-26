@@ -432,7 +432,9 @@ export function useAddSealedCareEntry(caseId: string) {
 }
 
 const FILE_NOT_SENT =
-  "The file wasn’t uploaded, so nothing was added. Check your connection and try again.";
+  "The file wasn’t uploaded, so nothing was added. Try again.";
+
+const UPLOAD_IS_OVER = new Set([404, 409, 422]);
 
 async function uploadSealedCareFile(file: File): Promise<string> {
   const { fileId, uploadUrl } = await write(
@@ -455,29 +457,39 @@ async function uploadSealedCareFile(file: File): Promise<string> {
   return fileId;
 }
 
+const isSameFile = (one: File, other: File) =>
+  one.name === other.name &&
+  one.size === other.size &&
+  one.type === other.type &&
+  one.lastModified === other.lastModified;
+
 export function useAddSealedCareFile(caseId: string) {
   const uploaded = useRef<{ file: File; fileId: string } | null>(null);
 
   return useSealedCareWrite(async (file: File) => {
     const fileId =
-      uploaded.current?.file === file
+      uploaded.current && isSameFile(uploaded.current.file, file)
         ? uploaded.current.fileId
         : await uploadSealedCareFile(file);
 
     uploaded.current = { file, fileId };
 
     try {
-      return await write(
+      const added = await write(
         "POST",
         `sealed-cases/${caseId}/files`,
         addedSealedCareFileSchema,
         { fileId, fileName: file.name },
       );
+
+      uploaded.current = null;
+
+      return added;
     } catch (error) {
       if (
         error instanceof Error &&
         "status" in error &&
-        Number(error.status) < 500
+        UPLOAD_IS_OVER.has(Number(error.status))
       ) {
         uploaded.current = null;
       }

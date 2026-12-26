@@ -9,10 +9,12 @@ import { useState } from "react";
 
 import {
   sealedCareFileAddress,
+  useAddSealedCareFile,
   useSealedCareCaseFiles,
 } from "../../hooks/use-care";
 import { AddCaseFileDialog } from "./add-case-file";
 import { CaseCard } from "./case-card";
+import { LoadMore } from "./load-more";
 
 const TYPE_NAMES: Record<SealedCareFile["content_type"], string> = {
   "application/pdf": "PDF",
@@ -83,26 +85,11 @@ function FileList({
           ))}
         </ul>
       )}
-      {query.isError ? (
-        <p role="alert" className="text-sm">
-          Couldn’t load the files. Try again.
-        </p>
-      ) : null}
-      {query.isError || query.hasNextPage ? (
-        <Button
-          variant="outline"
-          size="sm"
-          disabled={query.isFetching}
-          focusableWhenDisabled
-          onClick={() => {
-            (query.data ? query.fetchNextPage() : query.refetch()).catch(
-              globalThis.reportError,
-            );
-          }}
-        >
-          {query.isFetching ? "Loading…" : "Load more files"}
-        </Button>
-      ) : null}
+      <LoadMore
+        query={query}
+        failure="Couldn’t load the files."
+        more="Load more files"
+      />
     </>
   );
 }
@@ -115,12 +102,13 @@ export function CaseFiles({
   canAdd: boolean;
 }) {
   const query = useSealedCareCaseFiles(caseId);
+  const add = useAddSealedCareFile(caseId);
   const [adding, setAdding] = useState(false);
 
   return (
     <CaseCard
       title="Files"
-      description="Only the people on this case can open them. Each opening is on record in the log."
+      description="Only the people on this case can open them, unless somebody uses emergency access. Each opening is on record in the log."
     >
       <div className="flex flex-col items-start gap-4">
         <FileList query={query} />
@@ -130,8 +118,8 @@ export function CaseFiles({
           </Button>
         ) : null}
       </div>
-      {adding && canAdd ? (
-        <AddCaseFileDialog caseId={caseId} onClose={() => setAdding(false)} />
+      {adding ? (
+        <AddCaseFileDialog add={add} onClose={() => setAdding(false)} />
       ) : null}
     </CaseCard>
   );
