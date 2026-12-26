@@ -19148,6 +19148,15 @@
     "database": "generated"
   },
   {
+    "file": "tests/unit/packages/api/missionary-portal/home-read-failures.test.ts",
+    "scope": "test",
+    "line": 409,
+    "column": 25,
+    "kind": "call",
+    "name": "createFakeSupabaseClient",
+    "database": "generated"
+  },
+  {
     "file": "tests/unit/packages/api/missionary-portal/monthly-support.test.ts",
     "scope": "test",
     "line": 37,
