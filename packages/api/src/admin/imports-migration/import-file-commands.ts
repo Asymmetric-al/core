@@ -67,6 +67,12 @@ const uploadOf = ({ id, receivedBytes, state }: StoredFile) => ({
   finished: state !== "receiving",
 });
 
+const stale = ({
+  upload,
+  import: record,
+}: Saved & { readonly upload: StoredFile }) =>
+  upload.state === "receiving" && upload.importRevision !== record.revision;
+
 const progressOf = ({
   outcome,
   import: record,
@@ -136,7 +142,7 @@ export function createFileCommands(
         return started;
       }
 
-      return started.upload.state === "cancelled"
+      return started.upload.state === "cancelled" || stale(started)
         ? refuse("changed_elsewhere")
         : progressOf(started);
     },
@@ -161,7 +167,13 @@ export function createFileCommands(
       const count = async (from = 0, to = 0) => {
         const result = await files.recordPart(importId, uploadId, from, to);
 
-        return (await checkPrepare(caller)) ?? result;
+        const denied = await checkPrepare(caller);
+
+        if (denied !== undefined || result.outcome === "refused") {
+          return denied ?? result;
+        }
+
+        return stale(result) ? refuse("changed_elsewhere") : result;
       };
 
       const giveUp = async (refused: Refused): Promise<Refused> => {

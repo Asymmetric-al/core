@@ -622,7 +622,8 @@ BEGIN
   v_import := v_held.import;
   v_upload := v_held.upload;
 
-  IF v_upload.state = 'cancelled' THEN
+  IF v_upload.state = 'cancelled'
+     OR (v_upload.state = 'receiving' AND v_upload.import_revision IS DISTINCT FROM v_import.revision) THEN
     RETURN pg_catalog.jsonb_build_object('outcome', 'changed_elsewhere');
   END IF;
 

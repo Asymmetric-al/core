@@ -309,7 +309,7 @@ export async function serveImports(
 
     const isLost = await arrives("PUT part");
     const bytes = request.postDataBuffer() ?? Buffer.alloc(0);
-    const status = s.put(request.url(), bytes);
+    const status = await s.put(request.url(), bytes);
 
     parts.push({
       byteLength: bytes.length,

@@ -1186,6 +1186,24 @@ export function memoryWorld(
           .flatMap(({ outcomes }) => [...outcomes.values()])
           .toSorted((first, second) => first.row_number - second.row_number),
       ),
+    receiving: async ({ tenantId, importId, fileId, from }) => {
+      const draft = imports.get(`${tenantId}/${importId}`)?.row;
+
+      return await Promise.resolve(
+        draft?.confirmed_at === null &&
+          files
+            .recorded()
+            .some(
+              (file) =>
+                file.tenant_id === tenantId &&
+                file.import_id === importId &&
+                file.id === fileId &&
+                file.import_revision === draft.revision &&
+                file.state === "receiving" &&
+                file.received_bytes === from,
+            ),
+      );
+    },
     personOf: (tenant) => people.get(tenant) ?? randomUUID(),
     assignmentOf: (tenant) => staff.get(tenant) ?? newMember(),
     addColleague: async (tenant) => {

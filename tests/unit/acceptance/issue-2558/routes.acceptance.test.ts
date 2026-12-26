@@ -171,7 +171,9 @@ describe("#2558 the routes of a file", () => {
       uploadAnswer,
     );
 
-    expect(s.put(sent.nextPart?.address ?? "", content)).toBe(200);
+    await expect(s.put(sent.nextPart?.address ?? "", content)).resolves.toBe(
+      200,
+    );
 
     return sent;
   };

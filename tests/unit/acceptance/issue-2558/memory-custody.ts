@@ -3,6 +3,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { FILE_BUCKET } from "../../../../packages/api/src/admin/imports-migration/import-answers";
 import type {
   CustodyVerdict,
+  FilePart,
   HeldFile,
   ImportOwners,
   SealedFile,
@@ -10,7 +11,7 @@ import type {
 
 interface OpenPlace {
   readonly id: string;
-  readonly byteLength: number;
+  readonly part: FilePart;
   stored?: Uint8Array;
 }
 
@@ -29,7 +30,10 @@ export async function* partsOf(bytes: Uint8Array) {
   }
 }
 
-export function memoryCustody(store = STORE) {
+export function memoryCustody(
+  store = STORE,
+  receiving?: (part: FilePart) => Promise<boolean>,
+) {
   const files = new Map<string, HeldBytes>();
   const ended = new Set<string>();
   const signed = new Map<string, string>();
@@ -52,14 +56,18 @@ export function memoryCustody(store = STORE) {
     };
   };
 
-  const put = (address: string, bytes: Uint8Array): number => {
+  const put = async (address: string, bytes: Uint8Array): Promise<number> => {
     const { isSigned, place } = placeAt(address);
 
     if (!isSigned) {
       return 400;
     }
 
-    if (place === undefined) {
+    if (
+      place === undefined ||
+      !(await receiving?.(place.part)) ||
+      placeAt(address).place !== place
+    ) {
       return 403;
     }
 
@@ -67,7 +75,7 @@ export function memoryCustody(store = STORE) {
       return 409;
     }
 
-    if (bytes.length !== place.byteLength) {
+    if (bytes.length !== place.part.byteLength) {
       return 403;
     }
 
@@ -95,7 +103,7 @@ export function memoryCustody(store = STORE) {
       const stored = file?.open?.stored;
 
       if (file !== undefined && stored !== undefined) {
-        if (stored.length === file.open?.byteLength) {
+        if (stored.length === file.open?.part.byteLength) {
           file.bytes = new Uint8Array(Buffer.concat([file.bytes, stored]));
         }
 
@@ -105,22 +113,25 @@ export function memoryCustody(store = STORE) {
       return { receivedBytes: file?.bytes.length ?? 0 };
     },
 
-    place: async ({ from, byteLength, ...held }) => {
+    place: async (part) => {
       calls.push("place");
-      await Promise.resolve();
 
-      const key = keyOf(held);
+      if (!(await receiving?.(part))) {
+        return { state: "closed" };
+      }
+
+      const key = keyOf(part);
       const file = files.get(key) ?? { bytes: new Uint8Array() };
 
       if (ended.has(key) || file.sealed !== undefined) {
         return { state: "closed" };
       }
 
-      if (file.bytes.length !== from || file.open?.stored !== undefined) {
+      if (file.bytes.length !== part.from || file.open?.stored !== undefined) {
         return { state: "arrived" };
       }
 
-      file.open ??= { id: randomUUID(), byteLength };
+      file.open ??= { id: randomUUID(), part };
       files.set(key, file);
 
       const path = `${PLACES}${key}/${file.open.id}?token=${randomUUID()}`;

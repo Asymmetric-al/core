@@ -52,7 +52,10 @@ const begun = async () => {
     }
 
     const { receivedBytes: from, nextPart } = asked.upload;
-    s.put(nextPart.address, content.slice(from, from + nextPart.byteLength));
+    await s.put(
+      nextPart.address,
+      content.slice(from, from + nextPart.byteLength),
+    );
   };
 
   await sendNext();

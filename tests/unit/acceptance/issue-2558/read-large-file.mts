@@ -82,6 +82,7 @@ const file = await openCleanFile(
     receivedBytes: sealed.sizeBytes,
     profile: { id: "staff-import", version: "2" },
     readRevision: 1,
+    importRevision: 1,
     readFor: "person-1",
     stopped: undefined,
     separator: undefined,

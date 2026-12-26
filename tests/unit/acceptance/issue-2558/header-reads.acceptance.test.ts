@@ -35,6 +35,7 @@ async function readInBackground(
       receivedBytes: bytes.length,
       profile: { id: "staff-import", version: "2" },
       readRevision: 1,
+      importRevision: 1,
       readFor: "person-1",
       stopped: undefined,
       separator: ",",

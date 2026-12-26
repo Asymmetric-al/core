@@ -194,7 +194,9 @@ describe("#2557 import routes", () => {
       uploadAnswer,
     );
 
-    expect(s.put(place?.address ?? "", Buffer.from(content))).toBe(200);
+    await expect(
+      s.put(place?.address ?? "", Buffer.from(content)),
+    ).resolves.toBe(200);
 
     const finished = await answered(
       nextPart,

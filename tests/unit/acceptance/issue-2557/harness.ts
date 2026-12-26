@@ -14,6 +14,7 @@ import type {
   DuplicateAnswer,
   DuplicateLink,
   DuplicateQuestion,
+  FilePart,
   ImportedPerson,
   ImportOwners,
   MatchAnswer,
@@ -121,6 +122,7 @@ export interface StoredDuplicate {
 
 export interface World extends SwitchWorld {
   readonly work: WorkflowWorld;
+  readonly receiving: (part: FilePart) => Promise<boolean>;
   readonly outcomes: (importId: string) => Promise<readonly StoredOutcome[]>;
   readonly personOf: (tenantId: string) => string;
   readonly assignmentOf: (tenantId: string) => ReviewCaller["assignment"];
@@ -170,9 +172,15 @@ const CHANGED = {
   code: "changed_since_check",
 } as const;
 
-export function ownerDoubles(bound?: OwnerPorts, storeOrigin?: string) {
-  const { custody, calls, files, put, storeUnchecked, say } =
-    memoryCustody(storeOrigin);
+export function ownerDoubles(
+  bound?: OwnerPorts,
+  storeOrigin?: string,
+  receiving?: World["receiving"],
+) {
+  const { custody, calls, files, put, storeUnchecked, say } = memoryCustody(
+    storeOrigin,
+    receiving,
+  );
 
   let fields = PEOPLE_FIELDS;
   let policyRevision = "policy-1";
@@ -440,7 +448,7 @@ export function stage(
   storeOrigin?: string,
 ) {
   const module12 = dataToolsModule({ ownerGroups: {}, now: NOW });
-  const doubles = ownerDoubles(bound?.owners, storeOrigin);
+  const doubles = ownerDoubles(bound?.owners, storeOrigin, world.receiving);
   const { A } = world;
 
   const subjectOf = (tenantId: string) => ({
@@ -601,8 +609,10 @@ export const sendRest = async (
 
     if (
       nextPart === undefined ||
-      put(nextPart.address, bytes.slice(from, from + nextPart.byteLength)) !==
-        200
+      (await put(
+        nextPart.address,
+        bytes.slice(from, from + nextPart.byteLength),
+      )) !== 200
     ) {
       throw new Error(`No place for the bytes from ${from} on`);
     }

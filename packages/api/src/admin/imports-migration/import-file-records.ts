@@ -43,6 +43,7 @@ const fileSchema = z
   .object({
     tenant_id: z.guid(),
     id: z.guid(),
+    import_revision: z.int().positive(),
     state: z.enum(FILE_STATES),
     file_type: z.enum(FILE_TYPES),
     file_bytes: count,
@@ -64,6 +65,7 @@ const fileSchema = z
   .transform((row) => ({
     tenantId: row.tenant_id,
     id: row.id,
+    importRevision: row.import_revision,
     state: row.state,
     type: row.file_type,
     sizeBytes: row.file_bytes,

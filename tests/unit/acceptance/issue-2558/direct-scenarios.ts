@@ -6,7 +6,18 @@ import type { UploadResult } from "../../../../packages/api/src/admin/imports-mi
 import { createFileRecords } from "../../../../packages/api/src/admin/imports-migration/import-file-records";
 import type { ImportOwners } from "../../../../packages/api/src/admin/imports-migration/import-owners";
 import { change } from "../issue-2552/harness";
-import { sendRest, stage, start, target, turnOn } from "../issue-2557/harness";
+import {
+  MATCHES,
+  saved,
+  sendFile,
+  sendRest,
+  stage,
+  start,
+  target,
+  toColumns,
+  toReview,
+  turnOn,
+} from "../issue-2557/harness";
 import type { Stage, World } from "../issue-2557/harness";
 
 type Custody = ImportOwners["custody"];
@@ -58,17 +69,23 @@ export function describeDirectUpload(
       s = stage(world);
     });
 
-    const begin = async (content = CONTENT) => {
-      const draft = await start(s);
+    const begin = async (
+      content = CONTENT,
+      existing?: Awaited<ReturnType<typeof start>>,
+    ) => {
+      const draft = existing ?? (await start(s));
 
-      const begun = uploadIn(
-        await s.commands.startUpload(s.caller(), {
-          ...target(draft),
-          fileName: "people.csv",
-          fileType: "csv",
-          sizeBytes: content.length,
-        }),
-      );
+      const request = {
+        ...target(draft),
+        fileName: "people.csv",
+        fileType: "csv",
+        sizeBytes: content.length,
+      };
+
+      const repeatStart = async () =>
+        await s.commands.startUpload(s.caller(), request);
+
+      const begun = uploadIn(await repeatStart());
 
       const place = { importId: draft.id, uploadId: begun.id };
       const held = { tenantId: world.A, fileId: begun.id };
@@ -99,6 +116,7 @@ export function describeDirectUpload(
         begun,
         place,
         held,
+        repeatStart,
         progress: async () =>
           await createFileRecords(s.caller().client, world.A).recordPart(
             draft.id,
@@ -116,7 +134,9 @@ export function describeDirectUpload(
     describe("current permission after a wait", () => {
       it("counts nothing after losing Prepare during take, then reconciles on an authorized request", async () => {
         const { askNext, progress } = await begin();
-        expect(s.put(placeIn(await askNext()).address, FIRST)).toBe(200);
+        await expect(
+          s.put(placeIn(await askNext()).address, FIRST),
+        ).resolves.toBe(200);
         s.calls.length = 0;
 
         const answer = await askNext({
@@ -172,7 +192,9 @@ export function describeDirectUpload(
 
       it("does not attach or request a read when Prepare expires during sealing", async () => {
         const { askNext, fileIn, progress } = await begin(FIRST);
-        expect(s.put(placeIn(await askNext()).address, FIRST)).toBe(200);
+        await expect(
+          s.put(placeIn(await askNext()).address, FIRST),
+        ).resolves.toBe(200);
         s.take("imports.prepare");
         const end = new Date(s.permissions.ports.now().getTime() + 1000);
         s.permissions.grant(world.personOf(world.A), "imports.prepare", {
@@ -203,6 +225,94 @@ export function describeDirectUpload(
       });
     });
 
+    describe("a replacement of a file another tab is editing", () => {
+      it.each(["before take", "during take", "during signing"])(
+        "ends the replacement when the mapping changes %s",
+        async (when) => {
+          const draft = await toColumns(s);
+          const { askNext } = await begin(CONTENT, draft);
+          await expect(
+            s.put(placeIn(await askNext()).address, FIRST),
+          ).resolves.toBe(200);
+
+          const edit = async () => {
+            const next = saved(
+              await s.commands.confirmColumns(s.caller(), {
+                ...target(draft),
+                columns: MATCHES,
+              }),
+            );
+
+            expect(next.revision).toBeGreaterThan(draft.revision);
+          };
+
+          if (when === "before take") {
+            await edit();
+          }
+
+          s.calls.length = 0;
+
+          const answer = await askNext({
+            take: async (file) => {
+              const taken = await s.owners.custody.take(file);
+
+              if (when === "during take") {
+                await edit();
+              }
+
+              return taken;
+            },
+            place: async (asked) => {
+              const signed = await s.owners.custody.place(asked);
+
+              if (when === "during signing") {
+                await edit();
+              }
+
+              return signed;
+            },
+          });
+
+          expect(answer).toEqual(refused("changed_elsewhere"));
+          expect(s.calls.filter((call) => call === "take")).toHaveLength(
+            when === "before take" ? 0 : 1,
+          );
+          expect(s.calls.filter((call) => call === "place")).toHaveLength(
+            when === "during signing" ? 1 : 0,
+          );
+          expect(s.calls).toContain("discard");
+        },
+      );
+
+      it("refuses a restarted stale replacement and preserves completed recovery", async () => {
+        const draft = await toColumns(s);
+        const { repeatStart } = await begin(CONTENT, draft);
+
+        const edited = saved(
+          await s.commands.confirmColumns(s.caller(), {
+            ...target(draft),
+            columns: MATCHES,
+          }),
+        );
+
+        await expect(repeatStart()).resolves.toEqual(
+          refused("changed_elsewhere"),
+        );
+        const replacement = await begin(FIRST, edited);
+        await expect(
+          s.put(placeIn(await replacement.askNext()).address, FIRST),
+        ).resolves.toBe(200);
+        const whole = uploadIn(await replacement.askNext());
+        expect(whole.finished).toBe(true);
+        const jobs = await world.work.requests();
+        s.calls.length = 0;
+        expect(uploadIn(await replacement.repeatStart())).toEqual(whole);
+        expect(uploadIn(await replacement.askNext())).toEqual(whole);
+        expect(s.calls).toHaveLength(0);
+        await expect(world.work.requests()).resolves.toEqual(jobs);
+      });
+    });
+
     describe("the places it gives", () => {
       it("sends each part to a place of its own, and gives the file to the import only when it is whole", async () => {
         const { begun, askNext, fileIn, stored } = await begin();
@@ -218,12 +328,12 @@ export function describeDirectUpload(
           lengths.push(nextPart.byteLength);
           paths.add(pathOf(nextPart.address));
 
-          expect(
+          await expect(
             s.put(
               nextPart.address,
               CONTENT.slice(from, from + nextPart.byteLength),
             ),
-          ).toBe(200);
+          ).resolves.toBe(200);
           sent = uploadIn(await askNext());
         }
 
@@ -248,7 +358,7 @@ export function describeDirectUpload(
           expect(pathOf(placeIn(answer).address)).toBe(pathOf(first.address));
         }
 
-        expect(s.put(first.address, FIRST)).toBe(200);
+        await expect(s.put(first.address, FIRST)).resolves.toBe(200);
         const [one, two] = await Promise.all([askNext(), askNext()]);
 
         expect(uploadIn(one).receivedBytes).toBe(PART_BYTES);
@@ -288,14 +398,14 @@ export function describeDirectUpload(
         const { askNext, stored } = await begin();
         const { address } = placeIn(await askNext());
 
-        s.put(address, FIRST);
-        expect(s.put(address, SECOND)).toBe(409);
+        await s.put(address, FIRST);
+        await expect(s.put(address, SECOND)).resolves.toBe(409);
 
         const { receivedBytes, nextPart } = uploadIn(await askNext());
 
         expect(receivedBytes).toBe(PART_BYTES);
         expect(nextPart?.address).not.toBe(address);
-        expect(s.put(address, SECOND)).toBe(403);
+        await expect(s.put(address, SECOND)).resolves.toBe(403);
         expect(holds(stored()?.bytes, FIRST)).toBe(true);
       });
 
@@ -306,7 +416,9 @@ export function describeDirectUpload(
         const { askNext } = await begin();
         const { address } = placeIn(await askNext());
 
-        expect(s.put(address, CONTENT.slice(0, length))).toBe(403);
+        await expect(s.put(address, CONTENT.slice(0, length))).resolves.toBe(
+          403,
+        );
 
         const again = await askNext();
 
@@ -323,13 +435,13 @@ export function describeDirectUpload(
 
         expect(uploadIn(again).receivedBytes).toBe(0);
         expect(pathOf(placeIn(again).address)).not.toBe(pathOf(address));
-        expect(s.put(address, FIRST)).toBe(403);
+        await expect(s.put(address, FIRST)).resolves.toBe(403);
         expect(stored()?.bytes).toHaveLength(0);
       });
 
       it("counts what its store had taken before Core stopped", async () => {
         const { held, askNext } = await begin();
-        s.put(placeIn(await askNext()).address, FIRST);
+        await s.put(placeIn(await askNext()).address, FIRST);
 
         await expect(
           askNext({
@@ -350,7 +462,7 @@ export function describeDirectUpload(
 
       it("ends an upload whose store lost counted bytes", async () => {
         const { askNext, stored } = await begin();
-        s.put(placeIn(await askNext()).address, FIRST);
+        await s.put(placeIn(await askNext()).address, FIRST);
         await askNext();
         s.calls.length = 0;
 
@@ -380,7 +492,7 @@ export function describeDirectUpload(
             }
 
             isFirst = false;
-            s.put(given.address, FIRST);
+            await s.put(given.address, FIRST);
 
             return { state: "arrived" };
           },
@@ -475,46 +587,79 @@ export function describeDirectUpload(
         const { address } = placeIn(await askNext());
         await cancel();
 
-        expect(s.put(address, FIRST)).toBe(403);
+        await expect(s.put(address, FIRST)).resolves.toBe(403);
         expect(s.files.size).toBe(0);
         await expect(askNext()).resolves.toEqual(refused("changed_elsewhere"));
       });
 
-      it("asks its store again to let go when Cancel couldn't", async () => {
-        const { place, askNext } = await begin();
-        const { address } = placeIn(await askNext());
+      it.each(["empty", "stored"])(
+        "refuses late bytes before retrying a failed discard of an %s place",
+        async (state) => {
+          const { place, askNext, stored } = await begin();
+          const { address } = placeIn(await askNext());
 
-        const commands = createImportCommands({
-          ...s.ports,
-          owners: {
-            ...s.owners,
-            custody: {
-              ...s.owners.custody,
-              discard: async () => {
-                await Promise.reject(new Error("no store"));
+          if (state === "stored") {
+            await s.put(address, FIRST);
+          }
+
+          const commands = createImportCommands({
+            ...s.ports,
+            owners: {
+              ...s.owners,
+              custody: {
+                ...s.owners.custody,
+                discard: async () => {
+                  await Promise.reject(new Error("no store"));
+                },
               },
             },
-          },
-        });
+          });
 
-        await expect(commands.cancelUpload(s.caller(), place)).rejects.toThrow(
-          "no store",
-        );
-        s.put(address, FIRST);
-        s.calls.length = 0;
+          await expect(
+            commands.cancelUpload(s.caller(), place),
+          ).rejects.toThrow("no store");
+          await expect(s.put(address, FIRST)).resolves.toBe(403);
+          expect(stored()?.open?.stored?.length ?? 0).toBe(
+            state === "stored" ? PART_BYTES : 0,
+          );
+          s.calls.length = 0;
 
-        await expect(askNext()).resolves.toEqual(refused("changed_elsewhere"));
-        expect(s.calls).toEqual(["discard"]);
-        expect(s.files.size).toBe(0);
-        expect(s.put(address, FIRST)).toBe(403);
-      });
+          await expect(askNext()).resolves.toEqual(
+            refused("changed_elsewhere"),
+          );
+          expect(s.calls).toEqual(["discard"]);
+          expect(s.files.size).toBe(0);
+          await expect(s.put(address, FIRST)).resolves.toBe(403);
+        },
+      );
+
+      it.each(["confirmed", "replaced"])(
+        "refuses the outstanding PUT as soon as the import is %s",
+        async (end) => {
+          const draft = await toReview(s);
+          const { askNext } = await begin(CONTENT, draft);
+          const { address } = placeIn(await askNext());
+
+          const result =
+            end === "confirmed"
+              ? await s.commands.confirm(s.caller(), {
+                  operationId: crypto.randomUUID(),
+                  importId: draft.id,
+                  planRevision: 1,
+                })
+              : await sendFile(s, target(draft), "Name\nAna");
+
+          expect(result.outcome).toBe("recorded");
+          await expect(s.put(address, FIRST)).resolves.toBe(403);
+        },
+      );
 
       it.each(["take", "place"] as const)(
         "gives no place when Cancel comes just before %s",
         async (step) => {
           const { askNext, cancel } = await begin();
           const { address } = placeIn(await askNext());
-          s.put(address, FIRST);
+          await s.put(address, FIRST);
           const { take, place } = s.owners.custody;
 
           const custody: Partial<Custody> =
@@ -547,7 +692,7 @@ export function describeDirectUpload(
         s.take("imports.prepare");
         s.calls.length = 0;
 
-        expect(s.put(address, FIRST)).toBe(200);
+        await expect(s.put(address, FIRST)).resolves.toBe(200);
         await expect(askNext()).resolves.toEqual(refused("access_refused"));
         await expect(askNext()).resolves.toEqual(refused("access_refused"));
         expect(s.calls).toEqual([]);

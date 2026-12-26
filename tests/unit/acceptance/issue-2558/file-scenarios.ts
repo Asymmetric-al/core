@@ -458,7 +458,7 @@ export function describeFileStep(
           s.commands.cancelUpload(s.caller(), place),
         ).resolves.toMatchObject({ outcome: "recorded" });
         expect(s.files.size).toBe(0);
-        expect(s.put(address, bytesOf(FILE))).toBe(403);
+        await expect(s.put(address, bytesOf(FILE))).resolves.toBe(403);
         await expect(askNext()).resolves.toEqual(refused("changed_elsewhere"));
         await expect(
           s.commands.startUpload(s.caller(), request),

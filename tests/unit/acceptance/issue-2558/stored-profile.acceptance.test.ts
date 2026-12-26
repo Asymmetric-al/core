@@ -26,6 +26,7 @@ const storedUnder = (id: string, version: string): StoredFile => ({
   receivedBytes: bytes.length,
   profile: { id, version },
   readRevision: 1,
+  importRevision: 1,
   readFor: "person-1",
   stopped: undefined,
   separator: ",",
