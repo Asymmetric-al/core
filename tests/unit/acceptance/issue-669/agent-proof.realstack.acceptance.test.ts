@@ -556,12 +556,31 @@ describe.skipIf(!ADMIN_URL)(
         ]);
       }));
 
+    it.each(["ended_at", "end_cause"])(
+      "can still lock the connection after losing UPDATE on %s alone",
+      (column) =>
+        withBooks(async (world, connected) => {
+          await role(db, null);
+          await db.query(
+            `REVOKE UPDATE (${column}) ON authz.agent_connections FROM tenant_guard`,
+          );
+
+          const answer = await request(db, world, connected);
+
+          expect(answer).toMatchObject({
+            ok: true,
+            rows: [{ connection_id: connected.connection, refusal: null }],
+          });
+          await expect(refusals(db, world.tenant)).resolves.toEqual([]);
+        }),
+    );
+
     it.each([
       "SELECT ON authz.service_accounts",
       "UPDATE (credential_epoch, is_active, stop_cause, stopped_at, updated_at) ON authz.service_accounts",
       "SELECT ON authz.service_account_capability_grants",
       "SELECT ON authz.agent_connections",
-      "UPDATE (ended_at) ON authz.agent_connections",
+      "UPDATE (ended_at, end_cause) ON authz.agent_connections",
       "SELECT ON authz.agent_tokens",
       "SELECT ON public.site_domains",
       "EXECUTE ON FUNCTION tenant_guard.lock_live_assignment(tenant_guard.command_context, text)",
