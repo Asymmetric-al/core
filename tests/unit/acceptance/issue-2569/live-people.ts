@@ -87,10 +87,10 @@ export async function addImport(
     `insert into public.imports_migration_imports
        (tenant_id, environment, id, kind, name, status, created_by, file_id, file_name, file_type, file_bytes,
         mapping_version, plan_revision, last_plan_revision, row_count, new_count, needs_fixing_count,
-        confirmed_by, confirmed_at, acting_profile_id, acting_needs, file_sha256, plan_sha256,
+        confirmed_by, confirmed_at, started_at, acting_profile_id, acting_needs, file_sha256, plan_sha256,
         schema_version, profile_id, profile_version, mapped_fields, retention_class)
      values ($1, 'preview', $2, 'people_import', 'File', 'importing', $3, gen_random_uuid(), 'a.csv', 'csv', 1,
-             1, 1, 1, 1, 1, 0, $3, now(), $4, '[{"key":"imports.run"}]', repeat('a', 64), repeat('b', 64),
+             1, 1, 1, 1, 1, 0, $3, now(), now(), $4, '[{"key":"imports.run"}]', repeat('a', 64), repeat('b', 64),
              1, 'csv', '1', '["email"]', 'run_evidence')`,
     [tenant, id, user, profile],
   );
