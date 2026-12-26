@@ -1501,16 +1501,14 @@ export function memoryWorld(
     if (name === "count_data_import_people") {
       const plan = stored.plans.get(stored.row.plan_revision ?? 0);
 
-      return plan === undefined
-        ? { outcome: "not_found" }
-        : {
-            outcome: "found",
-            tenant_id: tenant,
-            people: writableIn(
-              plan,
-              z.array(text).parse(args.p_left_out_fields),
-            ),
-          };
+      return {
+        outcome: "found",
+        tenant_id: tenant,
+        people:
+          plan === undefined
+            ? { new: 0, updates: 0, not_writable: 0 }
+            : writableIn(plan, z.array(text).parse(args.p_left_out_fields)),
+      };
     }
 
     if (name.startsWith("read_")) {

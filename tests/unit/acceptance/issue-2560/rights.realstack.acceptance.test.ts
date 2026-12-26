@@ -293,6 +293,32 @@ describe.skipIf(!ADMIN_URL)("#2560 rights on a real database", () => {
     ).resolves.toEqual({ data: { outcome: "not_found" } });
   });
 
+  it("finds an import that has no plan yet, with nobody to write", async () => {
+    const world = await makeWorld();
+    const s = await columnsStage(world);
+    const { id } = await named(s);
+
+    const given = { p_import_id: id, p_left_out_fields: [] };
+
+    await expect(
+      asked(db, world.staffOf(world.A), "count_data_import_people", {
+        p_tenant_id: world.A,
+        ...given,
+      }),
+    ).resolves.toMatchObject({
+      data: {
+        outcome: "found",
+        people: { new: 0, updates: 0, not_writable: 0 },
+      },
+    });
+    await expect(
+      asked(db, world.staffOf(world.B), "count_data_import_people", {
+        p_tenant_id: world.B,
+        ...given,
+      }),
+    ).resolves.toEqual({ data: { outcome: "not_found" } });
+  });
+
   it("counts every row that names a restriction as one that can't be written, when the check stored no yes or no", async () => {
     const world = await makeWorld();
     await turnOn(world);
