@@ -310,6 +310,52 @@ test("shows a read-only profile as read-only instead of discarding edits", async
   ).toBe(true);
 });
 
+test("tells the donor in plain words that a refused save cannot be retried (UI-108)", async () => {
+  fixture.mutateAsync.mockResolvedValueOnce(
+    Response.json({ error: "Forbidden" }, { status: 403 }),
+  );
+  renderPage();
+  fireEvent.change(textbox("Phone"), { target: { value: "+1 555 0199" } });
+  fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+
+  await waitFor(() =>
+    expect(
+      within(profilePanel())
+        .getAllByRole("status")
+        .map((node) => node.textContent),
+    ).toContain(
+      "Your profile is read-only. Your changes are still shown here, but they can’t be saved.",
+    ),
+  );
+
+  expect(within(profilePanel()).getByRole("alert").textContent).toBe(
+    "Couldn’t save your changes.",
+  );
+  expect(textbox("Phone").value).toBe("+1 555 0199");
+  expect(profilePanel().textContent).not.toMatch(
+    /readable|submitted|try again/i,
+  );
+});
+
+test("keeps Try again for non-refusal save failures and lets the donor retry (UI-108)", async () => {
+  fixture.mutateAsync.mockResolvedValueOnce(
+    Response.json({ error: "Unavailable" }, { status: 500 }),
+  );
+  renderPage();
+  fireEvent.change(textbox("Phone"), { target: { value: "+1 555 0199" } });
+  fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+
+  await waitFor(() =>
+    expect(within(profilePanel()).getByRole("alert").textContent).toBe(
+      "Couldn’t save your changes. Try again.",
+    ),
+  );
+  expect(
+    screen.getByRole<HTMLButtonElement>("button", { name: "Save changes" })
+      .disabled,
+  ).toBe(false);
+});
+
 const SIGN_IN_ENDED =
   "Your sign-in has ended. Copy your changes, then sign in again.";
 
