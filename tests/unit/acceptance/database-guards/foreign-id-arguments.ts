@@ -111,6 +111,7 @@ const NAMED_ROW = new Map<string, string | null>(
     setup_intent_id: "public.recurring_pm_setups:setup_intent_id",
     site_id: "public.sites",
     source_code_id: "public.giving_source_codes",
+    source_inbox_id: "public.support_inboxes",
     source_site: "public.sites",
     staged_gift_id: "public.staged_gifts",
     target_id: "public.eve_replay_artifacts",

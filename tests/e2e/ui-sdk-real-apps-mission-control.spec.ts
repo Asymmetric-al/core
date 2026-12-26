@@ -659,6 +659,7 @@ class SupportApiStub {
           moved.status = "resolved";
           await route.fulfill({
             status: 409,
+            headers: { "x-asym-route-refusal": "1" },
             json: {
               status: "failed",
               code: "resolved_confirmation_required",
@@ -686,7 +687,7 @@ class SupportApiStub {
       },
     );
 
-    return { moved, destination, requests };
+    return { moved, source, destination, requests };
   }
 
   private async answer(route: Route) {
@@ -1745,7 +1746,7 @@ test.describe("UI SDK flows in the real Mission Control", () => {
       const api = new SupportApiStub({ conversations });
       await api.install(page);
 
-      const { moved, destination, requests } =
+      const { moved, source, destination, requests } =
         await api.installMoveAfterResolution(page);
 
       const card = page.getByRole("button", {
@@ -1779,6 +1780,9 @@ test.describe("UI SDK flows in the real Mission Control", () => {
         name: /keep it resolved/,
       });
 
+      await expect(dialog).toContainText(
+        "Confirm moving the resolved conversation.",
+      );
       await expect(confirmation).toBeVisible();
       await expect(move).toBeDisabled();
       await expect(reason).toHaveValue("  Request for a receipt  ");
@@ -1810,6 +1814,7 @@ test.describe("UI SDK flows in the real Mission Control", () => {
           method: "POST",
           body: {
             conversationId: moved.id,
+            sourceInboxId: source.id,
             destinationInboxId: destination.id,
             reason: "Request for a receipt",
             confirmResolved,

@@ -187,6 +187,7 @@ test("moves the selected conversation through the audited command and refreshes 
   await waitFor(() =>
     expect(move).toHaveBeenCalledExactlyOnceWith("POST", {
       conversationId: "conv-1",
+      sourceInboxId: source.id,
       destinationInboxId: "inbox-2",
       reason: "Missing receipt",
       confirmResolved: false,
@@ -258,6 +259,7 @@ test("requires explicit confirmation for resolved work and sends only once while
   await waitFor(() =>
     expect(move).toHaveBeenCalledExactlyOnceWith("POST", {
       conversationId: "conv-1",
+      sourceInboxId: source.id,
       destinationInboxId: "inbox-2",
       reason: "Wrong inbox",
       confirmResolved: true,
@@ -325,6 +327,41 @@ test("keeps the reason and requires confirmation when the server reports a newly
     "POST",
     expect.objectContaining({ confirmResolved: true }),
   );
+});
+
+test("requires a new review when a competing move changes the source inbox", async () => {
+  const { move, state } = mount();
+  const { dialog, reason, submit } = await chooseDestination();
+  const newer = { ...source, id: "inbox-3", name: "Monthly gifts" };
+
+  state.inboxes = [source, destination, newer];
+  state.conversation = { ...conversation, inboxId: newer.id };
+  move.mockResolvedValueOnce(
+    markRouteRefusal(
+      Response.json(
+        {
+          status: "failed",
+          code: "source_inbox_changed",
+          error: "The conversation is in a different inbox.",
+        },
+        { status: 409 },
+      ),
+    ),
+  );
+  fireEvent.change(reason, { target: { value: "Receipt request" } });
+  fireEvent.click(submit);
+  await dialog.findByText(/Reopen this dialog/);
+  expect(dialog.getByText(/Monthly gifts/)).toBeTruthy();
+  expect(
+    dialog.queryByRole("button", { name: "Move conversation" }),
+  ).toBeNull();
+  expect(move).toHaveBeenCalledExactlyOnceWith("POST", {
+    conversationId: conversation.id,
+    sourceInboxId: source.id,
+    destinationInboxId: destination.id,
+    reason: "Receipt request",
+    confirmResolved: false,
+  });
 });
 
 test("shows a staff refusal in the dialog without claiming a move or retrying it", async () => {

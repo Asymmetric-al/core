@@ -9218,7 +9218,7 @@
   {
     "file": "tests/unit/acceptance/issue-2677/support-hub-routes-no-fallback.acceptance.test.ts",
     "scope": "test",
-    "line": 770,
+    "line": 853,
     "column": 28,
     "kind": "factory",
     "name": "createClient",

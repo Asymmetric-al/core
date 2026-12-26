@@ -40,6 +40,7 @@ const SERVERS = {
   "Tenant address (admin app)": ["admin"],
   "Request scope (admin app)": ["admin"],
   "Data Tools shell (admin app)": ["admin"],
+  "Support inbox move (admin app)": ["admin"],
   "Boneyard smoke (missionary app)": ["missionary"],
   "Donor and missionary layout stability": ["donor", "missionary"],
   "Tenant address (missionary app)": ["missionary"],

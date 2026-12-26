@@ -594,15 +594,21 @@ interface MoveConversationInput {
 export function useMoveSupportConversation() {
   return useSupportWrite(
     (input: MoveConversationInput) => conversationTarget(input.conversationId),
-    ({ sourceInboxId, ...command }: MoveConversationInput) =>
+    (command: MoveConversationInput) =>
       supportApiWrite(
         "/api/admin/support-hub/conversations/move",
         "POST",
-        command,
+        {
+          conversationId: command.conversationId,
+          sourceInboxId: command.sourceInboxId,
+          destinationInboxId: command.destinationInboxId,
+          reason: command.reason,
+          confirmResolved: command.confirmResolved,
+        },
         z.object({
           status: z.literal("moved"),
           conversationId: z.literal(command.conversationId),
-          sourceInboxId: z.literal(sourceInboxId),
+          sourceInboxId: z.literal(command.sourceInboxId),
           destinationInboxId: z.literal(command.destinationInboxId),
           assigneeCleared: z.boolean(),
         }),
