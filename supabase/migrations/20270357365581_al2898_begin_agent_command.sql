@@ -39,7 +39,7 @@
 -- that committed, a second run stops at CREATE FUNCTION private.agent_scope_ok (42723) and
 -- changes nothing. This file has committed when this read-only check is true:
 --   SELECT to_regprocedure('tenant_guard.begin_agent_command(uuid,bytea,text,text)') IS NOT NULL;
--- Down: rollback_20270357364650_al2898_begin_agent_command.sql, which refuses while a
+-- Down: rollback_20270357365581_al2898_begin_agent_command.sql, which refuses while a
 -- connection exists.
 
 BEGIN;

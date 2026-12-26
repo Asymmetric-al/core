@@ -1,5 +1,5 @@
--- Rollback of 20270357364650_al2898_begin_agent_command.sql. Operator use only; the migration
--- runner never applies it. Run it before the rollback of 20270357364649, and only after every
+-- Rollback of 20270357365581_al2898_begin_agent_command.sql. Operator use only; the migration
+-- runner never applies it. Run it before the rollback of 20270357365580, and only after every
 -- function that calls tenant_guard.begin_agent_command is rolled back. It refuses while a
 -- connection of an agent exists: the rows are evidence. The audit log keeps its rows.
 -- Dropping the two tables takes ACCESS EXCLUSIVE on what their keys point to: public.tenants,

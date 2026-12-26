@@ -63,7 +63,7 @@ export const limitStopBackward = () =>
     readFileSync(`supabase/migrations/rollback_${LIMIT_STOP}`, "utf-8"),
   );
 
-const QUEUE_AUDIT = "20270357364649_al2898_agent_queue_and_audit.sql";
+const QUEUE_AUDIT = "20270357365580_al2898_agent_queue_and_audit.sql";
 
 export const queueAuditForward = () =>
   transactionBody(readFileSync(`supabase/migrations/${QUEUE_AUDIT}`, "utf-8"));
@@ -73,7 +73,7 @@ export const queueAuditBackward = () =>
     readFileSync(`supabase/migrations/rollback_${QUEUE_AUDIT}`, "utf-8"),
   );
 
-const AGENT_PROOF = "20270357364650_al2898_begin_agent_command.sql";
+const AGENT_PROOF = "20270357365581_al2898_begin_agent_command.sql";
 
 export const agentProofForward = () =>
   transactionBody(readFileSync(`supabase/migrations/${AGENT_PROOF}`, "utf-8"));

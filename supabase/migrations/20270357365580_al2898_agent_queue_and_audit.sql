@@ -4,7 +4,7 @@
 -- 1. Three queues, transaction advisory locks on '<name>:<organization id>'. An agent's request
 --    holds the organization's row, its owner's membership and the agent FOR SHARE until it ends.
 --    A waiting row lock does not hold back a new shared one, so overlapping requests could keep
---    a person's command waiting until its lock_timeout. 20270357364647 gave stop_agent,
+--    a person's command waiting until its lock_timeout. 20270357365578 gave stop_agent,
 --    make_agent and set_agent_rights the queue agent_work. The commands listed here need another
 --    of those rows alone, so they get a queue of their own: a command that waits in one queue
 --    for people's commands then holds up nobody who needs another row.
@@ -53,7 +53,7 @@
 -- that committed, a second run stops at CREATE FUNCTION private.name_agent_for_audit (42723) and
 -- changes nothing. This file has committed when this read-only check is true:
 --   SELECT to_regprocedure('private.name_agent_for_audit(uuid,uuid,uuid)') IS NOT NULL;
--- Down: rollback_20270357364649_al2898_agent_queue_and_audit.sql.
+-- Down: rollback_20270357365580_al2898_agent_queue_and_audit.sql.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';

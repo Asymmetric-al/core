@@ -219,7 +219,7 @@ The database ends a membership by setting `revoked_at` and `is_active` together,
 
 - **The owner's half** is `tenant_guard.lock_live_assignment`: the organization is active, the membership is live and holds the right.
 - **The agent's half**: the account is in this organization, belongs to that membership, is active, has the epoch the caller names, and holds a grant of exactly this right that has not ended. The right is still one that agents may have (`authz.agent_capabilities()`).
-- **It joins three queues first**, transaction advisory locks, as a sharer and always in this order (`private.share_agent_work`, `20270357364649`). There is one for each kind of row that a person's command may need alone, and a command takes only its own one, alone, after the caller's right was shown without a lock:
+- **It joins three queues first**, transaction advisory locks, as a sharer and always in this order (`private.share_agent_work`, `20270357365580`). There is one for each kind of row that a person's command may need alone, and a command takes only its own one, alone, after the caller's right was shown without a lock:
 
   | Queue                                       | Taken alone by                                                                                                       | The row it then waits for |
   | ------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- | ------------------------- |
@@ -248,7 +248,7 @@ It proves authority and not the credential, which `tenant_guard.begin_agent_comm
 
 ### Prove an agent's token
 
-`tenant_guard.begin_agent_command(p_tenant_id, p_access_digest, p_address, p_capability)` opens every agent's entry (`20270357364650`). No entry exists yet and nothing writes the two tables, so no agent can connect. The server passes the SHA-256 digest of the token it received and the address the request came to.
+`tenant_guard.begin_agent_command(p_tenant_id, p_access_digest, p_address, p_capability)` opens every agent's entry (`20270357365581`). No entry exists yet and nothing writes the two tables, so no agent can connect. The server passes the SHA-256 digest of the token it received and the address the request came to.
 
 | Table                     | What a row is                                                                                                                                                                |
 | ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -286,7 +286,7 @@ Four commands, each with a wrapper in `public` that signed-in people call (`2027
 
 `public.audit_logs` has `acted_by_agent` (the service account), `token_id` (the id of its credential, never the credential) and `human_owner_id` (the login of the person it acted for). A person who makes, changes or stops an agent acts as themselves (`agent_made`, `agent_rights_changed`, `agent_stopped`), so all three stay empty there. They have no foreign key, like `user_id`, so the record outlives the account. No signed-in person can read them directly. Migration `20270357365410` limits direct reads to six columns of gift history.
 
-Only the trigger `audit_logs_fill_agent` writes them (`20270357364649`), so the commands that write the audit log need no change:
+Only the trigger `audit_logs_fill_agent` writes them (`20270357365580`), so the commands that write the audit log need no change:
 
 - `private.name_agent_for_audit(agent, token, owner's login)` names the agent for the rest of the transaction. `tenant_guard.begin_agent_command` calls it. Call it outside a nested block: one that is rolled back takes the names with it.
 - While an agent is named, every audit row of the transaction gets the three values, whatever the row says. A row of another organization, or of none, is refused with `42501`.
@@ -310,4 +310,4 @@ Only the trigger `audit_logs_fill_agent` writes them (`20270357364649`), so the 
 - `packages/auth/middleware.ts`
 - `packages/auth/principal/` (the resolver; `packages/api/src/principal/` re-exports it), `supabase/migrations/20261025120700_current_user_assignments_rpc.sql` and `supabase/migrations/20261117160000_membership_lifecycle_and_tenant_admin_flag.sql`
 - `packages/auth/capabilities/` and `supabase/migrations/20261117160100_assignment_capability_function.sql`
-- `packages/api/src/principal/service-account.ts`, `packages/auth/capabilities/agent-capabilities.ts`, `supabase/migrations/20270357363150_al2310_service_accounts.sql`, `supabase/migrations/20270357364365_al2311_live_agent.sql`, `supabase/migrations/20270357365578_al2310_make_limit_stop_agents.sql` and `supabase/migrations/20270357364650_al2898_begin_agent_command.sql`
+- `packages/api/src/principal/service-account.ts`, `packages/auth/capabilities/agent-capabilities.ts`, `supabase/migrations/20270357363150_al2310_service_accounts.sql`, `supabase/migrations/20270357364365_al2311_live_agent.sql`, `supabase/migrations/20270357365578_al2310_make_limit_stop_agents.sql` and `supabase/migrations/20270357365581_al2898_begin_agent_command.sql`

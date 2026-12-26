@@ -26,7 +26,7 @@ const OPENING_BODY =
   /^CREATE FUNCTION tenant_guard\.begin_agent_command\([\s\S]*?^AS \$\$([\s\S]*?)\$\$;/m.exec(
     readFileSync(
       new URL(
-        "../../../supabase/migrations/20270357364650_al2898_begin_agent_command.sql",
+        "../../../supabase/migrations/20270357365581_al2898_begin_agent_command.sql",
         import.meta.url,
       ),
       "utf-8",
