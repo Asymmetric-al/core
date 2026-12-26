@@ -78,6 +78,43 @@ export function parseMoneyToMinorUnits(
   return units;
 }
 
+const MAX_MONEY_FORMATTERS = 8;
+
+const moneyFormatters: {
+  locale: string;
+  currency: CurrencyMetadata;
+  formatter: Intl.NumberFormat;
+}[] = [];
+
+function moneyFormatter(currency: CurrencyMetadata, locale: string) {
+  for (const entry of moneyFormatters) {
+    if (entry.currency === currency && entry.locale === locale) {
+      return entry.formatter;
+    }
+  }
+
+  const formatter = new Intl.NumberFormat(locale, {
+    style: "currency",
+    currency: currency.code,
+    minimumFractionDigits: currency.exponent,
+    maximumFractionDigits: currency.exponent,
+  });
+
+  const resolvedLocale = formatter.resolvedOptions().locale;
+
+  if (resolvedLocale !== locale) {
+    return formatter;
+  }
+
+  if (moneyFormatters.length === MAX_MONEY_FORMATTERS) {
+    moneyFormatters.pop();
+  }
+
+  moneyFormatters.unshift({ currency, locale: resolvedLocale, formatter });
+
+  return formatter;
+}
+
 /** Explicit locale affects presentation alone; retain exact decimal-string units. */
 export function formatMoney(
   minorUnits: number,
@@ -85,7 +122,8 @@ export function formatMoney(
   locale: string,
 ): string {
   checkedInteger(minorUnits);
-  const { code: currency, exponent } = metadata(code);
+  const currency = metadata(code);
+  const { exponent } = currency;
 
   if (!locale?.trim()) {
     throw new MoneyError("Money formatting requires an explicit locale.");
@@ -102,12 +140,7 @@ export function formatMoney(
 
   const decimal = `${minorUnits < 0 ? "-" : ""}${major}`;
 
-  const formatter = new Intl.NumberFormat(locale, {
-    style: "currency",
-    currency,
-    minimumFractionDigits: exponent,
-    maximumFractionDigits: exponent,
-  });
+  const formatter = moneyFormatter(currency, locale);
 
   if (!isStringNumericLiteral(decimal)) {
     throw new MoneyError("Money decimal representation is invalid.");
