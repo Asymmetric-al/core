@@ -1,0 +1,956 @@
+import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
+import path from "node:path";
+
+import { Client } from "pg";
+import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
+
+import {
+  addEntity,
+  grantAllEntities,
+  oneEntityTenant,
+} from "../issue-1041/accounting-doorway-harness";
+import { addFund } from "../issue-1055/fund-mapping-harness";
+import {
+  callFieldAccounts,
+  fieldAccountsFor,
+} from "../issue-1133/field-accounts-harness";
+import {
+  auditsOf,
+  catalogOf,
+  creationArguments,
+  withTwoSessions,
+} from "../issue-1133/support-assignment-harness";
+import { postingKit } from "../issue-2681/donor-giving-posting-harness";
+import { readRow, readRows, readText } from "../issue-2681/postgres-result";
+import {
+  ADMIN_URL,
+  IN_MIGRATE_JOB,
+  attempt,
+  blockedBy,
+  inTx,
+  launch,
+  role,
+} from "../issue-2681/wp8a-rest2a-harness";
+import {
+  APPEND,
+  COVERAGE,
+  ENTRIES,
+  MONEY_TABLES,
+  OCCURRENCES,
+  POLICIES,
+  append,
+  atCommit,
+  countsOf,
+  covered,
+  giftWithLines,
+  onAccount,
+  onControl,
+  openAccount,
+  positions,
+  received,
+  supportOrg,
+} from "./occurrences-harness";
+import type { Gift, Occurrence, Scope } from "./occurrences-harness";
+
+const MIGRATIONS = path.resolve(
+  import.meta.dirname,
+  "../../../../supabase/migrations",
+);
+
+const MIGRATION = "20270357407000_al1140_field_account_occurrences.sql";
+
+const NONE = { occurrences: 0, entries: 0, coverage: 0 };
+
+const ONE = { occurrences: 1, entries: 2, coverage: 1 };
+
+const insideOneTransaction = (file: string) =>
+  readFileSync(path.join(MIGRATIONS, file), "utf-8")
+    .replace(/^BEGIN;$/mu, "")
+    .replace(/^COMMIT;$/mu, "");
+
+const firstLine = ({ lines }: Gift) => readText(lines[0]);
+
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+  "the migrate job sets TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
+  () => expect(ADMIN_URL).not.toBe(""),
+);
+
+describe.skipIf(!ADMIN_URL)(
+  "AL-1140 and AL-1143: one balanced occurrence under a field account",
+  () => {
+    const db = new Client({ connectionString: ADMIN_URL });
+
+    beforeAll(() => db.connect());
+
+    afterAll(() => db.end());
+
+    const policiesOf = async (tenant: string) => {
+      await role(db, null);
+
+      return readRows(
+        (
+          await db.query(
+            `SELECT legal_entity_id, version::int, method, command_id FROM ${POLICIES}
+              WHERE tenant_id = $1 ORDER BY legal_entity_id, version`,
+            [tenant],
+          )
+        ).rows,
+      );
+    };
+
+    const factsOf = async (table: string, gift: string) =>
+      readRows(
+        (
+          await db.query(
+            `SELECT id, posted_gift_line_id FROM public.${table} WHERE posted_gift_id = $1 ORDER BY created_at, id`,
+            [gift],
+          )
+        ).rows,
+      ).map(({ id, posted_gift_line_id: line }) => ({
+        id: readText(id),
+        line: readText(line),
+      }));
+
+    it("keeps both sides of a gift as rows of their own, and the balance is their sum", async () => {
+      await inTx(db, async () => {
+        const org = await supportOrg(db);
+        const gift = await giftWithLines(db, org, [10_000]);
+        await expect(
+          atCommit(db, () => append(db, org, received(org.x, gift, 10_000))),
+        ).resolves.toBe("committed");
+        await expect(positions(db, org.tenant)).resolves.toEqual({
+          [org.x]: "10000",
+          control: "-10000",
+        });
+
+        const { rows } = await db.query(
+          `SELECT o.kind, o.occurred_on::text, o.recorded_at >= transaction_timestamp() AS now,
+                  p.method, count(DISTINCT e.id)::int AS entries
+             FROM ${OCCURRENCES} AS o
+             JOIN ${ENTRIES} AS e ON e.occurrence_id = o.id
+             JOIN ${POLICIES} AS p ON p.id = o.assessment_policy_id
+            WHERE o.tenant_id = $1 GROUP BY o.id, p.method`,
+          [org.tenant],
+        );
+
+        expect(rows).toEqual([
+          {
+            kind: "gift",
+            occurred_on: "2026-03-04",
+            now: true,
+            method: "no_assessment",
+            entries: 2,
+          },
+        ]);
+      });
+    });
+
+    it("carries a real gift through a move to another fund and a refund", async () => {
+      await inTx(db, async () => {
+        const kit = postingKit(db);
+        const { A, admin } = await kit.world();
+        await grantAllEntities(db, admin);
+        const org = { tenant: A.tenant, entity: A.entity, finance: admin };
+        const x = await openAccount(db, org, "Ana and Bo, Tirana");
+        const y = await openAccount(db, org, "Water", { first: false });
+        const water = await addFund(db, A, "Water");
+
+        const stage = await kit.stage(A, admin, {
+          lines: [{ amount: 10_000 }],
+        });
+
+        const { posted_gift_id: gift } = await kit.approve(stage);
+        await role(db, null);
+
+        const { rows } = await db.query(
+          "SELECT id FROM public.posted_gift_lines WHERE posted_gift_id = $1",
+          [gift],
+        );
+
+        const line = readText(readRow(rows[0]).id);
+
+        const change = async (occurrence: Omit<Occurrence, "gift">) =>
+          await atCommit(db, () => append(db, org, { gift, ...occurrence }));
+
+        await expect(
+          change(received(x, { id: gift, lines: [line] }, 10_000)),
+        ).resolves.toBe("committed");
+
+        await kit.directCorrections(admin);
+        await kit.correct(admin, gift, "fund_correction", {
+          lineId: line,
+          fundId: water,
+        });
+        await role(db, null);
+        const moved = await factsOf("posted_gift_entries", gift);
+        const successors = await factsOf("posted_gift_successors", gift);
+        expect([moved.length, successors.length]).toEqual([2, 1]);
+        await expect(
+          change({
+            kind: "gift_moved",
+            entries: [
+              onAccount(x, line, -10_000),
+              onAccount(y, line, 10_000),
+              onControl(line, 10_000),
+              onControl(line, -10_000),
+            ],
+            coverage: [
+              ...moved.map(({ id }) => covered(line, id, "entry")),
+              ...successors.map(({ id }) => covered(line, id, "successor")),
+            ],
+          }),
+        ).resolves.toBe("committed");
+        await expect(positions(db, org.tenant)).resolves.toEqual({
+          [x]: "0",
+          [y]: "10000",
+          control: "-10000",
+        });
+
+        await kit.event(stage, "refund", "succeeded", 3000);
+        await role(db, null);
+        const known = new Set(moved.map(({ id }) => id));
+
+        const refunds = (await factsOf("posted_gift_entries", gift)).filter(
+          ({ id }) => !known.has(id),
+        );
+
+        expect(refunds).toHaveLength(1);
+        await expect(
+          change({
+            kind: "gift_reversal",
+            entries: [onAccount(y, line, -3000), onControl(line, 3000)],
+            coverage: refunds.map(({ id }) => covered(line, id, "entry")),
+          }),
+        ).resolves.toBe("committed");
+        await expect(positions(db, org.tenant)).resolves.toEqual({
+          [x]: "0",
+          [y]: "7000",
+          control: "-7000",
+        });
+      });
+    });
+
+    it.each([
+      ["jpy", 0],
+      ["kwd", 3],
+    ])(
+      "counts %s, with %i decimals, in whole minor units",
+      async (currency, exponent) => {
+        await inTx(db, async () => {
+          const org = await oneEntityTenant(db);
+          await db.query(
+            "ALTER TABLE public.legal_entities DROP CONSTRAINT legal_entities_currency_check",
+          );
+
+          const { rows } = await db.query(
+            `WITH changed AS (UPDATE public.legal_entities SET currency = $2 WHERE id = $1)
+             SELECT exponent::int FROM public.currency_metadata WHERE code = $2`,
+            [org.entity, currency],
+          );
+
+          expect(rows).toEqual([{ exponent }]);
+
+          const account = await openAccount(db, org, "Osaka", { currency });
+          const gift = await giftWithLines(db, org, [1], { currency });
+          await expect(
+            atCommit(db, () =>
+              append(db, org, { ...received(account, gift, 1.5), currency }),
+            ),
+          ).resolves.toMatch(/^22P02 /u);
+          await expect(
+            atCommit(db, () =>
+              append(db, org, { ...received(account, gift, 1), currency }),
+            ),
+          ).resolves.toBe("committed");
+          await expect(positions(db, org.tenant)).resolves.toEqual({
+            [account]: "1",
+            control: "-1",
+          });
+          await expect(
+            atCommit(db, () => append(db, org, received(account, gift, 1))),
+          ).resolves.toBe("field_account_occurrences_gift_fk");
+        });
+      },
+    );
+
+    it("adds amounts whose sum no longer fits a whole number of 64 bits, and refuses one that doesn't fit itself", async () => {
+      await inTx(db, async () => {
+        const org = await supportOrg(db);
+        const gift = await giftWithLines(db, org, [100]);
+        const line = firstLine(gift);
+        const most = "9223372036854775807";
+
+        const entries = (minor: string): Occurrence["entries"] => [
+          { ...onAccount(org.x, line, 1), amount_minor: minor },
+          { ...onAccount(org.x, line, 1), amount_minor: minor },
+          { ...onControl(line, 1), amount_minor: `-${minor}` },
+          { ...onControl(line, 1), amount_minor: `-${minor}` },
+        ];
+
+        const given = (minor: string): Occurrence => ({
+          ...received(org.x, gift, 1),
+          entries: entries(minor),
+        });
+
+        await expect(
+          atCommit(db, () => append(db, org, given("9223372036854775808"))),
+        ).resolves.toMatch(/^22003 /u);
+        await expect(
+          atCommit(db, () => append(db, org, given(most))),
+        ).resolves.toBe("committed");
+        await expect(positions(db, org.tenant)).resolves.toEqual({
+          [org.x]: "18446744073709551614",
+          control: "-18446744073709551614",
+        });
+      });
+    });
+
+    it.each<[string, (x: string, line: string) => Partial<Occurrence>, string]>(
+      [
+        [
+          "without its control side",
+          (x, line) => ({ entries: [onAccount(x, line, 100)] }),
+          "field_account_occurrence_unbalanced",
+        ],
+        [
+          "whose account side alone adds up to zero",
+          (x, line) => ({
+            entries: [onAccount(x, line, 100), onAccount(x, line, -100)],
+          }),
+          "field_account_occurrence_unbalanced",
+        ],
+        [
+          "with a control side alone",
+          (_, line) => ({ entries: [onControl(line, 5), onControl(line, -5)] }),
+          "field_account_occurrence_unbalanced",
+        ],
+        [
+          "that is one minor unit out",
+          (x, line) => ({
+            entries: [onAccount(x, line, 100), onControl(line, -99)],
+          }),
+          "field_account_occurrence_unbalanced",
+        ],
+        [
+          "without an entry",
+          () => ({ entries: [] }),
+          "field_account_occurrence_unbalanced",
+        ],
+        [
+          "without coverage",
+          () => ({ coverage: [] }),
+          "field_account_occurrence_uncovered",
+        ],
+        [
+          "of a kind that is not on the list",
+          () => ({ kind: "other" }),
+          "field_account_occurrences_kind_check",
+        ],
+        [
+          "on no day",
+          () => ({ on: "infinity" }),
+          "field_account_occurrences_occurred_on_check",
+        ],
+        [
+          "with an amount of zero",
+          (x, line) => ({
+            entries: [onAccount(x, line, 0), onControl(line, 0)],
+          }),
+          "field_account_entries_amount_check",
+        ],
+        [
+          "whose account side names no account",
+          (_, line) => ({
+            entries: [
+              { ...onControl(line, 100), side: "account" },
+              onControl(line, -100),
+            ],
+          }),
+          "field_account_entries_account_check",
+        ],
+        [
+          "whose control side names an account",
+          (x, line) => ({
+            entries: [
+              onAccount(x, line, 100),
+              { ...onAccount(x, line, -100), side: "control" },
+            ],
+          }),
+          "field_account_entries_account_check",
+        ],
+        [
+          "with a third side",
+          (x, line) => ({
+            entries: [
+              { ...onAccount(x, line, 100), side: "suspense" },
+              onControl(line, -100),
+            ],
+          }),
+          "field_account_entries_side_check",
+        ],
+      ],
+    )(
+      "refuses an occurrence %s and keeps nothing",
+      async (_, changes, said) => {
+        await inTx(db, async () => {
+          const org = await supportOrg(db);
+          const gift = await giftWithLines(db, org, [100]);
+          await expect(
+            atCommit(db, () =>
+              append(db, org, {
+                ...received(org.x, gift, 100),
+                ...changes(org.x, firstLine(gift)),
+              }),
+            ),
+          ).resolves.toBe(said);
+          await expect(countsOf(db, [org.tenant])).resolves.toEqual(NONE);
+        });
+      },
+    );
+
+    it("counts a fact once for each line, whatever the occurrence is called", async () => {
+      await inTx(db, async () => {
+        const org = await supportOrg(db);
+        const gift = await giftWithLines(db, org, [100, 200]);
+        const [first = "", second = ""] = gift.lines;
+        await expect(
+          atCommit(db, () => append(db, org, received(org.x, gift, 100))),
+        ).resolves.toBe("committed");
+
+        for (const again of [
+          received(org.x, gift, 100),
+          { ...received(org.y, gift, 70), kind: "gift_correction" },
+        ]) {
+          await expect(
+            atCommit(db, () => append(db, org, again)),
+          ).resolves.toBe("field_account_coverage_once_key");
+        }
+
+        await db.query(
+          "ALTER TABLE public.posted_gift_entries DROP CONSTRAINT posted_gift_entries_line_required",
+        );
+        const old = randomUUID();
+        await db.query(
+          `INSERT INTO public.posted_gift_entries
+             (id, tenant_id, posted_gift_id, legal_entity_id, currency, entry_kind, amount_delta_cents, source_key)
+           VALUES ($1, $2, $3, $4, 'usd', 'refund_reversal', -30, 'old')`,
+          [old, org.tenant, gift.id, org.entity],
+        );
+
+        const refund = (line: string, minor: number): Occurrence => ({
+          gift: gift.id,
+          kind: "gift_reversal",
+          entries: [onAccount(org.x, line, -minor), onControl(line, minor)],
+          coverage: [covered(line, old, "entry")],
+        });
+
+        await expect(
+          atCommit(db, () => append(db, org, refund(first, 10))),
+        ).resolves.toBe("committed");
+        await expect(
+          atCommit(db, () => append(db, org, refund(second, 20))),
+        ).resolves.toBe("committed");
+        await expect(
+          atCommit(db, () => append(db, org, refund(second, 20))),
+        ).resolves.toBe("field_account_coverage_once_key");
+        await expect(countsOf(db, [org.tenant])).resolves.toEqual({
+          occurrences: 3,
+          entries: 6,
+          coverage: 3,
+        });
+      });
+    });
+
+    it("covers only facts of the gift itself, for the line they are about", async () => {
+      await inTx(db, async () => {
+        const org = await supportOrg(db);
+        const gift = await giftWithLines(db, org, [100, 200]);
+        const other = await giftWithLines(db, org, [100]);
+        const [first = "", second = ""] = gift.lines;
+
+        const refundOf = async (id: string, line: string) => {
+          const { rows } = await db.query(
+            `INSERT INTO public.posted_gift_entries
+               (tenant_id, posted_gift_id, posted_gift_line_id, legal_entity_id, currency,
+                entry_kind, amount_delta_cents, source_key)
+             VALUES ($1, $2, $3, $4, 'usd', 'refund_reversal', -10, $3::uuid::text) RETURNING id`,
+            [org.tenant, id, line, org.entity],
+          );
+
+          return readText(readRow(rows[0]).id);
+        };
+
+        const own = await refundOf(gift.id, second);
+        const foreign = await refundOf(other.id, firstLine(other));
+
+        for (const [coverage, said] of [
+          [covered(first, own, "entry"), /field_account_source_unknown/u],
+          [covered(first, foreign, "entry"), /field_account_source_unknown/u],
+          [
+            covered(first, randomUUID(), "entry"),
+            /field_account_source_unknown/u,
+          ],
+          [covered(first, own, "successor"), /field_account_source_unknown/u],
+          [covered(firstLine(other)), /field_account_coverage_line_fk/u],
+          [covered(first, second), /field_account_coverage_line_check/u],
+          [
+            covered(first, first, "donation"),
+            /field_account_coverage_source_kind_check/u,
+          ],
+        ] as const) {
+          await expect(
+            atCommit(db, () =>
+              append(db, org, {
+                ...received(org.x, gift, 100),
+                coverage: [coverage],
+              }),
+            ),
+            JSON.stringify(coverage),
+          ).resolves.toMatch(said);
+        }
+
+        await expect(countsOf(db, [org.tenant])).resolves.toEqual(NONE);
+        await expect(
+          atCommit(db, () =>
+            append(db, org, {
+              ...received(org.x, gift, 100),
+              coverage: [covered(second, own, "entry")],
+            }),
+          ),
+        ).resolves.toBe("committed");
+      });
+    });
+
+    it("keeps an account, a line and a gift of another legal entity or organization out", async () => {
+      await inTx(db, async () => {
+        const org = await supportOrg(db);
+        const stranger = await supportOrg(db);
+        const second = await addEntity(db, org.tenant);
+        await db.query(
+          "DELETE FROM authz.assignment_legal_entity_grants WHERE assignment_id = $1",
+          [org.finance.assignment],
+        );
+        await grantAllEntities(db, org.finance);
+        const sister = { ...org, entity: second };
+        const elsewhere = await openAccount(db, sister, "Elsewhere");
+        const gift = await giftWithLines(db, org, [100]);
+        const sisterGift = await giftWithLines(db, sister, [100]);
+        const foreignGift = await giftWithLines(db, stranger, [100]);
+        const line = firstLine(gift);
+
+        const tried: [Scope, Occurrence, string][] = [
+          [
+            org,
+            received(elsewhere, gift, 1),
+            "field_account_entries_field_account_fk",
+          ],
+          [
+            org,
+            received(stranger.x, gift, 1),
+            "field_account_entries_field_account_fk",
+          ],
+          [
+            org,
+            received(randomUUID(), gift, 1),
+            "field_account_entries_field_account_fk",
+          ],
+          [
+            org,
+            received(org.x, sisterGift, 1),
+            "field_account_occurrences_gift_fk",
+          ],
+          [
+            org,
+            received(org.x, foreignGift, 1),
+            "field_account_occurrences_gift_fk",
+          ],
+          [
+            sister,
+            received(elsewhere, gift, 1),
+            "field_account_occurrences_gift_fk",
+          ],
+          [
+            stranger,
+            received(stranger.x, gift, 1),
+            "field_account_occurrences_gift_fk",
+          ],
+          [
+            org,
+            {
+              ...received(org.x, gift, 1),
+              entries: [
+                onAccount(org.x, firstLine(foreignGift), 1),
+                onControl(line, -1),
+              ],
+            },
+            "field_account_entries_line_fk",
+          ],
+        ];
+
+        for (const [scope, occurrence, said] of tried) {
+          await expect(
+            atCommit(db, () => append(db, scope, occurrence)),
+          ).resolves.toBe(said);
+        }
+
+        await expect(
+          countsOf(db, [org.tenant, stranger.tenant]),
+        ).resolves.toEqual(NONE);
+      });
+    });
+
+    it("lets no role but the owner append, and none read or write the tables", async () => {
+      await inTx(db, async () => {
+        const org = await supportOrg(db);
+
+        for (const denied of [
+          "anon",
+          "authenticated",
+          "service_role",
+          "tenant_guard",
+        ]) {
+          for (const table of MONEY_TABLES) {
+            for (const sql of [
+              `SELECT * FROM ${table}`,
+              `INSERT INTO ${table} DEFAULT VALUES`,
+              `UPDATE ${table} SET tenant_id = tenant_id`,
+              `DELETE FROM ${table}`,
+              `TRUNCATE ${table}`,
+            ]) {
+              await role(db, denied);
+              expect((await attempt(db, sql)).code, `${denied}: ${sql}`).toBe(
+                "42501",
+              );
+            }
+          }
+
+          await role(db, denied);
+          expect(
+            (
+              await attempt(db, APPEND, [
+                org.tenant,
+                org.entity,
+                "usd",
+                "gift",
+                randomUUID(),
+                "2026-03-04",
+                "[]",
+                "[]",
+              ])
+            ).code,
+            denied,
+          ).toBe("42501");
+          expect(
+            (
+              await attempt(
+                db,
+                "SELECT private.field_accounts_started_at($1, $2, 'usd')",
+                [org.tenant, org.entity],
+              )
+            ).code,
+            denied,
+          ).toBe("42501");
+        }
+
+        for (const denied of ["anon", "authenticated", "service_role"]) {
+          await role(db, denied);
+          expect(
+            (await attempt(db, `SELECT * FROM ${POLICIES}`)).code,
+            denied,
+          ).toBe("42501");
+        }
+      });
+    });
+
+    it("never changes or removes a row, and checks the balance in a replica session too", async () => {
+      await inTx(db, async () => {
+        const org = await supportOrg(db);
+        const gift = await giftWithLines(db, org, [100]);
+        const later = await giftWithLines(db, org, [100]);
+        await expect(
+          atCommit(db, () => append(db, org, received(org.x, gift, 100))),
+        ).resolves.toBe("committed");
+
+        for (const mode of ["origin", "replica"]) {
+          await db.query(`SET LOCAL session_replication_role = ${mode}`);
+
+          for (const table of [...MONEY_TABLES, POLICIES]) {
+            for (const sql of [
+              `UPDATE ${table} SET tenant_id = tenant_id`,
+              `DELETE FROM ${table}`,
+              `TRUNCATE ${table} CASCADE`,
+            ]) {
+              await expect(
+                attempt(db, sql),
+                `${mode}: ${sql}`,
+              ).resolves.toMatchObject({
+                ok: false,
+                message: "posted_fact_immutable",
+              });
+            }
+          }
+
+          await expect(
+            atCommit(db, () =>
+              append(db, org, {
+                ...received(org.x, later, 100),
+                entries: [onAccount(org.x, firstLine(later), 100)],
+              }),
+            ),
+            mode,
+          ).resolves.toBe("field_account_occurrence_unbalanced");
+        }
+
+        await expect(countsOf(db, [org.tenant])).resolves.toEqual(ONE);
+      });
+    });
+
+    it("lets one of two writers of the same fact through, and closes an occurrence with its transaction", async () => {
+      await withTwoSessions(db, async ({ org, s1, s2, pid }) => {
+        await db.query("BEGIN");
+        const account = await openAccount(db, org, "Ana and Bo, Tirana");
+        const gift = await giftWithLines(db, org, [100]);
+        await db.query("COMMIT");
+        const id = await append(s1, org, received(account, gift, 100));
+
+        const appended = async () => {
+          try {
+            return await append(s2, org, received(account, gift, 100));
+          } catch (error) {
+            return readRow(error).constraint;
+          }
+        };
+
+        const waiting = appended();
+
+        await expect(blockedBy(db, pid)).resolves.toBe(true);
+        await expect(launch(s1, "COMMIT")).resolves.toMatchObject({ ok: true });
+        await expect(waiting).resolves.toBe("field_account_coverage_once_key");
+        await s2.query("ROLLBACK");
+        await expect(countsOf(db, [org.tenant])).resolves.toEqual(ONE);
+
+        await inTx(db, async () => {
+          const scope = [org.tenant, org.entity, id, gift.id, firstLine(gift)];
+          await expect(
+            attempt(
+              db,
+              `INSERT INTO ${ENTRIES}
+                 (tenant_id, legal_entity_id, currency, occurrence_id, posted_gift_id,
+                  posted_gift_line_id, side, field_account_id, amount_minor)
+               VALUES ($1, $2, 'usd', $3, $4, $5, 'account', $6, 5), ($1, $2, 'usd', $3, $4, $5, 'control', NULL, -5)`,
+              [...scope, account],
+            ),
+          ).resolves.toMatchObject({
+            code: "23514",
+            message: "field_account_occurrence_closed",
+          });
+          await expect(
+            attempt(
+              db,
+              `INSERT INTO ${COVERAGE}
+                 (tenant_id, legal_entity_id, currency, occurrence_id, posted_gift_id,
+                  posted_gift_line_id, source_kind, source_id)
+               VALUES ($1, $2, 'usd', $3, $4, $5, 'entry', gen_random_uuid())`,
+              scope,
+            ),
+          ).resolves.toMatchObject({
+            code: "23514",
+            message: "field_account_occurrence_closed",
+          });
+        });
+      });
+    });
+
+    it("gives a legal entity its zero assessment with the first confirmed currency, once", async () => {
+      await inTx(db, async () => {
+        const org = await oneEntityTenant(db);
+        await expect(policiesOf(org.tenant)).resolves.toEqual([]);
+        const first = creationArguments(org);
+
+        const create = async (args: typeof first) =>
+          readRow(
+            (
+              await callFieldAccounts(
+                db,
+                org.finance,
+                "create_field_support_assignment",
+                args,
+              )
+            ).data,
+          ).outcome;
+
+        await expect(create(first)).resolves.toBe("applied");
+        await expect(create(first)).resolves.toBe("exact_replay");
+        await expect(
+          create({
+            ...creationArguments(org),
+            p_label: "Water project",
+            p_currency_version: 1,
+            p_confirm_currency: false,
+          }),
+        ).resolves.toBe("applied");
+        await expect(policiesOf(org.tenant)).resolves.toEqual([
+          {
+            legal_entity_id: org.entity,
+            version: 1,
+            method: "no_assessment",
+            command_id: first.p_command_id,
+          },
+        ]);
+
+        const { rows } = await db.query(
+          `SELECT id, effective_from = (
+                    SELECT c.effective_from FROM private.field_account_default_currencies AS c
+                     WHERE c.legal_entity_id = p.legal_entity_id) AS together
+             FROM ${POLICIES} AS p WHERE tenant_id = $1`,
+          [org.tenant],
+        );
+
+        expect(rows).toHaveLength(1);
+        expect(rows).toMatchObject([{ together: true }]);
+        const audits = await auditsOf(db, org.tenant);
+        expect(audits.map(({ action }) => action)).toEqual([
+          "field_account_currency_confirmed",
+          "field_support_assignment_created",
+          "field_support_assignment_created",
+        ]);
+        expect(audits[0]?.details).toMatchObject({
+          assessment_policy_id: readRow(rows[0]).id,
+          assessment_method: "no_assessment",
+        });
+      });
+    });
+
+    it("stops when the assessment is missing or can't be calculated, and never takes it for zero", async () => {
+      await inTx(db, async () => {
+        const org = await supportOrg(db);
+        const bare = { ...org, entity: await addEntity(db, org.tenant) };
+        const without = await giftWithLines(db, bare, [100]);
+        await expect(
+          atCommit(db, () => append(db, bare, received(org.x, without, 100))),
+        ).resolves.toBe("assessment_policy_missing");
+
+        const gift = await giftWithLines(db, org, [100]);
+
+        const secondVersion = async (method: string) =>
+          await attempt(
+            db,
+            `INSERT INTO ${POLICIES} (tenant_id, legal_entity_id, version, method, effective_from, command_id)
+             VALUES ($1, $2, 2, $3, now(), gen_random_uuid())`,
+            [org.tenant, org.entity, method],
+          );
+
+        expect((await secondVersion("percentage")).code).toBe("23514");
+        await db.query(
+          `ALTER TABLE ${POLICIES} DROP CONSTRAINT field_account_assessment_policies_method_check`,
+        );
+        expect((await secondVersion("percentage")).ok).toBe(true);
+        await expect(
+          atCommit(db, () => append(db, org, received(org.x, gift, 100))),
+        ).resolves.toBe("assessment_policy_unsupported");
+        await expect(countsOf(db, [org.tenant])).resolves.toEqual(NONE);
+      });
+    });
+
+    it("says not started, not zero, whatever has been appended", async () => {
+      await inTx(db, async () => {
+        const org = await supportOrg(db);
+        const gift = await giftWithLines(db, org, [100]);
+        await append(db, org, received(org.x, gift, 100));
+
+        const { rows } = await db.query(
+          "SELECT private.field_accounts_started_at($1, $2, 'usd') AS since",
+          [org.tenant, org.entity],
+        );
+
+        expect(rows).toEqual([{ since: null }]);
+        const { service } = fieldAccountsFor(db, org.finance);
+        await expect(service.getDoorway({})).resolves.toMatchObject({
+          outcome: "found",
+          doorway: { status: "not_started" },
+        });
+        const listed = await service.listSupportAssignments({});
+        expect(listed.outcome).toBe("found");
+        expect(JSON.stringify(listed)).not.toMatch(
+          /amount|balance|minor|occurrence/u,
+        );
+      });
+    });
+
+    it("is reached from no path of Giving, and stores no total", async () => {
+      await role(db, null);
+
+      const naming = async (pattern: string) =>
+        (
+          await db.query<{ name: string }>(
+            `SELECT p.oid::regproc::text AS name FROM pg_proc AS p
+              WHERE p.prosrc ~ $1 ORDER BY p.oid::regproc::text COLLATE "C"`,
+            [pattern],
+          )
+        ).rows.map(({ name }) => name);
+
+      await expect(
+        naming("append_field_account_occurrence|field_accounts_started_at"),
+      ).resolves.toEqual([]);
+      await expect(
+        naming("field_account_(occurrences|entries|coverage)"),
+      ).resolves.toEqual([
+        "private.accounting_earlier_activity",
+        "private.append_field_account_occurrence",
+        "private.field_account_occurrence_closed",
+        "private.field_account_occurrence_complete",
+      ]);
+      await expect(naming("accounting_earlier_activity\\(")).resolves.toEqual([
+        "private.native_books_refusal",
+        "tenant_guard.read_accounting_books",
+      ]);
+
+      const { rows } = await db.query<{ name: string }>(
+        `SELECT table_name || '.' || column_name AS name FROM information_schema.columns
+          WHERE table_schema = 'private' AND table_name LIKE 'field\\_%'
+            AND column_name ~ 'amount|balance|total|percent|rate' ORDER BY 1`,
+      );
+
+      expect(rows).toEqual([{ name: "field_account_entries.amount_minor" }]);
+    });
+
+    it("runs the rollback only while nothing was appended, and forward again gives the same catalog and every policy", async () => {
+      await inTx(db, async () => {
+        const org = await supportOrg(db);
+        const gift = await giftWithLines(db, org, [100]);
+        await db.query("SAVEPOINT filled");
+        await append(db, org, received(org.x, gift, 100));
+        await db.query("SET CONSTRAINTS ALL IMMEDIATE");
+        await expect(
+          db.query(insideOneTransaction(`rollback_${MIGRATION}`)),
+        ).rejects.toMatchObject({ code: "23514" });
+        await db.query("ROLLBACK TO SAVEPOINT filled");
+        await db.query("SET CONSTRAINTS ALL IMMEDIATE");
+
+        const catalog = await catalogOf(db);
+        const policies = await policiesOf(org.tenant);
+        await db.query(insideOneTransaction(`rollback_${MIGRATION}`));
+
+        const { rows } = await db.query(
+          "SELECT to_regclass(name) AS found FROM unnest($1::text[]) AS name",
+          [[...MONEY_TABLES, POLICIES]],
+        );
+
+        expect(rows.every(({ found }) => found === null)).toBe(true);
+        const before = await oneEntityTenant(db);
+        await openAccount(db, before, "Opened before the migration");
+        await db.query(insideOneTransaction(MIGRATION));
+        await expect(catalogOf(db)).resolves.toEqual(catalog);
+        await expect(policiesOf(org.tenant)).resolves.toEqual(policies);
+        await expect(policiesOf(before.tenant)).resolves.toMatchObject([
+          {
+            legal_entity_id: before.entity,
+            version: 1,
+            method: "no_assessment",
+          },
+        ]);
+      });
+    });
+  },
+);

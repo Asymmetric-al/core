@@ -63,6 +63,12 @@ export const LARGE_TABLES = Object.freeze({
     "one row per entry in books kept in Asym, kept for good and never changed",
   "private.accounting_entry_lines":
     "two or more rows per entry in books kept in Asym, its debits and credits",
+  "private.field_account_occurrences":
+    "one row per thing that happened to a posted gift under a Field Account, kept for good",
+  "private.field_account_entries":
+    "two or more rows per occurrence under a Field Account, its two sides, never changed",
+  "private.field_account_coverage":
+    "one or more rows per occurrence under a Field Account, the facts of Giving it counts",
   "public.contribution_dating_facts":
     "one row per posted gift and per date correction, kept with the ledger",
   "public.gift_receipt_facts":

@@ -26,7 +26,7 @@ import {
   oneEntityTenant,
 } from "../issue-1041/accounting-doorway-harness";
 import { caller as signedUp } from "../issue-2681/eve-human-commands-harness";
-import { readRow } from "../issue-2681/postgres-result";
+import { readRow, readRowId } from "../issue-2681/postgres-result";
 import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
@@ -83,6 +83,7 @@ const MIGRATION = "20270357270000_al1136_support_assignments.sql";
 const NEXT_MIGRATION = "20270357296000_al2145_resource_library.sql";
 
 const LATER_MIGRATIONS = [
+  "20270357407000_al1140_field_account_occurrences.sql",
   "20270357352670_al1063_accounting_release.sql",
   "20270357348000_al3702_accounting_periods.sql",
   NEXT_MIGRATION,
@@ -743,13 +744,23 @@ describe.skipIf(!ADMIN_URL)(
         };
 
         const audits = await auditsOf(db, org.tenant);
+
+        const policies = await db.query(
+          "SELECT id FROM private.field_account_assessment_policies WHERE tenant_id = $1",
+          [org.tenant],
+        );
+
         expect(audits).toEqual([
           {
             user_id: org.finance.user,
             action: "field_account_currency_confirmed",
             resource_type: "legal_entity",
             resource_id: org.entity,
-            details: shared,
+            details: {
+              ...shared,
+              assessment_policy_id: readRowId(policies.rows[0]),
+              assessment_method: "no_assessment",
+            },
           },
           {
             user_id: org.finance.user,
