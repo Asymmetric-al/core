@@ -326,7 +326,7 @@
       "count": 1,
       "lines": [15],
       "path_ref": "AL-2686 import schedule",
-      "reason": "The ten-minute schedule has no input and calls only claim_import_purge, purge_import_chunk, claim_import_chunk, stage_import_chunk, apply_import_chunk and reverse_import_chunk. The batch chooses tenant and assignment.",
+      "reason": "The run starts every ten minutes and when staff start, commit, reverse or resume an import. It reads nothing from the event and calls only report_import_purge, claim_import_purge, purge_import_chunk, claim_import_chunk, stage_import_chunk, apply_import_chunk and reverse_import_chunk. The batch chooses tenant and assignment.",
       "follow_up": "#2686"
     },
     {

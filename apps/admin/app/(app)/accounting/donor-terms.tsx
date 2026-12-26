@@ -19,6 +19,7 @@ import { useId, useRef, useState } from "react";
 import type { ReactNode, RefObject } from "react";
 
 import { runDetached } from "../_lib/route-guards";
+import { tellApart } from "../_lib/tell-apart";
 import { isNotAllowed } from "./accounting-api";
 import { TERMS_QUERY_KEY, loadDonorTerms } from "./donor-terms-api";
 import { DonorTermsForm } from "./donor-terms-form";
@@ -33,7 +34,6 @@ import {
   stateInWords,
   versionOf,
 } from "./donor-terms-words";
-import { tellApart } from "./fund-mapping-words";
 import { Day } from "./moment";
 import { useDecideTerms } from "./use-donor-terms";
 

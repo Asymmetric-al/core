@@ -3413,9 +3413,27 @@ the missing prerequisite before retrying.
 step. It ships report-only: it finds and reports what it would delete and
 deletes nothing until the owner turns deletion on (ADR-IM-015 point 12).
 
-Once `apps/admin` is promoted, each ten-minute `import-schedule` run first
-works on active imports as before, then runs the purge with its own budget of
-10 seconds. It always reads the report first. The run output carries it as
+Once `apps/admin` is promoted, each `import-schedule` run first works on
+active imports, then runs the purge with its own budget of 10 seconds. A run
+starts every ten minutes. When staff check, commit, reverse, stop or resume
+an import, the server also requests a run. One run works at a time. If the
+request fails, the server logs `[imports] run_not_requested`. Repeating an
+action on the same batch, at the same state and row count, within 24 hours
+can count as a duplicate without a log message. In either case the next
+scheduled run can pick up the work.
+
+The import part takes one chunk from each active import in turn for up to 180
+seconds. When a chunk fails, its import keeps its 60-second lease, and the run
+takes no new chunk later than 30 seconds after it claimed the failed one, so an
+import loses at most one lease a run. The fifth lost lease in a row pauses the
+import. With only scheduled runs that can take about 50 minutes from the
+first failure. With back-to-back runs requested by staff in any organization
+it can take as little as five minutes.
+
+Allow at least 240 seconds for the function. A shorter limit can end a run in
+the middle of a chunk, which also costs a lease.
+
+The purge always reads its report first. The run output carries it as
 `purge.deletes`, `purge.total` (batches due now) and `purge.due` (the first
 100 in the order the purge takes them: batch, organization, state, date and
 any purge problem, no row content). While `purge.deletes` is false the run

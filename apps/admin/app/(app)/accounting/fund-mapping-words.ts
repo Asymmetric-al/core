@@ -34,21 +34,6 @@ const FUND_MEANINGS: Record<MappingFund["restrictionClass"], string> = {
 export const fundMeaning = ({ restrictionClass }: MappingFund) =>
   FUND_MEANINGS[restrictionClass];
 
-export function tellApart(items: readonly { id: string; name: string }[]) {
-  const counts = new Map<string, number>();
-
-  for (const { name } of items) {
-    counts.set(name, (counts.get(name) ?? 0) + 1);
-  }
-
-  return new Map(
-    items.map(({ id, name }) => [
-      id,
-      (counts.get(name) ?? 0) > 1 ? `${name} (${id.slice(0, 8)})` : name,
-    ]),
-  );
-}
-
 export function choiceOf(
   { id, fundId }: MappingMissionary,
   funds: readonly MappingFund[],

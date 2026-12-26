@@ -23777,6 +23777,18 @@ export type Database = {
         Args: { p_before: string | null; p_tenant_id: string };
         Returns: Json;
       };
+      read_field_support_sources: {
+        Args: {
+          p_after_id: string | null;
+          p_after_kind: string | null;
+          p_legal_entity_id: string | null;
+          p_list: string | null;
+          p_search: string | null;
+          p_support_assignment_id: string | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
       read_import_batch: {
         Args: { p_after: number | null; p_batch_id: string | null };
         Returns: Json;
@@ -25245,6 +25257,17 @@ export type Database = {
           p_reason: string | null;
           p_scope_type: string | null;
           p_target_id: string | null;
+        };
+        Returns: Json;
+      };
+      set_field_support_source: {
+        Args: {
+          p_command_id: string | null;
+          p_correlation_id: string | null;
+          p_legal_entity_id: string | null;
+          p_sources: Json | null;
+          p_support_assignment_id: string | null;
+          p_tenant_id: string;
         };
         Returns: Json;
       };

@@ -105,6 +105,7 @@ const NAMED_ROW = new Map<string, string | null>(
     review_id: "private.sealed_care_emergency_reviews",
     revision_id: "public.ministry_profile_revisions",
     route_id: "public.support_inbound_routes",
+    support_assignment_id: "private.field_support_assignments",
     rule_id: "public.mission_control_automation_rules",
     run_id: "public.eve_run_summaries",
     run_summary_id: "public.eve_run_summaries",
@@ -151,6 +152,7 @@ const NAMED_ROW = new Map<string, string | null>(
     "missionary_task_sort_key.before_id": "other task",
     "read_field_support_assignments.before":
       "private.field_support_assignments",
+    "read_field_support_sources.after_id": "public.funds",
     "read_offered_resources.after_id": "public.workspace_resources",
     "read_workspace_resources.after_id": "public.workspace_resources",
     "create_crm_person.operation_id": null,
@@ -341,6 +343,8 @@ const NEW_ROW_ID = new Map(
       "private.accounting_releases:command_id",
     "create_field_support_assignment.command_id":
       "private.field_support_assignments:command_id",
+    "set_field_support_source.command_id":
+      "private.field_support_sources:command_id",
     "create_crm_note.idempotency_key": "public.crm_notes:idempotency_key",
     "create_ministry_update.create_key":
       "private.ministry_update_create_keys:create_key",
@@ -620,6 +624,9 @@ const VALUES = new Map<string, Json>(
     "create_eve_admin_memory_entry.scope_type": "admin_private",
     "create_field_support_assignment.currency": "usd",
     "create_field_support_assignment.currency_version": 0,
+    "read_field_support_sources.after_kind": "fund",
+    "read_field_support_sources.list": "assignment",
+    "read_field_support_sources.search": null,
     "create_giving_source_code.code": "sweep-code",
     "create_ministry_update.visibility": "public",
     "create_organization_fund.name": "Sweep fund",
