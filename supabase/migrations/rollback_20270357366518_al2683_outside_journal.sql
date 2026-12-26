@@ -1,4 +1,4 @@
--- Rollback of 20270357423100_al2683_outside_journal.sql. Operator use only; the
+-- Rollback of 20270357366518_al2683_outside_journal.sql. Operator use only; the
 -- migration runner never applies it. Run it only while that migration is the
 -- newest applied. It refuses while the journal is on or holds a decision: the
 -- store would then miss every decision from now on.

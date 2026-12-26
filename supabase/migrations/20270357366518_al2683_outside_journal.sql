@@ -48,9 +48,9 @@
 -- SELECT pg_catalog.to_regclass('private.outside_journal_records') IS NOT NULL AS committed;
 -- Check ends
 -- Then follow docs/ops/release-job.md, "If the migration committed but its
--- ledger row is missing", with this check and version 20270357423100.
+-- ledger row is missing", with this check and version 20270357366518.
 -- Grants: docs/security/function-execute-grants/al-2683-outside-journal.md.
--- Down: rollback_20270357423100_al2683_outside_journal.sql
+-- Down: rollback_20270357366518_al2683_outside_journal.sql
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 SET LOCAL search_path = '';
