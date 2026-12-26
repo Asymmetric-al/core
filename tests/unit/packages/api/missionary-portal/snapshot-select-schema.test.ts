@@ -212,6 +212,10 @@ describe("missionary portal snapshot reads", () => {
     expect(selects.has("missionaries")).toBe(true);
     expect(selects.has("donations")).toBe(true);
     expect(missing).toEqual([]);
+
+    const postsColumns = (selects.get("posts") ?? []).flatMap(selectedColumns);
+    expect(postsColumns).toContain("review_state");
+    expect(postsColumns).toContain("worker_withheld");
   });
 
   it("creates tasks with only columns the migrations create", () => {
