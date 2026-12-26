@@ -68,7 +68,7 @@ import {
   KIND_WORDS,
   MATCHED_BY_WORDS,
   NOT_RESTRICTED_WORDS,
-  NOT_STARTED_WORDS,
+  notStarted,
   NOT_WRITTEN_WORDS,
   notOpenRows,
   ONE_SHEET,
@@ -187,22 +187,6 @@ export interface FileView {
   readonly letters: { readonly samples: readonly string[] } | undefined;
 }
 
-function nextStepOf(
-  code: OutcomeCode,
-  hasOwnWords: boolean,
-  mayPrepare: boolean,
-): string {
-  if (!mayPrepare) {
-    return NOT_STARTED_WORDS.askForNew;
-  }
-
-  if (code === "file_not_safe") {
-    return NOT_STARTED_WORDS.otherFile;
-  }
-
-  return hasOwnWords ? NOT_STARTED_WORDS.nextStep : OUTCOMES[code].nextStep;
-}
-
 function noticeOf(
   { status, stopped }: ImportRecord,
   mayPrepare: boolean,
@@ -212,12 +196,7 @@ function noticeOf(
     const { reason, nextStep } = OUTCOMES[stopped];
 
     if (status === "stopped") {
-      const words: Partial<Record<OutcomeCode, string>> =
-        NOT_STARTED_WORDS.happened;
-
-      const own = words[stopped];
-
-      return `${own ?? reason} ${NOT_STARTED_WORDS.nothingAdded} ${nextStepOf(stopped, own !== undefined, mayPrepare)}`;
+      return notStarted(stopped, OUTCOMES[stopped], mayPrepare);
     }
 
     return `${reason} ${nextStep}`;

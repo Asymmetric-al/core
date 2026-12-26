@@ -603,6 +603,16 @@ export function describeOneHeavyJob(
             await Promise.resolve();
           },
         ],
+        [
+          "something harmful was found in the file",
+          "file_infected",
+          OUTCOMES.file_infected.reason,
+          "Start a new import with another file.",
+          async ({ s }) => {
+            s.say("infected");
+            await Promise.resolve();
+          },
+        ],
       ];
 
       it.each(stops)(
