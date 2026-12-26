@@ -99,7 +99,7 @@ const REPLACED = [
 
 const ADOPTION = "20270357365020_al3339_parked_payment_adoption.sql";
 const SETTLE_MESSAGE = "20270357366510_al3702_settle_provider_message.sql";
-const REFUND_TOTALS = "20270357387500_al3702_refund_totals.sql";
+const REFUND_TOTALS = "20270357366520_al3702_refund_totals.sql";
 
 const FORWARD = "20270203010000_al2681_reconciliation_worker_guards.sql";
 
