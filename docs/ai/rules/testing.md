@@ -369,9 +369,11 @@ CI uses.
   `PLAYWRIGHT_REUSE_EXISTING_SERVER=1` reuses the server anyway, for one you
   started from this checkout, such as a production build; `=0` always starts
   this checkout's own.
-- With several agents testing at once, cap Vitest with
-  `bun run test:unit -- --maxWorkers=N` or `CORE_VITEST_MAX_WORKERS=N`. Do not
-  use `VITEST_MAX_WORKERS`: it overrides the serial api-contract project.
+- Outside CI, the root Vitest config defaults to at most two workers in
+  linked Git worktrees so parallel runs share the machine. Set
+  `CORE_VITEST_MAX_WORKERS=N` or pass `--maxWorkers=N` to adjust the limit.
+  Regular checkouts and CI keep their existing defaults. Do not use
+  `VITEST_MAX_WORKERS` because it overrides the serial api-contract project.
 - The API contract stack keeps its Postgres on a tmpfs and removes its
   containers with their volumes, so a run leaves no Docker volume behind.
 - `verify:supabase-migrations` refuses a database whose `public` schema already
