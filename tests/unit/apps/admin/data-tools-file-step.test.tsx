@@ -8,6 +8,7 @@ import {
   screen,
   within,
 } from "@testing-library/react";
+import type { JSDOM } from "jsdom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
@@ -18,6 +19,17 @@ import {
 } from "../../../../apps/admin/node_modules/@tanstack/react-query/build/modern/index.js";
 import { NuqsTestingAdapter } from "../../../../apps/admin/node_modules/nuqs/dist/adapters/testing.js";
 import { hasUnsavedWork } from "../../../../packages/database/unsaved-work";
+import {
+  checkSessionPerson,
+  resumeHeldDocument,
+} from "../../../../packages/database/document-scope";
+import {
+  endSessionHold,
+  forgetUnconfirmedChange,
+  hasUnconfirmedChange,
+  isSessionHeld,
+  registerSessionHolder,
+} from "../../../../packages/database/session-hold";
 import { PART_BYTES } from "../../../../packages/api/src/admin/imports-migration/import-answers";
 import type {
   FileAnswer,
@@ -26,10 +38,12 @@ import type {
 import { FILE_STATE_WORDS } from "../../../../packages/api/src/admin/imports-migration/import-words";
 import type { OutcomeCode } from "../../../../packages/api/src/admin/imports-migration/outcome-codes";
 import { OUTCOMES } from "../../../../packages/api/src/admin/imports-migration/outcome-codes";
-import { readFile } from "./file-fixture";
+import { openUploadScope, readFile } from "./file-fixture";
 import { NO_OUTCOMES } from "./review-page-fixture";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+
+declare const jsdom: JSDOM;
 
 const ID = "7b1f7f0e-5a55-4f0a-9d0e-0c8b6c1f2a11";
 const UPLOAD = "1c9f2f9e-0b1c-4a0e-8f5d-6f1f1b2f3a44";
@@ -196,7 +210,9 @@ const operations = () =>
 
 const heading = (name: string) => screen.queryByRole("heading", { name });
 
-beforeEach(() => {
+beforeEach(async () => {
+  jsdom.cookieJar.setCookieSync("asym-session=signal; path=/", document.URL);
+  await openUploadScope();
   vi.useFakeTimers({
     toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"],
   });
@@ -346,7 +362,153 @@ describe("#2558 two files at once", () => {
   });
 });
 
+describe("#2558 a session hold while sending", () => {
+  let release: () => void;
+
+  beforeEach(() => {
+    release = registerSessionHolder({
+      cover: () => undefined,
+      wipe: endSessionHold,
+    });
+  });
+
+  const expire = () => {
+    expect(hasUnsavedWork()).toBe(true);
+    jsdom.cookieJar.setCookieSync(
+      `asym-session-end=expired.signal.${Date.now()}; path=/`,
+      document.URL,
+    );
+  };
+
+  const signIn = () => {
+    jsdom.cookieJar.setCookieSync(
+      "asym-session-end=; max-age=0; path=/",
+      document.URL,
+    );
+    expect(resumeHeldDocument("signal")).toBe(true);
+  };
+
+  afterEach(() => {
+    jsdom.cookieJar.setCookieSync(
+      "asym-session-end=; max-age=0; path=/",
+      document.URL,
+    );
+    release();
+    forgetUnconfirmedChange();
+  });
+
+  const resume = async () => {
+    expect(hasUnconfirmedChange()).toBe(true);
+    expect(hasUnsavedWork()).toBe(true);
+    expect(
+      screen.getAllByText("You're signed out. Sign in again.").length,
+    ).toBeGreaterThan(0);
+    await press("Continue sending");
+    expect(requests("POST file")).toHaveLength(1);
+    expect(requests("PUT file")[1]?.body).toBe(
+      JSON.stringify({ uploadId: UPLOAD }),
+    );
+    expect(heading("Your file")).not.toBeNull();
+  };
+
+  it.each(["while covered", "after return", "before the cover appears"])(
+    "starts no PUT when a local read ends %s",
+    async (when) => {
+      const read = Promise.withResolvers<ArrayBuffer>();
+      const file = new File([new Uint8Array(SIZE)], "people.csv");
+      const first = file.slice(0, PART_BYTES);
+      vi.spyOn(first, "arrayBuffer").mockReturnValue(read.promise);
+      vi.spyOn(file, "slice").mockReturnValueOnce(first);
+      await open();
+      await giveFile(file);
+      expire();
+
+      if (when !== "before the cover appears") {
+        checkSessionPerson();
+      }
+
+      expect(isSessionHeld()).toBe(when !== "before the cover appears");
+
+      if (when === "after return") {
+        signIn();
+      }
+
+      read.resolve(new ArrayBuffer(PART_BYTES));
+      await pass(1000);
+      expect(requests("PUT part")).toHaveLength(0);
+      expect(requests("PUT file")).toHaveLength(1);
+
+      if (when !== "after return") {
+        signIn();
+      }
+
+      await resume();
+    },
+  );
+
+  it.each(["a retry timer", "a PUT already in flight"])(
+    "does not write again after signing back in during %s",
+    async (when) => {
+      const pending = Promise.withResolvers<Response>();
+      await open();
+
+      if (when === "a retry timer") {
+        once("PUT file", offline);
+      } else {
+        once("PUT part", async () => await pending.promise);
+      }
+
+      await give();
+      expire();
+      checkSessionPerson();
+      signIn();
+      pending.resolve(broken());
+      await pass(2000);
+      expect(requests("PUT file")).toHaveLength(1);
+      expect(requests("PUT part")).toHaveLength(
+        when === "a retry timer" ? 0 : 1,
+      );
+      await resume();
+    },
+  );
+});
+
 describe("#2558 sending a file", () => {
+  it("sends the exact adjacent parts, replay and short tail", async () => {
+    const first = new Uint8Array(PART_BYTES).fill(11);
+    const second = new Uint8Array(PART_BYTES).fill(37);
+    const third = new Uint8Array(PART_BYTES).fill(83);
+    const tail = Uint8Array.of(1, 3, 5, 7, 9);
+    const expected = [first, second, second, third, tail];
+    const matches: boolean[] = [];
+    const fetched = vi.mocked(globalThis.fetch);
+    const reply = fetched.getMockImplementation();
+
+    fetched.mockImplementation(async (input, init) => {
+      if (String(input).startsWith(STORE)) {
+        const bytes = init?.body;
+        const wanted = expected[matches.length];
+        matches.push(
+          bytes instanceof ArrayBuffer &&
+            wanted !== undefined &&
+            Buffer.compare(new Uint8Array(bytes), wanted) === 0,
+        );
+
+        if (matches.length === 2) {
+          return broken();
+        }
+      }
+
+      return (await reply?.(input, init)) ?? broken();
+    });
+    await open();
+    await giveFile(new File([first, second, third, tail], "people.csv"));
+    await pass(2000);
+
+    expect(matches).toEqual([true, true, true, true, true]);
+    expect(heading("Your file")).not.toBeNull();
+  });
+
   it("sends it in parts, one after the other, and shows the import when it is whole", async () => {
     await open();
     await give();

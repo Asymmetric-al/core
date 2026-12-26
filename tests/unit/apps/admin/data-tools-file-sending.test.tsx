@@ -12,7 +12,7 @@ import type {
   ImportAnswer,
 } from "../../../../packages/api/src/admin/imports-migration/import-answers";
 import { FILE_STATE_WORDS } from "../../../../packages/api/src/admin/imports-migration/import-words";
-import { readFile } from "./file-fixture";
+import { openUploadScope, readFile } from "./file-fixture";
 import {
   answer,
   button,
@@ -122,7 +122,8 @@ const alerts = () =>
 
 let server: ReviewServer;
 
-beforeEach(() => {
+beforeEach(async () => {
+  await openUploadScope();
   vi.useFakeTimers({
     toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"],
   });

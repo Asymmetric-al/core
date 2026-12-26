@@ -1,3 +1,6 @@
+import { SIGNED_OUT } from "@asym/api/admin/imports-migration/import-words";
+import { readDocumentScopeForSend } from "@asym/database/document-scope";
+import { watchWaitingChange } from "@asym/database/session-hold";
 import type { FileTransferPort } from "@asym/ui/components/primitives/file-drop-zone";
 
 import {
@@ -9,7 +12,10 @@ import {
   startUpload,
 } from "./import-api";
 
-import { isUnknownOutcome } from "@/features/mission-control/route-answer";
+import {
+  isUnknownOutcome,
+  RefusedWriteError,
+} from "@/features/mission-control/route-answer";
 import { UnknownOutcomeError } from "@/features/mission-control/unknown-outcome-error";
 import { runDetached } from "@/lib/detached";
 
@@ -121,11 +127,21 @@ export function createFileUploads({
     file,
     { signal, onProgress, onConnectionLost },
   ) => {
+    const sessionEnded = watchWaitingChange();
     const session = sessionOf(file);
     onSending(session.uploadId);
     let sentFrom = -1;
     let furthest = -1;
     let failures = 0;
+
+    const requireCurrentSession = () => {
+      signal.throwIfAborted();
+      const scope = readDocumentScopeForSend();
+
+      if (sessionEnded() || scope.kind !== "scoped") {
+        throw new RefusedWriteError(SIGNED_OUT.happened, 401, null);
+      }
+    };
 
     const within = (milliseconds: number) =>
       AbortSignal.any([signal, AbortSignal.timeout(milliseconds)]);
@@ -145,6 +161,7 @@ export function createFileUploads({
 
     while (!signal.aborted) {
       try {
+        requireCurrentSession();
         const isStart = session.uploadId === undefined;
         const answer = await ask();
         signal.throwIfAborted();
@@ -181,7 +198,7 @@ export function createFileUploads({
             throw new UnknownOutcomeError();
           }
 
-          signal.throwIfAborted();
+          requireCurrentSession();
           sentFrom = from;
           await sendPart(place.address, part, within(LONGEST_PART_MS));
         }
@@ -191,6 +208,7 @@ export function createFileUploads({
         }
 
         if (error instanceof FileNotReadAnyMoreError) {
+          requireCurrentSession();
           runDetached(giveUp(file));
           onEnded();
 
