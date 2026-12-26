@@ -270,13 +270,13 @@ The server sends only digests to `exchange_agent_code`, `exchange_agent_refresh`
 
 For issue, at least one right must pass `lock_live_agent`. The owner must still hold the entity and the address and generation must still match. A suspended organization and a refresh past the limit are told to wait, but only at the connection's own address: anywhere else the answer is the one an unknown credential gets. A refusal consumes no credential. Every use of a known credential counts, also one that succeeds. Up to use 20 each refusal has its own audit row, use 21 records the limit, and later ones only count. For a refresh token the count starts again after an hour and passes, with the hour's start, to its successor. A code's count never starts again. Before issue, the request ID identifies the credential in the audit log.
 
-Access lasts 30 minutes, including after rotation. An unused refresh token expires after 35 days. Both stop at the connection's 90-day end. `trim_agent_credentials` skips locked rows and preserves connections. It can remove unconnected requests a day after expiry and a connection's requests and tokens 90 days after its original expiry. There is no scheduled job here.
+Access lasts 30 minutes, including after rotation. An unused refresh token expires after 35 days. Both stop at the connection's 90-day end. `trim_agent_credentials` skips locked rows and preserves connections. It can remove unconnected requests a day after expiry and a connection's requests and tokens 90 days after its original expiry. The job `dispatch-recovery-scan` calls it with 500 rows at a time.
 
 ### Let an agent read
 
 The database supports two reads for agents (`20270357366440`). One returns the accounting report and the other identifies what a report may be missing. Neither has an external caller. They are the registry's two entries with `agents.open` (`packages/api/src/command-registry/accounting.ts`).
 
-- **`packages/api/src/agents/database.ts` is the only way in.** It hashes the token, asks `public.take_agent_request` and then `public.agent_read_accounting_report` or `public.agent_read_accounting_report_gaps`. Neither the token nor its digest stands in an error or a log. A call that nobody answers is given up after 6 seconds and ends as the module's one error. Nothing calls the module yet.
+- **`packages/api/src/agents/database.ts` is the only way in.** It hashes the token, asks `public.take_agent_request` and then `public.agent_read_accounting_report` or `public.agent_read_accounting_report_gaps`. Neither the token nor its digest stands in an error or a log. A call that nobody answers is given up after 6 seconds and ends as the module's one error. The OAuth paths below call its exchanges. Nothing calls its reads yet.
 - **The agent gets what its owner would get.** Each entry runs the same inner function as the person's read, for the connection's Legal Entity, and the server turns the row into the answer with the same functions. An input that names the Legal Entity is refused before the call.
 - **An agent may ask 60 times in a minute** (`private.agent_request_counts`). A token that is live at its own address and every other known token of the agent are counted apart, so whoever keeps sending an ended token can't hold back the agent that works. A full count of live requests answers with the seconds to wait. A full count of other requests answers `credential`, as an unknown token does, so nobody learns that a token exists. The first request past a full minute's 60 leaves one audit row, `agent_request_limited`; how many more came isn't recorded. The minute is a fixed window, so 60 requests at its end and 60 more just after it are all admitted. An agent's first request of each kind waits, 2 seconds at most, only while a command is changing or stopping this agent. The limit is on top of the proof and never replaces it: `admitted` says nothing about the token.
 - **Each of the two calls ends after 5 seconds**, and after 2 seconds of waiting for one lock. The read holds its owner's membership and its organization while it runs, and a person's command waits for them. A read that passes 5 seconds is answered `too_long` with the name of the read, and a lock that was not free `busy`, both without an audit row.
@@ -304,7 +304,7 @@ Four commands, each with a wrapper in `public` that signed-in people call (`2027
 
 ### Allow, refuse and end a program
 
-Eight commands, each with a wrapper in `public` that signed-in people call (`20270357425000`). All need `people.manage_members`. No page calls them yet.
+Eight commands, each with a wrapper in `public` that signed-in people call (`20270357425000`). All need `people.manage_members`. The admin app's handlers under `/api/admin/agents` call them. No page does yet.
 
 | Command                   | What it does                                                                                        | Fresh proof | Who                                                                 |
 | ------------------------- | --------------------------------------------------------------------------------------------------- | ----------- | ------------------------------------------------------------------- |
@@ -325,6 +325,23 @@ Eight commands, each with a wrapper in `public` that signed-in people call (`202
 - **Lock order:** the person's own request, the queue `agent_work`, the organization, the person's membership, the agent, the connections. Nobody who holds the queue waits for a request. `end_program_connections` therefore looks for new codes a second time with `NOWAIT`; when a program uses one at that instant the command ends with `55P03`, and the person presses again.
 - **A lost web address ends its connections for good.** Three triggers on `public.site_domains` and `public.sites` compare each live connection with `private.agent_home_address` and close those made for another host or generation, in the transaction of the change, with the cause `address_lost`. They take no queue, because they run with the address locked.
 - **Refusals carry a hint:** `AGENT_REQUEST_LIMIT`, `AGENT_REQUEST_OVER`, `AGENT_PROGRAM_UNREAD`, `AGENT_NOT_YOURS`, `AGENT_STOPPED`, `AGENT_ADDRESS_CHANGED`, `AGENT_ENTITY_NOT_HELD`, `AGENT_RIGHT_NOT_USABLE`, `AGENT_CONNECTION_LIMIT`.
+
+### Connect a program over OAuth
+
+A program connects on Core's own admin name, never on an organization's name (`packages/api/src/oauth`, [ADR-0240](../../adr/0240-agents-as-first-class-users-mcp-cli-and-risk-tiered-autonomy.md)). `AGENT_CONNECTIONS_ENABLED` opens it and is off by default.
+
+| Path                                          | Who calls it | With the setting off                                                  |
+| --------------------------------------------- | ------------ | --------------------------------------------------------------------- |
+| `GET /.well-known/oauth-authorization-server` | the program  | 404                                                                   |
+| `GET /oauth/authorize`                        | the person   | 404, with a page that says so                                         |
+| `POST /oauth/token`                           | the program  | 503 for an hour. A used code or refresh token still ends a connection |
+| `POST /oauth/revoke`                          | the program  | works                                                                 |
+
+- **`/oauth/authorize` asks the person to sign in and brings the whole request back.** It finds the organization by the address in `resource` and sends the person to that organization's page only if they are staff there. Someone with several organizations is not asked to choose. Core never sends a browser to the program's address from here, because nobody has checked it yet.
+- **The three other paths ignore a person's session.** The proxy takes the cookies off before the sign-in layer sees the request.
+- **The page's handlers** read the program's request again from its query, on the server. `connections/start` keeps it and reads the program's document. `connections/allow` makes the code, stores its digest and returns the address to go to: the code is in that answer and nowhere else. Starting and allowing stop with the setting. Refusing, disconnecting and stopping don't.
+- **Answers to a program:** `invalid_grant` (400) means connect again, and `invalid_scope` (400) that the agent can use none of its rights now. `temporarily_unavailable` keeps the credential and names the seconds to wait in `Retry-After`: 429 past 20 tries, 503 when the organization is suspended, a lock is not free, the database doesn't answer or the setting is off.
+- **Core tells the program's server nothing about itself.** The document is asked for with four fixed headers. Sentry adds its trace headers to no request of the admin server (`tracePropagationTargets: []`).
 
 ### Who acted, in the audit log
 
