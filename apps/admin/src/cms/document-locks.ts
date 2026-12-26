@@ -1,12 +1,19 @@
 import { getTenantContext } from "./access/tenant-context";
+import {
+  EDITOR_CALL_HEADER,
+  EDITOR_LEFT_HEADER,
+  readEditorCall,
+} from "./editor-calls";
 import { idOf } from "./tenancy/reference-id";
 
 import { isJsonBodyRecord, isNumber, isString } from "../../lib/value-guards";
 import type { JsonBodyValue } from "../../lib/value-guards";
+import type { EditorCall } from "./editor-calls";
 import type {
   Access,
   Collection,
   CollectionBeforeChangeHook,
+  CollectionBeforeOperationHook,
   CollectionSlug,
   PayloadRequest,
   SanitizedConfig,
@@ -217,6 +224,106 @@ export const lockAccessInOrganization: Access = async ({ req }) => {
     : { id: { exists: false } };
 };
 
+type EditedDocument = { readonly collection: string; readonly id: Id };
+
+const LEFT_EDITOR = "left-editor:";
+const LEFT_EDITOR_KEPT_MS = 15 * 60_000;
+
+function leftEditorKey(
+  user: NonNullable<PayloadRequest["user"]>,
+  { collection, id }: EditedDocument,
+  { page }: EditorCall,
+): string {
+  return `${LEFT_EDITOR}${[user.id, collection, id, page].join(":")}`;
+}
+
+function releasedDocument(where: Where | undefined): EditedDocument | null {
+  const asked = (path: string): JsonBodyValue => {
+    const condition: unknown = where?.[path];
+
+    return isJsonBodyRecord(condition) ? condition.equals : undefined;
+  };
+
+  const collection = asked("document.relationTo");
+  const id = asked("document.value");
+
+  return isString(collection) && (isString(id) || isNumber(id))
+    ? { collection, id }
+    : null;
+}
+
+async function forgetEditorsLeftLongAgo({
+  payload: { kv },
+}: PayloadRequest): Promise<void> {
+  const oldest = Date.now() - LEFT_EDITOR_KEPT_MS;
+
+  for (const key of await kv.keys()) {
+    if (!key.startsWith(LEFT_EDITOR)) {
+      continue;
+    }
+
+    const note = await kv.get(key);
+
+    if (!isJsonBodyRecord(note) || !isNumber(note.at) || note.at < oldest) {
+      await kv.delete(key);
+    }
+  }
+}
+
+export const noteLeftEditor: CollectionBeforeOperationHook = async ({
+  args,
+  req,
+}) => {
+  const left = readEditorCall(req.headers, EDITOR_LEFT_HEADER);
+  const document = "where" in args ? releasedDocument(args.where) : null;
+
+  if (!left || !document || !req.user) {
+    return;
+  }
+
+  await forgetEditorsLeftLongAgo(req);
+  await req.payload.kv.set(leftEditorKey(req.user, document, left), {
+    at: Date.now(),
+    order: left.order,
+  });
+};
+
+async function hasLeftSince(
+  req: PayloadRequest,
+  document: EditedDocument,
+): Promise<boolean> {
+  const call = readEditorCall(req.headers, EDITOR_CALL_HEADER);
+
+  if (!call || !req.user) {
+    return false;
+  }
+
+  const note = await req.payload.kv.get(
+    leftEditorKey(req.user, document, call),
+  );
+
+  return (
+    isJsonBodyRecord(note) && isNumber(note.order) && note.order > call.order
+  );
+}
+
+async function releaseOwnLock(
+  req: PayloadRequest,
+  { collection, id }: EditedDocument,
+): Promise<void> {
+  await req.payload.delete({
+    collection: LOCKED_DOCUMENTS_SLUG,
+    depth: 0,
+    overrideAccess: false,
+    req,
+    where: {
+      "document.relationTo": { equals: collection },
+      "document.value": { equals: id },
+      "user.value": { equals: req.user?.id },
+    },
+  });
+}
+
 /** No lock is created through the API: Payload writes its locks itself. */
 export const noLockCreate: Access = () => false;
 
@@ -259,6 +366,9 @@ type FormStateLockArgs = {
  * Wraps Payload's `form-state` server function: it reads, writes or renews
  * a lock only for a document the person can read in the organization they
  * selected. For anything else it runs without lock status, as C3 did.
+ *
+ * A check of an editor that was left meanwhile holds no lock either (AL-2671,
+ * FR-183; docs/guides/architecture/cms-runtime.md, "The edit lock").
  */
 export function withOrganizationLocks<Args extends FormStateLockArgs, Result>(
   handler: (args: Args) => Promise<Result>,
@@ -268,20 +378,33 @@ export function withOrganizationLocks<Args extends FormStateLockArgs, Result>(
       return await handler(args);
     }
 
-    const inOrganization =
-      !args.globalSlug &&
-      args.req !== undefined &&
-      args.collectionSlug !== undefined &&
-      args.collectionSlug.length > 0 &&
-      args.id !== undefined &&
-      args.id !== null &&
-      (await canLockDocument(args.req, args.collectionSlug, args.id));
+    const { collectionSlug, globalSlug, id, req } = args;
 
-    return await handler(
-      inOrganization
-        ? args
-        : { ...args, returnLockStatus: false, updateLastEdited: false },
-    );
+    const document =
+      !globalSlug && collectionSlug && id !== undefined && id !== null
+        ? { collection: collectionSlug, id }
+        : null;
+
+    if (
+      !req ||
+      !document ||
+      !(await canLockDocument(req, document.collection, document.id)) ||
+      (await hasLeftSince(req, document))
+    ) {
+      return await handler({
+        ...args,
+        returnLockStatus: false,
+        updateLastEdited: false,
+      });
+    }
+
+    const result = await handler(args);
+
+    if (await hasLeftSince(req, document)) {
+      await releaseOwnLock(req, document);
+    }
+
+    return result;
   };
 }
 
@@ -312,6 +435,7 @@ export function keepDocumentLocksInOrganization(
   locks.hooks = {
     ...locks.hooks,
     beforeChange: [...(locks.hooks?.beforeChange ?? []), lockHeldByCaller],
+    beforeOperation: [...(locks.hooks?.beforeOperation ?? []), noteLeftEditor],
   };
 
   return config;

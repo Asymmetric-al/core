@@ -31,6 +31,11 @@ import {
   WEB_STUDIO_REFUSAL_HEADER,
 } from "../../../cms/auth/web-studio-refusal";
 import {
+  countEditorCalls,
+  EDITOR_CALL_HEADER,
+  EDITOR_LEFT_HEADER,
+} from "../../../cms/editor-calls";
+import {
   documentSaveOf,
   refuseDocumentSave,
   sendDocumentSave,
@@ -79,6 +84,10 @@ import { noticeWebStudioRefusal } from "./web-studio-refusal-notice";
  * server would act for whoever is signed in now. Each answers the refusal
  * the platform's wrappers give, made in the browser, while the document
  * shows the reload notice in place of Payload's view and reloads.
+ *
+ * Server functions and the release of an edit lock also carry their place in
+ * this document's calls, because the server may finish them in another order
+ * (AL-2671, FR-183; `cms/editor-calls.ts`).
  */
 
 const WRAPPED = Symbol.for("asym.webStudio.documentFetch");
@@ -213,6 +222,7 @@ export function installWebStudioDocumentFetch(
   }
 
   const original = target.fetch.bind(target);
+  const nextEditorCall = countEditorCalls();
 
   const refused = () =>
     retiredScopeResponse({ errors: [{ message: "Unauthorized" }] });
@@ -284,6 +294,7 @@ export function installWebStudioDocumentFetch(
     if (serverFunction) {
       headers.set(WEB_STUDIO_CLAIM_TENANT_HEADER, scope.tenantId);
       headers.set(WEB_STUDIO_CLAIM_ASSIGNMENT_HEADER, scope.assignmentId);
+      headers.set(EDITOR_CALL_HEADER, nextEditorCall());
 
       if (scope.generation !== undefined) {
         headers.set(
@@ -310,13 +321,17 @@ export function installWebStudioDocumentFetch(
       headers.set(SCOPE_GENERATION_HEADER, String(scope.generation));
     }
 
-    const deliver = leavesWithThePage(
+    const isRelease = leavesWithThePage(
       requestMethod(input, init),
       pathname,
       init,
-    )
-      ? original
-      : send;
+    );
+
+    if (isRelease) {
+      headers.set(EDITOR_LEFT_HEADER, nextEditorCall());
+    }
+
+    const deliver = isRelease ? original : send;
 
     const sendWith = (named: Headers, signal?: AbortSignal) =>
       deliver(input, {
