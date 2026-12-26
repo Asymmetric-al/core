@@ -465,8 +465,30 @@ describe("import schedule", () => {
 
     expect(failed).toBe(1);
     expect(reads.length).toBeGreaterThan(1);
-    expect((reads.at(-1) ?? 0) + 10_000 + 2000).toBeLessThan(60_000);
-    expect(Date.now() - started).toBeLessThan(60_000);
+    expect((reads.at(-1) ?? 0) + 10_000 + 2000).toBeLessThanOrEqual(30_000);
+    expect(Date.now() - started).toBeLessThanOrEqual(30_000);
+  });
+
+  it("a second failure cannot extend the first claim's deadline", async () => {
+    const { db, store } = ports();
+    vi.mocked(db.claim_import_chunk)
+      .mockResolvedValue(null)
+      .mockResolvedValueOnce(claim)
+      .mockResolvedValueOnce({ ...claim, phase: "apply", object_key: null });
+    vi.mocked(store.read).mockImplementationOnce(async () => {
+      vi.advanceTimersByTime(9000);
+      throw new Error("read failed");
+    });
+    vi.mocked(db.apply_import_chunk).mockImplementationOnce(async () => {
+      vi.advanceTimersByTime(21_000);
+      throw new Error("write failed");
+    });
+
+    await expect(runImports(db, store)).resolves.toEqual({
+      chunks: 0,
+      failed: 2,
+    });
+    expect(db.claim_import_chunk).toHaveBeenCalledTimes(2);
   });
 
   it("stops after three failed claims without throwing or returning provider details", async () => {
