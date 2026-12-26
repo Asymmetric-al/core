@@ -313,9 +313,51 @@ test("AL-2671 FR-149: a comparison time past the first thousand accounts is read
     `gt.${rows[499]?.id}`,
     `gt.${rows[999]?.id}`,
   ]);
-  expect(reads.map((params) => params.get("tenant_id"))).toEqual(
-    reads.map(() => `eq.${tenantId}`),
+  expect(
+    reads.map((params) => [
+      params.get("tenant_id"),
+      params.get("livemode"),
+      params.get("order"),
+    ]),
+  ).toEqual(reads.map(() => [`eq.${tenantId}`, "eq.false", "id.asc"]));
+});
+
+test("AL-2671 FR-149: live accounts are never read, so they neither fill a page nor count as missing", async () => {
+  const { answer } = read({
+    bindings: [binding()],
+    accountsAt: database([
+      ...listedAccounts(500).map((row) => ({ ...row, livemode: true })),
+      { ...account(), id: "99999999-9999-4999-8999-999999999999" },
+    ]),
+  });
+
+  await expect(bindings(answer)).resolves.toMatchObject([
+    { payments_compared_at: COMPARED },
+  ]);
+});
+
+test("AL-2671 FR-149: an account added while a full last page was read is noticed, also when the pages end exactly at the count", async () => {
+  const rows = listedAccounts(1000);
+
+  const added = {
+    ...account({ payments_compared_at: null }),
+    id: "88888888-8888-4888-8888-00000000070a",
+    provider_account_id: "acct_added",
+  };
+
+  const before = database(rows);
+
+  const after = database(
+    [...rows, added].sort((a, b) => (a.id < b.id ? -1 : 1)),
   );
+
+  const { answer } = read({
+    bindings: [binding()],
+    accountsAt: (url) =>
+      url.searchParams.has("id") ? after(url) : before(url),
+  });
+
+  expect((await answer).status).toBe(503);
 });
 
 test("AL-2671 FR-149: accounts that changed while they were read answer as the page's other lists do, never with a part of them", async () => {
