@@ -369,11 +369,14 @@ export function useAdminCrmRelationshipsGrid() {
 
   const { fetchNextPage, hasNextPage, isFetchingNextPage } = relationshipsQuery;
 
+  const isUpdating =
+    relationshipsQuery.isPlaceholderData || search !== debouncedSearch;
+
   const loadMore = React.useCallback(() => {
-    if (hasNextPage && !isFetchingNextPage) {
+    if (hasNextPage && !isFetchingNextPage && !isUpdating) {
       runDetached(fetchNextPage());
     }
-  }, [fetchNextPage, hasNextPage, isFetchingNextPage]);
+  }, [fetchNextPage, hasNextPage, isFetchingNextPage, isUpdating]);
 
   return {
     clearDomains,
@@ -383,6 +386,7 @@ export function useAdminCrmRelationshipsGrid() {
     hasMore: hasNextPage,
     isFetchingMore: isFetchingNextPage,
     isLoading: relationshipsQuery.isPending,
+    isUpdating,
     listKey,
     loadMore,
     missing: firstPage?.missing ?? [],

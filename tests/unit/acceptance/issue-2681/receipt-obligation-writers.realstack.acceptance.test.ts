@@ -512,8 +512,7 @@ describe.skipIf(!ADMIN_URL)(
         ).toEqual([
           {
             status: "voided",
-            review_reason:
-              "Full amount returned by refunds and a lost payment dispute before posting.",
+            review_reason: "Full amount returned before posting.",
           },
         ]);
 

@@ -333,6 +333,8 @@ const NEW_ROW_ID = new Map(
     "create_field_support_assignment.command_id":
       "private.field_support_assignments:command_id",
     "create_crm_note.idempotency_key": "public.crm_notes:idempotency_key",
+    "create_ministry_update.create_key":
+      "private.ministry_update_create_keys:create_key",
     "decide_accounting_donor_terms.command_id":
       "private.accounting_terms_decisions:command_id",
     "create_crm_note.request_id": "public.crm_command_logs:request_id",
@@ -350,6 +352,8 @@ const NEW_ROW_ID = new Map(
       "private.accounting_board_designations:command_id",
     "publish_workspace_resource.command_id":
       "public.workspace_resource_publications:command_id",
+    "record_missionary_partner_activity.idempotency_key":
+      "public.crm_command_logs:idempotency_key",
     "request_contribution_change.key":
       "public.contribution_correction_requests:request_command_id",
     "request_gift_refund.command":
@@ -596,6 +600,7 @@ const VALUES = new Map<string, Json>(
     "create_field_support_assignment.currency": "usd",
     "create_field_support_assignment.currency_version": 0,
     "create_giving_source_code.code": "sweep-code",
+    "create_ministry_update.visibility": "public",
     "create_organization_fund.name": "Sweep fund",
     "create_organization_fund.public_visibility": "listed",
     "create_organization_fund.restriction_class": "unrestricted",
@@ -619,6 +624,8 @@ const VALUES = new Map<string, Json>(
     "invite_worker.precise_location": null,
     "invite_worker.real_country": null,
     "log_care_activity.type": "check_in",
+    "missionary_giving_summary.month": TODAY,
+    "missionary_giving_summary.since": "2000-01-01",
     "missionary_posted_lines_page.after_date": "2100-01-01",
     "missionary_posted_lines_page.after_line": 1,
     "missionary_task_counts.day_end": "2100-01-01",

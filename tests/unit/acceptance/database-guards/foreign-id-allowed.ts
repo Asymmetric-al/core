@@ -222,11 +222,13 @@ const UNREACHED_BY_REASON: [string, string[]][] = [
       "public.read_eve_governance_snapshot_for_session(uuid)",
       "public.read_eve_model_policy_by_id(uuid, uuid)",
       "public.read_eve_model_policy_catalog(uuid, integer)",
+      "public.read_eve_model_policy_versions(uuid, integer, integer)",
       "public.read_eve_retention_categories_for_session(uuid)",
       "tenant_guard.read_eve_approval_policy_catalog_for_session(uuid)",
       "tenant_guard.read_eve_governance_snapshot_for_session(uuid)",
       "tenant_guard.read_eve_model_policy_by_id(uuid, uuid)",
       "tenant_guard.read_eve_model_policy_catalog(uuid, integer)",
+      "tenant_guard.read_eve_model_policy_versions(uuid, integer, integer)",
       "tenant_guard.read_eve_retention_categories_for_session(uuid)",
     ],
   ],
@@ -330,6 +332,13 @@ const UNREACHED_BY_REASON: [string, string[]][] = [
     [
       "public.accept_membership_invitation(text, text)",
       "tenant_guard.accept_membership_invitation(text, text)",
+    ],
+  ],
+  [
+    "Finds no monthly gift proof: the seed holds none with the token it is sent",
+    [
+      "public.redeem_recurring_proof(uuid, text, text, bytea)",
+      "tenant_guard.redeem_recurring_proof(uuid, text, text, bytea)",
     ],
   ],
   [

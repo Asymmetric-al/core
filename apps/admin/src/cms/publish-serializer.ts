@@ -8,6 +8,7 @@ import {
 import {
   normalizeCoreHost,
   readCoreLinkTargets,
+  readPublicLinkAddress,
 } from "@asym/lib/payments/checkout-designations";
 
 import {
@@ -17,7 +18,14 @@ import {
   isNumber,
   isString,
 } from "../../lib/value-guards";
-import { isSafeExternalHref } from "./tenancy/navigation-rules";
+import {
+  createMenuRepeatCheck,
+  isSafeExternalHref,
+  menuLabelProblem,
+  menuLengthProblem,
+  WRITE_VISIBLE_TEXT,
+} from "./tenancy/navigation-rules";
+import { navigationLinkLabel } from "./tenancy/refusal";
 
 import type { JsonBodyObject, JsonBodyValue } from "../../lib/value-guards";
 
@@ -471,6 +479,26 @@ function sanitizeRichText(
   return { root: cleanRoot };
 }
 
+function requireOpenableButton(
+  href: string | null,
+  typed: string,
+  blockName: string,
+): string {
+  if (href !== null && readPublicLinkAddress(href) !== null) {
+    return href;
+  }
+
+  const address = typed.trim();
+
+  const problem = address
+    ? `has a button link visitors cannot open: ${address}`
+    : "has no button link";
+
+  throw new Error(
+    `${blockName} ${problem}. Write a page address such as /about-us, or a full https:// address.`,
+  );
+}
+
 function serializeBlock(
   block: JsonBodyValue,
   ctx: SerializeContext,
@@ -497,6 +525,8 @@ function serializeBlock(
 
       const primaryCtaLabel = optionalText(block.primaryCtaLabel);
 
+      const blockName = `Hero block "${headline}"`;
+
       const ctaHref = resolvePublicCmsCtaHref({
         ...ctx.subject,
         label: primaryCtaLabel,
@@ -505,7 +535,7 @@ function serializeBlock(
 
       collectAddressRefs(
         ctaHref,
-        `Hero block "${headline}"`,
+        blockName,
         ctx.ownHosts,
         ctx.pageIdByPath,
         ctx.sitePageSubjects,
@@ -515,6 +545,12 @@ function serializeBlock(
         ctx.sources,
         ctx.selfPath,
       );
+
+      const typedHref = optionalText(block.primaryCtaHref);
+
+      if (typedHref?.trim()) {
+        requireOpenableButton(ctaHref, typedHref, blockName);
+      }
 
       return {
         blockType: "hero",
@@ -570,20 +606,39 @@ function serializeBlock(
     case "call-to-action": {
       const headline = optionalText(block.headline);
       const buttonLabel = optionalText(block.buttonLabel);
+      const typedHref = optionalText(block.buttonHref);
 
-      const buttonHref = resolvePublicCmsCtaHref({
+      if (!headline || !buttonLabel || !typedHref) {
+        return null;
+      }
+
+      const shownName = buttonLabel.trim() || headline.trim();
+
+      const blockName = shownName
+        ? `Call-to-action block "${shownName}"`
+        : "Call-to-action block";
+
+      if (!headline.trim()) {
+        throw new Error(
+          `${blockName} has a headline of only spaces. ${WRITE_VISIBLE_TEXT}`,
+        );
+      }
+
+      if (!buttonLabel.trim()) {
+        throw new Error(
+          `${blockName} has button text of only spaces. ${WRITE_VISIBLE_TEXT}`,
+        );
+      }
+
+      const resolvedHref = resolvePublicCmsCtaHref({
         ...ctx.subject,
         label: buttonLabel,
         rawHref: block.buttonHref,
       });
 
-      if (!headline || !buttonLabel || !buttonHref) {
-        return null;
-      }
-
       collectAddressRefs(
-        buttonHref,
-        `Call-to-action block "${buttonLabel}"`,
+        resolvedHref,
+        blockName,
         ctx.ownHosts,
         ctx.pageIdByPath,
         ctx.sitePageSubjects,
@@ -592,6 +647,12 @@ function serializeBlock(
         ctx.referencedPagePaths,
         ctx.sources,
         ctx.selfPath,
+      );
+
+      const buttonHref = requireOpenableButton(
+        resolvedHref,
+        typedHref,
+        blockName,
       );
 
       return {
@@ -849,6 +910,13 @@ export function serializeNavigationForPublish(
   };
 
   const rawItems = isJsonBodyArray(doc.items) ? doc.items : [];
+  const tooLong = menuLengthProblem(rawItems.length);
+
+  if (tooLong) {
+    throw new Error(tooLong);
+  }
+
+  const repeatProblem = createMenuRepeatCheck();
 
   const items = rawItems.map((item, index) => {
     if (!isJsonBodyRecord(item)) {
@@ -916,6 +984,16 @@ export function serializeNavigationForPublish(
     } else {
       throw new Error(
         `Navigation item ${index + 1} ("${itemLabel}") needs a full web address starting with https://.`,
+      );
+    }
+
+    const problem =
+      menuLabelProblem(itemLabel) ??
+      repeatProblem(readPublicLinkAddress(href), index);
+
+    if (problem) {
+      throw new Error(
+        `${navigationLinkLabel(index, { name: itemLabel })}: ${problem}`,
       );
     }
 

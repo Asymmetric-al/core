@@ -803,6 +803,10 @@ const NOT_CALLED = {
     "lists the funds a correction can move a gift to, by stored name, for staff who request or apply corrections",
   "tenant_guard.reveal_worker_identity(uuid,uuid,text)":
     "returns a legal name on purpose, to staff holding safety.restrict_publication who give a reason, and records it",
+  "private.withheld_worker_names(uuid)":
+    "the withheld names themselves; only its owner may run it, and issue-2671/fund-names.realstack covers what its two callers answer",
+  "public.fund_names_to_review()":
+    "lists organization funds whose typed name or note holds a withheld name, on purpose, to staff holding safety.restrict_publication; issue-2671/fund-names.realstack covers it",
   "authz.post_comment_author_names(uuid)":
     "reached through post_comments_for_reader, swept here",
 } satisfies Record<string, string>;
@@ -831,6 +835,8 @@ const SERVES_NO_WORKER_NAME = {
     "a donor's name",
   "public.missionary_own_follower_requests()": "donors' names",
   "public.missionary_own_partners(uuid[],integer,integer)": "donors' names",
+  "public.missionary_partner_gifts(uuid)":
+    "gift ids, dates and amounts; no name of anyone",
   "public.staff_monthly_gifts()":
     "donor and commitment ids, amounts and statuses; no name of anyone",
   "public.missionary_partners_with_gifts(uuid[])":
@@ -840,6 +846,8 @@ const SERVES_NO_WORKER_NAME = {
     "gift and donor ids, dates and amounts; no name of anyone",
   "private.worker_posted_gifts(uuid,uuid,date,integer)":
     "gift and donor ids, dates and amounts; only its owner runs it",
+  "public.missionary_giving_summary(timestamp with time zone,date)":
+    "counts, dates and amounts; no name or id of anyone",
   "public.missionary_monthly_support(uuid[])":
     "counts, amounts and donor ids; no name of anyone",
   "private.worker_recurring_lines(uuid,uuid)":

@@ -28,7 +28,7 @@ import { PagesNativeListView as PagesNativeListView_dab9c45d6a71ea658c503a573240
 import { StandardPageFromTemplateView as StandardPageFromTemplateView_49a7f949c7c0ce9ac71739fa03761464 } from "../../../src/cms-ui/web-studio/flows/StandardPageFromTemplateView.tsx";
 import { NavigationNativeEditView as NavigationNativeEditView_89733a0d11a108be918b6cb74b6e73aa } from "../../../src/cms-ui/web-studio/navigation/document/NavigationNativeEditView.tsx";
 import { NavigationNativeListView as NavigationNativeListView_2a580cedc1cf71d6ae56d8fa0fc5ec54 } from "../../../src/cms-ui/web-studio/navigation/list/NavigationNativeListView.tsx";
-import { MediaNativeEditView as MediaNativeEditView_c2a21fd99963fde6d38b86e944a3a05e } from "../../../src/cms-ui/web-studio/media/document/MediaNativeEditView.tsx";
+import { MediaNativeEditViewServer as MediaNativeEditViewServer_e4e9b86582ef29e7590c7b5bf57a6116 } from "../../../src/cms-ui/web-studio/media/document/MediaNativeEditViewServer.tsx";
 import { MediaNativeListView as MediaNativeListView_88d2de41d45d5c84317084fa2fc7dd66 } from "../../../src/cms-ui/web-studio/media/list/MediaNativeListView.tsx";
 import { StudioTemplateNav as StudioTemplateNav_7f9b8036bfbdc2f14f0ee1ab719de692 } from "../../../src/cms-ui/web-studio/shell/studio-template-chrome.tsx";
 import { StudioTemplateHeader as StudioTemplateHeader_7f9b8036bfbdc2f14f0ee1ab719de692 } from "../../../src/cms-ui/web-studio/shell/studio-template-chrome.tsx";
@@ -108,8 +108,8 @@ export const importMap = {
     NavigationNativeEditView_89733a0d11a108be918b6cb74b6e73aa,
   "/src/cms-ui/web-studio/navigation/list/NavigationNativeListView.tsx#NavigationNativeListView":
     NavigationNativeListView_2a580cedc1cf71d6ae56d8fa0fc5ec54,
-  "/src/cms-ui/web-studio/media/document/MediaNativeEditView.tsx#MediaNativeEditView":
-    MediaNativeEditView_c2a21fd99963fde6d38b86e944a3a05e,
+  "/src/cms-ui/web-studio/media/document/MediaNativeEditViewServer.tsx#MediaNativeEditViewServer":
+    MediaNativeEditViewServer_e4e9b86582ef29e7590c7b5bf57a6116,
   "/src/cms-ui/web-studio/media/list/MediaNativeListView.tsx#MediaNativeListView":
     MediaNativeListView_88d2de41d45d5c84317084fa2fc7dd66,
   "/src/cms-ui/web-studio/shell/studio-template-chrome.tsx#StudioTemplateNav":

@@ -10,8 +10,10 @@ import {
   missionaryOverPg,
   postgrestOverPg,
 } from "../issue-2671/postgrest-over-pg";
+import { givingLastYear } from "../../../fixtures/missionary-metrics";
 import { readRowId } from "../../../fixtures/pg-results";
 import { defined } from "../../../../packages/api/tests/fixtures/defined";
+import { GET as metricsGET } from "../../../../packages/api/src/missionaries/metrics";
 import { GET as homeGET } from "../../../../packages/api/src/missionary-portal";
 import { GET as donorsGET } from "../../../../packages/api/src/missionary-portal/donors";
 import {
@@ -51,6 +53,7 @@ const SIGNED_IN = "{postgres=X/postgres,authenticated=X/postgres}";
 const ASK = "SELECT donor_id FROM public.missionary_partners_with_gifts($1)";
 const RECENT = "SELECT * FROM public.missionary_recent_gifts()";
 const NAMES = "SELECT * FROM public.missionary_named_partners($1)";
+const SUMMARY = "SELECT public.missionary_giving_summary($1, $2)";
 
 const WHOLE_LEDGER = `
   WITH gift AS (
@@ -99,6 +102,36 @@ const homeSchema = z.object({
     ),
   }),
 });
+
+const givingSchema = z.object({
+  donations: z.array(
+    z.looseObject({
+      amount: z.number(),
+      currency: z.string().nullable(),
+      donation_type: z.string(),
+      gift_date: z.string(),
+      donor_id: z.string().nullish(),
+      status: z.string(),
+    }),
+  ),
+  currency: z.string().nullable(),
+  lastYear: z.unknown().optional(),
+});
+
+type Giving = z.infer<typeof givingSchema>;
+
+function perDay({ donations, currency }: Giving) {
+  const days = new Map<string, number>();
+
+  for (const gift of donations) {
+    if (gift.status === "completed") {
+      const day = [gift.gift_date, gift.donation_type, gift.currency].join(" ");
+      days.set(day, (days.get(day) ?? 0) + gift.amount);
+    }
+  }
+
+  return { days, currency };
+}
 
 type Worker = Omit<Staff, "user"> & {
   user: string;
@@ -735,6 +768,148 @@ describe.skipIf(!ADMIN_URL)(
         }
       }));
 
+    async function oldGifts(
+      owner: Worker,
+      { giver, unnamed }: { giver: string; unnamed: string },
+    ) {
+      await role(db, null);
+
+      const { rows } = await db.query(
+        `INSERT INTO public.donations
+           (tenant_id, donor_id, missionary_id, amount, refund_amount, currency, status,
+            donation_type, gift_date, created_at, intake_format)
+         SELECT $1, gift.donor, $2, gift.amount, gift.refund, 'usd', gift.status, gift.kind,
+                current_date - gift.ago, now() - make_interval(days => gift.ago), 'legacy_header'
+           FROM (VALUES
+             ($3::uuid, 1101, 0, 'completed', 'offline', 420),
+             ($3, 2203, 203, 'succeeded', 'recurring', 40),
+             ($3, 900, 900, 'completed', 'one_time', 30),
+             ($3, 700, 0, 'pending', 'one_time', 20),
+             ($4, 1300, 0, 'completed', 'one_time', 500),
+             ($3, 4000, 0, 'completed', 'one_time', 900)
+           ) AS gift(donor, amount, refund, status, kind, ago)
+         RETURNING id, amount`,
+        [owner.tenant, owner.worker, giver, unnamed],
+      );
+
+      const corrected = readRows(rows).find(
+        (row) => Number(row.amount) === 1101,
+      );
+
+      await db.query(
+        `INSERT INTO public.contribution_adjustments
+           (tenant_id, donation_id, adjustment_type, status, effective_values, reason, source_surface)
+         VALUES ($1, $2, 'correction', 'applied', '{"amountCents": 1601}', 'Fixture', 'contribution_hub')`,
+        [owner.tenant, readText(defined(corrected).id)],
+      );
+    }
+
+    async function giftsAroundMonths(owner: Worker) {
+      await role(db, null);
+
+      const { rows } = await db.query(
+        `SELECT m AS months, current_date
+                - (date_trunc('month', current_date) - make_interval(months => m))::date AS first
+           FROM unnest(ARRAY[0, 11, 12, 23]) AS m`,
+      );
+
+      for (const row of readRows(rows)) {
+        const first = Number(row.first);
+
+        for (const day of [first, first + 1]) {
+          const giver = await partnerOf(owner, `Gave ${day} days ago`);
+          const amount = 10_000 + day;
+          await post(owner.side, giver, [{ worker: owner.worker, amount }], {
+            day,
+          });
+        }
+      }
+    }
+
+    it("Analytics adds up the same giving as the list of every gift, old records and corrections included", () =>
+      inTx(db, async () => {
+        const made = await ledger();
+        const giver = await moreGifts(made);
+        const { side, owner, other, abroad, partners } = made;
+        const toOwner = [{ worker: owner.worker, amount: 3300 }];
+        await post(side, giver, toOwner, { day: 500 });
+        await post(side, giver, toOwner, { day: 800 });
+        await post(side, partners.asksToBeUnnamed, toOwner, { day: 450 });
+        await post(side, partners.restricted, toOwner, { day: 450 });
+        await post(abroad.side, made.foreign, [
+          { worker: abroad.worker, amount: 3333 },
+        ]);
+        await oldGifts(owner, { giver, unnamed: partners.restricted });
+        await giftsAroundMonths(owner);
+
+        const now = new Date();
+        const since = new Date(now);
+        since.setMonth(since.getMonth() - 25);
+        const firstDay = since.toISOString().slice(0, 10);
+
+        const ago = Number(
+          readRow(
+            (
+              await db.query("SELECT current_date - $1::date AS days", [
+                firstDay,
+              ])
+            ).rows[0],
+          ).days,
+        );
+
+        await post(side, giver, toOwner, { day: ago });
+        await post(side, giver, toOwner, { day: ago + 1 });
+        const lastMonth = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+
+        const firstDays = new Map<Worker, string | undefined>();
+
+        for (const [who, at] of [
+          [owner, now],
+          [owner, lastMonth],
+          [other, now],
+          [abroad, now],
+        ] as const) {
+          const month = `${at.getFullYear()}-${String(at.getMonth() + 1).padStart(2, "0")}`;
+
+          const read = async (path: string) => {
+            const { body, reads } = await page(
+              who,
+              (request) =>
+                metricsGET(request, {
+                  params: Promise.resolve({ id: who.worker }),
+                }),
+              path,
+            );
+
+            return { giving: givingSchema.parse(body), reads };
+          };
+
+          const every = (await read("metrics?months=25")).giving;
+          const summary = await read(`metrics?months=25&month=${month}`);
+
+          const gifts = every.donations.map((gift) => ({
+            amountCents: gift.amount,
+            date: `${gift.gift_date}T00:00:00`,
+            donorId: gift.donor_id ?? null,
+            status: gift.status,
+          }));
+
+          expect(every.donations.length).toBeGreaterThan(0);
+          firstDays.set(who, summary.giving.donations[0]?.gift_date);
+
+          expect(perDay(summary.giving)).toEqual(perDay(every));
+          expect(summary.giving.lastYear).toEqual(givingLastYear(gifts, at));
+          expect(summary.reads).toEqual([
+            "profiles",
+            "missionary_own_workspace_record",
+            "missionary_giving_summary",
+          ]);
+          expect(JSON.stringify(summary.giving)).not.toContain(giver);
+        }
+
+        expect(firstDays.get(owner)).toBe(firstDay);
+      }));
+
     it("refuses anyone but a missionary, and more than 250 partners", () =>
       inTx(db, async () => {
         const { owner, finance, partners } = await ledger();
@@ -743,6 +918,14 @@ describe.skipIf(!ADMIN_URL)(
           ok: false,
           code: "42501",
         });
+
+        const today = await dateOf(0);
+        await expect(
+          asCaller(db, finance, SUMMARY, [today, today]),
+        ).resolves.toMatchObject({ ok: false, code: "42501" });
+        await expect(
+          asCaller(db, owner, SUMMARY, [today, null]),
+        ).resolves.toMatchObject({ ok: false, code: "22023" });
 
         for (const sql of [ASK, NAMES]) {
           await expect(
@@ -763,7 +946,27 @@ describe.skipIf(!ADMIN_URL)(
         ).resolves.toEqual([partners.refunded]);
       }));
 
-    it.each<{ file: string; functions: Record<string, string> }>([
+    async function rollBack(name: string) {
+      await db.query(
+        readFileSync(`supabase/migrations/rollback_${name}`, "utf-8")
+          .replace("\nBEGIN;\n", "\n")
+          .replace("\nCOMMIT;\n", "\n"),
+      );
+    }
+
+    it("keeps Home's readers while the giving summary stands on them", () =>
+      inTx(db, async () => {
+        await role(db, null);
+        await expect(
+          rollBack(migration("missionary_home_gifts")),
+        ).rejects.toMatchObject({ code: "2BP01" });
+      }));
+
+    it.each<{
+      file: string;
+      first?: string[];
+      functions: Record<string, string>;
+    }>([
       {
         file: migration("partners_with_gifts"),
         functions: {
@@ -772,15 +975,22 @@ describe.skipIf(!ADMIN_URL)(
       },
       {
         file: migration("missionary_home_gifts"),
+        first: [migration("missionary_giving_summary")],
         functions: {
           "private.worker_posted_gifts(uuid,uuid,date,integer)": OWNER_ONLY,
           "public.missionary_recent_gifts()": SIGNED_IN,
           "public.missionary_named_partners(uuid[])": SIGNED_IN,
         },
       },
+      {
+        file: migration("missionary_giving_summary"),
+        functions: {
+          "public.missionary_giving_summary(timestamptz,date)": SIGNED_IN,
+        },
+      },
     ])(
       "$file adds postgres-owned readers, for signed-in callers only, and its down file removes them",
-      ({ file, functions }) =>
+      ({ file, first, functions }) =>
         inTx(db, async () => {
           await role(db, null);
 
@@ -817,14 +1027,11 @@ describe.skipIf(!ADMIN_URL)(
             { committed: true },
           ]);
 
-          const down = readFileSync(
-            `supabase/migrations/rollback_${file}`,
-            "utf-8",
-          );
+          for (const name of first ?? []) {
+            await rollBack(name);
+          }
 
-          await db.query(
-            down.replace("\nBEGIN;\n", "\n").replace("\nCOMMIT;\n", "\n"),
-          );
+          await rollBack(file);
           await expect(catalog()).resolves.toEqual([]);
           expect((await db.query(committedCheck(file))).rows).toEqual([
             { committed: false },

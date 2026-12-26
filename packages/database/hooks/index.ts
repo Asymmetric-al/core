@@ -160,6 +160,8 @@ export {
 
 export { useMissionaryDonorRows } from "./missionary-donors";
 
+export { usePartnerGifts } from "./partner-gifts";
+
 export {
   useCreateDonorBillingPortalSession,
   useDonorPortalSnapshot,

@@ -38,6 +38,7 @@ import {
 import {
   GET,
   GET_ALIAS_WARNINGS,
+  GET_FUND_NAMES,
   GET_LEGAL_ENTITIES,
   GET_RECORD,
   GET_UNREVIEWED_COUNT,
@@ -159,6 +160,7 @@ type Answer = { data?: unknown; error?: unknown; count?: number | null };
 const PAGED_READS = new Map([
   ["worker_records", "display_name.asc,assignment_id.asc"],
   ["worker_alias_warnings", "assignment_id.asc"],
+  ["fund_names_to_review", "fund_id.asc"],
 ]);
 
 function stubSession(
@@ -1616,6 +1618,96 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
 
       const response = await GET_ALIAS_WARNINGS(
         get("/api/admin/workers/alias-warnings"),
+      );
+
+      expect(response.status).toBe(status);
+      const body = await read(response);
+      expect(body.error).toBe(error);
+      expect(JSON.stringify(body)).not.toContain(SECRET);
+    }
+  });
+
+  const fundRow = (id: string, inName: boolean) => ({
+    fund_id: id,
+    fund_name: "Clean water",
+    fund_code: "WATER",
+    public_visibility: "listed",
+    is_active: true,
+    in_name: inName,
+    in_public_note: !inName,
+    assignment_ids: [WORKER],
+  });
+
+  it("AL-2671: the fund names to review answer every page with no-store", async () => {
+    selectWorker("admin");
+
+    const rpc = stubSession(
+      {
+        fund_names_to_review: {
+          data: [fundRow(WORKER, true), fundRow(SECOND, false)],
+        },
+      },
+      1,
+    );
+
+    const response = await GET_FUND_NAMES(get("/api/admin/workers/fund-names"));
+    expect(response.status).toBe(200);
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    await expect(read(response)).resolves.toEqual({
+      funds: [
+        { id: WORKER, inName: true },
+        { id: SECOND, inName: false },
+      ].map(({ id, inName }) => ({
+        id,
+        name: "Clean water",
+        code: "WATER",
+        visibility: "listed",
+        isActive: true,
+        inName,
+        inPublicNote: !inName,
+        assignmentIds: [WORKER],
+      })),
+    });
+    expect(new Set(rpc.mock.calls.map(([fn]) => fn))).toEqual(
+      new Set(["fund_names_to_review"]),
+    );
+    expect(rpc.orders.every((order) => order.join(",") === "fund_id")).toBe(
+      true,
+    );
+  });
+
+  it.each(["staff", "missionary", "donor"] as const)(
+    "AL-2671: the fund names to review refuse a %s without safety.restrict_publication with 403 and read nothing",
+    async (who) => {
+      selectWorker(who);
+      const rpc = stubSession({});
+
+      const response = await GET_FUND_NAMES(
+        get("/api/admin/workers/fund-names"),
+      );
+
+      expect(response.status).toBe(403);
+      expect(response.headers.get("cache-control")).toBe("no-store");
+      expect(rpc).not.toHaveBeenCalled();
+    },
+  );
+
+  it("AL-2671: the fund names to review answer 403 when the database refuses the caller, and 500 with the fixed text for a failure or an unexpected row", async () => {
+    selectWorker("admin");
+
+    for (const [answer, status, error] of [
+      [{ error: { code: "42501", message: SECRET } }, 403, NOT_PERMITTED],
+      [{ error: { code: "57014", message: SECRET } }, 500, FAILURE],
+      [
+        { data: [{ ...fundRow(WORKER, true), legal_name: SECRET }] },
+        500,
+        FAILURE,
+      ],
+    ] as const) {
+      stubSession({ fund_names_to_review: answer });
+
+      const response = await GET_FUND_NAMES(
+        get("/api/admin/workers/fund-names"),
       );
 
       expect(response.status).toBe(status);
