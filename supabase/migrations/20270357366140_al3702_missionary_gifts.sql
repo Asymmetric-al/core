@@ -100,7 +100,7 @@
 -- ADD COLUMN missionary_id with SQLSTATE 42701 (duplicate_column), or earlier with 23514
 -- when an admitted gift exists, and changes nothing. Whether the file has committed:
 -- SELECT to_regprocedure('private.accounting_program_fund(uuid,uuid,uuid,uuid)') IS NOT NULL;
--- Down: rollback_20270357365560_al3702_missionary_gifts.sql, which refuses while an
+-- Down: rollback_20270357366140_al3702_missionary_gifts.sql, which refuses while an
 -- admitted gift, an entry or a decision on gifts toward missionaries exists.
 
 BEGIN;
