@@ -293,6 +293,63 @@ describe.skipIf(!ADMIN_URL)("#2560 rights on a real database", () => {
     ).resolves.toEqual({ data: { outcome: "not_found" } });
   });
 
+  it("counts every row that names a restriction as one that can't be written, when the check stored no yes or no", async () => {
+    const world = await makeWorld();
+    await turnOn(world);
+    const s = stage(world);
+
+    s.offer([
+      {
+        key: "first_name",
+        label: "First name",
+        kind: "text",
+        required: true,
+        cardinality: "single",
+      },
+      {
+        key: "no_mail",
+        label: "No mail",
+        kind: "restriction",
+        required: false,
+        cardinality: "single",
+      },
+    ]);
+
+    const { id } = await toReview(s, "First name,No mail\nAna,yes\nBen,no", 1, [
+      { column: 1, field: "first_name" },
+      { column: 2, field: "no_mail" },
+    ]);
+
+    const count = async () =>
+      await callAs(db, world.staffOf(world.A), "count_data_import_people", {
+        p_tenant_id: world.A,
+        p_import_id: id,
+        p_left_out_fields: ["no_mail"],
+      });
+
+    await db.query("begin");
+
+    try {
+      await expect(count()).resolves.toMatchObject({
+        data: { people: { new: 1, updates: 0, not_writable: 1 } },
+      });
+      await db.query("reset role");
+      await db.query(
+        "alter table public.imports_migration_staged_rows disable trigger user",
+      );
+      await db.query(
+        `update public.imports_migration_staged_rows
+            set content = content - 'restrictions' where import_id = $1`,
+        [id],
+      );
+      await expect(count()).resolves.toMatchObject({
+        data: { people: { new: 0, updates: 0, not_writable: 2 } },
+      });
+    } finally {
+      await db.query("rollback");
+    }
+  });
+
   it("confirms nothing with a list that doesn't fit the plan", async () => {
     const { world, s, id } = await started();
     const { revision } = await readImport(s, id);
