@@ -1,6 +1,7 @@
 "use client";
 
 import { TenantLink as Link } from "@asym/auth/tenant-navigation";
+import { DataGridRefreshNotice } from "@asym/ui/components/data-grid-panel";
 import {
   Alert,
   AlertTitle,
@@ -99,19 +100,16 @@ export function RunMacroPopover({
     }
   };
 
-  if (macroQuery.isError) {
+  const retry = () => {
+    macroQuery.refetch().catch(globalThis.reportError);
+  };
+
+  if (macroQuery.isError && !macroQuery.isStale) {
     return (
       <Alert variant="destructive">
         <AlertTitle>Macros couldn’t load</AlertTitle>
         <AlertDescription>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={() => {
-              macroQuery.refetch().catch(globalThis.reportError);
-            }}
-          >
+          <Button type="button" variant="outline" size="sm" onClick={retry}>
             Try again
           </Button>
         </AlertDescription>
@@ -127,55 +125,72 @@ export function RunMacroPopover({
     );
   }
 
+  const refreshNotice = macroQuery.isStale ? (
+    <DataGridRefreshNotice
+      className="p-2"
+      error={{
+        title: "Couldn’t refresh macros",
+        message: "These are the last loaded macros. They may be out of date.",
+        onRetry: retry,
+      }}
+    />
+  ) : null;
+
   if (macros.length === 0) {
     return (
-      <div className="p-4 text-sm">
-        <p>No macros yet.</p>
-        <Link
-          href="/support/settings/macros"
-          className={buttonVariants({ variant: "link" })}
-        >
-          Set up macros
-        </Link>
-      </div>
+      <>
+        {refreshNotice}
+        <div className="p-4 text-sm">
+          <p>No macros yet.</p>
+          <Link
+            href="/support/settings/macros"
+            className={buttonVariants({ variant: "link" })}
+          >
+            Set up macros
+          </Link>
+        </div>
+      </>
     );
   }
 
   return (
-    <Command>
-      <CommandInput popoverChrome placeholder="Search macros..." />
-      <CommandList>
-        <CommandEmpty>No macros match your search.</CommandEmpty>
-        <CommandGroup heading="Macros">
-          {macros.map((macro) => (
-            <CommandItem
-              key={macro.id}
-              value={`${macro.name} ${macro.description ?? ""}`}
-              onSelect={() => {
-                handleRun(macro).catch(globalThis.reportError);
-              }}
-              disabled={busyMacroId !== null}
-            >
-              <div className="flex w-full min-w-0 flex-col items-start gap-1">
-                <div className="flex w-full items-center justify-between gap-2">
-                  <span className="wrap-anywhere text-xs font-medium text-foreground">
-                    {macro.name}
-                  </span>
-                  {busyMacroId === macro.id ? (
-                    <Loader2 className="size-3.5 animate-spin text-muted-foreground" />
+    <>
+      {refreshNotice}
+      <Command>
+        <CommandInput popoverChrome placeholder="Search macros..." />
+        <CommandList>
+          <CommandEmpty>No macros match your search.</CommandEmpty>
+          <CommandGroup heading="Macros">
+            {macros.map((macro) => (
+              <CommandItem
+                key={macro.id}
+                value={`${macro.name} ${macro.description ?? ""}`}
+                onSelect={() => {
+                  handleRun(macro).catch(globalThis.reportError);
+                }}
+                disabled={busyMacroId !== null}
+              >
+                <div className="flex w-full min-w-0 flex-col items-start gap-1">
+                  <div className="flex w-full items-center justify-between gap-2">
+                    <span className="wrap-anywhere text-xs font-medium text-foreground">
+                      {macro.name}
+                    </span>
+                    {busyMacroId === macro.id ? (
+                      <Loader2 className="size-3.5 animate-spin text-muted-foreground" />
+                    ) : null}
+                  </div>
+                  {macro.description ? (
+                    <p className="text-xs text-muted-foreground">
+                      {macro.description}
+                    </p>
                   ) : null}
+                  <MacroPreviewLine actions={macro.actions} />
                 </div>
-                {macro.description ? (
-                  <p className="text-xs text-muted-foreground">
-                    {macro.description}
-                  </p>
-                ) : null}
-                <MacroPreviewLine actions={macro.actions} />
-              </div>
-            </CommandItem>
-          ))}
-        </CommandGroup>
-      </CommandList>
-    </Command>
+              </CommandItem>
+            ))}
+          </CommandGroup>
+        </CommandList>
+      </Command>
+    </>
   );
 }

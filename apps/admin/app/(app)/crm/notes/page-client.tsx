@@ -494,10 +494,12 @@ export function CrmNotesWorkspace({
   const {
     configured,
     createNote,
+    dataUpdatedAt,
     hasMore,
     isCreatingNote,
     isFetchingMore,
     isLoading,
+    listKey,
     loadMore,
     missing,
     mode,
@@ -661,6 +663,8 @@ export function CrmNotesWorkspace({
                 hasMore,
                 isFetchingMore,
                 loadMore,
+                listKey,
+                dataUpdatedAt,
                 noun: ["note", "notes"],
                 allowance: virtualAllowance,
               })}
