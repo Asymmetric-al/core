@@ -281,10 +281,11 @@ export const noteLeftEditor: CollectionBeforeOperationHook = async (hook) => {
 async function hasLeftSince(
   req: PayloadRequest,
   document: EditedDocument,
+  phase: "start" | "finish",
 ): Promise<boolean> {
   const call = readEditorCall(req.headers, EDITOR_CALL_HEADER);
 
-  return call ? await hasEditorLeftSince(req, document, call) : false;
+  return call ? await hasEditorLeftSince(req, document, call, phase) : false;
 }
 
 async function releaseOwnLock(
@@ -346,9 +347,6 @@ type FormStateLockArgs = {
  * Wraps Payload's `form-state` server function: it reads, writes or renews
  * a lock only for a document the person can read in the organization they
  * selected. For anything else it runs without lock status, as C3 did.
- *
- * A check of an editor that was left meanwhile holds no lock either (AL-2671,
- * FR-183; docs/guides/architecture/cms-runtime.md, "The edit lock").
  */
 export function withOrganizationLocks<Args extends FormStateLockArgs, Result>(
   handler: (args: Args) => Promise<Result>,
@@ -369,7 +367,7 @@ export function withOrganizationLocks<Args extends FormStateLockArgs, Result>(
       !req ||
       !document ||
       !(await canLockDocument(req, document.collection, document.id)) ||
-      (await hasLeftSince(req, document))
+      (await hasLeftSince(req, document, "start"))
     ) {
       return await handler({
         ...args,
@@ -380,7 +378,7 @@ export function withOrganizationLocks<Args extends FormStateLockArgs, Result>(
 
     const result = await handler(args);
 
-    if (await hasLeftSince(req, document)) {
+    if (await hasLeftSince(req, document, "finish")) {
       await releaseOwnLock(req, document);
     }
 

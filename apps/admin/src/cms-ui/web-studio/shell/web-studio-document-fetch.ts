@@ -84,10 +84,6 @@ import { noticeWebStudioRefusal } from "./web-studio-refusal-notice";
  * server would act for whoever is signed in now. Each answers the refusal
  * the platform's wrappers give, made in the browser, while the document
  * shows the reload notice in place of Payload's view and reloads.
- *
- * Server functions and the release of an edit lock also carry their place in
- * this document's calls, because the server may finish them in another order
- * (AL-2671, FR-183; `cms/editor-calls.ts`).
  */
 
 const WRAPPED = Symbol.for("asym.webStudio.documentFetch");

@@ -20,6 +20,7 @@ import {
 } from "../../../apps/admin/src/cms/document-locks";
 import {
   isJsonBodyRecord,
+  isNumber,
   isString,
 } from "../../../apps/admin/lib/value-guards";
 
@@ -153,7 +154,33 @@ const removeAsked = async ({ collection, where }: Asked) => {
 
 const inMemory = {
   beginTransaction: async () => null,
-  pool: { query: async () => ({ rows: [] }) },
+  pool: {
+    query: async (
+      sql: string,
+      [key, note]: [string, { order: number; open: boolean }],
+    ) => {
+      if (sql.startsWith("DELETE")) {
+        return { rows: [] };
+      }
+
+      const where = { key: { equals: key } };
+      const current = matching("payload-kv", where)[0];
+      const order = current && valueAt(current, "data.order");
+
+      if (isNumber(order) && order >= note.order) {
+        return { rows: [current] };
+      }
+
+      remove("payload-kv", where);
+      const row = add("payload-kv", { key, data: note });
+
+      if (!note.open) {
+        await afterNoteWrite();
+      }
+
+      return { rows: [row] };
+    },
+  },
   create: async ({ collection, data }: Written) => {
     const row = add(collection, data);
     created.push(collection);
@@ -176,17 +203,6 @@ const inMemory = {
   },
   updateOne: async ({ collection, where }: Asked) =>
     matching(collection, where)[0] ?? null,
-  upsert: async ({ collection, data, where }: Asked & Written) => {
-    remove(collection, where);
-
-    const row = add(collection, data);
-
-    if (collection === "payload-kv") {
-      await afterNoteWrite();
-    }
-
-    return row;
-  },
 };
 
 beforeAll(async () => {
@@ -315,6 +331,20 @@ describe("a check still under way when its page is left (AL-2671 FR-183)", () =>
     await check("first", PAGE_ONE, 1);
     expect(created).toEqual([]);
     expect(holders()).toEqual([]);
+  });
+
+  it("ignores an earlier release delivered after the next close", async () => {
+    await check("first", PAGE_ONE, 3, async () => {
+      await leave("first", PAGE_ONE, 4);
+      await leave("first", PAGE_ONE, 2);
+    });
+    expect(holders()).toEqual([]);
+  });
+
+  it("keeps the current lock when the earlier release starts after reopening", async () => {
+    await check("first", PAGE_ONE, 3);
+    await leave("first", PAGE_ONE, 2);
+    expect(holders()).toEqual(["first"]);
   });
 
   it("keeps the new lock if the page reopens while the release is in progress", async () => {

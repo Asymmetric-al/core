@@ -586,9 +586,13 @@ describe.skipIf(!ADMIN_URL)(
         await closeTab(4);
         await check(5);
       });
+      await closeTab(2);
       const reopened = await locksOn(documentOfA);
       expect(reopened.map((row) => row.user_id)).toEqual([editorA2.id]);
       await closeTab(6);
+      await closeTab(4);
+      await check(5);
+      await expect(locksOn(documentOfA)).resolves.toEqual([]);
 
       await check(5, async () => {
         await formStateAs(editorA1, documentOfA);

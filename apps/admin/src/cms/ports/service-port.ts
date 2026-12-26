@@ -175,6 +175,28 @@ function leftEditorKey(
   return `${LEFT_EDITOR}${[user.id, collection, id, page].join(":")}`;
 }
 
+const departureOrder = z
+  .object({ open: z.literal(false).optional(), order: z.number() })
+  .transform((note) => note.order);
+
+async function recordEditorCall(
+  req: PayloadRequest,
+  key: string,
+  call: EditorCall,
+  open: boolean,
+): Promise<number | null> {
+  const { rows } = await req.payload.db.pool.query<{ data: unknown }>(
+    `INSERT INTO cms.payload_kv AS stored (key, data) VALUES ($1, $2::jsonb)
+     ON CONFLICT (key) DO UPDATE
+       SET data = CASE WHEN stored.data->'order' < EXCLUDED.data->'order'
+                       THEN EXCLUDED.data ELSE stored.data END
+     RETURNING data`,
+    [key, { at: Date.now(), order: call.order, open }],
+  );
+
+  return departureOrder.safeParse(rows[0]?.data).data ?? null;
+}
+
 export async function lockEditorDeparture(
   req: PayloadRequest,
   document: EditedDocument,
@@ -194,7 +216,7 @@ export async function lockEditorDeparture(
         WHERE key LIKE $1 AND data->'at' < to_jsonb($2::bigint)`,
       [`${LEFT_EDITOR}%`, now - LEFT_EDITOR_KEPT_MS],
     );
-    await req.payload.kv.set(key, { at: now, order: call.order });
+    await recordEditorCall(req, key, call, false);
   }
 
   const lockedDeparture: unknown = await req.payload.db.updateOne({
@@ -207,33 +229,27 @@ export async function lockEditorDeparture(
 
   const note = isJsonBodyRecord(lockedDeparture) ? lockedDeparture.data : null;
 
-  return isJsonBodyRecord(note) && isNumber(note.order) ? note.order : null;
+  return departureOrder.safeParse(note).data ?? null;
 }
 
 export async function hasEditorLeftSince(
   req: PayloadRequest,
   document: EditedDocument,
   call: EditorCall,
+  phase: "start" | "finish",
 ): Promise<boolean> {
   if (!req.user) {
     return false;
   }
 
   const key = leftEditorKey(req.user, document, call);
-  const note = await req.payload.kv.get(key);
 
-  if (!isJsonBodyRecord(note) || !isNumber(note.order)) {
-    return false;
-  }
+  const left =
+    phase === "start"
+      ? await recordEditorCall(req, key, call, true)
+      : departureOrder.safeParse(await req.payload.kv.get(key)).data;
 
-  if (note.order < call.order) {
-    await req.payload.db.deleteMany({
-      collection: "payload-kv",
-      where: { key: { equals: key }, "data.order": { equals: note.order } },
-    });
-  }
-
-  return note.order > call.order;
+  return isNumber(left) && left > call.order;
 }
 
 export async function ensurePrincipalLink(
