@@ -27,7 +27,7 @@ const INVITATION_ROUTE = "/api/missionary/starting-guide/invitation";
 export async function readAnswer<Schema extends z.ZodType>(
   route: string,
   schema: Schema,
-  signal: AbortSignal,
+  signal?: AbortSignal,
 ): Promise<z.output<Schema>> {
   const response = await ownApiFetch(route, { method: "GET", signal });
 
@@ -103,29 +103,46 @@ export function useGuideInvitation({ enabled }: { enabled: boolean }) {
   });
 }
 
+async function putInvitation(choice: GuideInvitation) {
+  const response = await ownApiFetch(INVITATION_ROUTE, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(choice),
+  });
+
+  if (!response.ok) {
+    throw new Error(`The Home setting answered ${response.status}`);
+  }
+
+  return guideInvitationSchema.parse(await response.json());
+}
+
+async function storeInvitation(choice: GuideInvitation) {
+  try {
+    return await putInvitation(choice);
+  } catch (error) {
+    const stored = await readAnswer(INVITATION_ROUTE, guideInvitationSchema);
+
+    if (stored.hidden !== choice.hidden) {
+      throw error;
+    }
+
+    return stored;
+  }
+}
+
 export function useSetGuideInvitation() {
   return useMutation({
-    mutationFn: async (choice: GuideInvitation) => {
-      const response = await ownApiFetch(INVITATION_ROUTE, {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(choice),
-      });
-
-      if (!response.ok) {
-        throw new Error(`The Home setting answered ${response.status}`);
-      }
-
-      return guideInvitationSchema.parse(await response.json());
-    },
-    onMutate: async (_choice, { client }) => {
+    mutationFn: storeInvitation,
+    networkMode: "always",
+    onSuccess: async (answer, _choice, _result, { client }) => {
       await client.cancelQueries({ queryKey: INVITATION_KEY });
-    },
-    onSuccess: (answer, _choice, _result, { client }) => {
       client.setQueryData<GuideInvitation>(INVITATION_KEY, answer);
     },
     onError: () => {
-      toast.error("Your choice for Home wasn’t saved. Please try again.");
+      toast.error(
+        "We couldn’t confirm that your choice for Home was saved. Please try again.",
+      );
     },
   });
 }

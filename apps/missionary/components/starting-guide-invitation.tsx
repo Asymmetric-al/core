@@ -47,7 +47,10 @@ export function StartingGuideInvitation() {
             action: {
               label: "Undo",
               onClick: () => {
-                choose.mutate({ hidden: false });
+                toast.promise(choose.mutateAsync({ hidden: false }), {
+                  loading: "Putting it back on Home…",
+                  success: "Shown on Home again",
+                });
               },
             },
           });

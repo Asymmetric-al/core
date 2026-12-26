@@ -19,6 +19,7 @@ import GettingStartedPage from "../../../../apps/missionary/app/resources/gettin
 import { AppShell } from "../../../../apps/missionary/components/app-shell";
 import { StartingGuideInvitation } from "../../../../apps/missionary/components/starting-guide-invitation";
 import {
+  onlineManager,
   QueryClient,
   QueryClientProvider,
 } from "../../../../apps/missionary/node_modules/@tanstack/react-query/build/modern/index.js";
@@ -30,7 +31,9 @@ const NOTE =
   "Optional suggestions from your organization. Use them in any order.";
 
 const ROUTE = "/api/missionary/starting-guide/invitation";
-const NOT_SAVED = "Your choice for Home wasn’t saved. Please try again.";
+
+const NOT_CONFIRMED =
+  "We couldn’t confirm that your choice for Home was saved. Please try again.";
 
 const server = {
   offered: true,
@@ -38,6 +41,7 @@ const server = {
   invitationStatus: 200,
   saves: new Array<unknown>(),
   save: (): Promise<Response> | null => null,
+  read: (): Promise<Response> | null => null,
 };
 
 let client: QueryClient;
@@ -80,6 +84,12 @@ function answer(route: string, init?: RequestInit) {
         server.hidden = JSON.stringify(body) === '{"hidden":true}';
       }
 
+      const slow = init?.method === "PUT" ? null : server.read();
+
+      if (slow) {
+        return slow;
+      }
+
       return Response.json(
         { hidden: server.hidden },
         { status: server.invitationStatus },
@@ -103,6 +113,7 @@ beforeEach(() => {
     invitationStatus: 200,
     saves: [],
     save: () => null,
+    read: () => null,
   });
   client = new QueryClient();
   vi.stubGlobal("innerWidth", 1440);
@@ -119,6 +130,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  onlineManager.setOnline(true);
   toast.dismiss();
   cleanup();
   client.clear();
@@ -234,7 +246,85 @@ describe("AL-2147: the invitation to the starting guide on Home", () => {
     fireEvent.click(within(region).getByRole("button", { name: "Hide" }));
     fireEvent.click(await screen.findByRole("button", { name: "Undo" }));
     await screen.findByRole("region", { name: TITLE });
+    await expect(
+      screen.findByText("Shown on Home again"),
+    ).resolves.toBeTruthy();
     expect(server.saves).toEqual([{ hidden: true }, { hidden: false }]);
+  });
+
+  it("says that Undo is under way while the answer is slow", async () => {
+    home();
+    const region = await screen.findByRole("region", { name: TITLE });
+    fireEvent.click(within(region).getByRole("button", { name: "Hide" }));
+    const undo = await screen.findByRole("button", { name: "Undo" });
+    const held = Promise.withResolvers<Response>();
+    server.save = () => held.promise;
+    fireEvent.click(undo);
+    await expect(
+      screen.findByText("Putting it back on Home…"),
+    ).resolves.toBeTruthy();
+    held.resolve(Response.json({ hidden: false }));
+    await expect(
+      screen.findByText("Shown on Home again"),
+    ).resolves.toBeTruthy();
+  });
+
+  it("keeps the saved choice when an older read answers after it", async () => {
+    server.hidden = true;
+    const saved = Promise.withResolvers<Response>();
+    const older = Promise.withResolvers<Response>();
+    server.save = () => saved.promise;
+    const guide = show(<GettingStartedPage />, "/resources/getting-started");
+    fireEvent.click(await screen.findByRole("switch"));
+    await waitFor(() => expect(server.saves).toEqual([{ hidden: false }]));
+    guide.unmount();
+    server.read = () => older.promise;
+    home();
+    await waitFor(() =>
+      expect(
+        client.isFetching({
+          queryKey: ["missionary", "starting-guide", "invitation"],
+        }),
+      ).toBe(1),
+    );
+    await act(async () => {
+      saved.resolve(Response.json({ hidden: false }));
+      await saved.promise;
+    });
+    await screen.findByRole("region", { name: TITLE });
+    await act(async () => {
+      older.resolve(Response.json({ hidden: true }));
+      await older.promise;
+    });
+    await settled();
+    expect(invitation()).not.toBeNull();
+  });
+
+  it("asks what is stored when the answer to a save is lost, and goes by that", async () => {
+    server.save = () => {
+      server.hidden = true;
+
+      return Promise.reject(new TypeError("Failed to fetch"));
+    };
+
+    home();
+    const region = await screen.findByRole("region", { name: TITLE });
+    fireEvent.click(within(region).getByRole("button", { name: "Hide" }));
+    await waitFor(() => expect(invitation()).toBeNull());
+    await expect(screen.findByText("Hidden from Home")).resolves.toBeTruthy();
+    expect(screen.queryByText(NOT_CONFIRMED)).toBeNull();
+    expect(server.saves).toEqual([{ hidden: true }]);
+  });
+
+  it("says at once that nothing is confirmed when the browser is offline", async () => {
+    home();
+    const region = await screen.findByRole("region", { name: TITLE });
+    server.save = () => Promise.reject(new TypeError("Failed to fetch"));
+    server.read = () => Promise.reject(new TypeError("Failed to fetch"));
+    onlineManager.setOnline(false);
+    fireEvent.click(within(region).getByRole("button", { name: "Hide" }));
+    await expect(screen.findByText(NOT_CONFIRMED)).resolves.toBeTruthy();
+    expect(within(region).getByRole("button", { name: "Hide" })).toBeTruthy();
   });
 
   it("stays and says so when the choice isn't saved", async () => {
@@ -242,7 +332,7 @@ describe("AL-2147: the invitation to the starting guide on Home", () => {
     home();
     const region = await screen.findByRole("region", { name: TITLE });
     fireEvent.click(within(region).getByRole("button", { name: "Hide" }));
-    await expect(screen.findByText(NOT_SAVED)).resolves.toBeTruthy();
+    await expect(screen.findByText(NOT_CONFIRMED)).resolves.toBeTruthy();
     expect(invitation()).not.toBeNull();
     expect(within(region).getByRole("button", { name: "Hide" })).toBeTruthy();
   });
@@ -269,6 +359,30 @@ describe("AL-2147: showing the guide on Home again, from the guide", () => {
     }
   });
 
+  it("shows the new choice while it is being saved, and takes no second one", async () => {
+    const held = Promise.withResolvers<Response>();
+    server.save = () => held.promise;
+    show(<GettingStartedPage />, "/resources/getting-started");
+    const toggle = await choice();
+    await act(async () => {
+      fireEvent.click(toggle);
+    });
+    await waitFor(() =>
+      expect(toggle.getAttribute("aria-checked")).toBe("false"),
+    );
+    expect(toggle.getAttribute("aria-readonly")).toBe("true");
+    await act(async () => {
+      fireEvent.click(toggle);
+    });
+    expect(server.saves).toEqual([{ hidden: true }]);
+    await act(async () => {
+      held.resolve(Response.json({ hidden: true }));
+      await held.promise;
+    });
+    await settled();
+    expect(toggle.getAttribute("aria-checked")).toBe("false");
+  });
+
   it("goes back to the stored choice when a change isn't saved", async () => {
     server.save = () => Promise.resolve(Response.json({}, { status: 503 }));
     show(<GettingStartedPage />, "/resources/getting-started");
@@ -276,7 +390,7 @@ describe("AL-2147: showing the guide on Home again, from the guide", () => {
     await act(async () => {
       fireEvent.click(toggle);
     });
-    await expect(screen.findByText(NOT_SAVED)).resolves.toBeTruthy();
+    await expect(screen.findByText(NOT_CONFIRMED)).resolves.toBeTruthy();
     expect(toggle.getAttribute("aria-checked")).toBe("true");
   });
 
