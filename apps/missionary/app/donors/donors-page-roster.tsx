@@ -592,12 +592,16 @@ function useLoadMoreFocus({
   } | null>(null);
 
   const loadMore = React.useCallback(() => {
+    if (isLoadingMoreDonors) {
+      return;
+    }
+
     pending.current = {
       loaded: new Set(allDonors.map((donor) => donor.id)),
       started: false,
     };
     loadMoreDonors().catch(() => undefined);
-  }, [allDonors, loadMoreDonors]);
+  }, [allDonors, isLoadingMoreDonors, loadMoreDonors]);
 
   React.useEffect(() => {
     const load = pending.current;
@@ -722,7 +726,11 @@ function DonorRosterLoadMore({
                 title: "Couldn’t load more partners",
                 message:
                   "The partners already loaded are still shown. The list may be out of date.",
-                onRetry: loadMoreDonors,
+                onRetry: () => {
+                  if (!isLoadingMoreDonors) {
+                    loadMoreDonors();
+                  }
+                },
                 retryLabel: isLoadingMoreDonors ? "Trying again…" : "Retry",
               }}
             />

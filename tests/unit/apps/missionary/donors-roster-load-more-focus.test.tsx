@@ -271,6 +271,8 @@ test.each([
     retry.focus();
     fireEvent.click(retry);
     await waitFor(() => expect(fixture.loadMore).toHaveBeenCalledTimes(2));
+    fireEvent.click(screen.getByRole("button", { name: "Trying again…" }));
+    expect(fixture.loadMore).toHaveBeenCalledTimes(2);
     await arrive(view, [avery, blake, casey], hasMore);
     expect(screen.queryByRole("alert")).toBeNull();
     expect(document.activeElement).toBe(
