@@ -1,6 +1,6 @@
 import type { Client } from "pg";
 
-import { readRows, readText } from "../issue-2681/postgres-result";
+import { readCommand, readRows, readText } from "../issue-2681/postgres-result";
 import {
   asCaller,
   person,
@@ -107,6 +107,26 @@ async function run(db: Client, sample: SampleOrganization) {
   );
 
   const firstMonth = await everybodySees();
+
+  const paymentReported = await stripeReports(
+    providerEvent(
+      ours,
+      "payment_intent.succeeded",
+      {
+        id: renewal.pi,
+        object: "payment_intent",
+        amount: renewal.cents,
+        amount_received: renewal.cents,
+        currency: "usd",
+        livemode: false,
+        metadata: {},
+        payment_details: { order_reference: renewal.invoice.id },
+        status: "succeeded",
+      },
+      renewal.paidAt + 10,
+    ),
+  );
+
   const reported = await stripeReports(renewal.paid);
   const secondMonth = await everybodySees();
 
@@ -121,13 +141,26 @@ async function run(db: Client, sample: SampleOrganization) {
     ),
   );
 
+  const afterItWasReportedAgain = await everybodySees();
+
+  const staffList = await asCaller(
+    db,
+    finance,
+    "select public.parked_provider_work(null,null,50) r",
+  );
+
   return {
-    answers: [signedUp, reported, sameReportAgain, anotherReportOfIt].map(
-      ({ status, outcome }) => `${status} ${String(outcome)}`,
-    ),
+    answers: [
+      signedUp,
+      paymentReported,
+      reported,
+      sameReportAgain,
+      anotherReportOfIt,
+    ].map(({ status, outcome }) => `${status} ${String(outcome)}`),
     firstMonth,
     secondMonth,
-    afterItWasReportedAgain: await everybodySees(),
+    afterItWasReportedAgain,
+    waitsForStaff: readCommand(staffList.rows[0]).items,
   };
 }
 
@@ -142,6 +175,7 @@ tellStory({
   expected: {
     answers: [
       "200 applied",
+      "200 handled_by_invoice",
       "200 applied",
       "200 processed",
       "200 already_recorded",
@@ -157,6 +191,7 @@ tellStory({
       missionary: [SUPPORT, SUPPORT],
       printed: [],
     },
+    waitsForStaff: [],
   },
   run,
   fault: "Core forgets which invoice and which payment it has already booked",
