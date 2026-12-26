@@ -1,22 +1,12 @@
-import { randomUUID } from "node:crypto";
-
 import type { Client } from "pg";
 
-import { toJsonObject } from "@asym/database/types";
 import type { FileRow, Status } from "@asym/database/types";
 
-import type { ImportStore } from "../../../../packages/api/src/admin/crm/imports/contract";
-import {
-  humanImports,
-  workerImports,
-} from "../../../../packages/api/src/admin/crm/imports/rpc";
-import { runImports } from "../../../../packages/api/src/admin/crm/imports/run";
-import { changeImport } from "../../../../packages/api/src/admin/crm/imports/service";
-import { asCaller, existingDonor } from "../issue-2681/wp8a-rest2a-harness";
+import { existingDonor } from "../issue-2681/wp8a-rest2a-harness";
+import { importOffice } from "./import-office";
 import { receiptWorker } from "./receipt-worker";
 import type { SampleOrganization } from "./sample-organization";
 import { tellStory } from "./story";
-import { asService, supabaseOver } from "./supabase-client";
 
 const OLD_SYSTEM = "old_system";
 const SHARED_MAILBOX = "gray.family@example.test";
@@ -80,36 +70,7 @@ const COUNTED = `
 async function run(db: Client, sample: SampleOrganization) {
   const { kit, ours, finance, neighbour } = sample;
   const receipts = receiptWorker(db, sample);
-  const files = new Map<string, Buffer>();
-
-  const staff = humanImports(
-    supabaseOver(
-      async (sql, values) => await asCaller(db, finance, sql, values),
-    ),
-  );
-
-  const worker = workerImports(
-    supabaseOver(async (sql, values) => await asService(db, sql, values)),
-  );
-
-  const store: ImportStore = {
-    sign: async ({ object_key: signedUrl }) =>
-      await Promise.resolve({ signedUrl }),
-    read: async ({ object_key: key, byte_offset: start }, maxBytes) => {
-      const file = files.get(key ?? "");
-
-      return await Promise.resolve(
-        file
-          ? {
-              bytes: file.subarray(start, start + maxBytes),
-              eof: start + maxBytes >= file.length,
-            }
-          : { problem: "upload_missing" },
-      );
-    },
-    remove: async () =>
-      await Promise.reject(new Error("An import removes no file")),
-  };
+  const imports = importOffice(db);
 
   await existingDonor(db, ours, {
     name: "John Gray",
@@ -129,45 +90,18 @@ async function run(db: Client, sample: SampleOrganization) {
 
   const printedBefore = await receipts.work();
 
-  const read = async (id: string) =>
-    await staff.read_import_batch({ p_batch_id: id, p_after: 0 });
-
   async function check(rows: readonly FileRow[]) {
-    const upload = await changeImport(staff, store.sign, {
-      method: "issue_import_upload",
-      args: { p_request_id: randomUUID(), p_source: OLD_SYSTEM },
-    });
+    const id = await imports.upload(finance, OLD_SYSTEM, rows);
+    await imports.work();
 
-    if (!("signedUrl" in upload)) {
-      throw new Error("The import gives no place for its file");
-    }
-
-    files.set(
-      upload.signedUrl,
-      Buffer.from(rows.map((row) => `${JSON.stringify(row)}\n`).join("")),
-    );
-    await changeImport(staff, store.sign, {
-      method: "start_import_dry_run",
-      args: { p_batch_id: upload.batch_id },
-    });
-    await runImports(worker, store);
-
-    return await read(upload.batch_id);
+    return await imports.read(finance, id);
   }
 
-  async function confirm({ batch_id: id, digest, expected }: Status) {
-    await changeImport(staff, store.sign, {
-      method: "commit_import",
-      args: {
-        p_batch_id: id,
-        p_digest: digest,
-        p_expected: expected && toJsonObject(expected),
-        p_reason: "The gifts of the old system",
-      },
-    });
-    await runImports(worker, store);
+  async function confirm(checked: Status) {
+    await imports.confirm(finance, checked);
+    await imports.work();
 
-    const { state, actual } = await read(id);
+    const { state, actual } = await imports.read(finance, checked.batch_id);
 
     return { state, added: actual?.created, known: actual?.unchanged };
   }

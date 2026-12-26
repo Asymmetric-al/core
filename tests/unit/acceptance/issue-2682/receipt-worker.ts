@@ -92,7 +92,7 @@ export function receiptWorker(
     );
   }
 
-  return { work, stored, client };
+  return { work, stored, client, printed };
 }
 
 const plain = (html: string) =>
