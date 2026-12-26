@@ -152,16 +152,14 @@ async function loadSummaries(
   const inbound = await loadInboundEmailOutcomes(
     client,
     tenantId,
-    projected.map((row) => row.subjectId),
+    [...new Set(projected.map((row) => row.subjectId))],
     oldest && {
       since: oldest.createdAt,
-      dispatchIds: projected.map((row) => row.dispatchRequestId),
+      runs: summaries,
     },
   );
 
-  return summaries.map((row) =>
-    projectInboundRoutingFailure(row, inbound, summaries),
-  );
+  return summaries.map((row) => projectInboundRoutingFailure(row, inbound));
 }
 
 /**

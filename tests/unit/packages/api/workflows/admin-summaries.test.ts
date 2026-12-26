@@ -2,6 +2,7 @@ import {
   createFakeSupabaseClient,
   postgrestRequestUrl,
 } from "../../../../../packages/api/tests/fixtures/fake-supabase-client";
+import type { JsonObject } from "@asym/database/types";
 import { NextRequest } from "next/server";
 import type { OperationContext } from "../../../../../packages/api/src/shared/with-operation";
 import { createAuditLogger } from "@asym/lib/audit/logger";
@@ -62,21 +63,48 @@ function summaries(sessionClient: OperationContext["sessionClient"]) {
 function summaryReadFetch(
   ...args: Parameters<typeof strictReadFetch>
 ): typeof fetch {
-  const read = strictReadFetch(...args);
+  const [tables, select, rpc] = args;
+
+  const email = z.object({ inboundEmailId: z.string() });
+
+  const audits = tables.support_audit_log?.map((row, index) => ({
+    ...row,
+    id: `00000000-0000-4000-8000-${(index + 1).toString(16).padStart(12, "0")}`,
+    inbound_email_id:
+      email.safeParse(row.metadata).data?.inboundEmailId ?? null,
+  }));
+
+  const read = strictReadFetch(
+    { ...tables, support_audit_log: audits ?? [] },
+    select,
+    rpc,
+  );
 
   return (input, init) => {
     const url = postgrestRequestUrl(input);
 
     if (url.pathname === "/rest/v1/support_audit_log") {
-      const path = "metadata->>dispatchRequestId";
+      const path = "metadata->>inboundEmailId";
       const filter = url.searchParams.get(path);
 
-      if (filter) {
-        url.searchParams.delete(path);
-        url.searchParams.set("dispatch_request_id", filter);
+      if (!filter?.startsWith("in.(") || !url.searchParams.has("created_at")) {
+        throw new Error(
+          "Expected an email and time bound on the routing audit",
+        );
       }
 
-      url.searchParams.set("limit", "1000");
+      url.searchParams.delete(path);
+      url.searchParams.set("inbound_email_id", filter);
+    }
+
+    if (
+      url.pathname === "/rest/v1/support_audit_log" ||
+      url.pathname === "/rest/v1/support_messages"
+    ) {
+      url.searchParams.set(
+        "limit",
+        String(Math.min(1000, Number(url.searchParams.get("limit") ?? 1000))),
+      );
     }
 
     return read(url, init);
@@ -84,6 +112,41 @@ function summaryReadFetch(
 }
 
 describe("workflow summary notification overrides", () => {
+  const at = (hour: number) => `2026-12-02T0${hour}:00:00.000Z`;
+  const messageEmail = "11111111-1111-4111-8111-111111111111";
+  const otherEmail = "22222222-2222-4222-8222-222222222222";
+  const firstId = "00000000-0000-4000-8000-000000000001";
+  const retryId = "00000000-0000-4000-8000-000000000002";
+  const laterId = "00000000-0000-4000-8000-000000000003";
+  const otherRunId = "00000000-0000-4000-8000-000000000004";
+
+  function auditRow(
+    verb: string,
+    dispatchRequestId: string,
+    fields: JsonObject = {},
+  ) {
+    return {
+      tenant_id: "tenant-1",
+      conversation_id: null,
+      verb,
+      created_at: at(3),
+      metadata: { inboundEmailId: messageEmail, dispatchRequestId, ...fields },
+    };
+  }
+
+  function witness(
+    dispatchId: string,
+    outcome: "completed" | "action_required",
+  ) {
+    return auditRow(
+      "inbound_routing_settled",
+      dispatchId,
+      outcome === "completed"
+        ? { outcome, supportMessageId: "message-1" }
+        : { outcome, routingReviewId: "review-1" },
+    );
+  }
+
   it("shows routing failure only on the matching unfinished dispatch in the caller's tenant", async () => {
     const inboundId = "11111111-1111-4111-8111-111111111111";
     const foreignId = "22222222-2222-4222-8222-222222222222";
@@ -148,10 +211,10 @@ describe("workflow summary notification overrides", () => {
       },
       { state: "processing", lastErrorCode: null },
       { state: "processing", lastErrorCode: null },
-      { state: "completed", lastErrorCode: null },
+      { state: "unconfirmed", lastErrorCode: null },
       { state: "failed", lastErrorCode: "inbound_routing_failed" },
       { state: "failed", lastErrorCode: "inbound_routing_failed" },
-      { state: "action_required", lastErrorCode: null },
+      { state: "unconfirmed", lastErrorCode: null },
     ]);
   });
 
@@ -160,12 +223,16 @@ describe("workflow summary notification overrides", () => {
     const held = "22222222-2222-4222-8222-222222222222";
     const released = "33333333-3333-4333-8333-333333333333";
 
+    const dispatchId = (id: string) =>
+      `00000000-0000-4000-8000-${id.slice(-12)}`;
+
     const review = (
       tenant_id: string,
       inbound_email_id: string,
       status: string,
     ) => ({
       tenant_id,
+      id: `review-${inbound_email_id}`,
       inbound_email_id,
       status,
       created_at: "2026-12-01T00:00:00.000Z",
@@ -181,12 +248,29 @@ describe("workflow summary notification overrides", () => {
             review("tenant-1", released, "resolved"),
             review("tenant-2", released, "pending"),
           ],
-          support_audit_log: [],
-          support_messages: [],
+          support_audit_log: [
+            auditRow("inbound_routing_settled", dispatchId(delivered), {
+              inboundEmailId: delivered,
+              outcome: "completed",
+              supportMessageId: "message-1",
+            }),
+            auditRow("inbound_routing_settled", dispatchId(held), {
+              inboundEmailId: held,
+              outcome: "action_required",
+              routingReviewId: `review-${held}`,
+            }),
+          ],
+          support_messages: [
+            {
+              tenant_id: "tenant-1",
+              id: "message-1",
+              inbound_email_id: delivered,
+            },
+          ],
           email_inbound_messages: [delivered, held, released].map((id) => ({
             tenant_id: "tenant-1",
             id,
-            routing_failure_dispatch_id: `dispatch-${id}`,
+            routing_failure_dispatch_id: dispatchId(id),
             support_message_id: id === delivered ? "message-1" : null,
           })),
         },
@@ -195,7 +279,7 @@ describe("workflow summary notification overrides", () => {
           Response.json(
             [delivered, held, released].map((id) => ({
               ...rows[0],
-              dispatch_request_id: `dispatch-${id}`,
+              dispatch_request_id: dispatchId(id),
               product_area: "email",
               workflow_name: "email/inbound-email.process.requested",
               subject_type: "email_inbound_message",
@@ -239,11 +323,18 @@ describe("workflow summary notification overrides", () => {
           );
         }
 
+        if (pathname === "/rest/v1/email_inbound_messages") {
+          return Response.json([
+            { id: messageEmail, support_message_id: "message-1" },
+          ]);
+        }
+
         return Response.json(
           pathname === "/rest/v1/rpc/admin_workflow_run_summaries"
             ? [
                 {
                   ...rows[0],
+                  product_area: "email",
                   workflow_name: "email/inbound-email.process.requested",
                   subject_type: "email_inbound_message",
                   subject_id: "11111111-1111-4111-8111-111111111111",
@@ -289,7 +380,6 @@ describe("workflow summary notification overrides", () => {
       conversation_id: null,
       verb: "inbound_routing_failed",
       created_at: "2026-12-03T00:00:00.000Z",
-      dispatch_request_id: dispatchRequestId,
       metadata: { inboundEmailId: inboundId, dispatchRequestId },
       ...overrides,
     });
@@ -337,6 +427,7 @@ describe("workflow summary notification overrides", () => {
                 },
               }),
             ),
+            ...Array.from({ length: 1001 }, (_, i) => audit(`same-email-${i}`)),
             audit("first"),
             audit("second", { created_at: email.created_at }),
             audit("foreign", { tenant_id: "tenant-2" }),
@@ -348,6 +439,7 @@ describe("workflow summary notification overrides", () => {
             }),
             audit("stopped"),
             audit("reviewed"),
+            witness(laterId, "completed"),
           ],
         },
         undefined,
@@ -362,7 +454,7 @@ describe("workflow summary notification overrides", () => {
             { ...email, dispatch_request_id: "second" },
             {
               ...email,
-              dispatch_request_id: "latest",
+              dispatch_request_id: laterId,
               state: "completed",
               created_at: "2026-12-02T00:00:00.002Z",
             },
@@ -392,7 +484,7 @@ describe("workflow summary notification overrides", () => {
     ).toEqual([
       ["first", "failed", "inbound_routing_failed"],
       ["second", "failed", "inbound_routing_failed"],
-      ["latest", "completed", null],
+      [laterId, "completed", null],
       ["foreign", "processing", null],
       ["threaded", "processing", null],
       ["retried", "processing", null],
@@ -403,65 +495,347 @@ describe("workflow summary notification overrides", () => {
     ]);
   });
 
-  const at = (hour: number) => `2026-12-02T0${hour}:00:00.000Z`;
+  async function routingHistory({
+    state,
+    marker,
+    history,
+    runs = [],
+    settled = 3,
+    messageSubject = messageEmail,
+    oldMessages = [],
+  }: {
+    state: string;
+    marker: string | null;
+    history: JsonObject[];
+    runs?: readonly (readonly [string, number, string])[];
+    settled?: number | null;
+    messageSubject?: string;
+    oldMessages?: JsonObject[];
+  }) {
+    const held = state === "action_required";
+
+    const run = (id: string, hour: number, runState: string) => ({
+      ...rows[0],
+      product_area: "email",
+      workflow_name: "email/inbound-email.process.requested",
+      subject_type: "email_inbound_message",
+      subject_id: messageEmail,
+      dispatch_request_id: id,
+      state: runState,
+      attempts: runState === "dispatching" ? 0 : 1,
+      last_error_code: null,
+      created_at: at(hour),
+    });
+
+    const client = createFakeSupabaseClient(
+      summaryReadFetch(
+        {
+          workflow_notification_policies: [],
+          support_audit_log: history,
+          email_inbound_messages: [
+            {
+              tenant_id: "tenant-1",
+              id: messageEmail,
+              routing_failure_dispatch_id: marker,
+              support_message_id: held || settled === null ? null : "message-1",
+            },
+          ],
+          support_inbound_routing_reviews:
+            held && settled !== null
+              ? [
+                  {
+                    tenant_id: "tenant-1",
+                    id: "review-1",
+                    inbound_email_id: messageEmail,
+                    status: "pending",
+                    created_at: at(settled),
+                  },
+                ]
+              : [],
+          support_messages: [
+            ...oldMessages,
+            {
+              tenant_id: "tenant-1",
+              id: "message-1",
+              inbound_email_id: messageSubject,
+              created_at: at(settled ?? 0),
+              posted_at: at(0),
+            },
+            {
+              tenant_id: "tenant-2",
+              id: "message-1",
+              inbound_email_id: messageEmail,
+              created_at: at(9),
+              posted_at: at(9),
+            },
+          ],
+        },
+        undefined,
+        async () =>
+          Response.json([
+            ...runs.map(([id, hour, runState]) => run(id, hour, runState)),
+            { ...run(otherRunId, 2, "processing"), subject_id: otherEmail },
+            run(firstId, 1, state),
+          ]),
+      ),
+    );
+
+    const response = await summaries(client);
+    const body = workflowSummariesAnswerSchema.parse(await response.json());
+
+    return new Map(body.summaries.map((row) => [row.dispatchRequestId, row]));
+  }
+
+  describe.each(["completed", "action_required"] as const)(
+    "when the current email outcome is %s",
+    (outcome) => {
+      it.each([
+        {
+          winner: firstId,
+          expected: outcome,
+          trace: "the original dispatch replayed before the retry was sent",
+        },
+        {
+          winner: retryId,
+          expected: "failed",
+          trace: "the retry ran without a send receipt",
+        },
+        {
+          winner: null,
+          expected: "unconfirmed",
+          trace: "the legacy history cannot distinguish those executions",
+        },
+      ])(
+        "shows $expected with a pending attachment retry when $trace",
+        async ({ winner, expected }) => {
+          const states = await routingHistory({
+            marker: firstId,
+            runs: [[retryId, 2, "dispatching"]],
+            state: outcome,
+            history: [
+              auditRow("inbound_routing_failed", firstId),
+              auditRow("inbound_retry_requested", retryId, {
+                kind: "attachments",
+              }),
+              ...(winner ? [witness(winner, outcome)] : []),
+            ],
+          });
+
+          expect(states.get(retryId)).toMatchObject({
+            state: "dispatching",
+            attempts: 0,
+            dispatchedAt: null,
+            lastErrorCode: null,
+          });
+          expect(states.get(firstId)).toMatchObject({
+            state: expected,
+            lastErrorCode:
+              expected === "failed" ? "inbound_routing_failed" : null,
+            notification: { level: "visible" },
+          });
+        },
+      );
+
+      it("keeps a failed dispatch after an explicit routing handoff before settlement capture", async () => {
+        const states = await routingHistory({
+          marker: null,
+          runs: [[laterId, 2, outcome]],
+          state: outcome,
+          history: [
+            auditRow("inbound_routing_failed", firstId),
+            auditRow("inbound_routing_retry_requested", firstId),
+          ],
+        });
+
+        expect(states.get(firstId)).toMatchObject({
+          state: "failed",
+          lastErrorCode: "inbound_routing_failed",
+        });
+        expect(states.get(laterId)?.state).toBe(outcome);
+      });
+
+      it("finds the winner even when its dispatch is outside the summary window", async () => {
+        const states = await routingHistory({
+          marker: firstId,
+          state: outcome,
+          history: [witness(laterId, outcome)],
+        });
+
+        expect(states.get(firstId)?.state).toBe("failed");
+      });
+
+      it("does not choose between conflicting records for the same settlement", async () => {
+        const states = await routingHistory({
+          marker: firstId,
+          state: outcome,
+          history: [
+            witness(firstId, outcome),
+            witness(laterId, outcome),
+            witness(firstId, outcome),
+          ],
+        });
+
+        expect(states.get(firstId)).toMatchObject({
+          state: "unconfirmed",
+          lastErrorCode: null,
+          notification: { level: "visible" },
+        });
+        expect(states.get(firstId)?.notification.reason).toMatch(/which run/i);
+      });
+    },
+  );
+
+  it.each([
+    [
+      "a foreign tenant",
+      { ...witness(firstId, "completed"), tenant_id: "tenant-2" },
+    ],
+    [
+      "a conversation",
+      { ...witness(firstId, "completed"), conversation_id: "thread-1" },
+    ],
+    ["another dispatch subject", witness(otherRunId, "completed")],
+    [
+      "another email",
+      auditRow("inbound_routing_settled", firstId, {
+        inboundEmailId: otherEmail,
+        outcome: "completed",
+        supportMessageId: "message-1",
+      }),
+    ],
+    [
+      "another message",
+      auditRow("inbound_routing_settled", firstId, {
+        outcome: "completed",
+        supportMessageId: "message-2",
+      }),
+    ],
+    ["a malformed dispatch", witness("not-a-dispatch", "completed")],
+    [
+      "a missing message",
+      auditRow("inbound_routing_settled", firstId, { outcome: "completed" }),
+    ],
+    ["the wrong outcome", witness(firstId, "action_required")],
+    [
+      "a body retry",
+      auditRow("inbound_retry_requested", firstId, { kind: "body" }),
+    ],
+    ["another handoff", auditRow("inbound_routing_retry_requested", laterId)],
+  ] as const)("ignores evidence for %s", async (_, evidence) => {
+    const states = await routingHistory({
+      marker: firstId,
+      state: "completed",
+      history: [evidence],
+    });
+
+    expect(states.get(firstId)?.state).toBe("unconfirmed");
+  });
+
+  it("finds the current link even when older duplicate messages fill the response limit", async () => {
+    const states = await routingHistory({
+      marker: firstId,
+      state: "completed",
+      history: [witness(firstId, "completed")],
+      oldMessages: Array.from({ length: 1000 }, (_, i) => ({
+        tenant_id: "tenant-1",
+        id: `old-${i}`,
+        inbound_email_id: messageEmail,
+      })),
+    });
+
+    expect(states.get(firstId)?.state).toBe("completed");
+  });
+
+  it("requires the linked message to belong to this email in this tenant", async () => {
+    const states = await routingHistory({
+      marker: firstId,
+      state: "completed",
+      messageSubject: otherEmail,
+      history: [witness(firstId, "completed")],
+    });
+
+    expect(states.get(firstId)?.state).toBe("unconfirmed");
+  });
+
+  it("does not reuse the witness for an earlier review", async () => {
+    const states = await routingHistory({
+      marker: firstId,
+      state: "action_required",
+      history: [
+        auditRow("inbound_routing_settled", firstId, {
+          outcome: "action_required",
+          routingReviewId: "old-review",
+        }),
+      ],
+    });
+
+    expect(states.get(firstId)?.state).toBe("unconfirmed");
+  });
 
   describe.each([
-    { evidence: "the email still names it", marker: "first" },
+    { evidence: "the email still names it", marker: firstId },
     { evidence: "only the audit log still names it", marker: null },
   ])("when $evidence", ({ marker }) => {
     it.each([
       {
         result: "a later run delivered the email",
-        runs: [["later", 2, "completed"]],
+        runs: [[laterId, 2, "completed"]],
         state: "completed",
         settled: 3,
+        winner: laterId,
         shown: ["failed", "completed"],
       },
       {
         result: "a later run delivered the email before this run left progress",
-        runs: [["later", 2, "completed"]],
+        runs: [[laterId, 2, "completed"]],
         state: "processing",
         settled: 3,
+        winner: laterId,
         shown: ["failed", "completed"],
       },
       {
         result:
           "a later run delivered the email and an attachment retry followed",
         runs: [
-          ["retry", 4, "processing"],
-          ["later", 2, "completed"],
+          [retryId, 4, "processing"],
+          [laterId, 2, "completed"],
         ],
         state: "completed",
         settled: 3,
+        winner: laterId,
         shown: ["failed", "processing", "completed"],
       },
       {
         result:
           "a later run delivered the email and then failed on attachments",
-        runs: [["later", 2, "failed"]],
+        runs: [[laterId, 2, "failed"]],
         state: "completed",
         settled: 3,
+        winner: laterId,
         shown: ["failed", "failed"],
       },
       {
         result: "a later run was held for review",
-        runs: [["later", 2, "action_required"]],
+        runs: [[laterId, 2, "action_required"]],
         state: "action_required",
         settled: 3,
+        winner: laterId,
         shown: ["failed", "action_required"],
       },
       {
         result: "its own replay delivered the email before an attachment retry",
-        runs: [["retry", 3, "completed"]],
+        runs: [[retryId, 3, "completed"]],
         state: "completed",
         settled: 2,
+        winner: firstId,
         shown: ["completed", "completed"],
       },
       {
         result: "its own replay was held for review before an attachment retry",
-        runs: [["retry", 3, "action_required"]],
+        runs: [[retryId, 3, "action_required"]],
         state: "action_required",
         settled: 2,
+        winner: firstId,
         shown: ["action_required", "action_required"],
       },
       {
@@ -469,113 +843,39 @@ describe("workflow summary notification overrides", () => {
         runs: [],
         state: "completed",
         settled: 2,
+        winner: firstId,
         shown: ["completed"],
       },
       {
         result: "nothing has settled the email and a later run is unfinished",
-        runs: [["later", 2, "processing"]],
+        runs: [[laterId, 2, "processing"]],
         state: "processing",
         settled: null,
+        winner: null,
         shown: ["failed", "processing"],
       },
     ] as const)(
       "judges a run whose routing failed by who settled the email: $result",
-      async ({ runs, state, settled, shown }) => {
-        const inboundId = "11111111-1111-4111-8111-111111111111";
-        const otherId = "22222222-2222-4222-8222-222222222222";
-        const held = state === "action_required";
+      async ({ runs, state, settled, shown, winner }) => {
+        const outcome = state === "action_required" ? state : "completed";
 
-        const run = (id: string, hour: number, runState: string) => ({
-          ...rows[0],
-          product_area: "email",
-          workflow_name: "email/inbound-email.process.requested",
-          subject_type: "email_inbound_message",
-          subject_id: inboundId,
-          dispatch_request_id: id,
-          state: runState,
-          last_error_code: null,
-          created_at: at(hour),
+        const states = await routingHistory({
+          state,
+          settled,
+          marker,
+          runs,
+          history: [
+            ...(marker ? [] : [auditRow("inbound_routing_failed", firstId)]),
+            ...(winner ? [witness(winner, outcome)] : []),
+          ],
         });
 
-        const client = createFakeSupabaseClient(
-          summaryReadFetch(
-            {
-              workflow_notification_policies: [],
-              support_audit_log: marker
-                ? []
-                : [
-                    {
-                      tenant_id: "tenant-1",
-                      conversation_id: null,
-                      verb: "inbound_routing_failed",
-                      created_at: at(1),
-                      dispatch_request_id: "first",
-                      metadata: {
-                        inboundEmailId: inboundId,
-                        dispatchRequestId: "first",
-                      },
-                    },
-                  ],
-              email_inbound_messages: [
-                {
-                  tenant_id: "tenant-1",
-                  id: inboundId,
-                  routing_failure_dispatch_id: marker,
-                  support_message_id:
-                    held || settled === null ? null : "message-1",
-                },
-              ],
-              support_inbound_routing_reviews:
-                held && settled !== null
-                  ? [
-                      {
-                        tenant_id: "tenant-1",
-                        inbound_email_id: inboundId,
-                        status: "pending",
-                        created_at: at(settled),
-                      },
-                    ]
-                  : [],
-              support_messages: [
-                {
-                  tenant_id: "tenant-1",
-                  id: "message-1",
-                  inbound_email_id: inboundId,
-                  created_at: at(settled ?? 0),
-                  posted_at: at(0),
-                },
-                {
-                  tenant_id: "tenant-2",
-                  id: "message-1",
-                  inbound_email_id: inboundId,
-                  created_at: at(9),
-                  posted_at: at(9),
-                },
-              ],
-            },
-            undefined,
-            async () =>
-              Response.json([
-                ...runs.map(([id, hour, runState]) => run(id, hour, runState)),
-                { ...run("other", 2, "processing"), subject_id: otherId },
-                run("first", 1, state),
-              ]),
-          ),
-        );
-
-        const response = await summaries(client);
-        const body = workflowSummariesAnswerSchema.parse(await response.json());
-
-        const states = new Map(
-          body.summaries.map((row) => [row.dispatchRequestId, row]),
-        );
-
         expect(
-          ["first", ...runs.map(([id]) => id)].map(
+          [firstId, ...runs.map(([id]) => id)].map(
             (id) => states.get(id)?.state,
           ),
         ).toEqual(shown);
-        expect(states.get("first")?.lastErrorCode).toBe(
+        expect(states.get(firstId)?.lastErrorCode).toBe(
           shown[0] === "failed" ? "inbound_routing_failed" : null,
         );
       },
@@ -632,6 +932,34 @@ describe("workflow summary notification overrides", () => {
       lastErrorCode: "provider_down",
     });
   });
+
+  describe.each(["completed", "action_required"] as const)(
+    "when two dispatches failed routing before one replay reached %s",
+    (outcome) => {
+      it.each([
+        [firstId, outcome, "failed"],
+        [laterId, "failed", outcome],
+        [null, "unconfirmed", "unconfirmed"],
+      ] as const)(
+        "credits only the recorded winner %s",
+        async (winner, first, later) => {
+          const states = await routingHistory({
+            marker: laterId,
+            state: outcome,
+            runs: [[laterId, 2, outcome]],
+            history: [
+              auditRow("inbound_routing_failed", firstId),
+              auditRow("inbound_routing_failed", laterId),
+              ...(winner ? [witness(winner, outcome)] : []),
+            ],
+          });
+
+          expect(states.get(firstId)?.state).toBe(first);
+          expect(states.get(laterId)?.state).toBe(later);
+        },
+      );
+    },
+  );
 });
 
 const policyRead = `GET /rest/v1/workflow_notification_policies?select=overrides&tenant_id=eq.${administrator.tenantId}`;

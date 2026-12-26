@@ -65,6 +65,10 @@ function param(value: unknown) {
 }
 
 function column(name: string, base?: string) {
+  if (name === "metadata->>inboundEmailId") {
+    return "metadata->>'inboundEmailId'";
+  }
+
   if (name === "metadata->>dispatchRequestId") {
     return "metadata->>'dispatchRequestId'";
   }

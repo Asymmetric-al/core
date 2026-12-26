@@ -10799,7 +10799,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-3-inbound-lifecycle.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 1324,
+    "line": 1352,
     "column": 13,
     "kind": "call",
     "name": "dispatchClient",
@@ -10808,7 +10808,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-3-inbound-lifecycle.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 1385,
+    "line": 1418,
     "column": 13,
     "kind": "call",
     "name": "dispatchClient",
@@ -10817,7 +10817,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-3-inbound-lifecycle.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 1435,
+    "line": 1472,
     "column": 13,
     "kind": "call",
     "name": "dispatchClient",
@@ -10826,7 +10826,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-3-inbound-lifecycle.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 1523,
+    "line": 1560,
     "column": 13,
     "kind": "call",
     "name": "dispatchClient",
@@ -10835,7 +10835,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-3-inbound-lifecycle.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 1641,
+    "line": 1678,
     "column": 13,
     "kind": "call",
     "name": "dispatchClient",
@@ -10844,7 +10844,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-3-inbound-lifecycle.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 1728,
+    "line": 1765,
     "column": 13,
     "kind": "call",
     "name": "dispatchClient",
@@ -10853,7 +10853,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-3-inbound-lifecycle.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 1753,
+    "line": 1790,
     "column": 13,
     "kind": "call",
     "name": "dispatchClient",
@@ -10862,16 +10862,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-3-inbound-lifecycle.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 2047,
-    "column": 11,
-    "kind": "call",
-    "name": "dispatchClient",
-    "database": "generated"
-  },
-  {
-    "file": "tests/unit/acceptance/issue-2681/wp8b-3-inbound-lifecycle.realstack.acceptance.test.ts",
-    "scope": "test",
-    "line": 2107,
+    "line": 2084,
     "column": 11,
     "kind": "call",
     "name": "dispatchClient",
@@ -10881,6 +10872,15 @@
     "file": "tests/unit/acceptance/issue-2681/wp8b-3-inbound-lifecycle.realstack.acceptance.test.ts",
     "scope": "test",
     "line": 2144,
+    "column": 11,
+    "kind": "call",
+    "name": "dispatchClient",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-2681/wp8b-3-inbound-lifecycle.realstack.acceptance.test.ts",
+    "scope": "test",
+    "line": 2181,
     "column": 42,
     "kind": "call",
     "name": "dispatchClient",
@@ -10889,7 +10889,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-3-inbound-lifecycle.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 2371,
+    "line": 2408,
     "column": 11,
     "kind": "call",
     "name": "dispatchClient",
@@ -10898,7 +10898,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-3-inbound-lifecycle.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 2385,
+    "line": 2422,
     "column": 11,
     "kind": "call",
     "name": "dispatchClient",
@@ -10907,7 +10907,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-3-inbound-lifecycle.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 2423,
+    "line": 2460,
     "column": 19,
     "kind": "call",
     "name": "dispatchClient",
@@ -10916,7 +10916,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-3-inbound-lifecycle.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 2491,
+    "line": 2528,
     "column": 19,
     "kind": "call",
     "name": "dispatchClient",
@@ -10961,7 +10961,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-3-inbound-transport.ts",
     "scope": "test",
-    "line": 347,
+    "line": 353,
     "column": 1,
     "kind": "wrapper",
     "name": "summaryClient",
@@ -10970,7 +10970,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-3-inbound-transport.ts",
     "scope": "test",
-    "line": 348,
+    "line": 354,
     "column": 10,
     "kind": "call",
     "name": "createFakeSupabaseClient",
@@ -11051,7 +11051,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-3-p3-harness.ts",
     "scope": "test",
-    "line": 939,
+    "line": 943,
     "column": 1,
     "kind": "wrapper",
     "name": "receiptClient",
@@ -11060,7 +11060,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-3-p3-harness.ts",
     "scope": "test",
-    "line": 940,
+    "line": 944,
     "column": 10,
     "kind": "call",
     "name": "createFakeSupabaseClient",
@@ -11069,7 +11069,7 @@
   {
     "file": "tests/unit/acceptance/issue-2681/wp8b-3-p3-harness.ts",
     "scope": "test",
-    "line": 1372,
+    "line": 1376,
     "column": 24,
     "kind": "call",
     "name": "receiptClient",
@@ -21832,7 +21832,7 @@
   {
     "file": "tests/unit/packages/api/workflows/admin-summaries.test.ts",
     "scope": "test",
-    "line": 101,
+    "line": 164,
     "column": 20,
     "kind": "call",
     "name": "createFakeSupabaseClient",
@@ -21841,7 +21841,7 @@
   {
     "file": "tests/unit/packages/api/workflows/admin-summaries.test.ts",
     "scope": "test",
-    "line": 174,
+    "line": 241,
     "column": 20,
     "kind": "call",
     "name": "createFakeSupabaseClient",
@@ -21850,7 +21850,7 @@
   {
     "file": "tests/unit/packages/api/workflows/admin-summaries.test.ts",
     "scope": "test",
-    "line": 232,
+    "line": 316,
     "column": 22,
     "kind": "call",
     "name": "createFakeSupabaseClient",
@@ -21859,7 +21859,7 @@
   {
     "file": "tests/unit/packages/api/workflows/admin-summaries.test.ts",
     "scope": "test",
-    "line": 297,
+    "line": 387,
     "column": 20,
     "kind": "call",
     "name": "createFakeSupabaseClient",
@@ -21868,16 +21868,7 @@
   {
     "file": "tests/unit/packages/api/workflows/admin-summaries.test.ts",
     "scope": "test",
-    "line": 500,
-    "column": 24,
-    "kind": "call",
-    "name": "createFakeSupabaseClient",
-    "database": "generated"
-  },
-  {
-    "file": "tests/unit/packages/api/workflows/admin-summaries.test.ts",
-    "scope": "test",
-    "line": 588,
+    "line": 530,
     "column": 20,
     "kind": "call",
     "name": "createFakeSupabaseClient",
@@ -21886,7 +21877,16 @@
   {
     "file": "tests/unit/packages/api/workflows/admin-summaries.test.ts",
     "scope": "test",
-    "line": 608,
+    "line": 888,
+    "column": 20,
+    "kind": "call",
+    "name": "createFakeSupabaseClient",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/workflows/admin-summaries.test.ts",
+    "scope": "test",
+    "line": 908,
     "column": 20,
     "kind": "call",
     "name": "createFakeSupabaseClient",

@@ -1300,6 +1300,34 @@ describe.skipIf(!ADMIN_URL)(
       return { staff, session, states };
     };
 
+    const recordDeliveryWitness = async (
+      inboundEmailId: string,
+      dispatchRequestId: string,
+    ) => {
+      const message = await client
+        .from("support_messages")
+        .select("id")
+        .eq("tenant_id", active)
+        .eq("inbound_email_id", inboundEmailId)
+        .single();
+
+      expect(message.error).toBeNull();
+
+      const result = await client.from("support_audit_log").insert({
+        tenant_id: active,
+        verb: "inbound_routing_settled",
+        body: "Delivery recorded by the test worker.",
+        metadata: {
+          inboundEmailId,
+          dispatchRequestId,
+          outcome: "completed",
+          supportMessageId: readRowId(message.data),
+        },
+      });
+
+      expect(result.error).toBeNull();
+    };
+
     it(
       "keeps an exhausted routing dispatch failed in staff summaries when a saved route delivers the email",
       tracked(async () => {
@@ -1358,6 +1386,11 @@ describe.skipIf(!ADMIN_URL)(
 
           expect(marker.rows).toEqual([{ id: first }]);
           await expect(states()).resolves.toEqual({
+            [first]: ["unconfirmed", null],
+            [second]: ["completed", null],
+          });
+          await recordDeliveryWitness(mail.id, second);
+          await expect(states()).resolves.toEqual({
             [first]: ["failed", "inbound_routing_failed"],
             [second]: ["completed", null],
           });
@@ -1413,6 +1446,10 @@ describe.skipIf(!ADMIN_URL)(
           );
 
           expect(marker.rows).toEqual([{ id: null }]);
+          await expect(states()).resolves.toEqual({
+            [first]: ["unconfirmed", null],
+          });
+          await recordDeliveryWitness(mail.id, first);
           await expect(states()).resolves.toEqual({
             [first]: ["completed", null],
           });

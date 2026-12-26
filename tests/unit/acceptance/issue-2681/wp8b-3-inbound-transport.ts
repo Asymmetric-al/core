@@ -321,7 +321,13 @@ function summaryTransport(
 
       const [op, value = ""] = filter.split(/\.(.*)/s);
 
-      if (op === "eq") {
+      if (column === "order" && filter === "id.asc") {
+        query = query.order("id");
+      } else if (column === "limit" && /^\d+$/.test(filter)) {
+        query = query.limit(Number(filter));
+      } else if (column === "id" && op === "gt") {
+        query = query.gt(column, value);
+      } else if (op === "eq") {
         query = query.eq(column, value);
       } else if (op === "gte") {
         query = query.gte(column, value);
