@@ -124,6 +124,22 @@ const setGuideInvitationHidden =
 const setGuideInvitationHiddenReason =
   "AL-2147: a missionary hides the Home invitation to the starting guide in this organization, or brings it back. It opens with begin_human_command(<tenant>, NULL); tenant_guard.lock_live_assignment then refuses (42501) unless the selected assignment is the caller's live missionary row in an active tenant. It adds or removes one row of private.hidden_guide_invitations for the caller in the entered organization and nothing else, not even an audit row, because the choice must not become evidence of use (AC28-C41-03). It acts on no ministry and takes no owner, assignment, Party or profile argument";
 
+const checkInsOffered = "tenant_guard.check_ins_offered(p_tenant_id uuid)";
+
+const checkInsOfferedReason =
+  "AL-2141: a missionary asks whether they can write a private check-in in this organization. It opens with begin_human_command(<tenant>, NULL), which resolves the caller's one live assignment in an active tenant, then refuses (42501) any assignment that is not a missionary row. It answers yes or no from the retention period and reads no check-in; it writes nothing, locks nothing, acts on no ministry and takes no owner, assignment, Party or profile argument";
+
+const readCheckInDraft = "tenant_guard.read_check_in_draft(p_tenant_id uuid)";
+
+const readCheckInDraftReason =
+  "AL-2141: a missionary reads their own private check-in in this organization. It opens with begin_human_command(<tenant>, NULL), which resolves the caller's one live assignment in an active tenant, then refuses (42501) any assignment that is not a missionary row. It answers with the caller's own row of private.check_in_drafts or none, and that table's policy admits no other row; it writes nothing, locks nothing, acts on no ministry and takes no owner, assignment, Party or profile argument";
+
+const saveCheckInDraft =
+  "tenant_guard.save_check_in_draft(p_tenant_id uuid, p_body text, p_expected_revision uuid)";
+
+const saveCheckInDraftReason =
+  "AL-2141: a missionary saves or removes their own private check-in in this organization. It opens with begin_human_command(<tenant>, NULL); tenant_guard.lock_live_assignment then refuses (42501) unless the selected assignment is the caller's live missionary row in an active tenant. It changes the caller's own row of private.check_in_drafts on the revision it was written on, or answers a conflict and changes nothing. It writes no audit row, because an audit entry would tell staff who writes and when. It acts on no ministry and takes no owner, assignment, Party or profile argument";
+
 const readOfferedResource =
   "tenant_guard.read_offered_resource(p_tenant_id uuid, p_resource_id uuid)";
 
@@ -144,6 +160,18 @@ export const reviewedOwnMinistry = Object.freeze({
   [setGuideInvitationHidden]: Object.freeze({
     reason: setGuideInvitationHiddenReason,
     digest: "6fefd2f6c40259a664602357345cfdbfab0041efdd21c896344d4eff30e1a6d5",
+  }),
+  [checkInsOffered]: Object.freeze({
+    reason: checkInsOfferedReason,
+    digest: "d2a7990705ded2de236619a1f2db784e45bd848ae03092d60d8b816c08113221",
+  }),
+  [readCheckInDraft]: Object.freeze({
+    reason: readCheckInDraftReason,
+    digest: "bc722dca3474b78dd3cb7fb20ead29035041a3dd7e1d01ace31a80b74b7fb6e8",
+  }),
+  [saveCheckInDraft]: Object.freeze({
+    reason: saveCheckInDraftReason,
+    digest: "3b04d74b9bb1da75fc6acce3e8fbf9a38ed683cbb1269206f2c8a9802dde0ebc",
   }),
   [readOfferedResource]: Object.freeze({
     reason: readOfferedResourceReason,
@@ -192,6 +220,9 @@ export const reviewedOwnMinistry = Object.freeze({
 });
 
 export const ownMinistryEntries = Object.freeze([
+  Object.freeze({ function: checkInsOffered, reason: checkInsOfferedReason }),
+  Object.freeze({ function: readCheckInDraft, reason: readCheckInDraftReason }),
+  Object.freeze({ function: saveCheckInDraft, reason: saveCheckInDraftReason }),
   Object.freeze({
     function: guideInvitationHidden,
     reason: guideInvitationHiddenReason,
