@@ -4,9 +4,11 @@
 | ----------------------------------------------------------------- | -------- | -------------------------------------- |
 | `private.crm_folded_text(text)`                                   | INVOKER  | `postgres` (owner)                     |
 | `private.crm_first_name_agrees(text, text, text, text)`           | INVOKER  | `postgres` (owner)                     |
+| `private.crm_present_name(public.donors)`                         | INVOKER  | `postgres` (owner)                     |
 | `private.crm_person_revision(public.donors)`                      | INVOKER  | `postgres` (owner)                     |
 | `private.require_entered_crm(uuid)`                               | INVOKER  | `postgres` (owner)                     |
 | `private.crm_surviving_donor(uuid, uuid)`                         | INVOKER  | `postgres` (owner)                     |
+| `private.crm_people_by_email(uuid, text)`                         | INVOKER  | `postgres` (owner)                     |
 | `private.find_crm_people(uuid, jsonb)`                            | DEFINER  | `postgres` (owner), `tenant_guard`     |
 | `private.crm_person_revisions(uuid, uuid[])`                      | DEFINER  | `postgres` (owner), `tenant_guard`     |
 | `private.crm_somebody_agrees_now(uuid, text, text, text, uuid[])` | DEFINER  | `postgres` (owner), `tenant_guard`     |

@@ -11,6 +11,7 @@ import {
 } from "../../../../packages/api/src/admin/crm/import-people";
 import { LIVE_IMPORT_OWNERS } from "../../../../packages/api/src/admin/imports-migration/import-owners";
 import { identifier } from "../../../../packages/api/src/admin/imports-migration/telemetry";
+import { newestFunctionBodies } from "../../helpers/newest-function-bodies";
 import { expectRealstackStep } from "../shared/realstack-step";
 
 const NAME = "20270357404000_al2569_live_matching.sql";
@@ -21,17 +22,10 @@ const PERSON = "0f6b7f4e-2f0f-4b53-9a52-0d8a3f3a7c02";
 const readMigration = (name: string) =>
   readFileSync(`supabase/migrations/${name}`, "utf-8");
 
-const sql = readMigration(NAME);
 const rollback = readMigration(`rollback_${NAME}`);
 
 const digestOf = (text: string) =>
   createHash("sha256").update(text).digest("hex").slice(0, 16);
-
-const functionText = (name: string) => {
-  const start = sql.indexOf(`CREATE FUNCTION private.${name}(`);
-
-  return start === -1 ? "" : sql.slice(start, sql.indexOf("\n$$;", start));
-};
 
 const answering = (data: Json): RpcClient => ({
   rpc: async () => await Promise.resolve({ data, error: null }),
@@ -66,6 +60,16 @@ describe("#2569 the live matching owner", () => {
       "address_zip",
       "address_country",
     ]);
+    expect(fields.map(({ kind, partOf }) => partOf ?? kind)).toEqual([
+      "text",
+      "text",
+      "email",
+      "phone",
+      ...Array.from({ length: 6 }, () => "address"),
+    ]);
+    expect(
+      fields.flatMap(({ key, kind }) => (kind === "postal_code" ? [key] : [])),
+    ).toEqual(["address_zip"]);
     expect(new Set(fields.map(({ cardinality }) => cardinality))).toEqual(
       new Set(["single"]),
     );
@@ -76,18 +80,25 @@ describe("#2569 the live matching owner", () => {
   });
 
   it("has a new revision of the rules whenever a rule changes", () => {
-    const rules = [
-      "crm_folded_text",
-      "crm_first_name_agrees",
-      "crm_person_revision",
-      "find_crm_people",
-      "check_crm_people",
-    ].map(functionText);
+    const bodies = newestFunctionBodies();
 
-    expect(rules).not.toContain("");
+    const rules = [
+      "public.normalize_email",
+      "private.normalize_safety_text",
+      "private.crm_folded_text",
+      "private.crm_present_name",
+      "private.crm_first_name_agrees",
+      "private.crm_person_revision",
+      "private.crm_surviving_donor",
+      "private.crm_people_by_email",
+      "private.find_crm_people",
+      "private.check_crm_people",
+    ].map((name) => bodies.get(name));
+
+    expect(rules).not.toContain(undefined);
     expect({
       [CRM_PEOPLE_RULES]: digestOf(rules.join("\n")),
-    }).toEqual({ "crm-people-rules-1": "303054a043b92846" });
+    }).toEqual({ "crm-people-rules-2": "f7ea9b4b50576e5e" });
   });
 
   it("takes no answer of another organization, and none it does not know", async () => {
@@ -130,6 +141,35 @@ describe("#2569 the live matching owner", () => {
     ]);
   });
 
+  it("takes no answer that lacks a row", async () => {
+    const owner = createCrmPeopleOwner(
+      answering({ outcome: "answered", tenant_id: TENANT, people: [] }),
+    );
+
+    await expect(
+      owner.validate({
+        actingPerson: acting,
+        importId: PERSON,
+        people: [{ row: 2, values: [] }],
+      }),
+    ).rejects.toThrow("crm_people_failed");
+    await expect(
+      owner.fileDuplicates({
+        actingPerson: acting,
+        importId: PERSON,
+        people: [
+          {
+            identity: "i",
+            row: 2,
+            personId: PERSON,
+            matchedId: PERSON,
+            reason: "uncertain_match",
+          },
+        ],
+      }),
+    ).rejects.toThrow("crm_people_failed");
+  });
+
   it("is plugged in nowhere yet", () => {
     expect(LIVE_IMPORT_OWNERS).toBeUndefined();
   });
@@ -137,10 +177,19 @@ describe("#2569 the live matching owner", () => {
   it("stops its rollback once something was filed", () => {
     expect(rollback).toContain("USING ERRCODE = '55000'");
     expect(rollback).toContain("DROP TABLE private.crm_duplicate_filings;");
+    expect(rollback).toContain(
+      "DROP INDEX public.donor_merge_candidates_pair_idx;",
+    );
+  });
+
+  it("stops its rollback while the questions of an import are there", () => {
+    expect(rollback).toMatch(
+      /to_regprocedure\('public\.file_crm_duplicates\(uuid,uuid,uuid,jsonb\)'\) IS NOT NULL THEN\s+RAISE EXCEPTION '[^']+' USING ERRCODE = '55000'/,
+    );
   });
 
   it.each([
-    [NAME, 15],
+    [NAME, 17],
     [QUESTIONS, 6],
   ])(
     "names the rollback of %s, which takes its functions away",

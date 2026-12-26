@@ -8,6 +8,7 @@ import type {
 } from "../../../../packages/api/src/admin/imports-migration/import-owners";
 
 const SOME_TEXT: unknown = expect.any(String);
+const WITH_FIRST_NAME: unknown = expect.arrayContaining(["first_name"]);
 const INSIDE_THIS_APP: unknown = expect.stringMatching(/^\/(?![/\\])/);
 
 export interface Known {
@@ -24,6 +25,7 @@ export interface MatchWorld {
   readonly add: (person: Known) => Promise<string>;
   readonly merge: (personId: string, survivorId: string) => Promise<void>;
   readonly erase: (personId: string) => Promise<void>;
+  readonly archive: (personId: string) => Promise<void>;
   readonly protect: (personId: string) => Promise<void>;
   readonly end: () => Promise<void>;
 }
@@ -106,7 +108,7 @@ export function describeMatchOwnerContract(
       );
       expect(
         first.fields.flatMap(({ key, required }) => (required ? [key] : [])),
-      ).toEqual(["first_name", "last_name"]);
+      ).toEqual(["first_name"]);
     });
 
     it("finds a person by the email, and says whether the first name agrees", async () => {
@@ -204,6 +206,59 @@ export function describeMatchOwnerContract(
           people: [{ row: 2, values: rowOf(ANA) }],
         }),
       ).resolves.toEqual([{ outcome: "accepted", changes: [] }]);
+    });
+
+    const check = async (values: readonly PersonValue[], recordId?: string) => {
+      const [answer] = await world.owner.validate({
+        actingPerson: world.acting,
+        importId: world.importId,
+        people: [
+          {
+            row: 2,
+            values,
+            record:
+              recordId === undefined
+                ? undefined
+                : { id: recordId, revision: "r" },
+          },
+        ],
+      });
+
+      return answer;
+    };
+
+    it("refuses for a new person the email of somebody else, an unknown field and a missing name", async () => {
+      await world.add(ANA);
+
+      await expect(check(rowOf({ ...BEN, email: ANA.email }))).resolves.toEqual(
+        { outcome: "refused", fields: ["email"] },
+      );
+      await expect(
+        check([...rowOf(BEN), ...valuesOf({ pet: "Rex" })]),
+      ).resolves.toEqual({ outcome: "refused", fields: ["pet"] });
+      await expect(
+        check(valuesOf({ email: BEN.email })),
+      ).resolves.toMatchObject({
+        outcome: "refused",
+        fields: WITH_FIRST_NAME,
+      });
+    });
+
+    it("fills in what a person lacks, and nothing for an archived one", async () => {
+      const ana = await world.add(ANA);
+      const values = [...rowOf(ANA), ...valuesOf({ phone: "555 1234" })];
+
+      await expect(check(values, ana)).resolves.toEqual({
+        outcome: "accepted",
+        changes: [{ field: "phone", kept: false, result: "555 1234" }],
+      });
+
+      await world.archive(ana);
+
+      await expect(check(values, ana)).resolves.toEqual({
+        outcome: "accepted",
+        changes: [],
+      });
     });
 
     it("files each pair once, gives one identity one answer and merges nobody", async () => {

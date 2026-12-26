@@ -8,20 +8,26 @@
 --    exactly one more word, or, for a row without a last name, the row's first name alone. Before
 --    that both lose invisible signs, the joiners of a script (U+200C, U+200D) among them, extra
 --    spaces and capitals and are normalized (NFKC). Everything else differs, and a person decides.
---    A record that is no individual always differs.
+--    A record that is no individual always differs. The CRM's name is the name of the donor, or, when
+--    that is blank, the name of its organization (private.crm_present_name).
 -- 2. private.crm_person_revision is the one revision of a person: a digest of the fields an import
 --    may name, and of nothing else. A gift changes donors.updated_at and no revision.
--- 3. private.find_crm_people finds by e-mail address, never by name alone. A record that was merged
---    away answers with its last survivor. An archived person is found like anybody else, as in the
+-- 3. private.find_crm_people finds by e-mail address, never by name alone. It looks for the address
+--    without invisible signs and for the address as it was typed, because the older importer stored
+--    such signs (private.crm_people_by_email). Two people under the two are several people. A record
+--    that was merged away answers with its last survivor. An archived person is found like anybody else, as in the
 --    CRM's list and page. A protected person is found like anybody else too: the import holds the row.
 -- 4. private.crm_somebody_agrees_now asks 3 again for the command that adds a person. It holds a lock
 --    on the organization and the address until the end of the transaction, so that of two commands
---    that ask, the second one sees the person of the first.
+--    that ask, the second one sees the person of the first. Settlement takes the same lock.
 -- 5. private.check_crm_people says what a row would change. A person has one e-mail address, one
 --    phone number and one address here: a value that is there stays, and an empty one is filled. A
 --    phone number may carry the country that the import chose for it. An e-mail address is given back
 --    in its NFKC form, and one with a broken domain is refused: an empty part between two dots or at
 --    an end, or an ASCII sign other than a letter, a digit or a hyphen. Other letters are accepted.
+--    An archived person is not filled in. When a person moved after the search, the check stops with
+--    CRM01, so that the job searches again: the record is gone or was merged away, or a row without a
+--    record names the address of the one person who agrees with it.
 -- 6. private.crm_duplicate_filings: what was answered for one identity, once, with the import's ID.
 --    private.file_crm_duplicate writes public.donor_merge_candidates. It never merges, and it never
 --    changes or repeats a pair that staff decided. Core has no household record, so nothing is filed
@@ -34,12 +40,14 @@
 -- owner said that this person may see it.
 --
 -- Lock order: the filings of the organization, then the pair, as private.record_claim_merge_candidate.
--- crm_somebody_agrees_now takes its lock before the Party and the donor.
+-- crm_somebody_agrees_now takes the lock of the address (donor_email_writer) before the Party and the
+-- donor.
 --
 -- Locks of this file: ALTER TABLE takes ACCESS EXCLUSIVE on public.donor_merge_candidates while it
--- builds a unique key on the organization and the ID, which the new table refers to. That table
--- holds one row for each open or decided pair and is small. The other foreign key takes SHARE ROW
--- EXCLUSIVE on public.tenants. All until COMMIT; each lock waits at most five seconds.
+-- builds a unique key on the organization and the ID, which the new table refers to. The index
+-- donor_merge_candidates_pair_idx, by which a pair is looked up, is built under the same lock. That
+-- table holds one row for each open or decided pair and is small. The other foreign key takes SHARE
+-- ROW EXCLUSIVE on public.tenants. All until COMMIT; each lock waits at most five seconds.
 --
 -- Recovery. A second run stops at ADD CONSTRAINT (42P07) and changes nothing. This file has
 -- committed when this read-only check is true:
@@ -53,6 +61,9 @@ SET LOCAL search_path = '';
 
 ALTER TABLE public.donor_merge_candidates
   ADD CONSTRAINT donor_merge_candidates_tenant_id_id_key UNIQUE (tenant_id, id);
+
+CREATE INDEX donor_merge_candidates_pair_idx
+  ON public.donor_merge_candidates (tenant_id, existing_donor_id, incoming_donor_id);
 
 CREATE TABLE private.crm_duplicate_filings (
   tenant_id uuid NOT NULL REFERENCES public.tenants (id) ON DELETE RESTRICT,
@@ -117,6 +128,20 @@ AS $$
                  private.crm_folded_text(p_last_name) AS last) AS known;
 $$;
 
+CREATE FUNCTION private.crm_present_name(p_donor public.donors)
+RETURNS text
+LANGUAGE sql
+IMMUTABLE
+PARALLEL SAFE
+SECURITY INVOKER
+SET search_path = ''
+AS $$
+  SELECT CASE
+           WHEN private.normalize_safety_text(p_donor.name) IS NULL THEN p_donor.organization
+           ELSE p_donor.name
+         END;
+$$;
+
 CREATE FUNCTION private.crm_person_revision(p_donor public.donors)
 RETURNS text
 LANGUAGE sql
@@ -127,7 +152,7 @@ SET search_path = ''
 AS $$
   SELECT pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to(
     pg_catalog.jsonb_build_array(
-      p_donor.party_id, p_donor.name, p_donor.email, p_donor.phone,
+      p_donor.party_id, private.crm_present_name(p_donor), p_donor.email, p_donor.phone,
       p_donor.address ->> 'street', p_donor.address ->> 'street2', p_donor.address ->> 'city',
       p_donor.address ->> 'state', p_donor.address ->> 'zip', p_donor.address ->> 'country')::text,
     'UTF8')), 'hex');
@@ -135,10 +160,13 @@ $$;
 
 ALTER FUNCTION private.crm_folded_text(text) OWNER TO postgres;
 ALTER FUNCTION private.crm_first_name_agrees(text, text, text, text) OWNER TO postgres;
+ALTER FUNCTION private.crm_present_name(public.donors) OWNER TO postgres;
 ALTER FUNCTION private.crm_person_revision(public.donors) OWNER TO postgres;
 REVOKE ALL ON FUNCTION private.crm_folded_text(text)
   FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
 REVOKE ALL ON FUNCTION private.crm_first_name_agrees(text, text, text, text)
+  FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
+REVOKE ALL ON FUNCTION private.crm_present_name(public.donors)
   FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
 REVOKE ALL ON FUNCTION private.crm_person_revision(public.donors)
   FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
@@ -198,6 +226,41 @@ ALTER FUNCTION private.crm_surviving_donor(uuid, uuid) OWNER TO postgres;
 REVOKE ALL ON FUNCTION private.crm_surviving_donor(uuid, uuid)
   FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
 
+-- One row for each key and a plain equality: with IN or OR the planner leaves the index. PL/pgSQL
+-- keeps the plan between the rows of a file.
+CREATE FUNCTION private.crm_people_by_email(p_tenant_id uuid, p_email text)
+RETURNS SETOF public.donors
+LANGUAGE plpgsql
+STABLE
+SECURITY INVOKER
+SET search_path = ''
+AS $$
+BEGIN
+  RETURN QUERY
+  SELECT person.*
+    FROM (SELECT DISTINCT CASE
+                   WHEN merged.merged_donor_id IS NULL THEN hit.id
+                   ELSE private.crm_surviving_donor(p_tenant_id, hit.id)
+                 END AS id
+            FROM (SELECT public.normalize_email(private.normalize_safety_text(p_email))
+                  UNION
+                  SELECT public.normalize_email(p_email)) AS wanted (email)
+            JOIN public.donors AS hit
+              ON hit.tenant_id = p_tenant_id
+             AND hit.email_normalized = wanted.email
+            LEFT JOIN public.donor_merge_redirects AS merged
+              ON merged.tenant_id = p_tenant_id
+             AND merged.merged_donor_id = hit.id) AS holder
+    JOIN public.donors AS person
+      ON person.tenant_id = p_tenant_id
+     AND person.id = holder.id;
+END;
+$$;
+
+ALTER FUNCTION private.crm_people_by_email(uuid, text) OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.crm_people_by_email(uuid, text)
+  FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
+
 CREATE FUNCTION private.find_crm_people(p_tenant_id uuid, p_rows jsonb)
 RETURNS jsonb
 LANGUAGE plpgsql
@@ -214,21 +277,11 @@ BEGIN
              'id', person.party_id,
              'revision', private.crm_person_revision(person),
              'agrees', private.crm_first_name_agrees(
-               person.type, person.name, asked.first_name, asked.last_name))), '[]'::jsonb)
+               person.type, private.crm_present_name(person), asked.first_name, asked.last_name))
+             ORDER BY asked.row_number, person.party_id), '[]'::jsonb)
       FROM pg_catalog.jsonb_to_recordset(p_rows)
              AS asked (row_number integer, email text, first_name text, last_name text)
-      JOIN public.donors AS hit
-        ON hit.tenant_id = p_tenant_id
-       AND hit.email_normalized = public.normalize_email(private.normalize_safety_text(asked.email))
-      LEFT JOIN public.donor_merge_redirects AS merged
-        ON merged.tenant_id = p_tenant_id
-       AND merged.merged_donor_id = hit.id
-      JOIN public.donors AS person
-        ON person.tenant_id = p_tenant_id
-       AND person.id = CASE
-             WHEN merged.merged_donor_id IS NULL THEN hit.id
-             ELSE private.crm_surviving_donor(p_tenant_id, hit.id)
-           END);
+     CROSS JOIN LATERAL private.crm_people_by_email(p_tenant_id, asked.email) AS person);
 END;
 $$;
 
@@ -278,7 +331,7 @@ BEGIN
   END IF;
 
   PERFORM pg_catalog.pg_advisory_xact_lock(
-    pg_catalog.hashtext('crm_person_email'),
+    pg_catalog.hashtext('donor_email_writer'),
     pg_catalog.hashtext(p_tenant_id::text || ':' || v_email));
 
   RETURN EXISTS (
@@ -309,7 +362,8 @@ DECLARE
   v_refused text[];
   v_given jsonb;
   v_person public.donors%ROWTYPE;
-  v_holder uuid;
+  v_archived boolean;
+  v_holders uuid[];
   v_email text;
   v_name text;
   v_has_address boolean;
@@ -330,11 +384,13 @@ BEGIN
     v_refused := ARRAY[]::text[];
     v_given := '{}'::jsonb;
     v_changes := '[]'::jsonb;
+    v_email := NULL;
 
     FOR v_item IN
       SELECT item.value ->> 'field' AS field,
              item.value ->> 'value' AS value,
              item.value - ARRAY['field', 'value', 'country'] = '{}'::jsonb
+               AND pg_catalog.jsonb_typeof(item.value -> 'value') IS NOT DISTINCT FROM 'string'
                AND (NOT item.value ? 'country'
                     OR (item.value ->> 'field' = 'phone'
                         AND (item.value ->> 'country' ~ '^[A-Z]{2}$') IS TRUE)) AS is_known
@@ -369,24 +425,34 @@ BEGIN
         v_refused := v_refused || v_item.field;
       ELSIF v_text IS NOT NULL THEN
         v_given := v_given || pg_catalog.jsonb_build_object(v_item.field, v_text);
+
+        IF v_item.field = 'email' THEN
+          v_email := v_item.value;
+        END IF;
       END IF;
 
       v_seen := v_seen || v_item.field;
     END LOOP;
 
-    v_email := public.normalize_email(v_given ->> 'email');
-    v_holder := NULL;
-
-    IF v_email IS NOT NULL THEN
-      SELECT d.id INTO v_holder
-        FROM public.donors AS d
-       WHERE d.tenant_id = p_tenant_id
-         AND d.email_normalized = v_email;
-    END IF;
+    v_holders := ARRAY(SELECT h.id FROM private.crm_people_by_email(p_tenant_id, v_email) AS h);
 
     IF v_row.record_id IS NULL THEN
+      -- The search would have found the one person who holds the address and agrees. With several
+      -- holders, or with another value to correct, a second search would say the same again.
+      IF pg_catalog.cardinality(v_holders) = 1
+         AND pg_catalog.cardinality(v_refused) = 0
+         AND EXISTS (
+           SELECT
+             FROM public.donors AS d
+            WHERE d.tenant_id = p_tenant_id
+              AND d.id = v_holders[1]
+              AND private.crm_first_name_agrees(
+                    d.type, private.crm_present_name(d), v_given ->> 'first_name', v_given ->> 'last_name')) THEN
+        RAISE EXCEPTION 'crm: a person moved after the search' USING ERRCODE = 'CRM01';
+      END IF;
+
       -- The e-mail address stands on one person of an organization, so a second one is refused here.
-      IF v_holder IS NOT NULL THEN
+      IF pg_catalog.cardinality(v_holders) > 0 THEN
         v_refused := v_refused || 'email'::text;
       END IF;
 
@@ -403,75 +469,79 @@ BEGIN
             WHERE m.tenant_id = p_tenant_id AND m.merged_donor_id = d.id);
 
       IF NOT FOUND THEN
-        v_refused := v_refused || ARRAY['first_name', 'last_name'];
-      ELSE
-        IF v_holder IS NOT NULL
-           AND v_person.email_normalized IS NULL
-           AND private.crm_surviving_donor(p_tenant_id, v_holder) <> v_person.id THEN
-          v_refused := v_refused || 'email'::text;
-        END IF;
+        RAISE EXCEPTION 'crm: a person moved after the search' USING ERRCODE = 'CRM01';
+      END IF;
 
-        v_name := private.crm_folded_text(v_person.name);
+      v_archived := v_person.status IS NOT DISTINCT FROM 'archived' OR EXISTS (
+        SELECT FROM public.parties AS p
+         WHERE p.tenant_id = p_tenant_id
+           AND p.id = v_person.party_id
+           AND p.import_archived_at IS NOT NULL);
 
-        SELECT pg_catalog.bool_or(private.normalize_safety_text(part.value) IS NOT NULL),
-               pg_catalog.bool_and(
-                 private.crm_folded_text(part.value)
-                 IS NOT DISTINCT FROM private.crm_folded_text(v_given ->> ('address_' || part.key)))
-          INTO v_has_address, v_same_address
-          FROM (SELECT keys.key, v_person.address ->> keys.key AS value
-                  FROM pg_catalog.unnest(ARRAY['street', 'street2', 'city', 'state', 'zip', 'country']) AS keys (key)) AS part;
+      IF pg_catalog.cardinality(v_holders) > 0
+         AND v_person.email_normalized IS NULL
+         AND NOT v_archived
+         AND v_person.id <> ALL (v_holders) THEN
+        v_refused := v_refused || 'email'::text;
+      END IF;
 
-        FOR v_item IN
-          SELECT given.key AS field, given.value
-            FROM pg_catalog.jsonb_each_text(v_given) AS given
-           ORDER BY pg_catalog.array_position(v_seen, given.key)
-        LOOP
-          v_kept := NULL;
+      v_name := private.crm_folded_text(private.crm_present_name(v_person));
 
-          IF v_item.field = 'first_name' THEN
-            IF v_name IS NULL THEN
-              v_kept := false;
-            ELSIF NOT private.crm_first_name_agrees(
-                    v_person.type, v_person.name, v_item.value, v_given ->> 'last_name') THEN
-              v_kept := true;
-            END IF;
-          ELSIF v_item.field = 'last_name' THEN
-            v_text := private.crm_folded_text(v_item.value);
+      SELECT pg_catalog.bool_or(private.normalize_safety_text(part.value) IS NOT NULL),
+             pg_catalog.bool_and(
+               private.crm_folded_text(part.value)
+               IS NOT DISTINCT FROM private.crm_folded_text(v_given ->> ('address_' || part.key)))
+        INTO v_has_address, v_same_address
+        FROM (SELECT keys.key, v_person.address ->> keys.key AS value
+                FROM pg_catalog.unnest(ARRAY['street', 'street2', 'city', 'state', 'zip', 'country']) AS keys (key)) AS part;
 
-            IF v_name IS NULL THEN
-              v_kept := false;
-            ELSIF v_name <> v_text
-                  AND pg_catalog.right(v_name, pg_catalog.char_length(v_text) + 1) <> ' ' || v_text THEN
-              v_kept := true;
-            END IF;
-          ELSIF v_item.field = 'email' THEN
-            IF v_person.email_normalized IS NULL THEN
-              v_kept := v_holder IS NOT NULL;
-            ELSIF v_person.email_normalized <> v_email THEN
-              v_kept := true;
-            END IF;
-          ELSIF v_item.field = 'phone' THEN
-            v_now := private.crm_folded_text(v_person.phone);
+      FOR v_item IN
+        SELECT given.key AS field, given.value
+          FROM pg_catalog.jsonb_each_text(v_given) AS given
+         ORDER BY pg_catalog.array_position(v_seen, given.key)
+      LOOP
+        v_kept := NULL;
+        v_text := private.crm_folded_text(v_item.value);
 
-            IF v_now IS NULL THEN
-              v_kept := false;
-            ELSIF v_now <> private.crm_folded_text(v_item.value) THEN
-              v_kept := true;
-            END IF;
-          ELSIF NOT v_has_address THEN
+        IF v_item.field = 'first_name' THEN
+          IF v_name IS NULL THEN
             v_kept := false;
-          ELSIF NOT v_same_address THEN
+          ELSIF v_name <> v_text AND NOT pg_catalog.starts_with(v_name, v_text || ' ') THEN
             v_kept := true;
           END IF;
-
-          IF v_kept THEN
-            v_changes := v_changes || pg_catalog.jsonb_build_object('field', v_item.field, 'kept', true);
-          ELSIF NOT v_kept THEN
-            v_changes := v_changes
-              || pg_catalog.jsonb_build_object('field', v_item.field, 'kept', false, 'result', v_item.value);
+        ELSIF v_item.field = 'last_name' THEN
+          IF v_name IS NULL THEN
+            v_kept := false;
+          ELSIF v_name <> v_text
+                AND pg_catalog.right(v_name, pg_catalog.char_length(v_text) + 1) <> ' ' || v_text THEN
+            v_kept := true;
           END IF;
-        END LOOP;
-      END IF;
+        ELSIF v_item.field = 'email' THEN
+          -- An address that the person's own merged record holds is this person's address.
+          IF v_person.id <> ALL (v_holders) THEN
+            v_kept := v_person.email_normalized IS NOT NULL;
+          END IF;
+        ELSIF v_item.field = 'phone' THEN
+          v_now := private.crm_folded_text(v_person.phone);
+
+          IF v_now IS NULL THEN
+            v_kept := false;
+          ELSIF v_now <> v_text THEN
+            v_kept := true;
+          END IF;
+        ELSIF NOT v_has_address THEN
+          v_kept := false;
+        ELSIF NOT v_same_address THEN
+          v_kept := true;
+        END IF;
+
+        IF v_kept THEN
+          v_changes := v_changes || pg_catalog.jsonb_build_object('field', v_item.field, 'kept', true);
+        ELSIF NOT v_kept AND NOT v_archived THEN
+          v_changes := v_changes
+            || pg_catalog.jsonb_build_object('field', v_item.field, 'kept', false, 'result', v_item.value);
+        END IF;
+      END LOOP;
     END IF;
 
     v_answers := v_answers || pg_catalog.jsonb_build_object(
@@ -575,8 +645,8 @@ END;
 $$;
 
 -- The donor on whose CRM page a viewer finds each pair: the one who came later, or who took over that
--- record. A pair is left out when the viewer has no live right to the CRM or when one of the two is
--- protected.
+-- record. A pair is left out when the viewer has no live right to the CRM, when it is no longer open
+-- or its two records became one, and when one of the two or of those who took them over is protected.
 CREATE FUNCTION private.crm_duplicate_donors(
   p_tenant_id uuid,
   p_viewer_profile_id uuid,
@@ -605,17 +675,26 @@ BEGIN
   END IF;
 
   RETURN (
-    SELECT coalesce(pg_catalog.jsonb_object_agg(
-             c.id, private.crm_surviving_donor(p_tenant_id, incoming.id)), '{}'::jsonb)
-      FROM public.donor_merge_candidates AS c
-      JOIN public.donors AS incoming
-        ON incoming.tenant_id = p_tenant_id AND incoming.id = c.incoming_donor_id
-      JOIN public.donors AS existing
-        ON existing.tenant_id = p_tenant_id AND existing.id = c.existing_donor_id
-     WHERE c.tenant_id = p_tenant_id
-       AND c.id = ANY (p_duplicate_ids)
-       AND NOT public.donor_is_restricted_party(incoming)
-       AND NOT public.donor_is_restricted_party(existing));
+    WITH pair AS MATERIALIZED (
+      SELECT c.id, c.incoming_donor_id, c.existing_donor_id
+        FROM public.donor_merge_candidates AS c
+       WHERE c.tenant_id = p_tenant_id
+         AND c.id = ANY (p_duplicate_ids)
+         AND c.status = 'open'
+         AND c.incoming_donor_id IS NOT NULL
+    )
+    SELECT coalesce(pg_catalog.jsonb_object_agg(pair.id, survivor.incoming), '{}'::jsonb)
+      FROM pair
+     CROSS JOIN LATERAL (
+       SELECT private.crm_surviving_donor(p_tenant_id, pair.incoming_donor_id) AS incoming,
+              private.crm_surviving_donor(p_tenant_id, pair.existing_donor_id) AS existing) AS survivor
+     WHERE survivor.incoming <> survivor.existing
+       AND NOT EXISTS (
+         SELECT
+           FROM public.donors AS d
+          WHERE d.tenant_id = p_tenant_id
+            AND d.id IN (pair.incoming_donor_id, pair.existing_donor_id, survivor.incoming, survivor.existing)
+            AND public.donor_is_restricted_party(d)));
 END;
 $$;
 

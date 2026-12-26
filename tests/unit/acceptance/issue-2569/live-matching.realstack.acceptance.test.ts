@@ -16,7 +16,19 @@ import { z } from "zod";
 import type { PersonFound } from "../../../../packages/api/src/admin/imports-migration/import-owners";
 import { readColumn } from "../../../fixtures/pg-results";
 import { IN_MIGRATE_JOB } from "../../helpers/migrate-jobs";
-import { readImport, stage, toReview, turnOn } from "../issue-2557/harness";
+import { drain } from "../issue-2547/harness";
+import {
+  readImport,
+  saved,
+  stage,
+  startCheck,
+  target,
+  toColumns,
+  toReview,
+  turnOn,
+} from "../issue-2557/harness";
+import type { Stage } from "../issue-2557/harness";
+import { recoverImport } from "../issue-2557/job-scenarios";
 import { codeOf } from "../issue-2557/real-world";
 import { addPerson, countOf, liveWorld, mergeInto, row } from "./live-people";
 import type { LiveWorld, NewPerson } from "./live-people";
@@ -28,6 +40,11 @@ const CANDIDATES = "public.donor_merge_candidates";
 const FILINGS = "private.crm_duplicate_filings";
 
 const DECOMPOSED = "Jose\u0301";
+
+const HIDDEN_SIGNS = [
+  ["a zero-width space", "a\u200B@example.org"],
+  ["a soft hyphen", "a\u00AD@example.org"],
+] as const;
 
 type Values = Readonly<Record<string, string | undefined>>;
 
@@ -331,6 +348,101 @@ describe.skipIf(!ADMIN_URL)("#2569 live matching on a real database", () => {
       },
     );
 
+    it("compares a person without a type like an individual", async () => {
+      await add({ name: "Mary Smith", email: "a@example.org", type: null });
+
+      const [found] = await find([
+        { first_name: "Mary", last_name: "Smith", email: "a@example.org" },
+      ]);
+
+      expect(verdict(found)).toBe("agrees");
+    });
+
+    it.each([null, "", " \u200B "])(
+      "takes the organization's name for a record whose name is %j",
+      async (name) => {
+        const id = await add({
+          name,
+          email: "a@example.org",
+          organization: "Mary Smith",
+        });
+
+        const mary = { first_name: "Mary", last_name: "Smith" };
+        const [found] = await find([{ ...mary, email: "a@example.org" }]);
+
+        expect(verdict(found)).toBe("agrees");
+        await expect(check(mary, id)).resolves.toEqual({
+          outcome: "accepted",
+          changes: [],
+        });
+        await expect(
+          check({ first_name: "Ann", last_name: "Jones" }, id),
+        ).resolves.toEqual({
+          outcome: "accepted",
+          changes: [
+            { field: "first_name", kept: true },
+            { field: "last_name", kept: true },
+          ],
+        });
+        await db.query(
+          "update public.donors set organization = 'Grace Church' where party_id = $1",
+          [id],
+        );
+        await expect(revision(id)).resolves.not.toBe(revisionIn(found));
+      },
+    );
+
+    it.each(HIDDEN_SIGNS)(
+      "finds a person whose stored email has %s, and adds nobody twice",
+      async (_, email) => {
+        const id = await add({ name: "Mary Smith", email });
+        const mary = { first_name: "Mary", last_name: "Smith", email };
+        const [found] = await find([mary]);
+
+        expect(verdict(found)).toBe("agrees");
+        await expect(agreesNow(mary)).resolves.toBe(true);
+        await expect(check(mary, id)).resolves.toEqual({
+          outcome: "accepted",
+          changes: [],
+        });
+        await expect(check({ ...mary, first_name: "John" })).resolves.toEqual({
+          outcome: "refused",
+          fields: ["email"],
+        });
+      },
+    );
+
+    it.each(HIDDEN_SIGNS)(
+      "asks a person when an email with %s and the clean one are two people",
+      async (_, email) => {
+        const ids = [
+          await add({ name: "Mary Smith", email }),
+          await add({ name: "John Smith", email: "a@example.org" }),
+        ];
+
+        const mary = { first_name: "Mary", last_name: "Smith", email };
+        const [found] = await find([mary]);
+
+        expect(found?.found).toBe("several_people");
+        expect((found === undefined ? [] : idsIn(found)).toSorted()).toEqual(
+          ids.toSorted(),
+        );
+        await expect(check(mary)).resolves.toEqual({
+          outcome: "refused",
+          fields: ["email"],
+        });
+
+        await mergeInto(db, live.tenant, ids[1] ?? "", ids[0] ?? "");
+
+        const [one] = await find([mary]);
+
+        expect(one).toMatchObject({
+          found: "one_person",
+          record: { id: ids[0], firstName: "agrees" },
+        });
+      },
+    );
+
     it("finds an archived person, whom the CRM still shows", async () => {
       const id = await add({
         name: "Mary Smith",
@@ -416,6 +528,15 @@ describe.skipIf(!ADMIN_URL)("#2569 live matching on a real database", () => {
       }
 
       expect(new Set(seen).size).toBe(10);
+    });
+
+    it("gives two people with the same fields two revisions", async () => {
+      const mary = { name: "Mary Smith", phone: "1" };
+      const ids = [await add(mary), await add(mary)];
+
+      await expect(revision(ids[0] ?? "")).resolves.not.toBe(
+        await revision(ids[1] ?? ""),
+      );
     });
 
     it("keeps every revision when a gift comes in between, and changes one with a phone", async () => {
@@ -518,6 +639,11 @@ describe.skipIf(!ADMIN_URL)("#2569 live matching on a real database", () => {
         ["first_name"],
       ],
       [
+        "a last name that is too long",
+        { last_name: "S".repeat(101), phone: "1" },
+        ["last_name"],
+      ],
+      [
         "a phone that is too long",
         { last_name: "S", phone: "1".repeat(51) },
         ["phone"],
@@ -617,6 +743,36 @@ describe.skipIf(!ADMIN_URL)("#2569 live matching on a real database", () => {
       });
     });
 
+    it("refuses a value that is no text", async () => {
+      await db.query("select set_config('app.current_tenant_id', $1, true)", [
+        live.tenant,
+      ]);
+
+      for (const given of [
+        { field: "phone", value: 5 },
+        { field: "phone", value: null },
+        { field: "phone", value: ["1"] },
+        { field: "phone" },
+      ]) {
+        const { rows } = await db.query(
+          "select private.check_crm_people($1, $2) as answer",
+          [
+            live.tenant,
+            JSON.stringify([
+              {
+                row_number: 0,
+                given: [{ field: "last_name", value: "Smith" }, given],
+              },
+            ]),
+          ],
+        );
+
+        expect(readColumn(rows[0], "answer"), JSON.stringify(given)).toEqual([
+          { row_number: 0, refused: ["phone"], changes: [] },
+        ]);
+      }
+    });
+
     it("refuses a field that a row names twice", async () => {
       const [answer] = await live.owner.validate({
         actingPerson: live.acting,
@@ -645,6 +801,77 @@ describe.skipIf(!ADMIN_URL)("#2569 live matching on a real database", () => {
         changes: [{ field: "first_name", kept: true }],
       });
     });
+
+    it.each([
+      ["Mary", "individual", ["last_name"]],
+      ["Mary Smith", "organization", []],
+      ["Mary A. Smith", "individual", []],
+      ["Maryanne Smith", "individual", ["first_name"]],
+      ["Smith, Mary", "individual", ["first_name", "last_name"]],
+    ])(
+      "names of %j (%s) as kept only what differs from Mary Smith",
+      async (name, type, kept) => {
+        const id = await add({ name, type });
+
+        await expect(
+          check({ first_name: "Mary", last_name: "Smith" }, id),
+        ).resolves.toEqual({
+          outcome: "accepted",
+          changes: kept.map((field) => ({ field, kept: true })),
+        });
+      },
+    );
+
+    it.each([
+      ["in the CRM", "archived", false],
+      ["by an import", "active", true],
+    ])(
+      "fills in nothing for a person who was archived %s",
+      async (_, status, byImport) => {
+        const id = await add({ name: "Mary Smith", status });
+        await add({ name: "John Smith", email: "b@example.org" });
+
+        if (byImport) {
+          await live.archive(id);
+        }
+
+        for (const email of ["a@example.org", "b@example.org"]) {
+          await expect(
+            check(
+              {
+                first_name: "Mary",
+                last_name: "Jones",
+                email,
+                phone: "1",
+                address_street: "Main 1",
+              },
+              id,
+            ),
+          ).resolves.toEqual({
+            outcome: "accepted",
+            changes: [{ field: "last_name", kept: true }],
+          });
+        }
+      },
+    );
+
+    it.each([undefined, "b@example.org"])(
+      "says nothing of an email that the person's own merged record holds, beside %j",
+      async (email) => {
+        const id = await add({ name: "Mary Smith", email });
+
+        await mergeInto(
+          db,
+          live.tenant,
+          await add({ name: "M. Smith", email: "a@example.org" }),
+          id,
+        );
+
+        await expect(
+          check({ first_name: "Mary", email: "a@example.org" }, id),
+        ).resolves.toEqual({ outcome: "accepted", changes: [] });
+      },
+    );
 
     it("fills what is empty, in the form in which it is stored", async () => {
       const id = await add({ name: "Mary Smith", email: "a@example.org" });
@@ -728,7 +955,7 @@ describe.skipIf(!ADMIN_URL)("#2569 live matching on a real database", () => {
       });
     });
 
-    it("refuses to fill in a record that is gone or was merged away", async () => {
+    it("stops when a person moved after the search, instead of blaming the row", async () => {
       const merged = await add({ name: "Mary Smith" });
       await mergeInto(
         db,
@@ -738,10 +965,19 @@ describe.skipIf(!ADMIN_URL)("#2569 live matching on a real database", () => {
       );
 
       for (const id of [merged, randomUUID()]) {
-        await expect(check({ phone: "1" }, id)).resolves.toMatchObject({
-          outcome: "refused",
-        });
+        await expect(check({ phone: "1" }, id)).rejects.toThrow(
+          "crm_people_moved",
+        );
       }
+
+      await add({ name: "Mary Smith", email: "a@example.org" });
+
+      const mary = { first_name: "Mary", email: "a@example.org" };
+
+      await expect(check(mary)).rejects.toThrow("crm_people_moved");
+      await expect(
+        check({ ...mary, last_name: "S".repeat(101) }),
+      ).resolves.toMatchObject({ outcome: "refused" });
     });
 
     const agreesNow = async (
@@ -802,22 +1038,57 @@ describe.skipIf(!ADMIN_URL)("#2569 live matching on a real database", () => {
         "private.file_crm_duplicate($1, $1, 'i', $1, $1, 'r')",
         "private.crm_duplicate_donors($1, $1, '{}')",
       ]) {
-        await expect(
-          refusal(async () => {
-            await db.query(
-              "select set_config('app.current_tenant_id', $1, true)",
-              [other],
-            );
-            await db.query(`select ${call}`, [tenant]);
-          }),
-          call,
-        ).resolves.toBe("42501");
+        for (const entered of [other, ""]) {
+          await expect(
+            refusal(async () => {
+              await db.query(
+                "select set_config('app.current_tenant_id', $1, true)",
+                [entered],
+              );
+              await db.query(`select ${call}`, [tenant]);
+            }),
+            `${call} in ${entered}`,
+          ).resolves.toBe("42501");
+        }
       }
     });
 
+    const questions = [
+      ["find", async () => await find([{ email: "a@example.org" }])],
+      ["check", async () => await check({ last_name: "Smith" })],
+      ["file", async () => await fileOne(randomUUID(), randomUUID())],
+    ] as const;
+
+    it.each(questions)(
+      "answers no %s for an import of another environment",
+      async (_, question) => {
+        await db.query(
+          "alter table public.imports_migration_imports disable trigger user",
+        );
+        await db.query(
+          "update public.imports_migration_imports set environment = 'production' where id = $1",
+          [live.importId],
+        );
+
+        await expect(question()).rejects.toThrow("crm_people_refused");
+      },
+    );
+
+    it.each(questions)(
+      "answers no %s for a request that is neither a check nor an import",
+      async (_, question) => {
+        await db.query(
+          "update public.workflow_dispatch_requests set subject_type = 'export' where subject_id = $1",
+          [live.importId],
+        );
+
+        await expect(question()).rejects.toThrow("crm_import_not_known");
+      },
+    );
+
     const statusOf = async () => {
       const { rows } = await db.query<{ readonly status: string }>(
-        `select status, existing_donor_id, incoming_donor_id, signals, resolved_at from ${CANDIDATES} where tenant_id = $1`,
+        `select status, existing_donor_id, incoming_donor_id, confidence, signals, resolved_at from ${CANDIDATES} where tenant_id = $1`,
         [live.tenant],
       );
 
@@ -837,6 +1108,16 @@ describe.skipIf(!ADMIN_URL)("#2569 live matching on a real database", () => {
       );
 
       expect(rows).toEqual([{ import_id: live.importId }]);
+      await expect(statusOf()).resolves.toEqual([
+        {
+          status: "open",
+          existing_donor_id: await donorOf(mary),
+          incoming_donor_id: await donorOf(john),
+          confidence: "possible",
+          signals: ["people_import", "first_name_differs"],
+          resolved_at: null,
+        },
+      ]);
       await db.query(
         `update ${CANDIDATES} set status = 'resolved_rejected', resolved_at = now() where tenant_id = $1`,
         [live.tenant],
@@ -849,6 +1130,38 @@ describe.skipIf(!ADMIN_URL)("#2569 live matching on a real database", () => {
       ).resolves.toEqual({ outcome: "nothing_to_file" });
       await expect(statusOf()).resolves.toEqual(decided);
       expect(decided).toHaveLength(1);
+    });
+
+    it("leaves a decided pair alone when an open one stands beside it", async () => {
+      const mary = await add({ name: "Mary Smith" });
+      const john = await add({ name: "John Smith" });
+      const pair = [await donorOf(mary), await donorOf(john)];
+
+      for (const [status, sides] of [
+        ["resolved_rejected", pair],
+        ["open", pair.toReversed()],
+      ] as const) {
+        await db.query(
+          `insert into ${CANDIDATES} (tenant_id, existing_donor_id, incoming_donor_id, confidence, status)
+           values ($1, $2, $3, 'possible', $4)`,
+          [live.tenant, ...sides, status],
+        );
+      }
+
+      await expect(fileOne(john, mary)).resolves.toEqual({
+        outcome: "nothing_to_file",
+      });
+    });
+
+    it("looks a pair up by an index of its own", async () => {
+      const { rows } = await db.query(
+        "select indexdef from pg_indexes where indexname = 'donor_merge_candidates_pair_idx'",
+      );
+
+      expect(rows).toHaveLength(1);
+      expect(readColumn(rows[0], "indexdef")).toContain(
+        "(tenant_id, existing_donor_id, incoming_donor_id)",
+      );
     });
 
     it("joins a pair that is open already, whichever of the two came first", async () => {
@@ -954,9 +1267,244 @@ describe.skipIf(!ADMIN_URL)("#2569 live matching on a real database", () => {
         { sight: "seen", path: `/crm?donor=${await donorOf(anna)}` },
       ]);
 
+      const open = await add({ name: "Open Person" });
+      await db.query("savepoint merged");
+      await mergeInto(db, live.tenant, mary, open);
+      await expect(links()).resolves.toMatchObject([{}, { sight: "seen" }]);
+
+      for (const person of [mary, john]) {
+        await db.query("savepoint protected");
+        await live.protect(person);
+        await expect(links()).resolves.toEqual(hidden);
+        await db.query("rollback to savepoint protected");
+      }
+
+      await db.query("rollback to savepoint merged");
+
+      for (const [person, survivor] of [
+        [mary, john],
+        [anna, mary],
+      ] as const) {
+        await db.query("savepoint same");
+        await mergeInto(db, live.tenant, person, survivor);
+        await expect(links()).resolves.toEqual(hidden);
+        await db.query("rollback to savepoint same");
+      }
+
+      for (const [person, set] of [
+        [
+          "a closed pair",
+          `update ${CANDIDATES} set status = 'resolved_rejected', resolved_at = now()`,
+        ],
+        [
+          "a suspended organization",
+          "update public.tenants set status = 'suspended'",
+        ],
+      ] as const) {
+        await db.query("savepoint changed");
+        await db.query(
+          `${set} where ${person === "a closed pair" ? "tenant_id" : "id"} = $1`,
+          [live.tenant],
+        );
+        await expect(links(), person).resolves.toEqual(hidden);
+        await db.query("rollback to savepoint changed");
+      }
+
+      for (const person of [mary, anna]) {
+        const guarded = await add({ name: "Guarded Person" });
+
+        await db.query("savepoint guarded");
+        await live.protect(guarded);
+        await mergeInto(db, live.tenant, person, guarded);
+        await expect(links()).resolves.toEqual(hidden);
+        await db.query("rollback to savepoint guarded");
+      }
+
       await live.world.endAssignment(live.tenant);
       await expect(links()).resolves.toEqual(hidden);
     });
+
+    it("has no link for a pair that names one person only", async () => {
+      const mary = await add({ name: "Mary Smith" });
+
+      const { rows } = await db.query(
+        `insert into ${CANDIDATES} (tenant_id, existing_donor_id, confidence)
+         values ($1, $2, 'possible') returning id`,
+        [live.tenant, await donorOf(mary)],
+      );
+
+      await expect(
+        live.owner.duplicateLinks(live.acting, [
+          z.object({ id: z.guid() }).parse(rows[0]).id,
+        ]),
+      ).resolves.toEqual([{ sight: "hidden" }]);
+    });
+
+    const ready = async () => {
+      await turnOn(live.world);
+
+      const s = stage(live.world, undefined, boundSources());
+
+      Object.assign(s.owners, live.owner);
+      s.answers.sight = () => ({ sight: "seen", label: "Person", now: [] });
+
+      return s;
+    };
+
+    const COLUMN_FIELDS = ["first_name", "last_name", "email", "phone"];
+
+    const columnsOf = (fields: readonly string[]) =>
+      fields.map((field, index) => ({
+        column: index + 1,
+        field,
+        ...(field === "phone" && { rules: { country: "US" } }),
+      }));
+
+    const begin = async (s: Stage, lines: readonly string[]) => {
+      const mapped = await toColumns(
+        s,
+        ["First name,Last name,Email,Phone", ...lines].join("\n"),
+        1,
+      );
+
+      const confirmed = saved(
+        await s.commands.confirmColumns(s.caller(), {
+          ...target(mapped),
+          columns: columnsOf(COLUMN_FIELDS),
+        }),
+      );
+
+      const { id } = await startCheck(s, target(confirmed));
+
+      return id;
+    };
+
+    const planned = async (importId: string) => {
+      const { rows } = await db.query<{
+        readonly planned: string;
+        readonly record_id: string | null;
+        readonly changes: unknown;
+      }>(
+        `select planned, record_id, changes
+           from public.imports_migration_staged_rows
+          where tenant_id = $1 and import_id = $2 order by row_number`,
+        [live.tenant, importId],
+      );
+
+      return rows;
+    };
+
+    const run = async (s: Stage) =>
+      await drain(live.world.work, s.planJob, s.planBox);
+
+    it("lets the check of an import take a row without a last name", async () => {
+      await add({ name: "Cher", email: "cher@example.org" });
+      const s = await ready();
+
+      const id = await begin(s, [
+        "Cher,,cher@example.org,",
+        "Teo,,teo@example.org,",
+        ",Smith,smith@example.org,",
+      ]);
+
+      await run(s);
+
+      await expect(planned(id)).resolves.toMatchObject([
+        { planned: "no_change" },
+        { planned: "new" },
+        { planned: "needs_fixing" },
+      ]);
+    });
+
+    it("fills in nothing for an archived person in the check of an import", async () => {
+      const mary = await add({ name: "Mary Smith", email: "a@example.org" });
+      await live.archive(mary);
+      const s = await ready();
+      const id = await begin(s, ["Mary,Smith,a@example.org,5"]);
+      await run(s);
+
+      await expect(planned(id)).resolves.toMatchObject([
+        { planned: "no_change", record_id: mary, changes: [] },
+      ]);
+    });
+
+    it.each(HIDDEN_SIGNS)(
+      "finds a stored email with %s in the check of an import",
+      async (_, email) => {
+        const mary = await add({ name: "Mary Smith", email });
+        const s = await ready();
+        const id = await begin(s, [`Mary,Smith,${email},`]);
+        await run(s);
+
+        await expect(planned(id)).resolves.toMatchObject([
+          { planned: "no_change", record_id: mary },
+        ]);
+      },
+    );
+
+    it.each(["was merged away", "was added"])(
+      "searches again when a person %s between the search and the check",
+      async (what) => {
+        const before =
+          what === "was added"
+            ? undefined
+            : await add({ name: "Mary Smith", email: "a@example.org" });
+
+        const moves = [
+          async () => {
+            const id = await add({
+              name: "Mary Smith",
+              email: before === undefined ? "a@example.org" : "b@example.org",
+            });
+
+            if (before !== undefined) {
+              await mergeInto(db, live.tenant, before, id);
+            }
+
+            return id;
+          },
+        ];
+
+        const after: string[] = [];
+        const refused: string[] = [];
+        const s = await ready();
+
+        Object.assign(s.owners, {
+          findPeople: async (
+            question: Parameters<typeof live.owner.findPeople>[0],
+          ) => {
+            const found = await live.owner.findPeople(question);
+            const move = moves.pop();
+
+            if (move !== undefined) {
+              after.push(await move());
+            }
+
+            return found;
+          },
+          validate: async (
+            question: Parameters<typeof live.owner.validate>[0],
+          ) =>
+            await live.owner.validate(question).catch((error: unknown) => {
+              refused.push(String(error));
+
+              throw error;
+            }),
+        });
+
+        const id = await begin(s, ["Mary,Smith,a@example.org,"]);
+
+        await expect(run(s)).rejects.toThrow("unexpected_failure");
+        await recoverImport(live.world, s.planBox);
+        await run(s);
+
+        expect(after).toHaveLength(1);
+        expect(refused).toEqual(["Error: crm_people_moved"]);
+        await expect(planned(id)).resolves.toMatchObject([
+          { planned: "no_change", record_id: after[0] },
+        ]);
+      },
+    );
 
     it("gives the check of an import its groups, and the same ones for the same file again", async () => {
       const people: readonly NewPerson[] = [
@@ -1114,10 +1662,10 @@ describe.skipIf(!ADMIN_URL)("#2569 live matching on a real database", () => {
       );
     };
 
-    const ask = async (client: pg.Client) => {
+    const ask = async (client: pg.Client, email = "a@example.org") => {
       const { rows } = await client.query(
-        "select private.crm_somebody_agrees_now($1, 'a@example.org', 'Mary', 'Smith', '{}') as answer",
-        [tenant],
+        "select private.crm_somebody_agrees_now($1, $2, 'Mary', 'Smith', '{}') as answer",
+        [tenant, email],
       );
 
       return readColumn(rows[0], "answer");
@@ -1150,22 +1698,43 @@ describe.skipIf(!ADMIN_URL)("#2569 live matching on a real database", () => {
         .parse(readColumn(rows[0], "answer")).duplicate_id;
     };
 
-    it("lets the second command see the person whom the first one added", async () => {
+    it("waits for a settlement that writes the same email", async () => {
       await enter(db);
       await enter(second);
-
-      await expect(ask(db)).resolves.toBe(false);
+      await db.query(
+        "select pg_advisory_xact_lock(hashtext('donor_email_writer'), hashtext($1 || ':a@example.org'))",
+        [tenant],
+      );
 
       const answer = ask(second);
-      await waits();
-      await addPerson(db, tenant, {
-        name: "Mary Smith",
-        email: "a@example.org",
-      });
-      await db.query("commit");
 
-      await expect(answer).resolves.toBe(true);
+      await waits();
+      await db.query("commit");
+      await expect(answer).resolves.toBe(false);
     });
+
+    it.each([
+      ["the same email", "a@example.org"],
+      ["another spelling of the email", " A\u200B@Example.org "],
+    ])(
+      "lets the second command see the person whom the first one added under %s",
+      async (_, spelling) => {
+        await enter(db);
+        await enter(second);
+
+        await expect(ask(db)).resolves.toBe(false);
+
+        const answer = ask(second, spelling);
+        await waits();
+        await addPerson(db, tenant, {
+          name: "Mary Smith",
+          email: "a@example.org",
+        });
+        await db.query("commit");
+
+        await expect(answer).resolves.toBe(true);
+      },
+    );
 
     it("joins the pair that a refused claim of a login files at the same time", async () => {
       const mary = await addPerson(db, tenant, { name: "Mary Smith" });

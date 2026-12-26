@@ -43,7 +43,7 @@ const PART = { partOf: "address" } as const;
 
 export const CRM_PEOPLE_FIELDS: readonly PeopleField[] = [
   field("first_name", "First name", "text", { required: true }),
-  field("last_name", "Last name", "text", { required: true }),
+  field("last_name", "Last name", "text"),
   field("email", "Email", "email"),
   field("phone", "Phone", "phone"),
   field("address_street", "Street", "address", PART),
@@ -54,7 +54,7 @@ export const CRM_PEOPLE_FIELDS: readonly PeopleField[] = [
   field("address_country", "Country", "address", PART),
 ];
 
-export const CRM_PEOPLE_RULES = "crm-people-rules-1";
+export const CRM_PEOPLE_RULES = "crm-people-rules-2";
 
 const CATALOG = {
   catalogRevision: `crm-people-${createHash("sha256")
@@ -120,6 +120,7 @@ const donorsSchema = answeredSchema.extend({
 });
 
 const REFUSALS = new Set(["22023", "42501"]);
+const MOVED = "CRM01";
 
 interface Reply {
   readonly data: Json;
@@ -136,7 +137,9 @@ function read<Answer extends { readonly tenant_id: string }>(
       throw new Error("crm_people_refused");
     }
 
-    throw new Error("crm_people_failed");
+    throw new Error(
+      error.code === MOVED ? "crm_people_moved" : "crm_people_failed",
+    );
   }
 
   if (unknownSchema.safeParse(data).success) {

@@ -20,7 +20,8 @@ export interface NewPerson {
   readonly email?: string | null;
   readonly phone?: string | null;
   readonly address?: JsonObject | null;
-  readonly type?: string;
+  readonly type?: string | null;
+  readonly organization?: string;
   readonly status?: string;
 }
 
@@ -44,15 +45,16 @@ export async function addPerson(
     phone = null,
     address = null,
     type = "individual",
+    organization,
     status = "active",
   }: NewPerson,
 ) {
   const party = await partyOf(db, tenant, name ?? "No name");
 
   await db.query(
-    `insert into public.donors (tenant_id, party_id, name, email, phone, address, type, status)
-     values ($1, $2, $3, $4, $5, $6, $7, $8)`,
-    [tenant, party, name, email, phone, address, type, status],
+    `insert into public.donors (tenant_id, party_id, name, email, phone, address, type, status, organization)
+     values ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+    [tenant, party, name, email, phone, address, type, status, organization],
   );
 
   return party;
@@ -97,8 +99,8 @@ export async function addImport(
   );
   await db.query(
     `insert into public.workflow_dispatch_requests
-       (tenant_id, product_area, workflow_name, subject_type, subject_id, idempotency_key, context)
-     values ($1, 'imports-migration', 'workflows/chunk.requested', 'import', $2, $3, '{}')`,
+       (tenant_id, product_area, workflow_name, subject_type, subject_id, idempotency_key, context, status, dispatched_at)
+     values ($1, 'imports-migration', 'workflows/chunk.requested', 'import', $2, $3, '{}', 'dispatched', now())`,
     [tenant, id, `al2569/${id}`],
   );
 
@@ -179,6 +181,12 @@ export async function liveWorld(db: pg.Client): Promise<LiveWorld> {
         [tenant, personId],
       );
       await db.query("delete from public.parties where id = $1", [personId]);
+    },
+    archive: async (personId) => {
+      await db.query(
+        "update public.parties set import_archived_at = now() where id = $1",
+        [personId],
+      );
     },
     protect: async (personId) => {
       await db.query(

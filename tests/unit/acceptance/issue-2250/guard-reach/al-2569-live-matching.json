@@ -1,6 +1,6 @@
 {
   "reasons": [
-    "AL-2569 live matching (20270357404000): the worker entries find_crm_people, check_crm_people, read_crm_person_revisions, file_crm_duplicates and read_crm_duplicate_donors reach the CRM's records through one private helper each. crm_somebody_agrees_now is for the command that adds a person (AL-620) and has no caller yet. All six are postgres-owned SECURITY DEFINER functions with an empty search path that refuse (42501) a transaction which did not enter the organization they are asked about. Only file_crm_duplicate writes, to public.donor_merge_candidates and private.crm_duplicate_filings. The guard gains no table privilege."
+    "AL-2569 live matching: the worker entries read_crm_person_revisions and read_crm_duplicate_donors (20270357404000) and find_crm_people, check_crm_people and file_crm_duplicates (20270357404001) reach the CRM's records through one private helper each. crm_somebody_agrees_now is for the command that adds a person (AL-620) and has no caller yet. All six are postgres-owned SECURITY DEFINER functions with an empty search path that refuse (42501) a transaction which did not enter the organization they are asked about. Only file_crm_duplicate writes, to public.donor_merge_candidates and private.crm_duplicate_filings. The guard gains no table privilege."
   ],
   "entries": [
     "private.check_crm_people(uuid,jsonb) EXECUTE",
