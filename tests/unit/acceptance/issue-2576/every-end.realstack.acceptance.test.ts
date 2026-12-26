@@ -316,6 +316,20 @@ describe.skipIf(!ADMIN_URL)("#2576 every end on a real database", () => {
     },
   );
 
+  it("withdraws permission to write when the assignment ends after handout", async () => {
+    const { world, one } = await running();
+    const { read, held } = await claimed(world, one);
+    await committed(read);
+    await world.endAssignment(world.A);
+    await expect(committed(ownerWrite(world, one, held))).resolves.toEqual(
+      answered("authority_lost"),
+    );
+    await expect(storedImport(one)).resolves.toMatchObject({
+      status: "stopping",
+      reason: "authority_lost",
+    });
+  });
+
   it("rejects the previous owner and its stop under the replacement lease", async () => {
     const { world, one } = await running();
     const { read, held } = await claimed(world, one);
@@ -656,6 +670,13 @@ describe.skipIf(!ADMIN_URL)("#2576 every end on a real database", () => {
 
       await committed(read);
       await committed(press(member, one, "stop"));
+      await expect(
+        asService(db, "settle_import_stop", {
+          ...held,
+          p_is_sure: true,
+          p_wrote_part: false,
+        }),
+      ).resolves.toMatchObject({ code: "22023" });
       await expect(committed(read)).resolves.toMatchObject({
         data: { rows: [{}, {}, {}], is_stopping: true },
       });
@@ -878,6 +899,10 @@ describe.skipIf(!ADMIN_URL)("#2576 every end on a real database", () => {
 
       for (const [name, more] of [
         ["give_up_import", { p_held_token: null }],
+        [
+          "stop_claimed_import",
+          { p_fencing_token: 1, p_code: "authority_lost" },
+        ],
         [
           "settle_import_stop",
           { p_fencing_token: 1, p_is_sure: true, p_wrote_part: false },
