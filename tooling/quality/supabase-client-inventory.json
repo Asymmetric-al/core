@@ -13383,7 +13383,7 @@
   {
     "file": "tests/unit/packages/api/admin-support-service.test.ts",
     "scope": "test",
-    "line": 62,
+    "line": 64,
     "column": 1,
     "kind": "wrapper",
     "name": "searchBeforeTicketFunction",
@@ -13392,7 +13392,7 @@
   {
     "file": "tests/unit/packages/api/admin-support-service.test.ts",
     "scope": "test",
-    "line": 65,
+    "line": 67,
     "column": 18,
     "kind": "call",
     "name": "createFakeSupabaseClient",
@@ -13401,7 +13401,7 @@
   {
     "file": "tests/unit/packages/api/admin-support-service.test.ts",
     "scope": "test",
-    "line": 80,
+    "line": 82,
     "column": 1,
     "kind": "wrapper",
     "name": "ticketWriter",
@@ -13410,7 +13410,7 @@
   {
     "file": "tests/unit/packages/api/admin-support-service.test.ts",
     "scope": "test",
-    "line": 83,
+    "line": 85,
     "column": 18,
     "kind": "call",
     "name": "createFakeSupabaseClient",
@@ -13419,7 +13419,7 @@
   {
     "file": "tests/unit/packages/api/admin-support-service.test.ts",
     "scope": "test",
-    "line": 101,
+    "line": 103,
     "column": 29,
     "kind": "call",
     "name": "ticketWriter",
@@ -13428,7 +13428,7 @@
   {
     "file": "tests/unit/packages/api/admin-support-service.test.ts",
     "scope": "test",
-    "line": 138,
+    "line": 140,
     "column": 24,
     "kind": "call",
     "name": "ticketWriter",
@@ -13437,7 +13437,7 @@
   {
     "file": "tests/unit/packages/api/admin-support-service.test.ts",
     "scope": "test",
-    "line": 163,
+    "line": 165,
     "column": 24,
     "kind": "call",
     "name": "supportReads",
@@ -13446,7 +13446,7 @@
   {
     "file": "tests/unit/packages/api/admin-support-service.test.ts",
     "scope": "test",
-    "line": 203,
+    "line": 205,
     "column": 26,
     "kind": "call",
     "name": "supportReads",
@@ -13455,7 +13455,7 @@
   {
     "file": "tests/unit/packages/api/admin-support-service.test.ts",
     "scope": "test",
-    "line": 226,
+    "line": 228,
     "column": 24,
     "kind": "call",
     "name": "supportReads",
@@ -13464,7 +13464,7 @@
   {
     "file": "tests/unit/packages/api/admin-support-service.test.ts",
     "scope": "test",
-    "line": 248,
+    "line": 250,
     "column": 24,
     "kind": "call",
     "name": "supportReads",
@@ -13473,7 +13473,7 @@
   {
     "file": "tests/unit/packages/api/admin-support-service.test.ts",
     "scope": "test",
-    "line": 259,
+    "line": 261,
     "column": 20,
     "kind": "call",
     "name": "createFakeSupabaseClient",
@@ -13482,7 +13482,7 @@
   {
     "file": "tests/unit/packages/api/admin-support-service.test.ts",
     "scope": "test",
-    "line": 304,
+    "line": 325,
     "column": 20,
     "kind": "call",
     "name": "createFakeSupabaseClient",
@@ -13491,7 +13491,7 @@
   {
     "file": "tests/unit/packages/api/admin-support-service.test.ts",
     "scope": "test",
-    "line": 336,
+    "line": 370,
     "column": 34,
     "kind": "call",
     "name": "searchBeforeTicketFunction",
@@ -13500,7 +13500,7 @@
   {
     "file": "tests/unit/packages/api/admin-support-service.test.ts",
     "scope": "test",
-    "line": 403,
+    "line": 437,
     "column": 20,
     "kind": "call",
     "name": "createFakeSupabaseClient",
@@ -13509,7 +13509,7 @@
   {
     "file": "tests/unit/packages/api/admin-support-service.test.ts",
     "scope": "test",
-    "line": 472,
+    "line": 506,
     "column": 34,
     "kind": "call",
     "name": "searchBeforeTicketFunction",
@@ -13518,7 +13518,7 @@
   {
     "file": "tests/unit/packages/api/admin-support-service.test.ts",
     "scope": "test",
-    "line": 503,
+    "line": 537,
     "column": 36,
     "kind": "call",
     "name": "searchBeforeTicketFunction",
@@ -13527,7 +13527,7 @@
   {
     "file": "tests/unit/packages/api/admin-support-service.test.ts",
     "scope": "test",
-    "line": 524,
+    "line": 558,
     "column": 34,
     "kind": "call",
     "name": "searchBeforeTicketFunction",
@@ -13536,7 +13536,7 @@
   {
     "file": "tests/unit/packages/api/admin-support-service.test.ts",
     "scope": "test",
-    "line": 545,
+    "line": 579,
     "column": 20,
     "kind": "call",
     "name": "createFakeSupabaseClient",
@@ -13545,7 +13545,7 @@
   {
     "file": "tests/unit/packages/api/admin-support-service.test.ts",
     "scope": "test",
-    "line": 581,
+    "line": 615,
     "column": 34,
     "kind": "call",
     "name": "supportReads",
@@ -13554,7 +13554,7 @@
   {
     "file": "tests/unit/packages/api/admin-support-service.test.ts",
     "scope": "test",
-    "line": 591,
+    "line": 625,
     "column": 29,
     "kind": "call",
     "name": "ticketWriter",
@@ -13563,7 +13563,7 @@
   {
     "file": "tests/unit/packages/api/admin-support-service.test.ts",
     "scope": "test",
-    "line": 669,
+    "line": 703,
     "column": 29,
     "kind": "call",
     "name": "ticketWriter",

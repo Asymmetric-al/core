@@ -182,7 +182,7 @@ describe.skipIf(!ADMIN_URL)(
       `select row ->> 'title' as shown from jsonb_array_elements(public.crm_notes_page('${tenant}', ${escapeLiteral(term)}, 'title', false, 0, 50) -> 'rows') as row`;
 
     const tickets = (tenant: string, term: string, tag = term) =>
-      `select public_id as shown from public.search_support_tickets('${tenant}', ${escapeLiteral(term)}, array[${escapeLiteral(tag)}]) order by 1`;
+      `select public_id as shown from public.search_support_tickets('${tenant}', ${escapeLiteral(term)}, array[${escapeLiteral(tag)}], null, null, null, null) order by 1`;
 
     const QUINONES = [
       "Ana Quiñones",
@@ -310,6 +310,77 @@ describe.skipIf(!ADMIN_URL)(
         await expect(read(DONOR, sql)).resolves.toEqual([]);
       }
     });
+
+    it.each([
+      { plan: "the planner's own plan", settings: "select 1" },
+      {
+        plan: "a plan without an index",
+        settings:
+          "set local enable_indexscan = off; set local enable_indexonlyscan = off; set local enable_bitmapscan = off",
+      },
+    ])(
+      "compares each ticket with the term once for all pages together, never one of another queue, status or organization, under $plan",
+      async ({ settings }) => {
+        await db.query("savepoint pages");
+
+        try {
+          await db.query(
+            `insert into public.support_tickets (tenant_id, public_id, created_by, queue_id, status, subject, summary)
+             select tenant, 'P-' || queue || '-' || status || '-' || n, $3, queue, status, 'Quiñones asks again', 'Text'
+               from unnest(array[$1, $2]::uuid[]) as tenant
+              cross join unnest(array['mobilization', 'missionary_support']) as queue
+              cross join unnest(array['waiting', 'resolved']) as status
+              cross join generate_series(1, 7) as n`,
+            [TA, TB, ids.UADM],
+          );
+
+          const { rows: stored } = await db.query(
+            "select id from public.support_tickets where tenant_id = $1 and queue_id = 'mobilization' and status = 'waiting' order by id",
+            [TA],
+          );
+
+          await db.query(
+            "alter function authz.search_matches(text, text, text) set search_path = ''",
+          );
+          await db.query("set local track_functions = 'all'");
+          await db.query(settings);
+
+          const comparisons = async () => {
+            const { rows } = await db.query(
+              "select coalesce(sum(calls), 0)::int as calls from pg_catalog.pg_stat_xact_user_functions where schemaname = 'authz' and funcname = 'search_matches'",
+            );
+
+            return Number(readColumn(rows[0], "calls"));
+          };
+
+          const pages: { found: string[]; compared: number }[] = [];
+          let after: string | undefined;
+
+          do {
+            const before = await comparisons();
+
+            const found = await read(
+              STAFF,
+              `select id as shown from public.search_support_tickets('${TA}', 'quinones', array['none'], 'mobilization', 'waiting', ${after === undefined ? "null" : escapeLiteral(after)}, 3)`,
+            );
+
+            pages.push({ found, compared: (await comparisons()) - before });
+            after = found.at(-1);
+          } while (after !== undefined && pages.length < 9);
+
+          const all = stored.map((row) => readText(readColumn(row, "id")));
+
+          expect(pages).toEqual([
+            { found: all.slice(0, 3), compared: 3 },
+            { found: all.slice(3, 6), compared: 3 },
+            { found: all.slice(6), compared: 1 },
+            { found: [], compared: 0 },
+          ]);
+        } finally {
+          await db.query("rollback to savepoint pages");
+        }
+      },
+    );
 
     it("takes every character of the term as text, and an empty or missing term as before", async () => {
       const odd = "100% a_b\\c [d] (e)";
