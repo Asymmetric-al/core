@@ -21,6 +21,7 @@ import {
 } from "./gift-state";
 import type { ReceiptDeliveryState } from "./receipt-delivery-state";
 import { SETTLED_DONATION_STATUS_SET } from "../../reads/settled-donation-statuses";
+import { isText } from "../../shared/json-coerce";
 
 import type {
   ContributionDesignationSet,
@@ -260,6 +261,44 @@ export const SHARED_CORRECTION_STATE_LABELS: Record<
   applied: "Correction applied",
 };
 
+const MAX_AMOUNT_FORMATTERS = 8;
+const ASCII_CURRENCY_CODE = /^[A-Za-z]{3}$/;
+const amountFormatters = new Map<string, Intl.NumberFormat>();
+
+function createAmountFormatter(currency: string) {
+  return new Intl.NumberFormat("en-US", {
+    style: "currency",
+    currency,
+  });
+}
+
+function getAmountFormatter(currency: string) {
+  if (!isText(currency) || !ASCII_CURRENCY_CODE.test(currency)) {
+    return createAmountFormatter(currency);
+  }
+
+  const key = currency.toUpperCase();
+  const cached = amountFormatters.get(key);
+
+  if (cached) {
+    return cached;
+  }
+
+  const formatter = createAmountFormatter(key);
+
+  if (amountFormatters.size >= MAX_AMOUNT_FORMATTERS) {
+    const oldest = amountFormatters.keys().next();
+
+    if (!oldest.done) {
+      amountFormatters.delete(oldest.value);
+    }
+  }
+
+  amountFormatters.set(key, formatter);
+
+  return formatter;
+}
+
 /**
  * Formats a contribution amount stored in cents for staff-facing display.
  * `donations.amount` is BIGINT cents (foundation schema migration), so every
@@ -269,10 +308,7 @@ export function formatSharedContributionAmount(
   amountCents: number,
   currencyCode: string,
 ): string {
-  return new Intl.NumberFormat("en-US", {
-    style: "currency",
-    currency: currencyCode || "USD",
-  }).format(amountCents / 100);
+  return getAmountFormatter(currencyCode || "USD").format(amountCents / 100);
 }
 
 /**
