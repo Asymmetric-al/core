@@ -3076,6 +3076,98 @@ describe.skipIf(!ADMIN_URL)(
         });
       }));
 
+    it("a staff relink of one monthly gift is not the payer's proof, so it binds no commitment and the next renewal waits for review again (ISM-20, ADR-0215)", () =>
+      inTx(db, async () => {
+        const { A } = await seedTwoTenants(db);
+        await enableAutoPosting(A);
+        const finance = await staff(db, A, "finance");
+        const email = `archived-relink-${randomUUID()}@example.test`;
+
+        const archived = await existingDonor(db, A, {
+          name: "Grace Hopper",
+          email,
+        });
+
+        await rows(
+          "UPDATE public.donors SET status = 'archived' WHERE tenant_id = $1 AND id = $2",
+          [A.tenant, archived],
+        );
+
+        const chosen = await existingDonor(db, A, {
+          name: "Grace Hopper",
+          email: `chosen-${randomUUID()}@example.test`,
+        });
+
+        const guest = await commitment(A, { contact: { email } });
+        const first = await paid(guest);
+
+        await role(db, null);
+
+        const [stamp] = await rows(
+          "SELECT updated_at::text AS u FROM public.staged_gifts WHERE id = $1",
+          [first.staged_gift_id],
+        );
+
+        const revision = readText(readRow(stamp).u);
+
+        expect(
+          outcomeOf(
+            await asCaller(
+              db,
+              finance,
+              `SELECT public.relink_staged_gift_donor(
+                 p_tenant_id => $1::uuid, p_staged_gift_id => $2::uuid, p_donor_id => $3::uuid,
+                 p_expected_updated_at => $4::timestamptz, p_reason => $5, p_source_surface => $6) AS r`,
+              [
+                A.tenant,
+                first.staged_gift_id,
+                chosen,
+                revision,
+                "Payer confirmed by phone",
+                "contribution_hub",
+              ],
+            ),
+          ),
+        ).toMatchObject({ donor_id: chosen, from_donor_id: null });
+
+        const unbound = { donor_id: null, party_id: null, needs_proof: false };
+
+        await expect(groupOf(guest)).resolves.toMatchObject(unbound);
+
+        const renewal = await paid(guest, { cycle: 1 });
+
+        expect(renewal.outcome).toBe("applied");
+        await expect(groupOf(guest)).resolves.toMatchObject(unbound);
+
+        const gifts = await giftsOf(A);
+
+        expect(gifts.find((g) => g.pi === first.pi)).toMatchObject({
+          donor_id: chosen,
+          donor_match_status: "corrected",
+        });
+        expect(gifts.find((g) => g.pi === renewal.pi)).toMatchObject({
+          donor_id: null,
+          donor_match_status: "needs_review",
+        });
+        expect(
+          outcomeOf(
+            await asService(
+              "SELECT public.auto_post_staged_gift($1::uuid) AS r",
+              [renewal.staged_gift_id],
+            ),
+          ),
+        ).toMatchObject({
+          outcome: "refused",
+          refusal: "staged_gift_donor_required",
+        });
+        await expect(
+          rows(
+            "SELECT donor_id FROM public.donor_provider_customers WHERE tenant_id = $1",
+            [A.tenant],
+          ),
+        ).resolves.toEqual([]);
+      }));
+
     it("rechecks the donor after a concurrent archive releases the Party lock", async () => {
       const archive = new Client({ connectionString: ADMIN_URL });
       const fixture = await seedTwoTenants(db);

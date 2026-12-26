@@ -529,6 +529,13 @@ export function ContributionDetailOverlay({
   const refundShellOpen =
     refundDonationId !== null && refundDonationId === validDonationId;
 
+  const [linkDonorDonationId, setLinkDonorDonationId] = useState<string | null>(
+    null,
+  );
+
+  const linkDonorShellOpen =
+    linkDonorDonationId !== null && linkDonorDonationId === validDonationId;
+
   const contribution = detailQuery.data
     ? contributionFromDetail(detailQuery.data)
     : null;
@@ -608,6 +615,7 @@ export function ContributionDetailOverlay({
         }
         linkedResend={{ sourceSurface, onQueued: watchQueuedReceipt }}
         onRefund={(contributionId) => setRefundDonationId(contributionId)}
+        onLinkDonor={(contributionId) => setLinkDonorDonationId(contributionId)}
         isActionPending={approveMutation.isPending || receiptMutation.isPending}
         pendingAction={pendingAction}
       />
@@ -617,6 +625,15 @@ export function ContributionDetailOverlay({
         onClose={() => setRefundDonationId(null)}
         operation={OPERATION_DEFINITIONS.refund}
         donationId={refundDonationId}
+        sourceSurface={sourceSurface}
+        onRowRefresh={onActionSuccess}
+      />
+
+      <ContributionOperationShell
+        open={linkDonorShellOpen}
+        onClose={() => setLinkDonorDonationId(null)}
+        operation={OPERATION_DEFINITIONS.donor_relink}
+        donationId={linkDonorDonationId}
         sourceSurface={sourceSurface}
         onRowRefresh={onActionSuccess}
       />

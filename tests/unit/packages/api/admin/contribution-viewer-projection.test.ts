@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 
-import { LEGACY_CORRECTION_RETIRED_REASON } from "../../../../../packages/api/src/admin/contribution-operations/action-availability";
+import {
+  buildContributionActionAvailability,
+  LEGACY_CORRECTION_RETIRED_REASON,
+} from "../../../../../packages/api/src/admin/contribution-operations/action-availability";
 import { resolveCorrectionApprovalPolicy } from "../../../../../packages/api/src/admin/contribution-operations/approval-policy";
 import { buildContributionDetail } from "../../../../../packages/api/src/admin/contribution-operations/detail-read-model";
 import { isContributionOperationActionType } from "../../../../../packages/api/src/admin/contribution-operations/viewer-action-availability";
@@ -339,5 +342,50 @@ describe("admin/contribution-operations/viewer-projection", () => {
     ]);
 
     expect(projected.providerProof?.paymentIntentId).toBe("pi_proof");
+  });
+
+  describe("donor relink on an unlinked unposted line-based gift (ISM-20)", () => {
+    function unlinkedReceivedDetail() {
+      const detail = makeDetail({ donorId: null });
+
+      detail.actionAvailability = buildContributionActionAvailability({
+        stagedGift: {
+          id: "staged-1",
+          status: "received",
+          receiptStatus: null,
+          giftDate: "2026-12-01",
+          paidAt: "2026-12-01T07:00:00+00:00",
+        },
+        donorId: null,
+        paymentStatus: "completed",
+        isLineBasedGift: true,
+      });
+
+      return detail;
+    }
+
+    function relinkEntry(viewerCapabilities: string[]) {
+      return projectContributionDetailForViewer(
+        unlinkedReceivedDetail(),
+        viewerCapabilities,
+      ).actionAvailability.find((entry) => entry.actionType === "donor_relink");
+    }
+
+    it("keeps donor relink for staff who can apply contribution corrections", () => {
+      expect(
+        relinkEntry([
+          "contributions.view_detail",
+          "contributions.apply_corrections",
+        ]),
+      ).toMatchObject({ actionType: "donor_relink", available: true });
+    });
+
+    it("hides donor relink from staff who can only request corrections", () => {
+      expect(relinkEntry(REQUEST_CAPABLE_STAFF)).toBeUndefined();
+    });
+
+    it("hides donor relink from read-only viewers", () => {
+      expect(relinkEntry(["contributions.view_detail"])).toBeUndefined();
+    });
   });
 });
