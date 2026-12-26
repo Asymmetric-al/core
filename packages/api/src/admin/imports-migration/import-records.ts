@@ -279,12 +279,18 @@ const waitsForSchema = z.object({
 
 export type WaitsFor = Readonly<z.output<typeof waitsForSchema>>;
 
+const peopleSchema = z.object({
+  new: count,
+  updates: count,
+  uncertain: z.boolean().optional(),
+});
+
 const foundSchema = z.object({
   outcome: z.literal("found"),
   import: importSchema,
   time_zone: z.string(),
   waits_for: waitsForSchema.nullable(),
-  people: z.object({ new: count, updates: count }).nullable(),
+  people: peopleSchema.nullable(),
   check_opened: z.boolean(),
   mapping: mappingSchema.nullable(),
   left_out_fields: z.array(
@@ -307,7 +313,7 @@ export type FoundImport = Readonly<z.output<typeof foundSchema>>;
 const writableSchema = z.object({
   outcome: z.literal("found"),
   tenant_id: z.guid(),
-  people: z.object({ new: count, updates: count, not_writable: count }),
+  people: peopleSchema.extend({ not_writable: count }),
 });
 
 const contentSchema = z.object({

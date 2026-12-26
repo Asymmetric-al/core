@@ -4,8 +4,18 @@ import type { AccessSubject } from "./data-tools-access";
 import type { ImportChunkRows } from "./import-job-records";
 import type { ImportOwners, PeopleField, RowReason } from "./import-owners";
 import type { ImportRecord } from "./import-records";
-import { readGroupSight, reviewPages, seesMatch } from "./record-sight";
-import type { createReviewRecords, ReviewRow } from "./review-records";
+import {
+  readGroupSight,
+  readSights,
+  reviewPages,
+  seesMatch,
+} from "./record-sight";
+import type {
+  createReviewRecords,
+  ReviewRow,
+  RowsWanted,
+} from "./review-records";
+import { refuse } from "./source-binding-ports";
 import type { Refused } from "./source-binding-ports";
 import {
   hasSomethingToWrite,
@@ -148,55 +158,66 @@ export function blockingFields(
   return blocked.length === 0 ? without : blocked;
 }
 
+type Review = ReturnType<typeof createReviewRecords>;
+
+type Sight = Pick<ImportOwners, "sightOf"> | undefined;
+
+export async function visibleFits(
+  review: Review,
+  owners: Sight,
+  subject: AccessSubject,
+  { importId, planRevision }: Pick<RowsWanted, "importId" | "planRevision">,
+  rows: readonly number[],
+): Promise<ReadonlyMap<number, number> | Refused> {
+  if (rows.length === 0) {
+    return new Map();
+  }
+
+  const found = await review.readDuplicates(importId, rows);
+
+  if (found.outcome === "refused") {
+    return found;
+  }
+
+  if (found.plan_revision !== planRevision) {
+    return refuse("changed_elsewhere");
+  }
+
+  const sights = await readSights(
+    owners,
+    subject,
+    found.fitted.flatMap(({ record_ids: ids }) =>
+      ids.map((id) => ({ record_id: id })),
+    ),
+  );
+
+  return new Map(
+    found.fitted.flatMap(({ row, record_ids: ids }) =>
+      ids.every((id) => seesMatch({ record_id: id }, sights))
+        ? [[row, ids.length] as const]
+        : [],
+    ),
+  );
+}
+
 export async function visibleWrites(
-  review: ReturnType<typeof createReviewRecords>,
-  owners: Pick<ImportOwners, "sightOf"> | undefined,
+  review: Review,
+  owners: Sight,
   subject: AccessSubject,
   { id: importId, plan }: ImportRecord,
   fields: readonly PeopleField[],
   locked: ReadonlySet<string>,
 ): Promise<{ readonly outcome: "all" | "some" | "none" } | Refused> {
-  if (plan === undefined || plan.updates === 0) {
+  if (plan === undefined) {
     return { outcome: "all" };
   }
 
   const wanted = { importId, planRevision: plan.revision };
+  let hidden = false;
+  let decidedNew = false;
 
-  const anyVisibleWrite = async (): Promise<
-    { readonly outcome: "some" | "none" } | Refused
-  > => {
-    for (const group of writeGroups) {
-      if (plan.groups[group] === 0) {
-        continue;
-      }
-
-      for await (const page of reviewPages(review, owners, subject, {
-        ...wanted,
-        group,
-        afterRow: 0,
-      })) {
-        if (page.outcome === "refused") {
-          return page;
-        }
-
-        if (
-          page.rows.some(
-            (row) =>
-              seesMatch(row, page.sights) &&
-              proposesWrite(row) &&
-              blockingFields(row, fields, locked).length === 0,
-          )
-        ) {
-          return { outcome: "some" };
-        }
-      }
-    }
-
-    return { outcome: "none" };
-  };
-
-  for (const group of ["fill_in", "kept"] as const) {
-    if (plan.groups[group] === 0) {
+  for (const group of writeGroups) {
+    if (plan.groups[group] === 0 || (group !== "new" && plan.updates === 0)) {
       continue;
     }
 
@@ -210,9 +231,70 @@ export async function visibleWrites(
     }
 
     if (sight.notListed > 0) {
-      return await anyVisibleWrite();
+      hidden = true;
+      break;
+    }
+
+    if (group === "new") {
+      decidedNew = sight.visible.some(
+        ({ reason_code: reason }) => reason !== null,
+      );
     }
   }
 
-  return { outcome: "all" };
+  if (!hidden && !decidedNew) {
+    return { outcome: "all" };
+  }
+
+  let writable = false;
+
+  for (const group of writeGroups) {
+    if (plan.groups[group] === 0 || (group !== "new" && !hidden)) {
+      continue;
+    }
+
+    for await (const page of reviewPages(review, owners, subject, {
+      ...wanted,
+      group,
+      afterRow: 0,
+    })) {
+      if (page.outcome === "refused") {
+        return page;
+      }
+
+      const fits = await visibleFits(
+        review,
+        owners,
+        subject,
+        wanted,
+        page.rows.flatMap(({ row, decision }) =>
+          decision === "add_as_new" ? [row] : [],
+        ),
+      );
+
+      if ("outcome" in fits) {
+        return fits;
+      }
+
+      for (const row of page.rows) {
+        if (
+          !seesMatch(row, page.sights) ||
+          (row.decision === "add_as_new" && !fits.has(row.row))
+        ) {
+          hidden = true;
+        } else if (
+          proposesWrite(row) &&
+          blockingFields(row, fields, locked).length === 0
+        ) {
+          writable = true;
+        }
+
+        if (hidden && writable) {
+          return { outcome: "some" };
+        }
+      }
+    }
+  }
+
+  return { outcome: hidden ? "none" : "all" };
 }

@@ -16,7 +16,12 @@
 -- 4. record_import_lost_fields is a worker entry, anchored on the dispatch request and the live
 --    fencing token. It stores a field whose right ended, with the first row of this piece that
 --    has a value under it and no outcome yet. A field stays left out for the rest of the import.
--- 5. read_data_import also gives the fields that were left out.
+-- 5. read_data_import also gives the fields that were left out. For the action only, count
+--    New rows by the source IDs that reach the owner, then by trimmed, lower-case first name
+--    and email. A later row with the same pair needs a distinct ID on both rows. When two
+--    pairs share an ID and one also has a row without an ID, the job decides which adds
+--    succeed in file order. Don't promise a count then. The original content key still
+--    proves the whole row for carrying a decision through another check.
 --
 -- Lock order: as in AL-2259. The dispatch request, its lease, the organization, the assignment,
 -- the import.
@@ -124,6 +129,7 @@ SET search_path = ''
 AS $$
   WITH plan AS MATERIALIZED (
     SELECT tenant_guard.import_fields_of_kinds(p.content::jsonb, ARRAY['email']) AS emails,
+           E' \t\n\r\f\u000B\u00A0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200A\u2028\u2029\u202F\u205F\u3000\uFEFF' AS spaces,
            tenant_guard.import_fields_of_kinds(p.content::jsonb, ARRAY['restriction']) AS restrictions,
            tenant_guard.import_fields_of_kinds(p.content::jsonb, ARRAY['household_id']) AS households,
            tenant_guard.import_fields_of_kinds(p.content::jsonb, ARRAY['household_person']) AS seconds,
@@ -138,13 +144,19 @@ AS $$
        AND p.revision = p_import.plan_revision
   ), every_row AS MATERIALIZED (
     SELECT r.row_number, r.planned, r.record_id,
-           CASE WHEN r.planned = 'new' AND pg_catalog.cardinality(p_left_out_fields) > 0
-                     AND (plan.lacks_source OR r.file_source_id IS NULL) THEN (
-             SELECT pg_catalog.jsonb_agg(e.item - 'column' ORDER BY e.place)::text
-               FROM pg_catalog.jsonb_array_elements(r.content -> 'effects') WITH ORDINALITY AS e (item, place)
-              WHERE NOT (e.item ->> 'field' = ANY (p_left_out_fields))
-                AND NOT (family.alone AND plan.households ? (e.item ->> 'field')))
-           ELSE r.content_key END AS content_key,
+           CASE WHEN r.planned = 'new' AND plan.emails <> '[]'::jsonb THEN (
+             SELECT pg_catalog.jsonb_build_array(
+                      pg_catalog.lower(pg_catalog.btrim(m.first_name, plan.spaces)),
+                      pg_catalog.lower(pg_catalog.btrim(m.email, plan.spaces)))
+               FROM (
+                 SELECT pg_catalog.min(e.item ->> 'value') FILTER (WHERE e.item ->> 'field' = 'first_name') AS first_name,
+                        (pg_catalog.array_agg(e.item ->> 'value' ORDER BY e.place)
+                          FILTER (WHERE plan.emails ? (e.item ->> 'field')))[1] AS email
+                   FROM pg_catalog.jsonb_array_elements(r.content -> 'effects') WITH ORDINALITY AS e (item, place)
+                  WHERE NOT (e.item ->> 'field' = ANY (p_left_out_fields))
+               ) AS m
+              WHERE m.first_name IS NOT NULL AND m.email IS NOT NULL)
+           END AS name_and_email,
            CASE WHEN NOT plan.lacks_source THEN r.file_source_id END AS file_source_id,
            (pg_catalog.cardinality(p_left_out_fields) = 0
             OR NOT EXISTS (
@@ -197,31 +209,26 @@ AS $$
             OR (r.planned = 'kept' AND r.changes @> '[{"kept": false}]'::jsonb))
   ), planned AS MATERIALIZED (
     SELECT e.* FROM every_row AS e WHERE e.is_writable
-  ), alike AS (
-    SELECT pg_catalog.min(d.row_number) AS first_row, pg_catalog.count(*) AS found
+  ), additions AS (
+    SELECT d.file_source_id, coalesce(d.name_and_email, pg_catalog.to_jsonb(d.row_number)) AS person_key,
+           pg_catalog.first_value(d.file_source_id) OVER (pairs ORDER BY d.row_number) AS first_source_id,
+           pg_catalog.bool_or(d.file_source_id IS NULL) OVER pairs AS has_unbound
       FROM planned AS d
      WHERE d.planned = 'new'
-       AND d.file_source_id IS NULL
-     GROUP BY coalesce(d.content_key, d.row_number::text)
+    WINDOW pairs AS (PARTITION BY coalesce(d.name_and_email, pg_catalog.to_jsonb(d.row_number)))
   )
   SELECT pg_catalog.jsonb_build_object(
-    'new', (SELECT pg_catalog.count(DISTINCT d.file_source_id) FROM planned AS d WHERE d.planned = 'new')
-           + coalesce((
-      SELECT pg_catalog.sum(CASE WHEN g.found > 1 AND EXISTS (
-               SELECT
-                 FROM public.imports_migration_staged_rows AS r
-                CROSS JOIN plan
-                CROSS JOIN LATERAL pg_catalog.jsonb_array_elements(r.content -> 'effects') AS e (item)
-                WHERE r.tenant_id = p_import.tenant_id
-                  AND r.environment = p_import.environment
-                  AND r.import_id = p_import.id
-                  AND r.plan_revision = p_import.plan_revision
-                  AND r.row_number = g.first_row
-                  AND plan.emails ? (e.item ->> 'field')
-                  AND NOT (e.item ->> 'field' = ANY (p_left_out_fields))) THEN 1 ELSE g.found END)
-        FROM alike AS g), 0),
+    'new', (SELECT pg_catalog.count(DISTINCT a.file_source_id) FILTER (WHERE a.first_source_id IS NOT NULL)
+                 + pg_catalog.count(DISTINCT a.person_key) FILTER (WHERE a.first_source_id IS NULL)
+              FROM additions AS a),
     'updates', (SELECT pg_catalog.count(DISTINCT d.record_id) FROM planned AS d WHERE d.planned <> 'new'),
-    'not_writable', (SELECT pg_catalog.count(*) FROM every_row AS e WHERE NOT e.is_writable));
+    'not_writable', (SELECT pg_catalog.count(*) FROM every_row AS e WHERE NOT e.is_writable))
+    || CASE WHEN EXISTS (
+         SELECT FROM additions AS a
+          WHERE a.file_source_id IS NOT NULL
+          GROUP BY a.file_source_id
+         HAVING pg_catalog.bool_or(a.has_unbound) AND pg_catalog.count(DISTINCT a.person_key) > 1)
+       THEN '{"uncertain":true}'::jsonb ELSE '{}'::jsonb END;
 $$;
 
 COMMENT ON FUNCTION tenant_guard.count_writable_import_people(public.imports_migration_imports, text[]) IS
