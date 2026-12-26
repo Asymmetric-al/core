@@ -943,6 +943,14 @@ const SERVES_NO_WORKER_NAME = {
     "the login name of the care staff member who used emergency access",
   "tenant_guard.add_sealed_care_entry(uuid,uuid,uuid,text,integer)":
     "an id and a number; it stores the login name of the note's author",
+  "tenant_guard.list_agents(uuid,boolean,timestamp with time zone,uuid)":
+    "the names administrators gave agents, and the login name of the staff member who owns each; staff who manage members only (AL-2310, to be decided with FR-124)",
+  "tenant_guard.make_agent(uuid,uuid,text,text[],timestamp with time zone)":
+    "ids, rights and the name the caller just gave the agent; it stores no person's name",
+  "tenant_guard.set_agent_rights(uuid,uuid,text[],timestamp with time zone,timestamp with time zone)":
+    "ids and rights; its audit row carries the agent's name",
+  "tenant_guard.stop_agent(uuid,uuid,text)":
+    "ids, a time and a cause; its audit row carries the agent's name",
   "tenant_guard.set_account_brand(uuid,text)": "the organization's brand name",
   "tenant_guard.tenant_site_settings(uuid)": "the organization's brand name",
   "tenant_guard.tenant_site_settings_v2(uuid)": "the organization's brand name",
