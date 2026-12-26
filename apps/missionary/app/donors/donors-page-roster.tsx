@@ -401,7 +401,7 @@ function DonorRosterEmpty({
   );
 }
 
-function DonorRosterResults({
+function DonorRosterResultsView({
   error,
   refreshDonors,
   isLoading,
@@ -522,6 +522,8 @@ function DonorRosterResults({
 
   return <div className="flex-1 min-h-0">{resultsContent}</div>;
 }
+
+const DonorRosterResults = React.memo(DonorRosterResultsView);
 
 /**
  * Load more stays focused while the page loads, then hands focus to the first
