@@ -64,6 +64,8 @@ describe("#2557 the import job", () => {
     expect(CHUNK_JOBS.map(({ subjectType }) => subjectType)).toEqual([
       "import_plan",
       "import",
+      "import_sweep",
+      "import_legal_hold",
     ]);
   });
 

@@ -153,19 +153,34 @@ type Attempt<E> = {
   settled?: { failed: boolean; rendered: boolean };
 };
 
-type RetryState<E> = { attempt: Attempt<E> | null; failedRetries: number };
+type RetryState<E> = {
+  scope: unknown;
+  attempt: Attempt<E> | null;
+  failedRetries: number;
+};
 
 type RetryEvent<E> =
-  | { type: "press"; press: Press<E> }
+  | { type: "press"; scope: unknown; press: Press<E> }
   | { type: "settle"; press: Press<E>; failed: boolean; rendered: boolean }
-  | { type: "finish"; failed: boolean };
+  | { type: "finish"; failed: boolean }
+  | { type: "reset"; scope: unknown };
 
 function reduceRetry<E>(
   state: RetryState<E>,
   event: RetryEvent<E>,
 ): RetryState<E> {
+  if (event.type === "reset") {
+    return { scope: event.scope, attempt: null, failedRetries: 0 };
+  }
+
   if (event.type === "press") {
-    return { ...state, attempt: { press: event.press } };
+    return {
+      scope: event.scope,
+      attempt: { press: event.press },
+      failedRetries: Object.is(state.scope, event.scope)
+        ? state.failedRetries
+        : 0,
+    };
   }
 
   if (event.type === "settle") {
@@ -177,6 +192,7 @@ function reduceRetry<E>(
   }
 
   return {
+    scope: state.scope,
     attempt: null,
     failedRetries: state.failedRetries + (event.failed ? 1 : 0),
   };
@@ -220,27 +236,56 @@ export function useLoadRetry<E>({
   onRetry,
   landing,
   retryRef,
+  resetKey,
 }: {
   error: E | false | null | undefined;
   loading: boolean;
   onRetry: RetryAction | undefined;
   landing: (from: HTMLElement | null) => HTMLElement | null | undefined;
   retryRef?: RefObject<HTMLButtonElement | null>;
+  resetKey?: unknown;
 }) {
   const failure = error === false ? null : (error ?? null);
 
-  const [{ attempt, failedRetries }, dispatch] = useReducer(reduceRetry<E>, {
-    attempt: null,
-    failedRetries: 0,
-  });
+  const [{ scope, attempt, failedRetries }, dispatch] = useReducer(
+    reduceRetry<E>,
+    {
+      scope: resetKey,
+      attempt: null,
+      failedRetries: 0,
+    },
+  );
+
+  const scopeMatches = Object.is(scope, resetKey);
+  const activeAttempt = scopeMatches ? attempt : null;
+  const activeFailedRetries = scopeMatches ? failedRetries : 0;
 
   const started = useRef(false);
+
   // Where focus waits to land from: the failure view was removed while it
   // held focus, or a retry worked before the page had a landing.
-  const landFrom = useRef<{ from: HTMLElement | null } | null>(null);
+  const landFrom = useRef<{
+    from: HTMLElement | null;
+    justRemoved?: boolean;
+  } | null>(null);
+
   // A removed failure view may be all that changed; render this component
   // again so the effect below lands.
   const [, removed] = useReducer((count: number) => count + 1, 0);
+
+  useEffect(() => {
+    if (scopeMatches) {
+      return;
+    }
+
+    started.current = false;
+
+    if (!landFrom.current?.justRemoved) {
+      landFrom.current = null;
+    }
+
+    dispatch({ type: "reset", scope: resetKey });
+  }, [resetKey, scopeMatches]);
 
   // A passive effect, so the page's own earlier effects can move focus first.
   useEffect(() => {
@@ -251,6 +296,8 @@ export function useLoadRetry<E>({
     }
 
     if (focusIsLost() && !focusOn(landing(pending.from))) {
+      pending.justRemoved = false;
+
       return;
     }
 
@@ -258,7 +305,7 @@ export function useLoadRetry<E>({
   });
 
   useEffect(() => {
-    if (!attempt) {
+    if (!activeAttempt) {
       return;
     }
 
@@ -269,7 +316,7 @@ export function useLoadRetry<E>({
     }
 
     const failed = failure !== null;
-    const { press, settled } = attempt;
+    const { press, settled } = activeAttempt;
 
     const answered =
       !failed ||
@@ -303,11 +350,11 @@ export function useLoadRetry<E>({
     if (onButton && !focusOn(landing(button))) {
       landFrom.current = { from: button };
     }
-  }, [attempt, failure, landing, loading, retryRef]);
+  }, [activeAttempt, failure, landing, loading, retryRef]);
 
   const retry = useCallback(
     (event?: { currentTarget?: unknown }) => {
-      if (attempt || failure === null || !onRetry) {
+      if (activeAttempt || failure === null || !onRetry) {
         return;
       }
 
@@ -325,7 +372,7 @@ export function useLoadRetry<E>({
         awaited: isThenable(result),
       };
 
-      dispatch({ type: "press", press });
+      dispatch({ type: "press", scope: resetKey, press });
 
       if (!isThenable(result)) {
         return;
@@ -355,7 +402,7 @@ export function useLoadRetry<E>({
 
       runDetached(settleAfter(result));
     },
-    [attempt, failure, onRetry, retryRef],
+    [activeAttempt, failure, onRetry, resetKey, retryRef],
   );
 
   const failureView = useCallback(
@@ -371,7 +418,7 @@ export function useLoadRetry<E>({
           return;
         }
 
-        landFrom.current = { from: view.parentElement };
+        landFrom.current = { from: view.parentElement, justRemoved: true };
         removed();
       };
     },
@@ -379,9 +426,9 @@ export function useLoadRetry<E>({
   );
 
   return {
-    error: attempt ? attempt.press.error : failure,
-    retrying: attempt !== null,
-    failedRetries,
+    error: activeAttempt ? activeAttempt.press.error : failure,
+    retrying: activeAttempt !== null,
+    failedRetries: activeFailedRetries,
     retry,
     failureView,
   };
