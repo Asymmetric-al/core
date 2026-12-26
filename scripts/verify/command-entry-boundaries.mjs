@@ -112,6 +112,18 @@ const readOfferedStartingGuide =
 const readOfferedStartingGuideReason =
   "AL-2147: a missionary reads the starting guide their organization offers. It opens with begin_human_command(<tenant>, NULL), which resolves the caller's one live assignment in an active tenant, then refuses (42501) any assignment that is not a missionary row. It answers with the offered release's text or not_offered, never a draft, an earlier release or who wrote it; it writes nothing, locks nothing, acts on no ministry and takes no owner, assignment, Party or profile argument";
 
+const guideInvitationHidden =
+  "tenant_guard.starting_guide_invitation_hidden(p_tenant_id uuid)";
+
+const guideInvitationHiddenReason =
+  "AL-2147: a missionary reads whether they hide the Home invitation to the starting guide in this organization. It opens with begin_human_command(<tenant>, NULL), which resolves the caller's one live assignment in an active tenant, then refuses (42501) any assignment that is not a missionary row. It answers yes or no about the caller alone; it writes nothing, locks nothing, acts on no ministry and takes no owner, assignment, Party or profile argument";
+
+const setGuideInvitationHidden =
+  "tenant_guard.set_starting_guide_invitation_hidden(p_tenant_id uuid, p_hidden boolean)";
+
+const setGuideInvitationHiddenReason =
+  "AL-2147: a missionary hides the Home invitation to the starting guide in this organization, or brings it back. It opens with begin_human_command(<tenant>, NULL); tenant_guard.lock_live_assignment then refuses (42501) unless the selected assignment is the caller's live missionary row in an active tenant. It adds or removes one row of private.hidden_guide_invitations for the caller in the entered organization and nothing else, not even an audit row, because the choice must not become evidence of use (AC28-C41-03). It acts on no ministry and takes no owner, assignment, Party or profile argument";
+
 const readOfferedResource =
   "tenant_guard.read_offered_resource(p_tenant_id uuid, p_resource_id uuid)";
 
@@ -125,6 +137,14 @@ const readOfferedResourcesReason =
   "AL-2145: a missionary searches their organization's resource library. It opens with begin_human_command(<tenant>, NULL), which resolves the caller's one live assignment in an active tenant, then refuses (42501) any assignment that is not a missionary row. Search, categories, totals and the next page come only from current publications whose audience names missionaries, never from a draft or a withdrawn one; it writes nothing, locks nothing, acts on no ministry and takes no owner, assignment, Party or profile argument";
 
 export const reviewedOwnMinistry = Object.freeze({
+  [guideInvitationHidden]: Object.freeze({
+    reason: guideInvitationHiddenReason,
+    digest: "4684fddcd4cf6e60beacac7805276cba18c7a4eb776186f168c8349a3b043fdc",
+  }),
+  [setGuideInvitationHidden]: Object.freeze({
+    reason: setGuideInvitationHiddenReason,
+    digest: "6fefd2f6c40259a664602357345cfdbfab0041efdd21c896344d4eff30e1a6d5",
+  }),
   [readOfferedResource]: Object.freeze({
     reason: readOfferedResourceReason,
     digest: "72558097c012bffb8f6c0219b70b0ea6ca6e7f05b89b0907e0376dea64802ec0",
@@ -172,6 +192,14 @@ export const reviewedOwnMinistry = Object.freeze({
 });
 
 export const ownMinistryEntries = Object.freeze([
+  Object.freeze({
+    function: guideInvitationHidden,
+    reason: guideInvitationHiddenReason,
+  }),
+  Object.freeze({
+    function: setGuideInvitationHidden,
+    reason: setGuideInvitationHiddenReason,
+  }),
   Object.freeze({
     function: readOfferedResource,
     reason: readOfferedResourceReason,

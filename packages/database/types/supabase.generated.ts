@@ -25349,6 +25349,10 @@ export type Database = {
         };
         Returns: Json;
       };
+      set_starting_guide_invitation_hidden: {
+        Args: { p_hidden: boolean | null; p_tenant_id: string };
+        Returns: boolean;
+      };
       set_tenant_status: {
         Args: {
           p_reason: string | null;
@@ -26135,6 +26139,10 @@ export type Database = {
       start_settlement_read: {
         Args: { p_account_id: string | null };
         Returns: Json;
+      };
+      starting_guide_invitation_hidden: {
+        Args: { p_tenant_id: string };
+        Returns: boolean;
       };
       stash_protected_landing_session: {
         Args: {
