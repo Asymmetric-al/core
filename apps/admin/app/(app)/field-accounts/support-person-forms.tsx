@@ -23,16 +23,17 @@ import { useEffect, useId, useRef, useState } from "react";
 import type { ReactNode, RefObject, SubmitEvent } from "react";
 
 import { runDetached } from "../_lib/route-guards";
-import { Moment } from "../accounting/moment";
+import { Moment } from "../_lib/moment";
 import { useSingleFlight } from "../contributions/single-flight";
 import {
-  FIELD_ACCOUNTS_QUERY_KEY,
   asksForIdentity,
   saveSupportPerson,
+  supportPeopleQueryKey,
 } from "./field-accounts-api";
 import type { SupportPersonChange } from "./field-accounts-api";
 import { ProblemSummary } from "./problem-summary";
 import type { Problem } from "./problem-summary";
+import { readOwnListAgain } from "./read-again";
 import {
   ASSOCIATED,
   END_REASONS,
@@ -98,7 +99,13 @@ type Saving = {
   time: SavedTime;
 };
 
-function useSave(name: string, onSaved: (words: string) => void) {
+function useSave(
+  {
+    supportAssignmentId,
+    onSaved,
+  }: Pick<FormProps, "supportAssignmentId" | "onSaved">,
+  name: string,
+) {
   const queryClient = useQueryClient();
   const flight = useSingleFlight();
   const [answerLost, setAnswerLost] = useState(false);
@@ -110,7 +117,7 @@ function useSave(name: string, onSaved: (words: string) => void) {
   } | null>(null);
 
   const readAgain = () =>
-    queryClient.invalidateQueries({ queryKey: FIELD_ACCOUNTS_QUERY_KEY });
+    readOwnListAgain(queryClient, supportPeopleQueryKey(supportAssignmentId));
 
   const { mutate, error, isPending } = useMutation({
     mutationFn: ({ change }: Saving) => {
@@ -180,12 +187,6 @@ function FormShell<Name extends string>({
   useEffect(() => {
     heading.current?.focus();
   }, []);
-
-  useEffect(() => {
-    if (save.error && !asksForIdentity(save.error)) {
-      summary.current?.focus();
-    }
-  }, [save.error]);
 
   const problems = checkedAt === null ? [] : problemsAt(checkedAt);
 
@@ -433,7 +434,12 @@ function AddForm({
   const [associate, setAssociate] = useState(false);
   const [giveAccess, setGiveAccess] = useState(false);
   const [starts, setStarts] = useState("");
-  const save = useSave(worker ? listedName(worker) : "", onSaved);
+
+  const save = useSave(
+    { supportAssignmentId, onSaved },
+    worker ? listedName(worker) : "",
+  );
+
   const startsAt = associate ? chosenTime(starts) : undefined;
 
   const problemsAt = (now: number) => {
@@ -526,7 +532,7 @@ function AssociateForm({
 }: FormProps & { person: KnownWorker }) {
   const startField = useRef<HTMLInputElement>(null);
   const [starts, setStarts] = useState("");
-  const save = useSave(person.name, onSaved);
+  const save = useSave({ supportAssignmentId, onSaved }, person.name);
   const startsAt = chosenTime(starts);
 
   return (
@@ -567,7 +573,7 @@ function GiveForm({
   onSaved,
   onCancel,
 }: FormProps & { person: KnownWorker }) {
-  const save = useSave(person.name, onSaved);
+  const save = useSave({ supportAssignmentId, onSaved }, person.name);
 
   return (
     <FormShell
@@ -617,7 +623,7 @@ function EndForm({
 
   const [ends, setEnds] = useState("");
   const [openedAt] = useState(() => Date.now());
-  const save = useSave(person.name, onSaved);
+  const save = useSave({ supportAssignmentId, onSaved }, person.name);
   const endsAt = chosenTime(ends);
   const start = Date.parse(association.startsAt);
   const presentEnd = association.endsAt;
@@ -776,7 +782,7 @@ function WithdrawAccessForm({
   onSaved,
   onCancel,
 }: FormProps & { name: string; membershipId: string }) {
-  const save = useSave(name, onSaved);
+  const save = useSave({ supportAssignmentId, onSaved }, name);
 
   return (
     <FormShell

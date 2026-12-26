@@ -124,7 +124,11 @@ function useSupportAssignments(items: RefObject<HTMLDivElement | null>) {
   const assignments =
     query.data?.pages.flatMap((page) => page.supportAssignments) ?? [];
 
-  const showMore = useShowMore(items, assignments.length, query.fetchNextPage);
+  const showMore = useShowMore(items, assignments.length, async () => {
+    const { isFetchNextPageError } = await query.fetchNextPage();
+
+    return !isFetchNextPageError;
+  });
 
   return { query, assignments, showMore, latest: query.data?.pages[0] };
 }

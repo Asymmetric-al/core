@@ -239,12 +239,6 @@ export function CreateSupportAssignmentForm({
     heading.current?.focus();
   }, []);
 
-  useEffect(() => {
-    if (create.error) {
-      summary.current?.focus();
-    }
-  }, [create.error]);
-
   const only = legalEntities.length === 1 ? legalEntities[0] : undefined;
   const entity = only ?? legalEntities.find(({ id }) => id === chosen);
 

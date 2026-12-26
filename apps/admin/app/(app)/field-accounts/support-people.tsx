@@ -15,7 +15,7 @@ import { useId, useRef, useState } from "react";
 import type { MouseEvent, ReactNode } from "react";
 
 import { runDetached } from "../_lib/route-guards";
-import { Moment } from "../accounting/moment";
+import { Moment } from "../_lib/moment";
 import {
   isNoAccess,
   loadSupportPeople,
@@ -247,7 +247,7 @@ function usePeople(supportAssignmentId: string) {
 
     setAskingForMore(false);
 
-    return more;
+    return !more.isFetchNextPageError;
   };
 
   return {

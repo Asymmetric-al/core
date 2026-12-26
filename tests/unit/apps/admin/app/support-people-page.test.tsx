@@ -133,6 +133,7 @@ const sentSchema = z.looseObject({
 let people: (query: URLSearchParams) => Promise<Response>;
 let workers: () => Promise<Response>;
 let save: () => Promise<Response>;
+let assignments: () => Promise<Response>;
 let sent: z.infer<typeof sentSchema>[];
 let asked: string[];
 let client: QueryClient;
@@ -142,6 +143,16 @@ beforeEach(() => {
   workers = () =>
     says({ workers: [worker(1, "Avery Stone"), worker(2, "Blake Reed")] });
   save = () => says(saved({ association: "started" }));
+  assignments = () =>
+    says({
+      legalEntities: [],
+      supportAssignments: [
+        assignment(EAST, "East field"),
+        assignment(WEST, "West field"),
+      ],
+      hasMore: false,
+      observedAt: "2026-12-23T10:05:00Z",
+    });
   sent = [];
   asked = [];
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -169,15 +180,7 @@ function answerTo(url: string) {
   }
 
   return url.startsWith(LIST)
-    ? says({
-        legalEntities: [],
-        supportAssignments: [
-          assignment(EAST, "East field"),
-          assignment(WEST, "West field"),
-        ],
-        hasMore: false,
-        observedAt: "2026-12-23T10:05:00Z",
-      })
+    ? assignments()
     : says({
         state: "found",
         doorway: {
@@ -1121,6 +1124,28 @@ describe("AL-1137: who takes part and who may look", () => {
       ).resolves.toBeTruthy();
     }
   });
+
+  it.each([
+    ["was saved", () => says(saved({ association: "started" })), 0],
+    ["was refused", () => says({ error: "Not possible now." }, 409), 1],
+  ])(
+    "waits for the list of people alone once a change %s, and still reads the rest again",
+    async (_outcome, answer, formsLeft) => {
+      const view = show();
+      const panel = await openAdd(view);
+      await pick(view, "Avery Stone");
+      tick(panel, ASSOCIATED);
+      save = answer;
+      people = () => says(peoplePage([person(1, "Avery Stone", takesPart())]));
+      assignments = () => new Promise(() => {});
+      asked = [];
+      press(panel, "Save");
+      await panel.findByRole("listitem");
+      await waitFor(() => expect(panel.queryByText("Saving…")).toBeNull());
+      expect(panel.queryAllByRole("form")).toHaveLength(formsLeft);
+      expect(asked).toContain(LIST);
+    },
+  );
 
   it("keeps the saved message and marks the list as old when it can’t be read again", async () => {
     people = () => says(peoplePage([person(2, "Blake Reed")]));

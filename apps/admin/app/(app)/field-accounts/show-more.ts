@@ -4,7 +4,7 @@ import type { RefObject } from "react";
 export function useShowMore(
   items: RefObject<HTMLElement | null>,
   shown: number,
-  fetchNextPage: () => Promise<{ isFetchNextPageError: boolean }>,
+  readMore: () => Promise<boolean>,
 ) {
   const firstNew = useRef<number | null>(null);
 
@@ -24,9 +24,7 @@ export function useShowMore(
   return async () => {
     firstNew.current = shown;
 
-    const { isFetchNextPageError } = await fetchNextPage();
-
-    if (isFetchNextPageError) {
+    if (!(await readMore())) {
       firstNew.current = null;
     }
   };
