@@ -252,24 +252,6 @@ function releasedDocument(where: Where | undefined): EditedDocument | null {
     : null;
 }
 
-async function forgetEditorsLeftLongAgo({
-  payload: { kv },
-}: PayloadRequest): Promise<void> {
-  const oldest = Date.now() - LEFT_EDITOR_KEPT_MS;
-
-  for (const key of await kv.keys()) {
-    if (!key.startsWith(LEFT_EDITOR)) {
-      continue;
-    }
-
-    const note = await kv.get(key);
-
-    if (!isJsonBodyRecord(note) || !isNumber(note.at) || note.at < oldest) {
-      await kv.delete(key);
-    }
-  }
-}
-
 export const noteLeftEditor: CollectionBeforeOperationHook = async ({
   args,
   req,
@@ -281,9 +263,14 @@ export const noteLeftEditor: CollectionBeforeOperationHook = async ({
     return;
   }
 
-  await forgetEditorsLeftLongAgo(req);
+  const now = Date.now();
+  await req.payload.db.pool.query(
+    `DELETE FROM cms.payload_kv
+      WHERE key LIKE $1 AND data->'at' < to_jsonb($2::bigint)`,
+    [`${LEFT_EDITOR}%`, now - LEFT_EDITOR_KEPT_MS],
+  );
   await req.payload.kv.set(leftEditorKey(req.user, document, left), {
-    at: Date.now(),
+    at: now,
     order: left.order,
   });
 };

@@ -1,6 +1,5 @@
 import {
   afterAll,
-  afterEach,
   beforeAll,
   beforeEach,
   describe,
@@ -152,6 +151,7 @@ const removeAsked = async ({ collection, where }: Asked) => {
 
 const inMemory = {
   beginTransaction: async () => null,
+  pool: { query: async () => ({ rows: [] }) },
   create: async ({ collection, data }: Written) => {
     const row = add(collection, data);
     created.push(collection);
@@ -195,10 +195,6 @@ beforeEach(() => {
   tables.clear();
   created = [];
   afterCreate = async () => {};
-});
-
-afterEach(() => {
-  vi.useRealTimers();
 });
 
 afterAll(async () => {
@@ -341,16 +337,13 @@ describe("leaving a page stops no other check (AL-2671 FR-183)", () => {
   });
 });
 
-test("forgets a page that was left long ago (AL-2671 FR-183)", async () => {
-  vi.useFakeTimers({ toFake: ["Date"] });
-  await leave("first", PAGE_ONE, 2);
-  await leave("second", PAGE_TWO, 2);
-  expect(rowsOf("payload-kv")).toHaveLength(2);
+test("leaving a document never lists the shared key store", async () => {
+  const list = vi.spyOn(payload.kv, "keys");
 
-  vi.setSystemTime(Date.now() + 20 * 60_000);
-  await leave("second", PAGE_TWO, 4);
-
-  expect(rowsOf("payload-kv").map((row) => valueAt(row, "data.order"))).toEqual(
-    [4],
-  );
+  try {
+    await leave("first", PAGE_ONE, 2);
+    expect(list).not.toHaveBeenCalled();
+  } finally {
+    list.mockRestore();
+  }
 });

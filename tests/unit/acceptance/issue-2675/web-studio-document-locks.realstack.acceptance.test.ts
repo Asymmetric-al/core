@@ -553,9 +553,27 @@ describe.skipIf(!ADMIN_URL)(
         user: editorA2,
       });
 
-      await check(1, async () => {
-        await closeTab(2);
-      });
+      const stale = `left-editor:${editorA2.id}:old-${page}`;
+      const fresh = `left-editor:${editorA2.id}:active-${page}`;
+      const unrelated = `other:${page}`;
+      const old = { at: Date.now() - 20 * 60_000, order: 2 };
+      await payload.kv.set(stale, old);
+      await payload.kv.set(fresh, { at: Date.now(), order: 2 });
+      await payload.kv.set(unrelated, old);
+
+      try {
+        await check(1, async () => {
+          await closeTab(2);
+        });
+        await expect(payload.kv.has(stale)).resolves.toBe(false);
+        await expect(payload.kv.has(fresh)).resolves.toBe(true);
+        await expect(payload.kv.get(unrelated)).resolves.toEqual(old);
+      } finally {
+        await payload.kv.delete(unrelated);
+        await payload.kv.delete(stale);
+        await payload.kv.delete(fresh);
+      }
+
       await expect(locksOn(documentOfA)).resolves.toEqual([]);
 
       await check(1);
