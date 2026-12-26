@@ -1553,6 +1553,193 @@ describe("AL-3702: a change to an opening that didn't end well", () => {
   });
 });
 
+describe("AL-3702: where a person is once something is saved", () => {
+  const press = (view: Section, name: string) => {
+    act(() => view.getByRole("button", { name }).focus());
+    click(view, name);
+  };
+
+  const frameBeforeThePage = () => {
+    vi.stubGlobal("requestAnimationFrame", (draw: FrameRequestCallback) => {
+      queueMicrotask(() => draw(0));
+
+      return 0;
+    });
+  };
+
+  const anotherPartAnswersLast = () => {
+    frameBeforeThePage();
+    vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+      const response = await answer(url, init);
+
+      if (sent.length > 0 && url === `${URL_OF}/policy`) {
+        await new Promise((resolve) => {
+          setTimeout(resolve, 30);
+        });
+      }
+
+      return response;
+    });
+  };
+
+  const ORDERS: [string, () => void][] = [
+    ["the frame comes before the page shows it", frameBeforeThePage],
+    ["another part of the page answers last", anotherPartAnswersLast],
+  ];
+
+  const SAVES: [string, (view: Section) => Promise<void> | void, RegExp][] = [
+    [
+      "an amount",
+      (view) => {
+        click(view, "Change line 2");
+        amount(view, OPENS, "Credit", "1000");
+        press(view, "Save line");
+      },
+      /^Line 2 3000 Net assets$/u,
+    ],
+    [
+      "another fund",
+      async (view) => {
+        click(view, "Change line 2");
+        await pick(view, "Fund", "Wells");
+        press(view, "Save line");
+      },
+      /^Line 2 3000 Net assets$/u,
+    ],
+    [
+      "a new line",
+      async (view) => {
+        click(view, "Add a line");
+        await pick(view, "Account", "1000 Bank account");
+        press(view, "Save line");
+      },
+      /^Line 3 1000 Bank account$/u,
+    ],
+    [
+      "a line less",
+      (view) => {
+        click(view, "Remove line 1");
+        press(view, "Remove line");
+      },
+      /^Balances on/u,
+    ],
+    [
+      "other answers",
+      (view) => {
+        click(view, "Change these answers");
+        choose(view, "On which day should the books open?", "January 1, 2027");
+        press(view, "Save answers");
+      },
+      /^What was prepared$/u,
+    ],
+    [
+      "the answer about the old books",
+      (view) => {
+        choose(
+          view,
+          "Do the old books hold anything dated on or after the opening?",
+          "Yes, they do",
+        );
+        press(view, "Save answer");
+      },
+      /^Your old books$/u,
+    ],
+    [
+      "the statement",
+      (view) => {
+        fireEvent.click(
+          view.getByRole("checkbox", { name: STATEMENTS.exist.text }),
+        );
+        press(view, "Save statement");
+      },
+      /^What was prepared$/u,
+    ],
+  ];
+
+  describe.each(ORDERS)("when %s", (_order, comeInThatOrder) => {
+    it.each(SAVES)("is at %s", async (_saved, save, place) => {
+      keep(COMPLETE, { outsideBooks: "exist" });
+      const view = await opening();
+      comeInThatOrder();
+      await save(view);
+      await view.findByText(/^Version 2, saved/u);
+      await waitFor(() =>
+        expect(
+          view.queryByRole("button", { name: /^(?:Saving|Removing)…$/u }),
+        ).toBeNull(),
+      );
+      await focused(place);
+      expect(sent).toHaveLength(1);
+    });
+  });
+
+  it("isn't taken back to the line of the save before", async () => {
+    keep({ lines: [BANK, RESERVES, line({ fundId: WELLS })] });
+    const view = await opening();
+    const waiting: FrameRequestCallback[] = [];
+    vi.stubGlobal("requestAnimationFrame", (draw: FrameRequestCallback) => {
+      waiting.push(draw);
+
+      if (waiting.length > 1) {
+        queueMicrotask(() => {
+          for (const one of waiting.splice(0)) {
+            one(0);
+          }
+        });
+      }
+
+      return 0;
+    });
+    click(view, "Change line 2");
+    amount(view, OPENS, "Credit", "1000");
+    press(view, "Save line");
+    await view.findByText(/^Version 2, saved/u);
+    await focused(/^Line 2/u);
+    click(view, "Remove line 1");
+    press(view, "Remove line");
+    await view.findByText(/^Version 3, saved/u);
+    await focused(/^Balances on/u);
+    expect(sent).toHaveLength(2);
+  });
+
+  it("stays where they went while it was being saved", async () => {
+    keep(COMPLETE);
+    const view = await opening();
+    fireEvent.click(view.getByRole("checkbox", { name: STATEMENTS.none.text }));
+    const arrive = slowly();
+    press(view, "Save statement");
+    const elsewhere = view.getByRole("button", { name: "Add a file" });
+    act(() => elsewhere.focus());
+    await arrive();
+    await view.findByText(/^Version 2, saved/u);
+    await reload();
+    expect(document.activeElement).toBe(elsewhere);
+  });
+
+  it("isn't fetched back when the page can show the new line only much later", async () => {
+    keep(COMPLETE);
+    const view = await opening();
+    click(view, "Add a line");
+    await pick(view, "Account", "1000 Bank account");
+    vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+      if (init?.method === "POST") {
+        world.unread = true;
+      }
+
+      return await answer(url, init);
+    });
+    press(view, "Save line");
+    await view.findByText("These may be out of date");
+    await focused(/^Balances on/u);
+    act(() => view.getByRole("heading", { name: /^Balances on/u }).blur());
+    world.unread = false;
+    await reload();
+    await view.findByRole("heading", { name: /^Line 3 1000 Bank account$/u });
+    await reload();
+    expect(document.activeElement).toBe(document.body);
+  });
+});
+
 describe("AL-3702: only one thing is saved at a time", () => {
   const QUESTION =
     "Do the old books hold anything dated on or after the opening?";
