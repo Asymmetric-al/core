@@ -1,3 +1,4 @@
+-- LOCK-REVIEWED: issue=AL-3339 The DO block replaces three function definitions without calling them. Only a later move locks the matching authz.memberships row. The migration takes no lock on that table.
 -- AL-3339, ISM-23. The single-conversation dialog names the inbox the
 -- agent reviewed. Hold the conversation lock from that check through the
 -- original command, which still owns the move, assignment and audit writes.
