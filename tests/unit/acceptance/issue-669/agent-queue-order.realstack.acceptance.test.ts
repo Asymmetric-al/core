@@ -1,10 +1,13 @@
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
 
-import { readRows, readText } from "../issue-2681/postgres-result";
-import { ADMIN_URL, IN_MIGRATE_JOB } from "../issue-2681/wp8a-rest1-harness";
+import {
+  ADMIN_URL,
+  IN_MIGRATE_JOB,
+  inTx,
+} from "../issue-2681/wp8a-rest1-harness";
 import { BEGIN_AGENT_COMMAND } from "./agent-proof-harness";
-import { agentEntries, reachOf } from "./agent-reach";
+import { agentEntries, reachOf, readFunctions } from "./agent-reach";
 
 const WRITES =
   /(?:insert\s+into|update|delete\s+from|merge\s+into)\s+(?:only\s+)?authz\.(?:memberships|assignment_legal_entity_grants)\b/i;
@@ -22,8 +25,19 @@ const QUEUES = {
   agent: /private\.hold_agent_work\s*\(/,
 };
 
+const LOCKS_AGENT =
+  /\b(?:from|join)\s+authz\.(?:agent_connections|service_accounts)\b[^;]*?\bfor\s+(?:no\s+key\s+)?update\b|\b(?:update|delete\s+from|merge\s+into)\s+(?:only\s+)?authz\.(?:agent_connections|service_accounts)\b/i;
+
+const LOCKS_ALONE = [
+  WRITES,
+  LOCKS_AGENT,
+  LOCKS_MEMBERS,
+  NEEDS_ORGANIZATION,
+  ...Object.values(QUEUES),
+];
+
 const FIRST_LOCK =
-  /\bfor\s+(?:no\s+key\s+)?(?:update|share)\b|\b(?:insert\s+into|update|delete\s+from|merge\s+into)\s+(?:only\s+)?[a-z_]+\.[a-z_]+|private\.share_lock_tenant\s*\(|tenant_guard\.lock_live_assignment\s*\(|pg_advisory_xact_lock/i;
+  /\bfor\s+(?:no\s+key\s+)?(?:update|share)\b|\b(?:insert\s+into|update|delete\s+from|merge\s+into)\s+(?:only\s+)?[a-z_]+\.[a-z_]+|private\.share_lock_tenant\s*\(|tenant_guard\.lock_live_a(?:gent|ssignment)\s*\(|pg_advisory_xact_lock/i;
 
 const QUEUED = {
   "tenant_guard.accept_membership_invitation(text,text)": "organization",
@@ -63,7 +77,7 @@ const ORGANIZATION_ALONE = {
   "private.lock_tenant(uuid)": "takes the organization's queue",
   "private.set_tenant_deductibility_default(uuid,text)":
     "takes the organization's queue through private.lock_tenant",
-  "attach_backfilled_donor_avatar(uuid,uuid,uuid,uuid,text)":
+  "public.attach_backfilled_donor_avatar(uuid,uuid,uuid,uuid,text)":
     "a backfill for the service key alone; no queue yet",
 };
 
@@ -101,24 +115,29 @@ describe.skipIf(!ADMIN_URL)(
     beforeAll(async () => {
       await db.connect();
 
-      const { rows } = await db.query(
-        `SELECT p.oid::regprocedure::text AS name,
-                regexp_replace(COALESCE(pg_get_function_sqlbody(p.oid), p.prosrc), '--[^\\n]*', '', 'g') AS body
-           FROM pg_proc AS p
-           JOIN pg_namespace AS n ON n.oid = p.pronamespace
-          WHERE n.nspname NOT IN ('pg_catalog', 'information_schema')
-          ORDER BY p.oid::regprocedure::text COLLATE "C"`,
-      );
-
-      for (const { name, body } of readRows(rows)) {
-        bodies.set(readText(name), readText(body));
-      }
+      await inTx(db, async () => {
+        for (const { place, body } of await readFunctions(db)) {
+          bodies.set(place, body);
+        }
+      });
     });
 
     afterAll(() => db.end());
 
     const named = (matches: (body: string) => boolean) =>
-      [...bodies].flatMap(([name, body]) => (matches(body) ? [name] : []));
+      [...bodies]
+        .flatMap(([name, body]) => (matches(body) ? [name] : []))
+        .toSorted();
+
+    const bodyOf = (name: string) => {
+      const body = bodies.get(name);
+
+      if (body === undefined) {
+        throw new Error(`there is no function ${name}`);
+      }
+
+      return body;
+    };
 
     it("knows every function that changes a membership or its entities, or locks a membership alone", () => {
       expect(
@@ -169,7 +188,7 @@ describe.skipIf(!ADMIN_URL)(
         "private.lock_tenant(uuid)",
       ]),
     ])("%s takes its queue before every other lock and every write", (name) => {
-      const body = bodies.get(name) ?? "";
+      const body = bodyOf(name);
 
       const queue = Math.min(
         ...Object.values(QUEUES)
@@ -183,7 +202,7 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     it("an agent's request shares the three queues in the order of the rows", () => {
-      const body = bodies.get("private.share_agent_work(uuid)") ?? "";
+      const body = bodyOf("private.share_agent_work(uuid)");
 
       expect(
         [...body.matchAll(/xact_lock_shared\(\s*[^']*'(?<key>\w+):'/g)].map(
@@ -196,33 +215,60 @@ describe.skipIf(!ADMIN_URL)(
       ]);
     });
 
-    it("no agent's entry reaches a function that takes a queue alone, locks the organization or a membership alone, or changes a membership", async () => {
-      const entries = await agentEntries(db);
-      const { reached } = await reachOf(db, entries);
-      const alone = [WRITES, LOCKS_MEMBERS, NEEDS_ORGANIZATION];
+    const alone = async () => {
+      const { texts } = await reachOf(db, await agentEntries(db));
 
-      expect(entries).toContain(BEGIN_AGENT_COMMAND);
-      expect(reached).toContain("private.share_agent_work(uuid)");
-      expect(
-        reached.filter((name) => {
-          const body = bodies.get(name) ?? "";
+      return [...texts].flatMap(([place, text]) =>
+        LOCKS_ALONE.some((lock) => lock.test(text)) ? [place] : [],
+      );
+    };
 
-          return [...alone, ...Object.values(QUEUES)].some((lock) =>
-            lock.test(body),
-          );
-        }),
-      ).toEqual([]);
+    it("no agent's entry reaches a function that takes a queue alone, locks the organization, a membership, an agent or a connection alone, or changes one", () =>
+      inTx(db, async () => {
+        const entries = await agentEntries(db);
+        const { reached } = await reachOf(db, entries);
+        expect(entries).toContain(BEGIN_AGENT_COMMAND);
+        expect(reached).toContain("private.share_agent_work(uuid)");
+        await expect(alone()).resolves.toEqual([]);
+      }));
+
+    it.each([
+      "PERFORM 1 FROM authz.agent_connections WHERE id = p FOR UPDATE;",
+      "PERFORM 1 FROM authz.service_accounts WHERE id = p FOR NO KEY UPDATE;",
+      "UPDATE authz.agent_connections SET ended_at = NULL WHERE id = p;",
+      "UPDATE authz.service_accounts SET updated_at = NULL WHERE id = p;",
+      "DELETE FROM authz.agent_connections WHERE id = p;",
+      "DELETE FROM authz.service_accounts WHERE id = p;",
+      "PERFORM 1 FROM public.tenants WHERE id = p FOR UPDATE;",
+      "PERFORM private.hold_agent_work(p);",
+    ])("notices an agent's entry that locks alone: %s", (text) =>
+      inTx(db, async () => {
+        await db.query(
+          `CREATE FUNCTION tenant_guard.al2898_entry(p uuid) RETURNS void LANGUAGE plpgsql SET search_path = '' AS $planted$
+           BEGIN PERFORM tenant_guard.begin_agent_command(p, NULL, NULL, 'accounting.view'); ${text} END $planted$`,
+        );
+        await expect(alone()).resolves.toEqual([
+          "tenant_guard.al2898_entry(uuid)",
+        ]);
+      }),
+    );
+
+    it("notices a command that proves an agent before it takes its queue", () => {
+      const body =
+        "PERFORM tenant_guard.lock_live_agent(a, b, c, 1, 'd'); PERFORM private.hold_agent_work(p);";
+
+      expect(body.search(FIRST_LOCK)).toBe(body.indexOf("tenant_guard."));
     });
 
     it("the opening of an agent's entry locks nothing before lock_live_agent has joined the queues", () => {
-      const opening = bodies.get(BEGIN_AGENT_COMMAND) ?? "";
+      const opening = bodyOf(BEGIN_AGENT_COMMAND);
       const proof = opening.indexOf("tenant_guard.lock_live_agent(");
       expect(proof).toBeGreaterThan(-1);
-      expect(proof).toBeLessThan(opening.search(FIRST_LOCK));
+      expect(opening.slice(0, proof)).not.toMatch(FIRST_LOCK);
     });
 
     it("the trigger that ends an owner's agents stays out of the queue", () => {
-      expect(bodies.get("private.stop_agents_of_ended_owner()")).not.toMatch(
+      expect(bodyOf("private.stop_agents_of_ended_owner()")).not.toMatch(
         /agent_work|lock_tenant/,
       );
     });

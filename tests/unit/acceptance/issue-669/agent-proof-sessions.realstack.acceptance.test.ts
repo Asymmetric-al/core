@@ -274,6 +274,94 @@ describe.skipIf(!ADMIN_URL)(
       },
     );
 
+    it.each([
+      [
+        "an expired token",
+        "credential_expired",
+        "UPDATE authz.agent_tokens SET access_expires_at = now() WHERE connection_id = $1",
+      ],
+      [
+        "a token of an expired connection",
+        "credential_expired",
+        "UPDATE authz.agent_connections SET expires_at = now() WHERE id = $1",
+      ],
+      ["a token of an ended connection", "credential_ended", END_CONNECTION],
+    ])(
+      "answers %s at once while a person's command is open, and holds nobody's row",
+      async (_name, cause, sql) => {
+        const { anna, agent: working, connected } = world();
+        await committed((db) => db.query(sql, [connected.connection]));
+
+        const commands = await committed(async (db) => [
+          await CHANGE_ROLE.prepare(db, world()),
+          (open: Client) => stopAgent(open, world().ben, working.id),
+        ]);
+
+        const [person, agent, other] = [session(0), session(1), session(2)];
+
+        for (const command of commands) {
+          await person.query("BEGIN");
+          await expect(command(person)).resolves.toMatchObject({ ok: true });
+          await agent.query("BEGIN");
+          await agent.query("SET LOCAL lock_timeout = '500ms'");
+          await expect(ask(agent)).resolves.toEqual(refusedWith("credential"));
+          await person.query("ROLLBACK");
+          await other.query("BEGIN");
+
+          for (const [table, id] of [
+            ["authz.memberships", anna.assignment],
+            ["authz.service_accounts", working.id],
+            ["authz.agent_connections", connected.connection],
+          ]) {
+            const { rowCount } = await other.query(
+              `SELECT 1 FROM ${table} WHERE id = $1 FOR UPDATE SKIP LOCKED`,
+              [id],
+            );
+
+            expect([table, rowCount]).toEqual([table, 1]);
+          }
+
+          await other.query("ROLLBACK");
+          await agent.query("COMMIT");
+        }
+
+        await expect(causes()).resolves.toMatchObject([{ cause }, { cause }]);
+      },
+    );
+
+    it.each([
+      [
+        "token",
+        "UPDATE authz.agent_tokens SET access_expires_at = clock_timestamp() + interval '1 second' WHERE connection_id = $1",
+      ],
+      [
+        "connection",
+        "UPDATE authz.agent_connections SET expires_at = clock_timestamp() + interval '1 second' WHERE id = $1",
+      ],
+    ])(
+      "refuses a request whose %s ends while it waits for a person's command",
+      async (_name, sql) => {
+        const { ben, agent: working, connected } = world();
+        const [person, agent] = [session(0), session(1)];
+        await person.query("BEGIN");
+        await expect(stopAgent(person, ben, working.id)).resolves.toMatchObject(
+          { ok: true },
+        );
+        await agent.query("BEGIN");
+        const pid = await pidOf(agent);
+        await committed((db) => db.query(sql, [connected.connection]));
+        const answer = ask(agent);
+        await expect(blockedBy(admin, pid)).resolves.toBe(true);
+        await admin.query("SELECT pg_sleep(1.1)");
+        await person.query("ROLLBACK");
+        await expect(answer).resolves.toEqual(refusedWith("credential"));
+        await agent.query("COMMIT");
+        await expect(causes()).resolves.toMatchObject([
+          { cause: "credential_expired" },
+        ]);
+      },
+    );
+
     it("keeps the record of a refusal when the caller has committed", async () => {
       await expect(
         committed((db) => ask(db, undefined, { address: "b.example" })),

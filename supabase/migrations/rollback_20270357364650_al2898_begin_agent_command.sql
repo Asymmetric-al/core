@@ -2,6 +2,10 @@
 -- runner never applies it. Run it before the rollback of 20270357364649, and only after every
 -- function that calls tenant_guard.begin_agent_command is rolled back. It refuses while a
 -- connection of an agent exists: the rows are evidence. The audit log keeps its rows.
+-- Dropping the two tables takes ACCESS EXCLUSIVE on what their keys point to: public.tenants,
+-- public.legal_entities, authz.memberships and authz.service_accounts. Readers wait too, until
+-- it commits. Run it when little is happening. If it stops at lock_timeout it has changed
+-- nothing: run it again.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 
