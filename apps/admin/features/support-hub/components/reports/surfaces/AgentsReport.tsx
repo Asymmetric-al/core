@@ -127,7 +127,7 @@ export function AgentsReport() {
         }
         series={agents}
         title="Conversations per agent"
-        description="How the selected range's conversations are spread across agents."
+        description="Counts use current assignments, even for past dates."
       />
       <ReportTable
         series={agents}

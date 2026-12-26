@@ -66,23 +66,22 @@ export function OverviewReportView({
       ?.value ?? 0;
 
   const sample = (count: number) =>
-    `Average of ${count} conversation${count === 1 ? "" : "s"} started in this range`;
+    `Average of ${count} conversation${count === 1 ? "" : "s"}`;
 
   const cards = [
     {
       label: "Created",
       value: volume.data.total,
-      helper: "Conversations started in range",
     },
     {
       label: "First reply",
       value: reportedDuration(responded, firstResponse.data.total),
-      helper: responded ? sample(responded) : "No replies in this range",
+      helper: responded ? sample(responded) : "No reply times recorded",
     },
     {
       label: "Resolution",
       value: reportedDuration(resolved, resolution.data.total),
-      helper: resolved ? sample(resolved) : "None resolved in this range",
+      helper: resolved ? sample(resolved) : "No resolution times recorded",
     },
   ];
 
@@ -155,7 +154,7 @@ export function OverviewReportView({
         cards={cards}
         label="Support summary"
         isLoading={reportStatus.isLoading}
-        heading="In this range"
+        heading="Conversations started in this range"
       />
       <ReportSummaryCards
         cards={currentCards}
@@ -170,6 +169,7 @@ export function OverviewReportView({
     return (
       <div ref={rootRef} className="flex flex-col gap-6">
         <ReportFilters
+          hideBusinessHours
           trailing={
             <ExportMenu
               items={exports}
@@ -197,7 +197,10 @@ export function OverviewReportView({
 
   return (
     <div ref={rootRef} className="flex flex-col gap-6">
-      <ReportFilters trailing={<ExportMenu items={exports} />} />
+      <ReportFilters
+        hideBusinessHours
+        trailing={<ExportMenu items={exports} />}
+      />
       <ReportRefreshNotice {...reportStatus} />
       <ConversationWindowNotice
         surface="report"
@@ -209,7 +212,7 @@ export function OverviewReportView({
         <ReportLineChart
           series={volume.data}
           title="Conversations created"
-          description="New donor conversations by period."
+          description={`By ${groupBy} of creation.`}
         />
         {/* The count and the two wait times have different units, so the
             chart plots only the wait times and the count leads its text. */}

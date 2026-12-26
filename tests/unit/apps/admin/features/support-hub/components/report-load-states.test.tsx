@@ -147,7 +147,7 @@ afterEach(() => {
 });
 
 const surfaces = [
-  [OverviewReport, "In this range"],
+  [OverviewReport, "Conversations started in this range"],
   [InboxReport, "In this range"],
   [AgentsReport, "Conversations per agent"],
   [LabelsReport, "Conversations per label"],
@@ -280,17 +280,22 @@ test.each([
     "Support summary",
     "Current support summary",
     "Open or pending",
+    "Conversations started in this range",
   ],
-  [InboxReport, "Inbox summary", "Current inbox summary", "Snoozed"],
+  [
+    InboxReport,
+    "Inbox summary",
+    "Current inbox summary",
+    "Snoozed",
+    "In this range",
+  ],
 ] as const)(
   "keeps current totals separate from the three range totals while %o loads",
-  async (Surface, rangeName, currentName, currentLabel) => {
+  async (Surface, rangeName, currentName, currentLabel, rangeHeading) => {
     const { settle } = renderReport(<Surface />, true);
 
     function summaries() {
-      expect(
-        screen.getByRole("heading", { name: "In this range" }),
-      ).toBeTruthy();
+      expect(screen.getByRole("heading", { name: rangeHeading })).toBeTruthy();
       expect(screen.getByRole("heading", { name: "Right now" })).toBeTruthy();
       const range = screen.getByRole("region", { name: rangeName });
       const current = screen.getByRole("region", { name: currentName });
@@ -382,13 +387,16 @@ test.each([
 
 test("hides Overview card helpers computed from placeholder data while loading", () => {
   renderReport(<OverviewReport />, true);
+  expect(
+    screen.queryByRole("switch", { name: "Business hours only" }),
+  ).toBeNull();
 
   const summary = within(
     screen.getByRole("region", { name: "Support summary" }),
   );
 
-  expect(summary.queryByText("No replies in this range")).toBeNull();
-  expect(summary.queryByText("None resolved in this range")).toBeNull();
+  expect(summary.queryByText("No reply times recorded")).toBeNull();
+  expect(summary.queryByText("No resolution times recorded")).toBeNull();
 });
 
 test("marks each summary card not available when its totals fail", () => {
@@ -612,7 +620,7 @@ test("keeps a team report and its team choice when only the teams read fails, th
 
   const { figures, reload } = await loadReport(
     <OverviewReport />,
-    "In this range",
+    "Conversations started in this range",
     "&scopeKind=team&scopeId=care",
   );
 
