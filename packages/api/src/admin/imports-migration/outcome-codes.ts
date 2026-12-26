@@ -218,7 +218,7 @@ export const OUTCOMES = {
   field_not_editable: {
     status: 409,
     reason: "You can't edit a field that a column goes to.",
-    nextStep: "Choose another field, or leave the column out.",
+    nextStep: "Choose a field that you can edit.",
   },
   required_field_not_editable: {
     status: 409,

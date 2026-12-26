@@ -37,7 +37,7 @@ const isMeant = (means: CommonMeaning, { key, kind }: FieldToMatch) =>
 
 function pairsIn(name: string): Map<string, number> {
   const pairs = new Map<string, number>();
-  const letters = name.match(/./gsu) ?? [];
+  const letters = [...name.matchAll(/./gsu)].map(([letter]) => letter);
 
   for (const [index, letter] of letters.slice(1).entries()) {
     const pair = `${letters[index]}${letter}`;
