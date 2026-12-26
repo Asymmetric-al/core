@@ -25,12 +25,14 @@ const giftPage = z.array(
   }),
 );
 
-export async function donorScreen(db: Client, login: Staff, donorId: string) {
+export async function donorScreen(db: Client, login: Staff) {
   await role(db, null);
 
   const { rows: donors } = await db.query<DonorPortalDonorRow>(
-    "select * from public.donors where tenant_id=$1 and id=$2",
-    [login.tenant, donorId],
+    `select d.* from public.donors d
+       join public.account_links l on (l.tenant_id,l.party_id)=(d.tenant_id,d.party_id)
+      where l.tenant_id=$1 and l.user_id=$2`,
+    [login.tenant, login.user],
   );
 
   const [donor] = donors;
@@ -77,6 +79,8 @@ export async function donorScreen(db: Client, login: Staff, donorId: string) {
     kept: gift.purposes?.map(({ name, amountCents, keptCents }) => [
       name,
       keptCents ?? amountCents,
-    ]),
+    ]) ?? [
+      [gift.designation.name, gift.amountCents - gift.refundedAmountCents],
+    ],
   }));
 }

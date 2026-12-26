@@ -84,7 +84,7 @@ async function run(db: Client, sample: SampleOrganization) {
 
     return {
       staff: readRows(staff.rows).map((row) => [row.fund_name, row.amount]),
-      donor: await donorScreen(db, donor, given.giver.id),
+      donor: await donorScreen(db, donor),
     };
   }
 
