@@ -14,6 +14,7 @@ import { identifier } from "../../../../packages/api/src/admin/imports-migration
 import { expectRealstackStep } from "../shared/realstack-step";
 
 const NAME = "20270357404000_al2569_live_matching.sql";
+const QUESTIONS = "20270357404001_al2569_import_questions.sql";
 const TENANT = "0f6b7f4e-2f0f-4b53-9a52-0d8a3f3a7c01";
 const PERSON = "0f6b7f4e-2f0f-4b53-9a52-0d8a3f3a7c02";
 
@@ -92,9 +93,9 @@ describe("#2569 the live matching owner", () => {
   it("takes no answer of another organization, and none it does not know", async () => {
     await expect(
       ask({ outcome: "answered", tenant_id: PERSON, people: [] }),
-    ).rejects.toThrow("another organization answered");
+    ).rejects.toThrow("crm_people_failed");
     await expect(ask({ outcome: "unknown_anchor" })).rejects.toThrow(
-      "the import is not known",
+      "crm_import_not_known",
     );
     await expect(ask({ outcome: "answered", people: [] })).rejects.toThrow(
       "tenant_id",
@@ -133,23 +134,33 @@ describe("#2569 the live matching owner", () => {
     expect(LIVE_IMPORT_OWNERS).toBeUndefined();
   });
 
-  it("names its rollback, which takes away everything it adds and stops once something was filed", () => {
-    expect(sql).toContain(`Down: rollback_${NAME}`);
+  it("stops its rollback once something was filed", () => {
     expect(rollback).toContain("USING ERRCODE = '55000'");
     expect(rollback).toContain("DROP TABLE private.crm_duplicate_filings;");
-
-    const created = [
-      ...sql.matchAll(
-        /CREATE FUNCTION ((?:public|private|tenant_guard)\.\w+)/g,
-      ),
-    ].map(([, name = ""]) => name);
-
-    expect(created).toHaveLength(21);
-
-    for (const name of created) {
-      expect(rollback, name).toContain(`DROP FUNCTION ${name}(`);
-    }
   });
+
+  it.each([
+    [NAME, 15],
+    [QUESTIONS, 6],
+  ])(
+    "names the rollback of %s, which takes its functions away",
+    (name, count) => {
+      const forward = readMigration(name);
+      const back = readMigration(`rollback_${name}`);
+
+      const created = [
+        ...forward.matchAll(
+          /CREATE FUNCTION ((?:public|private|tenant_guard)\.\w+)/g,
+        ),
+      ].map(([, made = ""]) => made);
+
+      expect(forward).toContain(`Down: rollback_${name}`);
+      expect(created).toHaveLength(count);
+      expect(
+        created.filter((made) => !back.includes(`DROP FUNCTION ${made}(`)),
+      ).toEqual([]);
+    },
+  );
 
   it("runs the real-database suite in the integration job", () => {
     expect.hasAssertions();

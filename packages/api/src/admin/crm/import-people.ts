@@ -119,6 +119,8 @@ const donorsSchema = answeredSchema.extend({
   donors: z.record(z.string(), z.guid()),
 });
 
+const REFUSALS = new Set(["22023", "42501"]);
+
 interface Reply {
   readonly data: Json;
   readonly error: { readonly code: string } | null;
@@ -130,7 +132,11 @@ function read<Answer extends { readonly tenant_id: string }>(
   { data, error }: Reply,
 ): Answer | undefined {
   if (error !== null) {
-    throw new Error(`crm_people_failed: ${error.code}`);
+    if (REFUSALS.has(error.code)) {
+      throw new Error("crm_people_refused");
+    }
+
+    throw new Error("crm_people_failed");
   }
 
   if (unknownSchema.safeParse(data).success) {
@@ -140,7 +146,7 @@ function read<Answer extends { readonly tenant_id: string }>(
   const answer = schema.parse(data);
 
   if (answer.tenant_id !== tenantId.toLowerCase()) {
-    throw new Error("crm_people_failed: another organization answered");
+    throw new Error("crm_people_failed");
   }
 
   return answer;
@@ -148,7 +154,7 @@ function read<Answer extends { readonly tenant_id: string }>(
 
 const known = <Answer>(answer: Answer | undefined): Answer => {
   if (answer === undefined) {
-    throw new Error("crm_people_failed: the import is not known");
+    throw new Error("crm_import_not_known");
   }
 
   return answer;
@@ -280,7 +286,7 @@ export function createCrmPeopleOwner(client: RpcClient): CrmPeopleOwner {
         const answer = byRow.get(position);
 
         if (answer === undefined) {
-          throw new Error("crm_people_failed: a row has no answer");
+          throw new Error("crm_people_failed");
         }
 
         return answer.refused.length > 0
@@ -324,7 +330,7 @@ export function createCrmPeopleOwner(client: RpcClient): CrmPeopleOwner {
         const answer = byRow.get(position);
 
         if (answer === undefined) {
-          throw new Error("crm_people_failed: a row has no answer");
+          throw new Error("crm_people_failed");
         }
 
         const {

@@ -22,9 +22,9 @@
 --    private.file_crm_duplicate writes public.donor_merge_candidates. It never merges, and it never
 --    changes or repeats a pair that staff decided. Core has no household record, so nothing is filed
 --    as likely spouses today.
--- 7. Worker entries for the server (service_role), each with a public wrapper that takes the
---    organization from a stored row: the dispatch request of the check or the import, the first
---    record, or the first duplicate.
+-- 7. Two worker entries for the server (service_role), each with a public wrapper that takes the
+--    organization from a stored row: the first record, or the first duplicate. The entries that
+--    belong to one import are in 20270357404001_al2569_import_questions.sql.
 --
 -- The answers name records of the CRM and never say why. The server shows a record only after its
 -- owner said that this person may see it.
@@ -40,8 +40,8 @@
 -- Recovery. A second run stops at ADD CONSTRAINT (42P07) and changes nothing. This file has
 -- committed when this read-only check is true:
 --   SELECT to_regclass('private.crm_duplicate_filings') IS NOT NULL;
--- Down: rollback_20270357404000_al2569_live_matching.sql, only while nothing was filed. After the
--- first filing, repair forward.
+-- Down: rollback_20270357404000_al2569_live_matching.sql, after the rollback of 20270357404001 and
+-- only while nothing was filed. After the first filing, repair forward.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';
@@ -633,54 +633,6 @@ GRANT EXECUTE ON FUNCTION private.crm_duplicate_donors(uuid, uuid, uuid[]) TO te
 GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
 SET LOCAL ROLE tenant_guard;
 
-CREATE FUNCTION tenant_guard.find_crm_people(p_tenant_id uuid, p_import_id uuid, p_rows jsonb)
-RETURNS jsonb
-LANGUAGE plpgsql
-VOLATILE
-SECURITY DEFINER
-SET search_path = ''
-AS $$
-BEGIN
-  PERFORM tenant_guard.enter(p_tenant_id);
-
-  IF NOT EXISTS (
-    SELECT FROM public.imports_migration_imports AS i
-     WHERE i.tenant_id = p_tenant_id
-       AND i.environment = private.imports_environment()
-       AND i.id = p_import_id) THEN
-    RAISE EXCEPTION 'crm: the import is not known' USING ERRCODE = '42501';
-  END IF;
-
-  RETURN pg_catalog.jsonb_build_object(
-    'outcome', 'answered', 'tenant_id', tenant_guard.current_tenant_id(),
-    'people', private.find_crm_people(p_tenant_id, p_rows));
-END;
-$$;
-
-CREATE FUNCTION tenant_guard.check_crm_people(p_tenant_id uuid, p_import_id uuid, p_rows jsonb)
-RETURNS jsonb
-LANGUAGE plpgsql
-VOLATILE
-SECURITY DEFINER
-SET search_path = ''
-AS $$
-BEGIN
-  PERFORM tenant_guard.enter(p_tenant_id);
-
-  IF NOT EXISTS (
-    SELECT FROM public.imports_migration_imports AS i
-     WHERE i.tenant_id = p_tenant_id
-       AND i.environment = private.imports_environment()
-       AND i.id = p_import_id) THEN
-    RAISE EXCEPTION 'crm: the import is not known' USING ERRCODE = '42501';
-  END IF;
-
-  RETURN pg_catalog.jsonb_build_object(
-    'outcome', 'answered', 'tenant_id', tenant_guard.current_tenant_id(),
-    'people', private.check_crm_people(p_tenant_id, p_rows));
-END;
-$$;
-
 CREATE FUNCTION tenant_guard.read_crm_person_revisions(p_tenant_id uuid, p_record_ids uuid[])
 RETURNS jsonb
 LANGUAGE plpgsql
@@ -694,54 +646,6 @@ BEGIN
   RETURN pg_catalog.jsonb_build_object(
     'outcome', 'answered', 'tenant_id', tenant_guard.current_tenant_id(),
     'revisions', private.crm_person_revisions(p_tenant_id, p_record_ids));
-END;
-$$;
-
-CREATE FUNCTION tenant_guard.file_crm_duplicates(
-  p_tenant_id uuid,
-  p_import_id uuid,
-  p_acting_profile_id uuid,
-  p_rows jsonb
-)
-RETURNS jsonb
-LANGUAGE plpgsql
-VOLATILE
-SECURITY DEFINER
-SET search_path = ''
-AS $$
-DECLARE
-  v_row record;
-  v_answers jsonb;
-BEGIN
-  PERFORM tenant_guard.enter(p_tenant_id);
-  v_answers := '[]'::jsonb;
-
-  IF NOT EXISTS (
-    SELECT FROM public.imports_migration_imports AS i
-     WHERE i.tenant_id = p_tenant_id
-       AND i.environment = private.imports_environment()
-       AND i.id = p_import_id
-       AND i.acting_profile_id = p_acting_profile_id) THEN
-    RAISE EXCEPTION 'crm: the import is not known' USING ERRCODE = '42501';
-  END IF;
-
-  FOR v_row IN
-    SELECT asked.row_number, asked.identity, asked.added_id, asked.matched_id, asked.reason
-      FROM pg_catalog.jsonb_to_recordset(p_rows)
-             AS asked (row_number integer, identity text, added_id uuid, matched_id uuid, reason text)
-  LOOP
-    IF pg_catalog.starts_with(v_row.identity, 'import/' || p_import_id::text || '/') IS NOT TRUE THEN
-      RAISE EXCEPTION 'crm: the identity is not one of this import' USING ERRCODE = '22023';
-    END IF;
-
-    v_answers := v_answers || (
-      pg_catalog.jsonb_build_object('row_number', v_row.row_number)
-      || private.file_crm_duplicate(
-           p_tenant_id, p_import_id, v_row.identity, v_row.added_id, v_row.matched_id, v_row.reason));
-  END LOOP;
-
-  RETURN pg_catalog.jsonb_build_object(
-    'outcome', 'answered', 'tenant_id', tenant_guard.current_tenant_id(), 'people', v_answers);
 END;
 $$;
 
@@ -765,74 +669,15 @@ BEGIN
 END;
 $$;
 
-REVOKE ALL ON FUNCTION tenant_guard.find_crm_people(uuid, uuid, jsonb)
-  FROM PUBLIC, anon, authenticated, service_role;
-REVOKE ALL ON FUNCTION tenant_guard.check_crm_people(uuid, uuid, jsonb)
-  FROM PUBLIC, anon, authenticated, service_role;
 REVOKE ALL ON FUNCTION tenant_guard.read_crm_person_revisions(uuid, uuid[])
-  FROM PUBLIC, anon, authenticated, service_role;
-REVOKE ALL ON FUNCTION tenant_guard.file_crm_duplicates(uuid, uuid, uuid, jsonb)
   FROM PUBLIC, anon, authenticated, service_role;
 REVOKE ALL ON FUNCTION tenant_guard.read_crm_duplicate_donors(uuid, uuid, uuid[])
   FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION tenant_guard.find_crm_people(uuid, uuid, jsonb) TO service_role;
-GRANT EXECUTE ON FUNCTION tenant_guard.check_crm_people(uuid, uuid, jsonb) TO service_role;
 GRANT EXECUTE ON FUNCTION tenant_guard.read_crm_person_revisions(uuid, uuid[]) TO service_role;
-GRANT EXECUTE ON FUNCTION tenant_guard.file_crm_duplicates(uuid, uuid, uuid, jsonb) TO service_role;
 GRANT EXECUTE ON FUNCTION tenant_guard.read_crm_duplicate_donors(uuid, uuid, uuid[]) TO service_role;
 
 RESET ROLE;
 REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
-
-CREATE FUNCTION public.find_crm_people(p_expected_tenant_id uuid, p_import_id uuid, p_rows jsonb)
-RETURNS jsonb
-LANGUAGE plpgsql
-VOLATILE
-SECURITY INVOKER
-SET search_path = ''
-AS $$
-DECLARE
-  v_subject text := p_import_id::text;
-  v_tenant uuid;
-BEGIN
-  SELECT r.tenant_id INTO v_tenant
-    FROM public.workflow_dispatch_requests AS r
-   WHERE r.tenant_id = p_expected_tenant_id
-     AND r.subject_id = v_subject
-     AND r.subject_type IN ('import_plan', 'import');
-
-  IF v_tenant IS NULL THEN
-    RETURN pg_catalog.jsonb_build_object('outcome', 'unknown_anchor');
-  END IF;
-
-  RETURN tenant_guard.find_crm_people(v_tenant, p_import_id, p_rows);
-END;
-$$;
-
-CREATE FUNCTION public.check_crm_people(p_expected_tenant_id uuid, p_import_id uuid, p_rows jsonb)
-RETURNS jsonb
-LANGUAGE plpgsql
-VOLATILE
-SECURITY INVOKER
-SET search_path = ''
-AS $$
-DECLARE
-  v_subject text := p_import_id::text;
-  v_tenant uuid;
-BEGIN
-  SELECT r.tenant_id INTO v_tenant
-    FROM public.workflow_dispatch_requests AS r
-   WHERE r.tenant_id = p_expected_tenant_id
-     AND r.subject_id = v_subject
-     AND r.subject_type IN ('import_plan', 'import');
-
-  IF v_tenant IS NULL THEN
-    RETURN pg_catalog.jsonb_build_object('outcome', 'unknown_anchor');
-  END IF;
-
-  RETURN tenant_guard.check_crm_people(v_tenant, p_import_id, p_rows);
-END;
-$$;
 
 CREATE FUNCTION public.read_crm_person_revisions(p_expected_tenant_id uuid, p_record_ids uuid[])
 RETURNS jsonb
@@ -855,36 +700,6 @@ BEGIN
   END IF;
 
   RETURN tenant_guard.read_crm_person_revisions(v_tenant, p_record_ids);
-END;
-$$;
-
-CREATE FUNCTION public.file_crm_duplicates(
-  p_expected_tenant_id uuid,
-  p_import_id uuid,
-  p_acting_profile_id uuid,
-  p_rows jsonb
-)
-RETURNS jsonb
-LANGUAGE plpgsql
-VOLATILE
-SECURITY INVOKER
-SET search_path = ''
-AS $$
-DECLARE
-  v_subject text := p_import_id::text;
-  v_tenant uuid;
-BEGIN
-  SELECT r.tenant_id INTO v_tenant
-    FROM public.workflow_dispatch_requests AS r
-   WHERE r.tenant_id = p_expected_tenant_id
-     AND r.subject_id = v_subject
-     AND r.subject_type = 'import';
-
-  IF v_tenant IS NULL THEN
-    RETURN pg_catalog.jsonb_build_object('outcome', 'unknown_anchor');
-  END IF;
-
-  RETURN tenant_guard.file_crm_duplicates(v_tenant, p_import_id, p_acting_profile_id, p_rows);
 END;
 $$;
 
@@ -916,25 +731,13 @@ BEGIN
 END;
 $$;
 
-ALTER FUNCTION public.find_crm_people(uuid, uuid, jsonb) OWNER TO postgres;
-ALTER FUNCTION public.check_crm_people(uuid, uuid, jsonb) OWNER TO postgres;
 ALTER FUNCTION public.read_crm_person_revisions(uuid, uuid[]) OWNER TO postgres;
-ALTER FUNCTION public.file_crm_duplicates(uuid, uuid, uuid, jsonb) OWNER TO postgres;
 ALTER FUNCTION public.read_crm_duplicate_donors(uuid, uuid, uuid[]) OWNER TO postgres;
-REVOKE ALL ON FUNCTION public.find_crm_people(uuid, uuid, jsonb)
-  FROM PUBLIC, anon, authenticated, service_role;
-REVOKE ALL ON FUNCTION public.check_crm_people(uuid, uuid, jsonb)
-  FROM PUBLIC, anon, authenticated, service_role;
 REVOKE ALL ON FUNCTION public.read_crm_person_revisions(uuid, uuid[])
-  FROM PUBLIC, anon, authenticated, service_role;
-REVOKE ALL ON FUNCTION public.file_crm_duplicates(uuid, uuid, uuid, jsonb)
   FROM PUBLIC, anon, authenticated, service_role;
 REVOKE ALL ON FUNCTION public.read_crm_duplicate_donors(uuid, uuid, uuid[])
   FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION public.find_crm_people(uuid, uuid, jsonb) TO service_role;
-GRANT EXECUTE ON FUNCTION public.check_crm_people(uuid, uuid, jsonb) TO service_role;
 GRANT EXECUTE ON FUNCTION public.read_crm_person_revisions(uuid, uuid[]) TO service_role;
-GRANT EXECUTE ON FUNCTION public.file_crm_duplicates(uuid, uuid, uuid, jsonb) TO service_role;
 GRANT EXECUTE ON FUNCTION public.read_crm_duplicate_donors(uuid, uuid, uuid[]) TO service_role;
 
 NOTIFY pgrst, 'reload schema';

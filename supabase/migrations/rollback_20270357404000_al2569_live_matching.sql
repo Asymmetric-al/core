@@ -1,4 +1,5 @@
--- Takes 20270357404000_al2569_live_matching.sql back. Only while nothing was filed: it stops otherwise.
+-- Takes 20270357404000_al2569_live_matching.sql back, after the
+-- rollback of 20270357404001. Only while nothing was filed: it stops otherwise.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';
@@ -13,17 +14,11 @@ END;
 $$;
 
 DROP FUNCTION public.read_crm_duplicate_donors(uuid, uuid, uuid[]);
-DROP FUNCTION public.file_crm_duplicates(uuid, uuid, uuid, jsonb);
 DROP FUNCTION public.read_crm_person_revisions(uuid, uuid[]);
-DROP FUNCTION public.check_crm_people(uuid, uuid, jsonb);
-DROP FUNCTION public.find_crm_people(uuid, uuid, jsonb);
 
 SET LOCAL ROLE tenant_guard;
 DROP FUNCTION tenant_guard.read_crm_duplicate_donors(uuid, uuid, uuid[]);
-DROP FUNCTION tenant_guard.file_crm_duplicates(uuid, uuid, uuid, jsonb);
 DROP FUNCTION tenant_guard.read_crm_person_revisions(uuid, uuid[]);
-DROP FUNCTION tenant_guard.check_crm_people(uuid, uuid, jsonb);
-DROP FUNCTION tenant_guard.find_crm_people(uuid, uuid, jsonb);
 RESET ROLE;
 
 DROP FUNCTION private.crm_duplicate_donors(uuid, uuid, uuid[]);

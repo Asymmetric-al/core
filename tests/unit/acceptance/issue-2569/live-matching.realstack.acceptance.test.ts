@@ -359,7 +359,7 @@ describe.skipIf(!ADMIN_URL)("#2569 live matching on a real database", () => {
 
       await expect(
         find([{ first_name: "Mary", email: "a@example.org" }]),
-      ).rejects.toThrow("crm_people_failed: P0001");
+      ).rejects.toThrow("crm_people_failed");
     });
 
     it("lets no second person have an email, so several people can't be found", async () => {
@@ -472,14 +472,14 @@ describe.skipIf(!ADMIN_URL)("#2569 live matching on a real database", () => {
           importId: live.otherImportId,
           people: [{ row: 2, values: row({ email: "a@example.org" }) }],
         }),
-      ).rejects.toThrow("the import is not known");
+      ).rejects.toThrow("crm_import_not_known");
       await expect(
         live.owner.validate({
           actingPerson: live.otherActing,
           importId: live.importId,
           people: [{ row: 2, values: row({ email: "a@example.org" }) }],
         }),
-      ).rejects.toThrow("the import is not known");
+      ).rejects.toThrow("crm_import_not_known");
       await expect(
         live.owner.fileDuplicates({
           actingPerson: live.stranger,
@@ -494,7 +494,7 @@ describe.skipIf(!ADMIN_URL)("#2569 live matching on a real database", () => {
             },
           ],
         }),
-      ).rejects.toThrow("crm_people_failed: 42501");
+      ).rejects.toThrow("crm_people_refused");
     });
 
     it.each([
@@ -844,7 +844,7 @@ describe.skipIf(!ADMIN_URL)("#2569 live matching on a real database", () => {
 
       await expect(
         fileOne(mary, mary, `import/${randomUUID()}/row/2/duplicate`),
-      ).rejects.toThrow("crm_people_failed: 22023");
+      ).rejects.toThrow("crm_people_refused");
     });
 
     it("files nothing for an import that nobody confirmed", async () => {
@@ -858,9 +858,7 @@ describe.skipIf(!ADMIN_URL)("#2569 live matching on a real database", () => {
       await expect(find([{ email: "a@example.org" }])).resolves.toEqual([
         { found: "nobody" },
       ]);
-      await expect(fileOne(john, mary)).rejects.toThrow(
-        "the import is not known",
-      );
+      await expect(fileOne(john, mary)).rejects.toThrow("crm_import_not_known");
     });
 
     it("has no household record, so nothing is filed as likely spouses", async () => {

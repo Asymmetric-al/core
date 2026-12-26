@@ -1,6 +1,6 @@
 ## AL-2569 live matching
 
-| Function                                                          | Security | EXECUTE grantees                       |
+| Function                                                          | Security | EXECUTE grantees (exact)               |
 | ----------------------------------------------------------------- | -------- | -------------------------------------- |
 | `private.crm_folded_text(text)`                                   | INVOKER  | `postgres` (owner)                     |
 | `private.crm_first_name_agrees(text, text, text, text)`           | INVOKER  | `postgres` (owner)                     |
@@ -24,4 +24,4 @@
 | `public.file_crm_duplicates(uuid, uuid, uuid, jsonb)`             | INVOKER  | `postgres` (owner), `service_role`     |
 | `public.read_crm_duplicate_donors(uuid, uuid, uuid[])`            | INVOKER  | `postgres` (owner), `service_role`     |
 
-Migration `20270357404000_al2569_live_matching.sql` adds the CRM's side of matching for a People import. The entries are server-only. Each public wrapper takes the organization from a stored row and only compares it with the expected one. The entries of a check or an import read the import again inside the organization. `file_crm_duplicates` also requires the profile that acts for that import. The `private` definers read `public.donors` and refuse a transaction that did not enter the organization, so the guard receives no table privilege. Their answers name records of the CRM, so only the server may read them before the owner of the records says what a person may see.
+Migration `20270357404000_al2569_live_matching.sql` adds the CRM's side of matching for a People import, and `20270357404001_al2569_import_questions.sql` the three entries that belong to one import. The entries are server-only. Each public wrapper takes the organization from a stored row and only compares it with the expected one. The entries of a check or an import read the import again inside the organization. `file_crm_duplicates` also requires the profile that acts for that import. The `private` definers read `public.donors` and refuse a transaction that did not enter the organization, so the guard receives no table privilege. Their answers name records of the CRM, so only the server may read them before the owner of the records says what a person may see.
