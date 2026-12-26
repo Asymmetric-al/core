@@ -41,13 +41,15 @@ DECLARE
 
         -- For one href the only alternate path drops its first segment.
         -- The full path is the one the public Site opens.
-        SELECT p.path INTO v_menu_path
-          FROM private.extract_core_links_from_body(
-            p_tenant_id, pg_catalog.jsonb_build_object('href', v_href)
-          ) AS links
-          CROSS JOIN LATERAL pg_catalog.unnest(links.page_paths) AS p(path)
-         ORDER BY pg_catalog.char_length(p.path) DESC
-         LIMIT 1;
+        v_menu_path := (
+          SELECT p.path
+            FROM private.extract_core_links_from_body(
+              p_tenant_id, pg_catalog.jsonb_build_object('href', v_href)
+            ) AS links
+            CROSS JOIN LATERAL pg_catalog.unnest(links.page_paths) AS p(path)
+           ORDER BY pg_catalog.char_length(p.path) DESC
+           LIMIT 1
+        );
 
         IF (v_menu_path = v_path AND v_reach = 'link_only') OR EXISTS (
           SELECT 1
