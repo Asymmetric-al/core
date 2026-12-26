@@ -521,6 +521,23 @@ describe.skipIf(!ADMIN_URL)(
       });
     });
 
+    it("gives no access to another sign-in of the person who asks", async () => {
+      await inTx(db, async () => {
+        const org = await peopleOrg(db);
+        const other = await missionary(db, org);
+        await linkLogin(db, org.tenant, org.finance.user, other.party);
+
+        await expect(
+          save(
+            db,
+            org.finance,
+            adding(org.x, other.worker, { associate: false }),
+          ),
+        ).resolves.toEqual({ outcome: "blocked", reason: "own_access" });
+        await expect(effectsOf(db, [org.tenant])).resolves.toEqual(NOTHING);
+      });
+    });
+
     it("keeps access when an association ends, and an association when access is withdrawn", async () => {
       await inTx(db, async () => {
         const org = await peopleOrg(db);
@@ -1763,6 +1780,47 @@ describe.skipIf(!ADMIN_URL)(
           associations: 1,
         });
       });
+    });
+
+    it("answers a legal entity outside the person's scope without waiting for its lock", async () => {
+      const users: string[] = [];
+      await withTwoSessions(db, async ({ org, s1, s2 }) => {
+        const second = await addEntity(db, org.tenant);
+        const elsewhere = await staff(db, org, "finance");
+        users.push(elsewhere.user);
+        await grantAllEntities(db, elsewhere);
+
+        const z = await committed(db, () =>
+          supportAssignment(
+            db,
+            { entity: second, finance: elsewhere },
+            "Assignment Z",
+          ),
+        );
+
+        const workerId = await worker(db, org, "standard");
+
+        const ask = (session: Database, who: FieldAccountCaller) =>
+          callFieldAccounts(
+            session,
+            who,
+            "save_field_support_person",
+            saveArguments(
+              org.tenant,
+              addRequest(z, workerId, { give_access: false }),
+            ),
+          );
+
+        await expect(ask(s1, elsewhere)).resolves.toMatchObject({
+          data: { outcome: "applied" },
+        });
+        await s2.query("SET LOCAL lock_timeout = '2s'");
+        await expect(ask(s2, org.finance)).resolves.toMatchObject({
+          data: { outcome: "not_found" },
+          error: null,
+        });
+      });
+      await removeTenantsAndLogins(db, { tenants: [], users });
     });
 
     it("records nothing for a finance person whose membership ends while their command waits", async () => {
