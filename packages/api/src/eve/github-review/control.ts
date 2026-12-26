@@ -1,9 +1,15 @@
 import { createHash } from "node:crypto";
 
 import { traceEveAuditEvent } from "../audit";
-import { runGovernedEveAction } from "../governance";
+import {
+  EVE_GITHUB_WRITE_DOMAINS,
+  recheckEveGovernance,
+  runGovernedEveAction,
+} from "../governance";
 import { prepareEveGithubReview } from "./review";
 
+import type { EveAuditPolicySnapshot } from "../audit/types";
+import type { EveGovernanceBlockReason } from "../governance/types";
 import type {
   EveGithubReviewPublicationDependencies,
   EveGithubReviewPublicationInput,
@@ -40,6 +46,51 @@ export async function publishEveGithubReview(
 
   const target = publicationTarget(input);
 
+  const withheldEvent = (
+    policy: EveAuditPolicySnapshot,
+    rationale: string,
+    reversalOrFollowUp: string,
+  ) =>
+    ({
+      action: "github.review.publish",
+      change: { published: false },
+      decision: {
+        rationale,
+        risk: "External GitHub review publication",
+        reversalOrFollowUp,
+      },
+      evidence: {
+        changedFileCount: input.changedPaths.length,
+        headSha: input.headSha,
+      },
+      identity: input.identity,
+      modelRole: "review",
+      policy,
+      result: "blocked",
+      runId: input.runId,
+      target,
+      toolName: "github.pull_request_review",
+    }) as const;
+
+  const refuseForGovernance = async (reason: EveGovernanceBlockReason) => {
+    await traceEveAuditEvent({
+      store: dependencies.auditStore,
+      event: withheldEvent(
+        { id: "eve-governance-kernel", status: "blocked" },
+        reason,
+        "Review the Eve stop switches in Mission Control.",
+      ),
+    }).catch(() => undefined);
+
+    return { published: false, reason } as const;
+  };
+
+  const recheckGovernance = () =>
+    recheckEveGovernance(
+      dependencies.governanceStore,
+      EVE_GITHUB_WRITE_DOMAINS,
+    );
+
   const governed = await runGovernedEveAction({
     accountableTrigger: input.accountableTrigger,
     action: "github.review.publish",
@@ -57,30 +108,11 @@ export async function publishEveGithubReview(
       if (policy.decision !== "allow") {
         await traceEveAuditEvent({
           store: dependencies.auditStore,
-          event: {
-            action: "github.review.publish",
-            change: { published: false },
-            decision: {
-              rationale: policy.reason,
-              risk: "External GitHub review publication",
-              reversalOrFollowUp:
-                "Review approval and budget policy in Mission Control.",
-            },
-            evidence: {
-              changedFileCount: input.changedPaths.length,
-              headSha: input.headSha,
-            },
-            identity: input.identity,
-            modelRole: "review",
-            policy: {
-              id: policy.actionId,
-              status: policy.decision,
-            },
-            result: "blocked",
-            runId: input.runId,
-            target,
-            toolName: "github.pull_request_review",
-          },
+          event: withheldEvent(
+            { id: policy.actionId, status: policy.decision },
+            policy.reason,
+            "Review approval and budget policy in Mission Control.",
+          ),
         });
 
         return { published: false, reason: policy.reason } as const;
@@ -123,7 +155,14 @@ export async function publishEveGithubReview(
       });
 
       try {
-        await dependencies.postReview(prepared);
+        const outcome = await dependencies.postReview(
+          prepared,
+          recheckGovernance,
+        );
+
+        if (!outcome.posted) {
+          return await refuseForGovernance(outcome.reason);
+        }
       } catch (error) {
         await traceEveAuditEvent({
           store: dependencies.auditStore,
@@ -145,11 +184,9 @@ export async function publishEveGithubReview(
     },
   });
 
-  if (!governed.executed) {
-    return { published: false, reason: governed.reason };
-  }
-
-  return governed.value;
+  return governed.executed
+    ? governed.value
+    : await refuseForGovernance(governed.reason);
 }
 
 export async function authorizeEveGithubReviewTrigger(input: {
