@@ -40,7 +40,11 @@ export type KindsAnswer = z.output<typeof kindsAnswer>;
 
 export const savedAnswer = z.object({ importId: z.guid(), revision: row });
 
-export const editedAnswer = savedAnswer.extend({ changed: count });
+export const editedAnswer = savedAnswer.extend({
+  changed: count,
+  overBudget: z.boolean().optional(),
+  operationRevision: row.optional(),
+});
 
 export const editRefusalAnswer = z.object({
   error: z.string(),
@@ -69,6 +73,7 @@ const columnRulesSchema = z.object({
 });
 
 const mappingSchema = z.object({
+  hasEdits: z.boolean().optional(),
   headerRow: row,
   separator: separatorSchema,
   confirmed: z.boolean(),

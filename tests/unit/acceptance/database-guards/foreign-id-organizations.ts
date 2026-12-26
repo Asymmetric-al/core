@@ -701,6 +701,7 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
       column_number: 1,
       old_value: "old",
       new_value: "new",
+      request_digest: hexDigest(),
       retention_class: "plan_edit_cell_values",
     }),
     "public.imports_migration_plan_decisions": ({ rows }) => ({

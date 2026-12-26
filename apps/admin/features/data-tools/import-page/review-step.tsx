@@ -202,7 +202,7 @@ export function ReviewStep({
       </div>
       {group === null || found === undefined ? null : (
         <GroupRows
-          key={`${group}/${view.hidden}`}
+          key={`${view.id}/${plan.revision}/${group}/${view.hidden}`}
           view={view}
           group={group}
           label={found.label}

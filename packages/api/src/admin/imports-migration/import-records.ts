@@ -144,6 +144,7 @@ export const mappingSchema = z
   .object({
     version: z.int().positive(),
     header_row: z.int().positive(),
+    has_edits: z.boolean().optional(),
     separator: z.enum(SEPARATORS),
     text_encoding: z.literal("windows-1252").nullable(),
     columns: z.array(columnSchema),
@@ -152,6 +153,7 @@ export const mappingSchema = z
   .transform((row) => ({
     version: row.version,
     headerRow: row.header_row,
+    ...(row.has_edits && { hasEdits: true }),
     separator: row.separator,
     encoding: row.text_encoding ?? undefined,
     columns: row.columns,
@@ -345,7 +347,7 @@ export function createImportRecords(client: RpcClient, tenantId: string) {
       ),
 
     recordColumns: async (
-      target: EditTarget,
+      target: EditTarget & { readonly resetEdits?: boolean | undefined },
       {
         columns,
         ...mapping
@@ -363,7 +365,9 @@ export function createImportRecords(client: RpcClient, tenantId: string) {
               p_header_row: mapping.headerRow,
               p_separator: mapping.separator,
               p_text_encoding: mapping.encoding ?? null,
-              p_columns: sentColumns(columns),
+              p_columns: target.resetEdits
+                ? { resetEdits: true, columns: sentColumns(columns) }
+                : sentColumns(columns),
               p_confirmed: mapping.confirmed,
             }),
           ),

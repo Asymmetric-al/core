@@ -30,7 +30,7 @@ import {
   refusalOf,
 } from "./import-api";
 import type { RowDraft } from "./kept-step";
-import { Choice, Problem, SubmitButton, TryAgain } from "./parts";
+import { ResetEdits, Choice, Problem, SubmitButton, TryAgain } from "./parts";
 import { askAgain } from "./polling";
 import type { PreparedStepProps } from "./step-props";
 
@@ -71,6 +71,10 @@ export function HeaderRow({
     separator: mapping?.separator ?? null,
     headerRow: mapping?.headerRow,
   };
+
+  const [reviewed, setReviewed] = useState<number>();
+  const resetEdits = mapping?.hasEdits === true && reviewed === view.revision;
+  const needsReview = mapping?.hasEdits === true && !resetEdits;
 
   const [missing, setMissing] = useState(false);
 
@@ -129,7 +133,7 @@ export function HeaderRow({
           onSubmit={(event) => {
             event.preventDefault();
 
-            if (busy || start.isPlaceholderData) {
+            if (busy || needsReview || start.isPlaceholderData) {
               return;
             }
 
@@ -153,6 +157,7 @@ export function HeaderRow({
                   },
                   headerRow,
                   separator,
+                  resetEdits,
                 ),
             });
           }}
@@ -230,7 +235,17 @@ export function HeaderRow({
                   </FieldError>
                 ) : null}
               </FieldSet>
-              <SubmitButton busy={busy}>{FILE_WORDS.takeRow}</SubmitButton>
+              {mapping?.hasEdits ? (
+                <ResetEdits
+                  checked={resetEdits}
+                  onChange={(checked) =>
+                    setReviewed(checked ? view.revision : undefined)
+                  }
+                />
+              ) : null}
+              <SubmitButton busy={busy || needsReview}>
+                {FILE_WORDS.takeRow}
+              </SubmitButton>
             </>
           )}
         </form>

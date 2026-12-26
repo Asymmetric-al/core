@@ -26,6 +26,7 @@ import {
 } from "../issue-2557/harness";
 import { realWorld } from "../issue-2557/real-world";
 import { HEADER, knownPeople } from "../issue-2561/people";
+import { remappingScenarios } from "./remapping-scenarios";
 
 const ADMIN_URL = process.env.TENANT_GUARD_IT_ADMIN_DATABASE_URL ?? "";
 
@@ -61,6 +62,8 @@ describe.skipIf(!ADMIN_URL)("#2567 guarded corrections", () => {
   afterAll(async () => {
     await db.end();
   });
+
+  remappingScenarios(async () => await realWorld(db));
 
   const setup = async (file = FILE) => {
     const world = await realWorld(db);
@@ -179,6 +182,50 @@ describe.skipIf(!ADMIN_URL)("#2567 guarded corrections", () => {
         [id],
       ),
     ).rejects.toMatchObject({ code: "23502" });
+  });
+
+  it("checks the original operation, revision and payload before replay or Undo", async () => {
+    const { s, request, rows } = await setup();
+    const a = { ...request, ...fix };
+    const first = saved(await s.commands.editRows(s.caller(), a));
+    const b = { ...a, ...target(first), row: 3, value: "Chen" };
+    const second = saved(await s.commands.editRows(s.caller(), b));
+    await expect(s.commands.editRows(s.caller(), a)).resolves.toMatchObject({
+      outcome: "existing",
+      operationRevision: first.revision,
+      import: { revision: second.revision },
+    });
+
+    for (const wrong of [
+      { ...a, value: "Other" },
+      { ...a, row: 3 },
+      { ...request, action: "exclude", row: 2 },
+      {
+        ...target(second),
+        planRevision: 1,
+        action: "undo",
+        undoOperationId: a.operationId,
+      },
+    ]) {
+      await expect(
+        s.commands.editRows(s.caller(), wrong),
+      ).resolves.toMatchObject({ code: "changed_elsewhere" });
+    }
+
+    await expect(
+      s.commands.editRows(s.caller(), {
+        ...target(second),
+        planRevision: 1,
+        action: "undo",
+        undoOperationId: b.operationId,
+      }),
+    ).resolves.toMatchObject({ outcome: "recorded", changed: 1 });
+    await expect(rows("needs_fixing")).resolves.toMatchObject({
+      rows: [
+        { row: 2, repairs: [{ value: "Reyes" }] },
+        { row: 3, repairs: [{ value: "" }] },
+      ],
+    });
   });
 
   it("excludes a single problem and the exact column group, restores before Confirm, writes only New and finishes Needs attention", async () => {

@@ -1,4 +1,5 @@
 import { importProfiles } from "@asym/lib/import/profiles";
+import { assertPlanCurrent } from "@asym/lib/import/text";
 import type { ImportPlanRow } from "@asym/lib/import/text";
 import { NonRetriableError } from "inngest";
 import { z } from "zod";
@@ -36,7 +37,7 @@ import type {
 import { runImportsStep } from "./job-step";
 import type { OutcomeCode } from "./outcome-codes";
 import { groupRow, isWrittenAsNew, recordOf } from "./plan-groups";
-import { storedPlan } from "./stored-plan";
+import { currentStoredPlan, storedPlan } from "./stored-plan";
 import { checkTarget, jobSwitchReader } from "./switch-state";
 import { createTelemetry, identifier } from "./telemetry";
 import type { SafeFacts, TelemetryPorts } from "./telemetry";
@@ -325,11 +326,25 @@ async function stageFile(
     return { stopped: file.code };
   }
 
+  const original =
+    source.edit_source === null
+      ? undefined
+      : currentStoredPlan(source.edit_source);
+
+  if (
+    source.edit_source !== null &&
+    (!original ||
+      original.sourceRef !== source.file_id ||
+      original.sourceDigest !== file.digest)
+  ) {
+    return { stopped: "check_out_of_date" };
+  }
+
   const planned = await planFile(
     file,
     optionsOf(source.mapping),
     reviewOf(source.mapping, catalog),
-    source.has_edits ? () => readEdits(work, records, keep) : undefined,
+    original ? () => readEdits(work, records, keep) : undefined,
   );
 
   if (!planned.ok) {
@@ -342,6 +357,15 @@ async function stageFile(
   }
 
   const { plan, rows } = planned.value;
+
+  if (
+    original &&
+    (!assertPlanCurrent(original, plan).ok ||
+      original.rowCount !== plan.rowCount)
+  ) {
+    return { stopped: "check_out_of_date" };
+  }
+
   await keep();
 
   const opened = await usable(

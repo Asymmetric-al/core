@@ -493,6 +493,22 @@ export function createImportQueries({
     );
   };
 
+  const reviewAccess = async (subject: AccessSubject) => {
+    const view = await refusedFor(subject, "imports.view");
+
+    if (view && view.code !== "access_refused") {
+      return view;
+    }
+
+    const prepare = await refusedFor(subject, "imports.prepare");
+
+    if (view && prepare) {
+      return prepare;
+    }
+
+    return { outcome: "allowed", views: !view, prepares: !prepare } as const;
+  };
+
   const fieldsFor = async (subject: AccessSubject) =>
     (await owners?.peopleFields(subject))?.fields ?? [];
 
@@ -638,10 +654,10 @@ export function createImportQueries({
       { subject, client }: ImportCaller,
       importId: string,
     ): Promise<ImportView | Refused> {
-      const refused = await refusedFor(subject, "imports.view");
+      const accessToReview = await reviewAccess(subject);
 
-      if (refused !== undefined) {
-        return refused;
+      if (accessToReview.outcome === "refused") {
+        return accessToReview;
       }
 
       if (!z.guid().safeParse(importId).success) {
@@ -659,7 +675,12 @@ export function createImportQueries({
       const { import: record, mapping } = found;
       const { plan, kind, confirmed } = record;
       const status = shownStatus(record);
-      const prepares = await holds(subject, "imports.prepare");
+
+      if (confirmed && !accessToReview.views) {
+        return refuse("access_refused");
+      }
+
+      const { prepares } = accessToReview;
 
       const ready =
         !confirmed &&
@@ -784,10 +805,10 @@ export function createImportQueries({
       { hidden = false }: { readonly hidden?: boolean } = {},
     ): Promise<RowsView | Refused> {
       const { subject, client } = caller;
-      const refused = await refusedFor(subject, "imports.view");
+      const accessToReview = await reviewAccess(subject);
 
-      if (refused !== undefined) {
-        return refused;
+      if (accessToReview.outcome === "refused") {
+        return accessToReview;
       }
 
       const request = rowsSchema.safeParse(given);
@@ -796,7 +817,7 @@ export function createImportQueries({
         return refuse("request_refused");
       }
 
-      const seesCells = await holds(subject, "imports.prepare");
+      const seesCells = accessToReview.prepares;
       const { search, problem } = request.data;
 
       if (!seesCells && (search !== undefined || problem !== undefined)) {
@@ -807,6 +828,10 @@ export function createImportQueries({
 
       if (found.outcome === "refused") {
         return found;
+      }
+
+      if (found.confirmed && !accessToReview.views) {
+        return refuse("access_refused");
       }
 
       const holdsMovedRows =

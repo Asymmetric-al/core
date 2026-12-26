@@ -31,6 +31,7 @@ export function useImportChange<Answer extends SavedAnswer = SavedAnswer>({
   const known = useRef<{ readonly same: string; readonly ids: string[] }>(null);
 
   return useMutation({
+    gcTime: 0,
     mutationFn: async ({ same, carryOut }: ImportChange<Answer>) => {
       if (known.current?.same !== same) {
         known.current = { same, ids: [] };

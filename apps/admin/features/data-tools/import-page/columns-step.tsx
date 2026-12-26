@@ -20,7 +20,7 @@ import { IdProblems } from "./id-report";
 import { checkRows, confirmColumns } from "./import-api";
 import type { ColumnChoice } from "./import-api";
 import type { KeptColumns, Mapping } from "./kept-step";
-import { Choice, Notice, SubmitButton } from "./parts";
+import { ResetEdits, Choice, Notice, SubmitButton } from "./parts";
 import type { PreparedStepProps } from "./step-props";
 
 const LEFT_OUT = "leave-out";
@@ -43,6 +43,10 @@ export function ColumnsStep({
 }: PreparedStepProps & { columns: KeptColumns }) {
   const id = useId();
   const form = useRef<HTMLFormElement>(null);
+  const [reviewed, setReviewed] = useState<number>();
+  const resetEdits = mapping?.hasEdits === true && reviewed === view.revision;
+  const needsReview = mapping?.hasEdits === true && !resetEdits;
+
   const [missing, setMissing] = useState(false);
   const [needed, setNeeded] = useState<ReadonlySet<number>>(new Set());
   const { used, rules, typed } = draft;
@@ -87,7 +91,7 @@ export function ColumnsStep({
       onSubmit={(event) => {
         event.preventDefault();
 
-        if (busy) {
+        if (busy || needsReview) {
           return;
         }
 
@@ -140,6 +144,7 @@ export function ColumnsStep({
                 expectedRevision: view.revision,
               },
               columns,
+              resetEdits,
             );
 
             partSaved(revision);
@@ -292,7 +297,18 @@ export function ColumnsStep({
       {missing ? (
         <FieldError id={`${id}-missing`}>{COLUMN_WORDS.confirmEach}</FieldError>
       ) : null}
-      <SubmitButton busy={busy} busyText={COLUMN_WORDS.checking}>
+      {mapping?.hasEdits ? (
+        <ResetEdits
+          checked={resetEdits}
+          onChange={(checked) =>
+            setReviewed(checked ? view.revision : undefined)
+          }
+        />
+      ) : null}
+      <SubmitButton
+        busy={busy || needsReview}
+        busyText={busy ? COLUMN_WORDS.checking : COLUMN_WORDS.next}
+      >
         {COLUMN_WORDS.next}
       </SubmitButton>
     </form>

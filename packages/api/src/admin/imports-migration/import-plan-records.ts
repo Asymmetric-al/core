@@ -27,7 +27,7 @@ const sourceSchema = z.object({
   tenant_id: z.guid(),
   file_id: z.guid(),
   file_type: z.enum(FILE_TYPES),
-  has_edits: z.boolean().optional(),
+  edit_source: z.string().nullable(),
   decisions_from: row.nullable(),
   mapping: mappingSchema,
 });
@@ -35,7 +35,14 @@ const sourceSchema = z.object({
 const editsSchema = z.object({
   outcome: z.literal("found"),
   tenant_id: z.guid(),
-  cells: z.array(z.object({ row, column: row, value: z.string().nullable() })),
+  cells: z.array(
+    z.object({
+      row,
+      column: row,
+      value: z.string().nullable(),
+      original: z.string().nullable(),
+    }),
+  ),
 });
 
 const rowsSchema = z.object({

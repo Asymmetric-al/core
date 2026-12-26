@@ -13416,6 +13416,16 @@
         "public": "---",
         "export": "---"
       },
+      "request_digest": {
+        "type": "text",
+        "nullable": true,
+        "category": "internal",
+        "mission_control": "---",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
       "retention_class": {
         "type": "imports_migration_retention_class",
         "nullable": false,
@@ -13499,6 +13509,16 @@
         "export": "---"
       },
       "new_value": {
+        "type": "text",
+        "nullable": false,
+        "category": "care",
+        "mission_control": "---",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
+      "request_digest": {
         "type": "text",
         "nullable": false,
         "category": "care",

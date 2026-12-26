@@ -122,6 +122,19 @@ export function memoryWorld(
   const workflows = workflowWorld(switches.A, switches.B);
   const imports = new Map<string, Stored>();
   const steps = new Map<string, string>();
+
+  const editReceipts = new Map<
+    string,
+    {
+      request: string;
+      revision: number;
+      changed: number;
+      actor: string;
+      action: string;
+      importId: string;
+    }
+  >();
+
   const active = new Set<string>();
 
   const people = new Map([
@@ -267,17 +280,53 @@ export function memoryWorld(
 
     const operation = text.parse(args.p_operation_id);
 
-    const saved = (outcome: string, decided: number): Answer => ({
+    const saved = (
+      outcome: string,
+      decided: number,
+      operationRevision?: number,
+    ): Answer => ({
       data: {
         outcome,
         tenant_id: tenant,
         import: { ...stored.row },
         decided,
         changed: decided,
+        ...(operationRevision && { operationRevision }),
       },
     });
 
+    const changes =
+      args.p_action === "replace"
+        ? z
+            .object({ request: z.json(), cells: z.array(z.json()) })
+            .parse(args.p_changes)
+        : undefined;
+
+    const fingerprint = JSON.stringify([
+      user,
+      stored.row.id,
+      args.p_plan_revision,
+      args.p_expected_revision,
+      args.p_action,
+      changes?.request ?? args.p_changes,
+    ]);
+
+    const stale = {
+      data: {
+        outcome: "changed_elsewhere",
+        changed_at: new Date().toISOString(),
+      },
+    };
+
     if (steps.has(operation)) {
+      if (name === "edit_import_problem_rows") {
+        const receipt = editReceipts.get(operation);
+
+        return receipt?.request === fingerprint
+          ? saved("existing", receipt.changed, receipt.revision)
+          : stale;
+      }
+
       return saved(
         "existing",
         stored.decisions.filter(({ operation_id: made }) => made === operation)
@@ -288,7 +337,29 @@ export function memoryWorld(
     const plan = stored.plans.get(stored.row.plan_revision ?? 0);
 
     if (name === "edit_import_problem_rows" && plan !== undefined) {
-      const changed = editRows(stored, plan, args);
+      if (args.p_action === "undo") {
+        const { undoOperationId } = z
+          .object({ undoOperationId: z.guid() })
+          .parse(args.p_changes);
+
+        const prior = editReceipts.get(undoOperationId);
+
+        if (
+          !prior ||
+          prior.revision !== stored.row.revision ||
+          prior.actor !== user ||
+          prior.importId !== stored.row.id ||
+          !["fix", "replace"].includes(prior.action)
+        ) {
+          return stale;
+        }
+      }
+
+      const changed = editRows(
+        stored,
+        plan,
+        changes ? { ...args, p_changes: changes.cells } : args,
+      );
 
       if (changed === 0) {
         return {
@@ -310,7 +381,17 @@ export function memoryWorld(
         }),
       });
 
-      return saved("recorded", changed);
+      const { revision, id } = stored.row;
+      editReceipts.set(operation, {
+        request: fingerprint,
+        revision,
+        changed,
+        actor: user,
+        action: text.parse(args.p_action),
+        importId: id,
+      });
+
+      return saved("recorded", changed, revision);
     }
 
     const decided = decide(stored, args, user);
@@ -716,12 +797,23 @@ export function memoryWorld(
       });
     }
 
+    const reset = z
+      .object({ resetEdits: z.literal(true), columns: z.array(z.json()) })
+      .safeParse(args.p_columns);
+
+    if ((stored.edits.length || stored.excluded.size) && !reset.success) {
+      return { outcome: "changed_elsewhere" };
+    }
+
+    stored.edits = [];
+    stored.lastEdit = [];
+    stored.excluded.clear();
     mappings.push({
       version: mappings.length + 1,
       header_row: args.p_header_row ?? null,
       separator: args.p_separator ?? null,
       text_encoding: args.p_text_encoding ?? null,
-      columns: args.p_columns ?? null,
+      columns: reset.success ? reset.data.columns : (args.p_columns ?? null),
       confirmed: args.p_confirmed ?? null,
     });
 
@@ -736,11 +828,18 @@ export function memoryWorld(
     const { row, mappings, plans } = stored;
 
     if (name === "read_data_import") {
+      const mapping = mappings[(row.mapping_version ?? 0) - 1];
+
       return {
         outcome: "found",
         import: { ...row },
         check_opened: plans.has(row.checking_revision ?? 0),
-        mapping: mappings[(row.mapping_version ?? 0) - 1] ?? null,
+        mapping: mapping
+          ? {
+              ...mapping,
+              has_edits: stored.edits.length > 0 || stored.excluded.size > 0,
+            }
+          : null,
       };
     }
 

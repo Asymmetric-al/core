@@ -8646,6 +8646,7 @@ export type Database = {
           import_id: string;
           new_value: string;
           old_value: string;
+          request_digest: string;
           retention_class: Database["public"]["Enums"]["imports_migration_retention_class"];
           revision: number;
           row_number: number;
@@ -8658,6 +8659,7 @@ export type Database = {
           import_id: string;
           new_value: string;
           old_value: string;
+          request_digest: string;
           retention_class: Database["public"]["Enums"]["imports_migration_retention_class"];
           revision: number;
           row_number: number;
@@ -8669,6 +8671,7 @@ export type Database = {
           import_id?: string;
           new_value?: string;
           old_value?: string;
+          request_digest?: string;
           retention_class?: Database["public"]["Enums"]["imports_migration_retention_class"];
           revision?: number;
           row_number?: number;
@@ -8716,6 +8719,7 @@ export type Database = {
           operation_id: string;
           plan_revision: number;
           recorded_at: string;
+          request_digest: string | null;
           retention_class: Database["public"]["Enums"]["imports_migration_retention_class"];
           revision: number;
           row_number: number;
@@ -8732,6 +8736,7 @@ export type Database = {
           operation_id: string;
           plan_revision: number;
           recorded_at?: string;
+          request_digest?: string | null;
           retention_class: Database["public"]["Enums"]["imports_migration_retention_class"];
           revision: number;
           row_number: number;
@@ -8747,6 +8752,7 @@ export type Database = {
           operation_id?: string;
           plan_revision?: number;
           recorded_at?: string;
+          request_digest?: string | null;
           retention_class?: Database["public"]["Enums"]["imports_migration_retention_class"];
           revision?: number;
           row_number?: number;

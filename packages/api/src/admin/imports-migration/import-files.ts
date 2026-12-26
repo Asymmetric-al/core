@@ -255,6 +255,7 @@ export interface EditedCell {
   readonly row: number;
   readonly column: number;
   readonly value: string | null;
+  readonly original: string | null;
 }
 
 type Edits = () => AsyncIterable<EditedCell>;
@@ -293,6 +294,7 @@ async function* correctedRows(
           if (
             edit.row !== row.ordinal ||
             edit.value === null ||
+            edit.original !== (row.cells[edit.column - 1] ?? "") ||
             holdsIdentifier(edit.value) !== undefined
           ) {
             yield { ok: false, code: "review_stale" };

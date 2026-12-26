@@ -981,7 +981,12 @@ describe("#2567 corrections in Review", () => {
         plan: view.plan && { ...view.plan, needsCheck: true },
       });
 
-      return Response.json({ ...saved(), revision: 8, changed: 1 });
+      return Response.json({
+        ...saved(),
+        revision: 8,
+        operationRevision: 8,
+        changed: 1,
+      });
     });
     await openReview(server, "?group=needs_fixing");
     fireEvent.keyDown(screen.getByRole("gridcell", { name: "a@b@c" }), {
@@ -1013,7 +1018,200 @@ describe("#2567 corrections in Review", () => {
     await press(button("Undo last fix"));
     expect(server.askedFor("POST edits").at(-1)?.sent).toMatchObject({
       action: "undo",
+      undoOperationId: server.askedFor("POST edits")[0]?.sent.operationId,
       expectedRevision: 8,
     });
+  });
+});
+
+describe("#2567 correction recovery", () => {
+  const surname = (row: number, value: string) =>
+    plainRow(row, "needs_fixing", {
+      repairs: [
+        { column: 2, code: "missing_value", label: "Last name", value },
+      ],
+      problems: [
+        {
+          label: "Last name",
+          happened: "The surname is missing.",
+          nextStep: "Enter the person's last name.",
+        },
+      ],
+    });
+
+  const enter = () => {
+    fireEvent.keyDown(screen.getByRole("gridcell", { name: "Old" }), {
+      key: "Enter",
+    });
+    const edit = screen.getByRole("textbox", { name: "Last name, row 4" });
+    fireEvent.change(edit, { target: { value: "Chen" } });
+    fireEvent.keyDown(edit, { key: "Enter" });
+  };
+
+  const conflict = async (page = pageOf([surname(4, "Reyes")])) => {
+    const view = importWith({ needs_fixing: 1, new: 2 });
+    server.shows(view);
+    server.on("GET rows", () => answer(pageOf([surname(4, "Old")])));
+    server.on("POST edits", () => {
+      server.shows({ ...view, revision: 8 });
+      server.on("GET rows", () => answer(page));
+
+      return Response.json(
+        {
+          code: "changed_elsewhere",
+          error: "This import changed.",
+          nextStep: "Check it.",
+          present: { changedAt: "2027-05-01T09:00:00Z" },
+        },
+        { status: 409 },
+      );
+    });
+    await openReview(server, "?group=needs_fixing");
+    enter();
+    await pass();
+  };
+
+  it("keeps the unsaved surname next to the refreshed winner until an explicit retry", async () => {
+    await conflict();
+    expect(screen.getByText("Chen")).toBeDefined();
+    expect(screen.getAllByText("Reyes").length).toBeGreaterThan(0);
+    expect(server.askedFor("POST edits")).toHaveLength(1);
+    server.on("POST edits", () =>
+      Response.json({
+        ...saved(),
+        revision: 9,
+        operationRevision: 9,
+        changed: 1,
+      }),
+    );
+    await press(button("Save my value"));
+    expect(server.askedFor("POST edits").at(-1)?.sent).toMatchObject({
+      row: 4,
+      column: 2,
+      expectedRevision: 8,
+      seen: "Reyes",
+      value: "Chen",
+    });
+  });
+
+  it("clears a conflicting edit on dismissal", async () => {
+    await conflict();
+    expect(screen.getByText("Chen")).toBeDefined();
+    await press(button("Dismiss my edit"));
+    expect(screen.queryByText("Chen")).toBeNull();
+    expect(server.askedFor("POST edits")).toHaveLength(1);
+  });
+
+  it.each([true, false])(
+    "clears a conflicting edit when cells are withheld (hidden %s)",
+    async (hidden) => {
+      await conflict(
+        pageOf([plainRow(4, "needs_fixing", { cells: null })], { hidden }),
+      );
+      expect(screen.queryByText("row4@example.org")).toBeNull();
+      expect(screen.queryByRole("grid")).toBeNull();
+      expect(screen.queryByText("Chen")).toBeNull();
+      expect(
+        screen.queryByRole("button", { name: "Save my value" }),
+      ).toBeNull();
+      expect(server.askedFor("POST edits")).toHaveLength(1);
+    },
+  );
+
+  it("requires explicit acknowledgement before saving a new mapping over fixes", async () => {
+    const { mapping } = PREPARED;
+
+    if (!mapping) {
+      throw new Error("missing mapping");
+    }
+
+    server.shows(
+      importWith(
+        { needs_fixing: 1 },
+        {
+          prepared: { ...PREPARED, mapping: { ...mapping, hasEdits: true } },
+        },
+      ),
+    );
+    server.on("GET rows", () => answer(pageOf([surname(4, "Old")])));
+    await openReview(server, "?group=needs_fixing");
+    await press(button(/Columns/));
+    await press(button("Check the rows"));
+    expect(server.askedFor("POST columns")).toHaveLength(0);
+    await press(
+      screen.getByRole("checkbox", {
+        name: /Start again from the original file/,
+      }),
+    );
+    await press(button("Check the rows"));
+    expect(server.askedFor("POST columns").at(-1)?.sent).toMatchObject({
+      expectedRevision: 7,
+      resetEdits: true,
+    });
+  });
+
+  it("offers no Undo for a replay that another save has superseded", async () => {
+    const view = importWith({ needs_fixing: 1, new: 2 });
+    server.shows(view);
+    server.on("GET rows", () => answer(pageOf([surname(4, "Old")])));
+    server.on("POST edits", () => {
+      server.shows({ ...view, revision: 9 });
+
+      return Response.json({
+        ...saved(),
+        revision: 9,
+        operationRevision: 8,
+        changed: 1,
+      });
+    });
+    await openReview(server, "?group=needs_fixing");
+    enter();
+    await pass();
+    expect(screen.queryByRole("button", { name: "Undo last fix" })).toBeNull();
+  });
+
+  it("keeps next steps and safe file context for each row, with no editor for shifted cells", async () => {
+    server.shows(importWith({ needs_fixing: 3 }));
+    server.on("GET rows", () =>
+      answer(
+        pageOf([
+          surname(4, ""),
+          surname(5, ""),
+          plainRow(6, "needs_fixing", {
+            cells: [],
+            repairs: [
+              {
+                column: 2,
+                label: "Last name",
+                code: "shifted_row",
+                value: null,
+              },
+            ],
+            problems: [
+              {
+                label: "Last name",
+                happened: "A row moved.",
+                nextStep: "Take Account out of your file.",
+              },
+            ],
+          }),
+        ]),
+      ),
+    );
+    await openReview(server, "?group=needs_fixing");
+    expect(screen.getByText("Take Account out of your file.")).toBeDefined();
+    expect(screen.getAllByText("Enter the person's last name.")).toHaveLength(
+      2,
+    );
+
+    for (const row of [4, 5]) {
+      const details = screen.getByText(`Row ${row} details`);
+      await press(details);
+      expect(screen.getByText(`row${row}@example.org`)).toBeDefined();
+    }
+
+    expect(
+      screen.queryByRole("textbox", { name: "Last name, row 6" }),
+    ).toBeNull();
   });
 });

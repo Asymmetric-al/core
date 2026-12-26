@@ -13,11 +13,12 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@asym/ui/components/shadcn/select";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { z } from "zod";
 
-import { changedAt, editRows } from "./import-api";
+import { changedAt, editRows, refusalOf } from "./import-api";
 import type { ReviewRow, RowEdit } from "./import-api";
+import { Cells } from "./row-values";
 import { Notice, Problem, TryAgain } from "./parts";
 import { changeProblem, useImportChange } from "./use-import-change";
 
@@ -50,28 +51,49 @@ export function useRowEdits(
   view: ImportAnswer,
   refresh: () => Promise<void>,
   current: boolean,
+  editable: boolean,
+  rows: readonly ReviewRow[],
 ) {
   const announce = useStatusAnnouncer();
 
   const [done, setDone] = useState<{
     revision: number;
-    undo: boolean;
+    undo: string | undefined;
     said: string;
   }>();
 
   const [preview, setPreview] = useState<{
     revision: number;
     request: Replace;
+    overBudget: boolean;
     changed: number;
+  }>();
+
+  const [draft, setDraft] = useState<{
+    request: Extract<RowEdit, { action: "fix" }>;
+    revision: number;
   }>();
 
   const change = useImportChange<Result>({ onOutOfDate: refresh });
   const planRevision = view.plan?.revision ?? 0;
   const waiting = done !== undefined && done.revision > view.revision;
-  const busy = change.isPending || !current || waiting;
+  const busy = change.isPending || !current || waiting || !editable;
+  const { reset, isIdle } = change;
+
+  useEffect(() => {
+    if (!editable && !isIdle) {
+      reset();
+    }
+  }, [editable, isIdle, reset]);
+
+  if (!editable && (draft || preview || done)) {
+    setDraft(undefined);
+    setPreview(undefined);
+    setDone(undefined);
+  }
 
   const send = (request: RowEdit) => {
-    if (busy) {
+    if (busy || (draft && request.action !== "fix")) {
       return;
     }
 
@@ -81,10 +103,12 @@ export function useRowEdits(
       {
         same: JSON.stringify([expectedRevision, planRevision, request]),
         carryOut: async (operationId) => {
+          const id = operationId(0);
+
           const result = await editRows(
             {
               importId: view.id,
-              operationId: operationId(0),
+              operationId: id,
               expectedRevision,
             },
             planRevision,
@@ -96,13 +120,25 @@ export function useRowEdits(
               revision: expectedRevision,
               request,
               changed: result.changed,
+              overBudget: result.overBudget === true,
             });
-            announce(`${result.changed} cells will change.`);
+            announce(
+              result.overBudget
+                ? `${result.changed} cells match. Narrow the search to save this change.`
+                : `${result.changed} cells will change.`,
+            );
 
             return result;
           }
 
-          const undo = request.action === "fix" || request.action === "replace";
+          setDraft(undefined);
+
+          const undo =
+            (request.action === "fix" || request.action === "replace") &&
+            result.operationRevision === expectedRevision + 1 &&
+            result.revision === result.operationRevision
+              ? id
+              : undefined;
 
           const said = savedWords(request.action, result.changed);
 
@@ -113,6 +149,16 @@ export function useRowEdits(
         },
       },
       {
+        onError: (error) => {
+          if (
+            request.action === "fix" &&
+            (changedAt(error) || refusalOf(error)?.code === "changed_elsewhere")
+          ) {
+            setDraft({ request, revision: expectedRevision });
+          } else {
+            setDraft(undefined);
+          }
+        },
         onSuccess: async () => {
           if (!(request.action === "replace" && request.preview)) {
             await refresh();
@@ -123,6 +169,17 @@ export function useRowEdits(
   };
 
   const time = changedAt(change.error);
+
+  const winner =
+    draft && current && view.revision > draft.revision
+      ? rows
+          .find((row) => row.row === draft.request.row)
+          ?.repairs?.find((cell) => cell.column === draft.request.column)
+      : undefined;
+
+  const latest = winner?.value ?? undefined;
+  const hasWinner = latest !== undefined;
+  const undo = done?.undo;
 
   const feedback = (
     <>
@@ -147,13 +204,56 @@ export function useRowEdits(
           <TryAgain query={{ refetch: refresh }} />
         </Problem>
       )}
-      {done?.undo && done.revision === view.revision ? (
+      {editable && draft ? (
+        <div className="flex flex-col gap-2 text-sm">
+          <p className="font-medium">
+            Your unsaved edit for row {draft.request.row}, column{" "}
+            {draft.request.column}
+          </p>
+          <dl className="grid gap-2 wrap-anywhere">
+            <div>
+              <dt>Your value</dt>
+              <dd className="whitespace-pre-wrap">
+                {draft.request.value || "Empty"}
+              </dd>
+            </div>
+            {hasWinner ? (
+              <div>
+                <dt>Saved value</dt>
+                <dd className="whitespace-pre-wrap">{latest || "Empty"}</dd>
+              </div>
+            ) : null}
+          </dl>
+          <div className="flex flex-wrap gap-2">
+            {hasWinner && latest !== draft.request.value ? (
+              <Button
+                type="button"
+                disabled={busy}
+                onClick={() => send({ ...draft.request, seen: latest })}
+              >
+                Save my value
+              </Button>
+            ) : null}
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => {
+                setDraft(undefined);
+                change.reset();
+              }}
+            >
+              Dismiss my edit
+            </Button>
+          </div>
+        </div>
+      ) : null}
+      {editable && undo && done?.revision === view.revision ? (
         <Button
           className="self-start"
           type="button"
           disabled={busy}
           variant="outline"
-          onClick={() => send({ action: "undo" })}
+          onClick={() => send({ action: "undo", undoOperationId: undo })}
         >
           Undo last fix
         </Button>
@@ -162,7 +262,7 @@ export function useRowEdits(
   );
 
   return {
-    busy,
+    busy: busy || draft !== undefined,
     send,
     feedback,
     preview: preview?.revision === view.revision ? preview : undefined,
@@ -283,7 +383,13 @@ function FindAndReplace({ cells, edits }: { cells: Repair[]; edits: Edits }) {
           </Button>
         ) : null}
         {count === 0 ? <p className="text-sm">No cells would change.</p> : null}
-        {count ? (
+        {count && edits.preview?.overBudget ? (
+          <p>
+            {count} cells match. This change is too large to save at once.
+            Narrow the search or split the file.
+          </p>
+        ) : null}
+        {count && !edits.preview?.overBudget ? (
           <Button
             type="button"
             disabled={edits.busy}
@@ -391,7 +497,8 @@ export function ProblemGrid({
       <p className="text-sm text-muted-foreground">
         Press Enter on a value to edit it. Press Enter to save or Escape to
         cancel. “All like this” leaves out every row with that problem in the
-        same column.
+        same column. Open a row’s details below the grid to check the other
+        values and see how to fix it.
       </p>
       <DataGrid
         data={cells}
@@ -433,6 +540,28 @@ export function ProblemGrid({
           },
         }}
       />
+      <div className="flex flex-col gap-2 text-sm">
+        {rows.map((row) => (
+          <details key={row.row} className="rounded-xl border p-3">
+            <summary className="cursor-pointer font-medium">
+              Row {row.row} details
+            </summary>
+            <div className="mt-2 flex flex-col gap-2">
+              {row.problems.map(({ label, happened, nextStep }, i) => (
+                <div key={`${row.repairs?.[i]?.column}/${label}/${happened}`}>
+                  <p className="wrap-anywhere">
+                    {label}: {happened}
+                  </p>
+                  <p className="wrap-anywhere">{nextStep}</p>
+                </div>
+              ))}
+              {row.cells?.length ? (
+                <Cells row={row.row} cells={row.cells} />
+              ) : null}
+            </div>
+          </details>
+        ))}
+      </div>
     </div>
   );
 }

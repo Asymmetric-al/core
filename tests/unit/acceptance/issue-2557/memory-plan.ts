@@ -638,9 +638,14 @@ function recordRows(
   return true;
 }
 
-function sourceOf({ row, mappings, edits }: Reviewed): Json {
+function sourceOf({ row, mappings, edits, excluded, plans }: Reviewed): Json {
   return {
-    has_edits: edits.length > 0,
+    edit_source:
+      edits.length || excluded.size
+        ? ([...plans.values()].find(
+            (plan) => plan.mapping === row.mapping_version,
+          )?.content ?? null)
+        : null,
     outcome: "found",
     tenant_id: row.tenant_id,
     file_id: row.file_id,
@@ -686,7 +691,14 @@ export function planChunk(
             edit.row > after || (edit.row === after && edit.column > column),
         )
         .sort((a, b) => a.row - b.row || a.column - b.column)
-        .slice(0, 1000);
+        .slice(0, 1000)
+        .map((edit) => ({
+          ...edit,
+          original:
+            reviewed.edits.find(
+              (item) => item.row === edit.row && item.column === edit.column,
+            )?.seen ?? null,
+        }));
 
       return { data: { outcome: "found", tenant_id: tenant, cells } };
     }

@@ -509,6 +509,10 @@ export function createImportHandlers({
         importId: result.import.id,
         revision: result.import.revision,
         changed: result.changed,
+        ...(result.overBudget && { overBudget: true }),
+        ...(result.operationRevision && {
+          operationRevision: result.operationRevision,
+        }),
       });
     },
 

@@ -73,7 +73,7 @@ const change = async (
   );
 
 type Body = Readonly<
-  Record<string, string | number | null | readonly ColumnChoice[]>
+  Record<string, string | number | boolean | null | readonly ColumnChoice[]>
 >;
 
 const jsonOf = (body: Body) => ({
@@ -217,17 +217,25 @@ export const confirmHeaderRow = async (
   { importId, ...edit }: Edit,
   headerRow: number,
   separator: Separator,
+  resetEdits = false,
 ) =>
   await post(`${importRoute(importId)}/header-row`, {
     ...edit,
     headerRow,
     separator,
+    ...(resetEdits && { resetEdits }),
   });
 
 export const confirmColumns = async (
   { importId, ...edit }: Edit,
   columns: readonly ColumnChoice[],
-) => await post(`${importRoute(importId)}/columns`, { ...edit, columns });
+  resetEdits = false,
+) =>
+  await post(`${importRoute(importId)}/columns`, {
+    ...edit,
+    columns,
+    ...(resetEdits && { resetEdits }),
+  });
 
 export const checkRows = async ({ importId, ...edit }: Edit) =>
   await post(`${importRoute(importId)}/plan`, { ...edit });
@@ -260,7 +268,7 @@ export type RowEdit =
     }
   | { action: "exclude" | "restore"; row: number }
   | { action: "excludeGroup"; column: number; problem: string }
-  | { action: "undo" };
+  | { action: "undo"; undoOperationId: string };
 
 export const editRows = async (
   { importId, ...edit }: Edit,

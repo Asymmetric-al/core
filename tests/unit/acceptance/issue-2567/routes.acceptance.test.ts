@@ -83,7 +83,10 @@ test("#2567 the route counts before replacing, conceals values, returns a collea
       )
     ).json();
 
+  const operationId = randomUUID();
+
   const replace = {
+    operationId,
     action: "replace",
     column: 3,
     find: "@b@",
@@ -112,11 +115,20 @@ test("#2567 the route counts before replacing, conceals values, returns a collea
     revision: revision + 1,
     changed: 2,
   });
+  await expect(send({ ...replace, preview: false })).resolves.toMatchObject({
+    operationRevision: revision + 1,
+    changed: 2,
+  });
+  await expect(
+    send({ ...replace, preview: false, whole: true }),
+  ).resolves.toMatchObject({ code: "changed_elsewhere" });
   await expect(send({ action: "exclude", row: 2 })).resolves.toMatchObject({
     code: "changed_elsewhere",
     present: { changedAt: expect.any(String) },
   });
-  await expect(send({ action: "undo" }, revision + 1)).resolves.toMatchObject({
+  await expect(
+    send({ action: "undo", undoOperationId: operationId }, revision + 1),
+  ).resolves.toMatchObject({
     revision: revision + 2,
     changed: 2,
   });

@@ -282,13 +282,22 @@ export function GroupRows({
   const settled =
     pages.data !== undefined && !pages.isPlaceholderData && !withdrawn;
 
+  const editable =
+    !hidden &&
+    !view.confirmed &&
+    view.prepared !== null &&
+    !withdrawn &&
+    !pages.data?.pages.some(
+      (page) => page.hidden || page.rows.some((row) => row.cells === null),
+    );
+
   const edits = useRowEdits(
     view,
     refresh,
     counted && settled && !pages.isFetching && !pages.isError,
+    editable,
+    rows,
   );
-
-  const editable = !hidden && !view.confirmed && view.prepared !== null;
 
   const grid =
     editable &&

@@ -104,15 +104,17 @@ const uploadSchema = z.strictObject({
   sizeBytes: z.int().nonnegative(),
 });
 
+const remap = { ...edit, resetEdits: z.literal(true).optional() };
+
 const headerSchema = z.strictObject({
-  ...edit,
+  ...remap,
   headerRow: z.int().positive(),
   separator: z.enum(SEPARATORS),
   encoding: z.literal("windows-1252").optional(),
 });
 
 const columnsSchema = z.strictObject({
-  ...edit,
+  ...remap,
   columns: z.array(
     z.strictObject({
       column: z.int().positive(),
@@ -432,6 +434,11 @@ export function createImportCommands({
       }
 
       const { headerRow, separator, encoding, ...target } = opened.request;
+
+      if (opened.found.mapping?.hasEdits && !target.resetEdits) {
+        return refuse("request_refused");
+      }
+
       const mapping = { headerRow, separator, encoding };
 
       if (opened.found.import.confirmed) {
@@ -500,6 +507,11 @@ export function createImportCommands({
       }
 
       const { columns: decisions, ...target } = opened.request;
+
+      if (opened.found.mapping?.hasEdits && !target.resetEdits) {
+        return refuse("request_refused");
+      }
+
       const { mapping } = opened.found;
 
       if (mapping === null) {
@@ -594,6 +606,19 @@ export function createImportCommands({
         opened.found.import,
         opened.found.mapping,
         opened.request,
+        async () => {
+          const check = await dataTools.use(caller.subject, {
+            key: "imports.prepare",
+          });
+
+          return check.allowed
+            ? undefined
+            : refuse(
+                check.reason === "not_held"
+                  ? "access_refused"
+                  : "temporarily_unavailable",
+              );
+        },
         signal,
       );
     },
