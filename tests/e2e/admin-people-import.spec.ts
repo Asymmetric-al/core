@@ -827,11 +827,20 @@ test("sends a large file in parts, over a lost connection, and gives it up on Ca
     page.getByRole("progressbar", { name: "Sending your file" }),
   ).toHaveAttribute("aria-valuenow", "44");
   await picture(page, "sending");
+
+  const cancelled = page.waitForResponse(
+    (response) => response.request().method() === "DELETE",
+  );
+
   await press(page, button(page, "Cancel"));
   await expect(button(page, "Choose a file")).toBeFocused();
   await expect(page.getByRole("progressbar")).toHaveCount(0);
+  await cancelled;
+  expect(imports().asked).toContain("DELETE file");
   passOn();
-  await expect.poll(() => imports().asked).toContain("DELETE file");
+  await expect
+    .poll(() => imports().parts.map(({ status }) => status))
+    .toEqual([200, 403]);
 
   imports().asked.length = 0;
   imports().calls.length = 0;
