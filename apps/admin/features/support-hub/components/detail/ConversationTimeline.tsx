@@ -16,16 +16,18 @@ import { PrivateNote } from "./timeline/PrivateNote";
 import { TimelineSeparator } from "./timeline/TimelineSeparator";
 import { useSupportMessages } from "../../hooks/use-support-messages";
 import { useSupportNow } from "../../lib/now";
+import type { SupportMove } from "@asym/database/collections/support-hub.schema";
 
 interface ConversationTimelineProps {
   conversationId: string;
   messageCount?: number;
+  moves?: SupportMove[];
 }
 
-function renderEntry(
-  kind: ReturnType<typeof mergeTimeline>[number]["kind"],
-  message: Parameters<typeof EmailMessage>[0]["message"],
-) {
+function renderEntry({
+  kind,
+  message,
+}: ReturnType<typeof mergeTimeline>[number]) {
   switch (kind) {
     case "email":
     case "draft": {
@@ -71,6 +73,7 @@ function TimelineSkeleton() {
 export function ConversationTimeline({
   conversationId,
   messageCount,
+  moves,
 }: ConversationTimelineProps) {
   const { data, isLoading, isError, refetch } = useSupportMessages(
     conversationId,
@@ -107,11 +110,11 @@ export function ConversationTimeline({
     </Alert>
   ) : null;
 
-  if (data.length === 0) {
+  if (data.length === 0 && (failure || (moves?.length ?? 0) === 0)) {
     return failure ?? <EmptyTimeline />;
   }
 
-  const entries = mergeTimeline(data, { nowIso });
+  const entries = mergeTimeline(data, { nowIso, moves });
 
   return (
     <>
@@ -122,7 +125,7 @@ export function ConversationTimeline({
             {entry.isFirstOfDay ? (
               <TimelineSeparator label={entry.dayLabel} />
             ) : null}
-            {renderEntry(entry.kind, entry.message)}
+            {renderEntry(entry)}
           </li>
         ))}
       </ol>

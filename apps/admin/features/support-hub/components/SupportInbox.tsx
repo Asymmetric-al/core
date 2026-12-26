@@ -16,6 +16,7 @@ import { z } from "zod";
 import { ConversationWindowNotice } from "./alerts/ConversationWindowNotice";
 import { ForYouNotice } from "./alerts/ForYouNotice";
 import { SupportAgentSetupNotice } from "./alerts/SupportAgentSetupNotice";
+import { InboxMoveHistory } from "./InboxMoveHistory";
 import { SupportFailureBanner } from "./SupportFailureBanner";
 import { SupportInboxEmptyState } from "./SupportInboxEmptyState";
 import { SupportInboxSkeleton } from "./SupportInboxSkeleton";
@@ -909,6 +910,7 @@ function SupportInboxBody({
                 />
               </div>
               <SavedViewsBar />
+              <InboxMoveHistory />
             </div>
 
             <InboxToolbar searchRef={searchRef} />

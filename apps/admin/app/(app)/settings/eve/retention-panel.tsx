@@ -1,9 +1,12 @@
 "use client";
 
+import type { EveRetentionAnswer } from "@asym/api/eve/retention/answer";
 import {
   eveRetentionAnswerSchema,
   eveRetentionClearAnswerSchema,
+  eveRetentionDownloadAnswerSchema,
   eveRetentionExpiryAnswerSchema,
+  eveRetentionHoldAnswerSchema,
   eveRetentionIncompleteRunAnswerSchema,
   incompleteRunMessage,
 } from "@asym/api/eve/retention/answer";
@@ -24,9 +27,20 @@ import {
   CardTitle,
 } from "@asym/ui/components/shadcn/card";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArchiveRestore, Clock3, DatabaseZap, ShieldCheck } from "lucide-react";
+import {
+  ArchiveRestore,
+  Clock3,
+  DatabaseZap,
+  Download,
+  ShieldCheck,
+} from "lucide-react";
+import type { UseMutationResult } from "@tanstack/react-query";
+import { useEffect, useRef } from "react";
 
+import { RetentionHoldForm, artifactLabel } from "./retention-hold-form";
+import type { RetentionHoldRequest } from "./retention-hold-form";
 import { EveSectionEmpty, formatStatusLabel } from "./section-states";
+import { useExpiryClock } from "./use-expiry-clock";
 
 import {
   isIncompleteWrite,
@@ -59,10 +73,11 @@ function loadRetention() {
 
 type RetentionAct =
   | { action: "run_expiry"; limit: number }
-  | { action: "clear_hold"; holdId: string; reason: string };
+  | { action: "clear_hold"; holdId: string; reason: string }
+  | ({ action: "set_hold" } & RetentionHoldRequest);
 
-async function mutateRetention(act: RetentionAct) {
-  const send = () =>
+function postRetention(body: RetentionAct | DownloadAct) {
+  return () =>
     ownApiFetch(RETENTION_ROUTE, {
       method: "POST",
       credentials: "same-origin",
@@ -70,13 +85,40 @@ async function mutateRetention(act: RetentionAct) {
         accept: "application/json",
         "content-type": "application/json",
       },
-      body: JSON.stringify(act),
+      body: JSON.stringify(body),
     });
+}
 
+interface DownloadAct {
+  action: "download_artifact";
+  artifactId: string;
+}
+
+async function requestDownload(artifactId: string) {
+  const answer = await readRoute(
+    postRetention({ action: "download_artifact", artifactId }),
+    eveRetentionDownloadAnswerSchema,
+    {
+      refused: "Could not create a download link.",
+      unread: "The download link could not be read. Try again.",
+    },
+  );
+
+  return answer.result;
+}
+
+async function mutateRetention(act: RetentionAct) {
+  const send = postRetention(act);
   const words = { refused: "Could not apply the retention action." };
 
   if (act.action === "clear_hold") {
     await writeRoute(send, eveRetentionClearAnswerSchema, words);
+
+    return;
+  }
+
+  if (act.action === "set_hold") {
+    await writeRoute(send, eveRetentionHoldAnswerSchema, words);
 
     return;
   }
@@ -93,6 +135,89 @@ async function mutateRetention(act: RetentionAct) {
       return `${incompleteRunMessage(run.data.result.failedSteps)} What is stored is being read again: check it before you run expiry again.`;
     },
   });
+}
+
+type DownloadMutation = UseMutationResult<
+  Awaited<ReturnType<typeof requestDownload>>,
+  Error,
+  string
+>;
+
+function ArtifactDownload({
+  artifact,
+  download,
+}: {
+  artifact: EveRetentionAnswer["artifacts"][number];
+  download: DownloadMutation;
+}) {
+  const buttonRef = useRef<HTMLButtonElement>(null);
+  const linkRef = useRef<HTMLAnchorElement>(null);
+  const mine = download.variables === artifact.id;
+  const link = mine && download.isSuccess ? download.data : undefined;
+  const { reset } = download;
+
+  useEffect(() => {
+    const hideLink = () => {
+      if (document.activeElement === linkRef.current) {
+        buttonRef.current?.focus();
+      }
+
+      reset();
+    };
+
+    const expiry = link
+      ? window.setTimeout(hideLink, link.expiresInSeconds * 1000)
+      : undefined;
+
+    return () => window.clearTimeout(expiry);
+  }, [link, reset]);
+
+  return (
+    <>
+      <Button
+        ref={buttonRef}
+        size="sm"
+        variant="ghost"
+        aria-label={`Get download link: ${artifactLabel(artifact)}`}
+        focusableWhenDisabled={download.isPending && mine}
+        disabled={download.isPending}
+        onClick={() => download.mutate(artifact.id)}
+      >
+        <Download
+          aria-hidden="true"
+          className="size-4"
+          data-icon="inline-start"
+        />
+        Get download link
+      </Button>
+      {link ? (
+        <a
+          ref={linkRef}
+          href={link.downloadUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="text-xs font-medium underline underline-offset-4"
+        >
+          Download {artifact.artifactKind.replaceAll("_", " ")} (link expires in{" "}
+          {link.expiresInSeconds} seconds)
+        </a>
+      ) : null}
+      {download.isError && mine ? (
+        <p role="alert" className="text-xs text-destructive">
+          {download.error.message}
+        </p>
+      ) : null}
+    </>
+  );
+}
+
+function pastExpiry(
+  artifact: EveRetentionAnswer["artifacts"][number],
+  now: number,
+): boolean {
+  return (
+    artifact.status === "available" && Date.parse(artifact.expiresAt) <= now
+  );
 }
 
 const TIMESTAMP_FORMAT: Intl.DateTimeFormatOptions = {
@@ -121,8 +246,18 @@ export function EveRetentionPanel() {
     onError: (error) => reread.afterWriteError(error),
   });
 
+  const download = useMutation({ mutationFn: requestDownload });
+
+  const now = useExpiryClock(
+    (query.data?.artifacts ?? [])
+      .filter(({ status }) => status === "available")
+      .map(({ expiresAt }) => Date.parse(expiresAt)),
+    query.dataUpdatedAt,
+  );
+
   const actsUnavailable = mutation.isPending || reread.unavailable;
   const settled = reread.settledError(mutation.error);
+  const placingHold = mutation.variables?.action === "set_hold";
 
   return (
     <Card id="eve-retention">
@@ -155,7 +290,7 @@ export function EveRetentionPanel() {
           readFailed={reread.readFailed}
           onReadAgain={reread.readAgain}
         />
-        {settled ? (
+        {settled && !placingHold ? (
           <Alert variant="destructive">
             <AlertTitle>
               {isIncompleteWrite(settled)
@@ -202,7 +337,8 @@ export function EveRetentionPanel() {
                 Replay metadata
               </h3>
               <p className="text-xs text-muted-foreground">
-                Only artifacts owned by your tenant and profile are shown.
+                Your 50 newest artifacts in this organization. Only artifacts
+                you own are shown.
               </p>
             </div>
             <Button
@@ -225,6 +361,11 @@ export function EveRetentionPanel() {
               Run expiry
             </Button>
           </div>
+          <p role="status" className="sr-only">
+            {download.isSuccess
+              ? `Download link ready. It works for ${download.data.expiresInSeconds} seconds.`
+              : ""}
+          </p>
           <ul className="mt-3 divide-y rounded-lg border px-4">
             {(query.data?.artifacts ?? []).map((artifact) => (
               <li
@@ -239,14 +380,25 @@ export function EveRetentionPanel() {
                     {artifact.redactedSummary}
                   </p>
                 </div>
-                <div className="text-right">
+                <div className="flex flex-col items-end gap-1 text-right">
                   <Badge variant="outline">
-                    {formatStatusLabel(artifact.status)}
+                    {formatStatusLabel(
+                      pastExpiry(artifact, now) ? "expired" : artifact.status,
+                    )}
                   </Badge>
-                  <p className="mt-1 text-xs text-muted-foreground">
+                  <p className="text-xs text-muted-foreground">
                     Expires{" "}
                     {formatDateTime(artifact.expiresAt, TIMESTAMP_FORMAT)}
                   </p>
+                  {pastExpiry(artifact, now) ? (
+                    <p className="text-xs text-muted-foreground">
+                      The file is not deleted yet.
+                    </p>
+                  ) : null}
+                  {artifact.status === "available" &&
+                  !pastExpiry(artifact, now) ? (
+                    <ArtifactDownload artifact={artifact} download={download} />
+                  ) : null}
                 </div>
               </li>
             ))}
@@ -265,6 +417,24 @@ export function EveRetentionPanel() {
           <h3 id="retention-holds-heading" className="text-sm font-medium">
             Incident and legal holds
           </h3>
+          <p className="text-xs text-muted-foreground">
+            Every active hold, then the 50 newest cleared holds.
+          </p>
+          <RetentionHoldForm
+            view={query.data}
+            unavailable={actsUnavailable || !query.isSuccess}
+            pending={placingHold && actsUnavailable}
+            refusal={placingHold ? (settled?.message ?? null) : null}
+            onPlace={(request, onPlaced) =>
+              mutation.mutate(
+                { action: "set_hold", ...request },
+                { onSuccess: onPlaced },
+              )
+            }
+          />
+          <p role="status" className="sr-only">
+            {mutation.isSuccess && placingHold ? "Hold placed." : ""}
+          </p>
           <ul className="mt-3 divide-y rounded-lg border px-4">
             {(query.data?.holds ?? []).map((hold) => (
               <li

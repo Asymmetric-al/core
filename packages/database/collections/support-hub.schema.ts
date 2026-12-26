@@ -289,6 +289,17 @@ export const supportMessageSchema = z.object({
   updatedAt: isoString,
 });
 
+export const supportMoveSchema = z.object({
+  id: z.string().min(1),
+  conversationId: z.string().min(1),
+  source: z.string().min(1),
+  destination: z.string().min(1),
+  reason: z.string().min(1),
+  postedAt: isoString,
+});
+
+export type SupportMove = z.output<typeof supportMoveSchema>;
+
 export const supportConversationSchema = z.object({
   id: z.string().min(1),
   tenantId: z.string().min(1),

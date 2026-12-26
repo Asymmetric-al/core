@@ -66,6 +66,7 @@ import type {
   SupportMacro,
   SupportMessage,
   SupportMessageAttachment,
+  SupportMove,
   SupportNotificationPreferences,
   SupportSavedView,
   SupportSignature,
@@ -842,6 +843,92 @@ async function updateConversationById(
       .single(),
     "support_conversations.update",
   );
+}
+
+const moveMetadata = z.object({
+  sourceInboxId: z.string(),
+  destinationInboxId: z.string(),
+  reason: z.string().min(1),
+  marker: z.enum(["moved_from", "moved_to"]),
+});
+
+export async function listSupportMoves(
+  filter: { conversationId: string } | { inboxId: string },
+): Promise<SupportMove[]> {
+  const { scope, supabase } = tenantScope();
+  const departure = "inboxId" in filter;
+
+  const rows = await readEveryRow((from, to) => {
+    const query = supabase
+      .from("support_audit_log")
+      .select(
+        "id,conversation_id,created_at,metadata,support_conversations!inner(id)",
+      )
+      .eq("tenant_id", scope);
+
+    const activity = departure
+      ? query
+          .eq("verb", "conversation_moved_out")
+          .eq("metadata->>sourceInboxId", filter.inboxId)
+      : query
+          .eq("verb", "conversation_moved")
+          .eq("conversation_id", filter.conversationId);
+
+    return activity.order("created_at").order("id").range(from, to);
+  }, "support_audit_log.select");
+
+  if (!rows.length) {
+    return [];
+  }
+
+  const inboxes = await readEveryRow(
+    (from, to) =>
+      supabase
+        .from("support_inboxes")
+        .select("id,name")
+        .eq("tenant_id", scope)
+        .order("id")
+        .range(from, to),
+    "support_inboxes.select",
+  );
+
+  const names = new Map(inboxes.map((inbox) => [inbox.id, inbox.name]));
+
+  return rows.flatMap((row) => {
+    const move = moveMetadata.safeParse(row.metadata);
+
+    if (!move.success || !row.conversation_id) {
+      return [];
+    }
+
+    const matches = departure
+      ? move.data.marker === "moved_to" &&
+        move.data.sourceInboxId === filter.inboxId
+      : move.data.marker === "moved_from" &&
+        row.conversation_id === filter.conversationId;
+
+    if (!matches) {
+      return [];
+    }
+
+    const source = names.get(move.data.sourceInboxId);
+    const destination = names.get(move.data.destinationInboxId);
+
+    if (!source || !destination) {
+      return [];
+    }
+
+    return [
+      {
+        id: row.id,
+        conversationId: row.conversation_id,
+        source,
+        destination,
+        reason: move.data.reason,
+        postedAt: iso(row.created_at),
+      },
+    ];
+  });
 }
 
 export const supabaseSupportHubAdapter: SupportHubAdapter = {
