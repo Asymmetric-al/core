@@ -492,7 +492,7 @@ async function constraintProblems(admin, expected) {
 }
 
 const POOLING_CHECK =
-  "Pooling mode: eight concurrent draft saves, each of its own page, through a transaction-mode pooler, every one answered and every page holding its own save (plan 9.3: session mode until this passes)";
+  "Pooling mode: eight concurrent editor autosaves and one same-page race through a transaction-mode pooler, each page keeping only its winning autosave as latest (plan 9.3)";
 
 async function openClientsShareServer(url) {
   const clients = [0, 1].map(() => new Client({ connectionString: url }));
@@ -514,6 +514,29 @@ async function openClientsShareServer(url) {
   }
 
   return !servers[0].isDisjointFrom(servers[1]);
+}
+
+async function readPoolingVersions(admin, { pages, race }) {
+  const { rows } = await admin.query(
+    `SELECT parent_id AS id, version_title AS title, latest, autosave
+       FROM cms._pages_v WHERE parent_id = ANY($1)`,
+    [[...pages, race].map(({ id }) => id)],
+  );
+
+  const verified = (page) => {
+    const versions = rows.filter(({ id }) => id === page.id);
+    const latest = versions.filter((row) => row.latest);
+
+    return {
+      ...page,
+      versions: versions.length,
+      latest: latest.length,
+      stored: latest[0]?.title,
+      autosave: latest[0]?.autosave,
+    };
+  };
+
+  return { pages: pages.map(verified), race: verified(race) };
 }
 
 async function probePooler({ admin, runtimeLogin, database, poolerUrl }) {
@@ -552,20 +575,8 @@ async function probePooler({ admin, runtimeLogin, database, poolerUrl }) {
     NEXT_PUBLIC_SUPABASE_ANON_KEY: "example-anon-key",
   });
 
-  const versions = await admin.query(
-    "SELECT parent_id AS id, count(*)::int AS n FROM cms._pages_v WHERE parent_id = ANY($1) GROUP BY parent_id",
-    [(probe.result?.pages ?? []).map(({ id }) => id)],
-  );
-
   const outcome = probe.result
-    ? {
-        ...probe.result,
-        pages: probe.result.pages.map((page) => ({
-          ...page,
-          versions: versions.rows.find(({ id }) => id === page.id)?.n ?? 0,
-        })),
-        sharedServer,
-      }
+    ? { ...(await readPoolingVersions(admin, probe.result)), sharedServer }
     : null;
 
   record(POOLING_CHECK, judgePoolingProbe(outcome), {

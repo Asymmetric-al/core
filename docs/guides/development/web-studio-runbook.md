@@ -113,7 +113,11 @@ statement it sends, checks Local API access defaults and version-read access,
 and confirms that a start with push on, or against a missing database, fails
 and changes nothing. It drops the database unless `--keep` is given.
 
-The pooling check saves eight pages at once through a transaction-mode pooler.
+The pooling check sends authenticated REST autosaves for eight distinct pages
+at once through a transaction-mode pooler. Two editors then autosave different
+titles on a ninth page from the same loaded timestamp. One must succeed and
+the other must receive a `409 stale_document` response. Each page must have
+exactly one latest version, an autosave with the winning title.
 Without a pooler the run stays on direct Postgres and reports that check as
 SKIPPED. Add `--transaction-pooler` to run it as CI does: the script starts its
 own PgBouncer on a free loopback port and stops it after the check, and any

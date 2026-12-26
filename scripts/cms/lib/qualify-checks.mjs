@@ -40,17 +40,38 @@ export function poolingPlan({ poolerUrl, directUrl }) {
   return { kind: "run", url: pooler };
 }
 
+function keptAutosave(page, written) {
+  return (
+    typeof written === "string" &&
+    page.stored === written &&
+    page.versions === 2 &&
+    page.latest === 1 &&
+    page.autosave === true
+  );
+}
+
 export function judgePoolingProbe(probe) {
+  const { pages, race } = probe ?? {};
+  const answers = race?.answers;
+  const winner = answers?.find(({ status }) => status === 200);
+
   return Boolean(
-    probe &&
-    probe.sharedServer === true &&
-    Array.isArray(probe.errors) &&
-    probe.errors.length === 0 &&
-    Array.isArray(probe.pages) &&
-    probe.pages.length > 0 &&
-    probe.pages.every(
-      (page) => page.stored === page.written && page.versions === 2,
-    ),
+    probe?.sharedServer === true &&
+    Array.isArray(pages) &&
+    pages.length === 8 &&
+    new Set(pages.map(({ id }) => id)).size === 8 &&
+    pages.every(
+      (page) => page.status === 200 && keptAutosave(page, page.written),
+    ) &&
+    race?.contended === true &&
+    answers?.length === 2 &&
+    answers.every(({ id }) => id === race.id) &&
+    answers[0].written !== answers[1].written &&
+    winner &&
+    answers.some(
+      ({ status, code }) => status === 409 && code === "stale_document",
+    ) &&
+    keptAutosave(race, winner.written),
   );
 }
 

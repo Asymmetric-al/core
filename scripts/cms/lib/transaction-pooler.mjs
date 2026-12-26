@@ -56,9 +56,13 @@ auth_file = ${users}
   };
 
   let log = "";
+  let deadline;
 
   try {
     const version = await new Promise((resolve, reject) => {
+      deadline = setTimeout(() => {
+        reject(new Error("timed out waiting for the startup message"));
+      }, 10_000);
       child.once("error", reject);
       child.stderr.on("data", (chunk) => {
         log += chunk;
@@ -77,5 +81,7 @@ auth_file = ${users}
     throw new Error(`PgBouncer did not start: ${error.message}`, {
       cause: error,
     });
+  } finally {
+    clearTimeout(deadline);
   }
 }

@@ -65,36 +65,112 @@ describe("cms:qualify's pooling check (plan 6.7 and 9.3; WP6 rest, pull request 
     });
   });
 
-  const saved = (title: string) => ({
-    written: title,
-    stored: title,
+  const saved = (id: string) => ({
+    id,
+    written: id,
+    status: 200,
+    stored: id,
     versions: 2,
+    latest: 1,
+    autosave: true,
   });
 
-  const probe = {
-    pages: [saved("a"), saved("b")],
-    errors: [],
-    sharedServer: true,
+  const winner = { id: "race", written: "Ana", status: 200 };
+
+  const stale = {
+    id: "race",
+    written: "Ben",
+    status: 409,
+    code: "stale_document",
   };
 
-  it("answers PASS when every concurrent autosave succeeded and every page holds its own save", () => {
+  const race = {
+    ...saved("race"),
+    contended: true,
+    answers: [winner, stale],
+    stored: "Ana",
+  };
+
+  const pages = Array.from({ length: 8 }, (_, index) => saved(String(index)));
+  const probe = { pages, race, sharedServer: true };
+
+  const changedPage = (change: Partial<ReturnType<typeof saved>>) => ({
+    pages: [{ ...saved("0"), ...change }, ...pages.slice(1)],
+  });
+
+  it("passes eight independent autosaves and either winner of the same-page race", () => {
     expect(judgePoolingProbe(probe)).toBe(true);
+    expect(
+      judgePoolingProbe({
+        ...probe,
+        race: {
+          ...race,
+          answers: [
+            { ...stale, written: "Ana" },
+            { ...winner, written: "Ben" },
+          ],
+          stored: "Ben",
+        },
+      }),
+    ).toBe(true);
   });
 
   it.each([
     [
-      "a save was refused",
-      { errors: ['prepared statement "s1" already exists'] },
+      "an ordinary draft probe returned only counts and titles",
+      {
+        pages: pages.map(({ id, written, stored, versions }) => ({
+          id,
+          written,
+          stored,
+          versions,
+        })),
+        errors: [],
+        race: undefined,
+      },
     ],
-    [
-      "a page holds another page's save",
-      { pages: [saved("a"), { ...saved("b"), stored: "a" }] },
-    ],
-    [
-      "a save left no version",
-      { pages: [saved("a"), { ...saved("b"), versions: 1 }] },
-    ],
+    ["a save was refused", changedPage({ status: 500 })],
+    ["a page holds another page's save", changedPage({ stored: "1" })],
+    ["a save left no version", changedPage({ versions: 1 })],
+    ["a draft was saved without autosave", changedPage({ autosave: false })],
+    ["two versions are latest", changedPage({ latest: 2 })],
+    ["no version is latest", changedPage({ latest: 0 })],
+    ["one page was repeated", changedPage({ id: "1" })],
+    ["one page was omitted", { pages: pages.slice(1) }],
     ["nothing was saved", { pages: [] }],
+    ["the race did not run", { race: undefined }],
+    ["the saves never overlapped", { race: { ...race, contended: false } }],
+    [
+      "the editors wrote to different pages",
+      { race: { ...race, answers: [winner, { ...stale, id: "other" }] } },
+    ],
+    [
+      "the competing edits were identical",
+      {
+        race: {
+          ...race,
+          answers: [winner, { ...stale, written: winner.written }],
+        },
+      },
+    ],
+    [
+      "both saves won",
+      { race: { ...race, answers: [winner, { ...winner, written: "Ben" }] } },
+    ],
+    [
+      "both saves lost",
+      { race: { ...race, answers: [{ ...stale, written: "Ana" }, stale] } },
+    ],
+    [
+      "the conflict was unrelated to stale text",
+      { race: { ...race, answers: [winner, { ...stale, code: "other" }] } },
+    ],
+    ["the loser overwrote the winner", { race: { ...race, stored: "Ben" } }],
+    ["the race left two latest versions", { race: { ...race, latest: 2 } }],
+    [
+      "the winner saved an ordinary draft",
+      { race: { ...race, autosave: false } },
+    ],
     [
       "two open clients never shared a server connection: session mode, or no pooler (FR-66a)",
       { sharedServer: false },
