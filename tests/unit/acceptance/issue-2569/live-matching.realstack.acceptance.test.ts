@@ -843,7 +843,7 @@ describe.skipIf(!ADMIN_URL)("#2569 live matching on a real database", () => {
         expect(audited).toEqual([sharer]);
       });
 
-      it.each(["holder", "sharer", "released"] as const)(
+      it.each(["holder", "sharer", "released", "legacy spelling"] as const)(
         "files the label proved by the pair at first filing with a %s",
         async (kind) => {
           const other =
@@ -861,6 +861,13 @@ describe.skipIf(!ADMIN_URL)("#2569 live matching on a real database", () => {
 
           if (kind === "released") {
             await release();
+          }
+
+          if (kind === "legacy spelling") {
+            await db.query(
+              "update public.donors set email = $2 where party_id = $1",
+              [holder, "home\u200B@example.org"],
+            );
           }
 
           const first = await fileOne(sharer, other);

@@ -615,7 +615,7 @@ BEGIN
           JOIN public.donor_merge_redirects AS r
             ON r.tenant_id = p_tenant_id AND r.surviving_donor_id = f.id
       ), addresses AS (
-        SELECT f.survivor, d.email_normalized AS email, false AS marked
+        SELECT f.survivor, private.crm_email_key(d.email_normalized) AS email, false AS marked
           FROM family AS f
           JOIN public.donors AS d ON d.tenant_id = p_tenant_id AND d.id = f.id
         UNION ALL

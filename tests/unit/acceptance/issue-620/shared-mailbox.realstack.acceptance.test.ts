@@ -297,6 +297,20 @@ describe.skipIf(!ADMIN_URL)("#620 a person who shares a mailbox", () => {
     },
   );
 
+  it("stops for an unreviewed sharer even when the name differs", async () => {
+    expect.hasAssertions();
+
+    const mary = await known("Mary");
+    await decide(db, running, [mary]);
+
+    const john = await known("John", null);
+    await db.query(
+      `insert into ${SHARED} (tenant_id,party_id,email_normalized,identity) values ($1,$2,$3,$4)`,
+      [world.A, john, MAIL, randomUUID()],
+    );
+    await addsNobody("changed_since_check", [mary]);
+  });
+
   it("knows a holder whose stored address has a hidden sign", async () => {
     const typed = "ana1\u200B@example.org";
     const mary = await known("Mary", "m@example.org");
@@ -444,6 +458,24 @@ describe.skipIf(!ADMIN_URL)("#620 a person who shares a mailbox", () => {
         createImported(db, running, { separateFrom: [anna, mary] }),
       ).resolves.toEqual({ data: { ...first, repeated: true } });
       await addsNobody("value_not_accepted", [mary]);
+    });
+
+    it("clears the separate decision proof on erasure", async () => {
+      const mary = await known("Mary");
+      await decide(db, running, [mary]);
+
+      const { personId } = sharerIn(
+        await createImported(db, running, { separateFrom: [mary] }),
+      );
+
+      const result = await db.query(
+        `update ${RECEIPTS} set erased_at = now(), party_id = null, values_digest = null
+          where party_id = $1 and separation_digest is not null returning separation_digest`,
+        [personId],
+      );
+
+      expect(result.rows).toEqual([{ separation_digest: null }]);
+      await addsNobody("changed_since_check", [mary]);
     });
 
     it("has to be empty for a row that nobody decided", async () => {
