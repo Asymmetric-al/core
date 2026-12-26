@@ -860,6 +860,26 @@ describe.skipIf(!ADMIN_URL)(
           audits: 5,
           receipts: 5,
         });
+
+        const { rows: ends } = await db.query(
+          `SELECT a.details ->> 'reason' AS reason,
+                  (a.details ->> 'ends_at')::timestamptz = e.ends_at AS same_end,
+                  e.ends_at < '2099-01-01' AS now
+             FROM public.audit_logs AS a
+             LEFT JOIN private.field_support_participant_ends AS e
+               ON e.tenant_id = a.tenant_id
+              AND e.command_id = (a.details ->> 'command_id')::uuid
+              AND e.reason = a.details ->> 'reason'
+            WHERE a.tenant_id = $1 AND a.action = 'field_support_participant_ended'
+            ORDER BY (a.details ->> 'ends_at')::timestamptz DESC`,
+          [org.tenant],
+        );
+
+        expect(ends).toEqual([
+          { reason: "no_longer_takes_part", same_end: true, now: false },
+          { reason: "recorded_in_error", same_end: true, now: false },
+          { reason: "no_longer_takes_part", same_end: true, now: true },
+        ]);
       });
     });
 
@@ -903,50 +923,74 @@ describe.skipIf(!ADMIN_URL)(
       });
     });
 
-    it("counts the earliest end for every reader and writer, and of two at one time the one recorded last", async () => {
-      await inTx(db, async () => {
-        const org = await peopleOrg(db);
-        const party = await partyOf(db, await worker(db, org, "standard"));
+    it.each(["smaller", "larger"])(
+      "counts the earliest end for every reader and writer, and of two at one time the one recorded last, with the %s ID on the ended association",
+      async (size) => {
+        await inTx(db, async () => {
+          const org = await peopleOrg(db);
+          const party = await partyOf(db, await worker(db, org, "standard"));
 
-        const first = await plantAssociation(
-          db,
-          org,
-          org.x,
-          party,
-          "2099-01-01T08:00:00Z",
-        );
+          const ids = [randomUUID(), randomUUID()].sort();
+          const [endedId, nextId] = size === "smaller" ? ids : ids.toReversed();
 
-        for (const [endsAt, reason, recordedAt] of [
-          ["2099-06-01T12:00:00Z", "no_longer_takes_part", "2026-01-04"],
-          ["2099-03-01T12:00:00Z", "recorded_in_error", "2026-01-03"],
-          ["2099-03-01T12:00:00Z", "no_longer_takes_part", "2026-01-01"],
-          ["2099-09-01T12:00:00Z", "no_longer_takes_part", "2026-01-05"],
-        ] as const) {
-          await plantEnd(db, org, org.x, first, endsAt, { reason, recordedAt });
-        }
+          const first = await plantAssociation(
+            db,
+            org,
+            org.x,
+            party,
+            "2099-01-01T08:00:00Z",
+            endedId,
+          );
 
-        await db.query("SAVEPOINT direct");
-        await expect(
-          plantAssociation(db, org, org.x, party, "2099-03-01T11:59:00Z"),
-        ).rejects.toMatchObject({
-          message: "field_support_participant_overlap",
+          for (const [endsAt, reason, recordedAt] of [
+            ["2099-06-01T12:00:00Z", "no_longer_takes_part", "2026-01-04"],
+            ["2099-03-01T12:00:00Z", "recorded_in_error", "2026-01-03"],
+            ["2099-03-01T12:00:00Z", "no_longer_takes_part", "2026-01-01"],
+            ["2099-09-01T12:00:00Z", "no_longer_takes_part", "2026-01-05"],
+          ] as const) {
+            await plantEnd(db, org, org.x, first, endsAt, {
+              reason,
+              recordedAt,
+            });
+          }
+
+          await db.query("SAVEPOINT direct");
+          await expect(
+            plantAssociation(
+              db,
+              org,
+              org.x,
+              party,
+              "2099-03-01T11:59:00Z",
+              nextId,
+            ),
+          ).rejects.toMatchObject({
+            message: "field_support_participant_overlap",
+          });
+          await db.query("ROLLBACK TO SAVEPOINT direct");
+          await plantAssociation(
+            db,
+            org,
+            org.x,
+            party,
+            "2099-03-01T12:00:00Z",
+            nextId,
+          );
+
+          const { people } = await peopleOf(db, org.finance, org.x);
+          expect(people).toHaveLength(1);
+          expect(people[0]?.associations).toHaveLength(2);
+          const ended = people[0]?.associations[1];
+          expect(ended).toMatchObject({
+            participantId: first,
+            reason: "recorded_in_error",
+          });
+          expect(Date.parse(ended?.endsAt ?? "")).toBe(
+            Date.parse("2099-03-01T12:00:00Z"),
+          );
         });
-        await db.query("ROLLBACK TO SAVEPOINT direct");
-        await plantAssociation(db, org, org.x, party, "2099-03-01T12:00:00Z");
-
-        const { people } = await peopleOf(db, org.finance, org.x);
-        expect(people).toHaveLength(1);
-        expect(people[0]?.associations).toHaveLength(2);
-        const ended = people[0]?.associations[1];
-        expect(ended).toMatchObject({
-          participantId: first,
-          reason: "recorded_in_error",
-        });
-        expect(Date.parse(ended?.endsAt ?? "")).toBe(
-          Date.parse("2099-03-01T12:00:00Z"),
-        );
-      });
-    });
+      },
+    );
 
     it("records two ends asked for at once one after the other, and refuses the one that would come later", async () => {
       await withTwoSessions(db, async ({ org, s1, s2, pid }) => {
@@ -990,6 +1034,67 @@ describe.skipIf(!ADMIN_URL)(
         await expect(effectsOf(db, [org.tenant])).resolves.toMatchObject({
           ends: 1,
           audits: 1,
+        });
+      });
+    });
+
+    it("reads the clock after its wait, so an end that passed meanwhile stays", async () => {
+      await withTwoSessions(db, async ({ org, s1, s2, pid }) => {
+        const x = await committed(db, () =>
+          supportAssignment(db, org, "Assignment X"),
+        );
+
+        const participant = await plantAssociation(
+          db,
+          org,
+          x,
+          await partyOf(db, await worker(db, org, "standard")),
+          "2020-01-01T08:00:00Z",
+        );
+
+        const { rows } = await db.query<{ soon: string }>(
+          "SELECT (clock_timestamp() + interval '3 seconds')::text AS soon",
+        );
+
+        const soon = rows[0]?.soon ?? "";
+        await plantEnd(db, org, x, participant, soon);
+
+        const other = await worker(db, org, "standard");
+        await callFieldAccounts(
+          s1,
+          org.finance,
+          "save_field_support_person",
+          saveArguments(
+            org.tenant,
+            addRequest(x, other, { give_access: false }),
+          ),
+        );
+
+        const waiting = callFieldAccounts(
+          s2,
+          org.finance,
+          "save_field_support_person",
+          saveArguments(org.tenant, {
+            action: "end_association",
+            support_assignment_id: x,
+            participant_id: participant,
+            reason: "recorded_in_error",
+          }),
+        );
+
+        await expect(blockedBy(db, pid)).resolves.toBe(true);
+        await db.query(
+          "SELECT pg_sleep(GREATEST(0, extract(epoch FROM $1::timestamptz - clock_timestamp())) + 0.2)",
+          [soon],
+        );
+        await launch(s1, "COMMIT");
+        expect((await waiting).data).toEqual({
+          outcome: "semantic_conflict",
+          reason: "already_ended",
+        });
+        await s2.query("COMMIT");
+        await expect(effectsOf(db, [org.tenant])).resolves.toMatchObject({
+          ends: 1,
         });
       });
     });

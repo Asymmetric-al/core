@@ -192,6 +192,7 @@ export async function plantAssociation(
   supportAssignmentId: string,
   party: string,
   startsAt: string,
+  id: string = randomUUID(),
 ) {
   await role(db, null);
 
@@ -200,8 +201,8 @@ export async function plantAssociation(
       await db.query(
         `INSERT INTO private.field_support_participants
            (tenant_id, legal_entity_id, support_assignment_id, party_id, starts_at,
-            command_id, recorded_at, recorded_by, recorded_by_assignment_id)
-         VALUES ($1, $2, $3, $4, $5, gen_random_uuid(), now(), $6, $7) RETURNING id`,
+            command_id, recorded_at, recorded_by, recorded_by_assignment_id, id)
+         VALUES ($1, $2, $3, $4, $5, gen_random_uuid(), now(), $6, $7, $8) RETURNING id`,
         [
           org.tenant,
           org.entity,
@@ -210,6 +211,7 @@ export async function plantAssociation(
           startsAt,
           org.finance.user,
           org.finance.assignment,
+          id,
         ],
       )
     ).rows[0],
