@@ -549,6 +549,58 @@ describe("monthly gifts already loaded when a later read fails (AL-3339, ISM-04)
     );
   });
 
+  it("keeps the first refusal when Retry is pressed twice before the next render", async () => {
+    const gifts = await openLoadedGifts();
+    gifts.answerWith(() => Response.json({}, { status: 503 }));
+    await gifts.refresh();
+
+    const answer = vi
+      .fn(() => Response.json({}, { status: 503 }))
+      .mockReturnValueOnce(Response.json({}, { status: 403 }));
+
+    gifts.answerWith(answer);
+    const retry = screen.getByRole("button", { name: "Retry" });
+
+    act(() => {
+      fireEvent.click(retry);
+      fireEvent.click(retry);
+    });
+
+    await waitFor(() =>
+      expect(gifts.client.isFetching({ queryKey: key })).toBe(0),
+    );
+    expect(answer).toHaveBeenCalledOnce();
+    await screen.findByText("Could not load monthly gifts.");
+    expect(gifts.client.getQueryData(key)).toBeUndefined();
+    expect(screen.queryByText(/last confirmed/i)).toBeNull();
+  });
+
+  it.each([403, 404])(
+    "returns focus to Monthly gifts when a focused Retry is refused with %i",
+    async (status) => {
+      const gifts = await openLoadedGifts();
+      const trigger = screen.getByRole("button", { name: "Monthly gifts" });
+      gifts.answerWith(() => Response.json({}, { status: 503 }));
+      await gifts.refresh();
+
+      const retry = screen.getByRole("button", { name: "Retry" });
+      retry.focus();
+      gifts.answerWith(() => Response.json({}, { status }));
+      fireEvent.click(retry);
+      await screen.findByText("Could not load monthly gifts.");
+
+      expect(screen.queryByText(/last confirmed/i)).toBeNull();
+      expect(document.activeElement).toBe(trigger);
+
+      gifts.recover();
+      const retryLoad = screen.getByRole("button", { name: "Retry" });
+      retryLoad.focus();
+      fireEvent.click(retryLoad);
+      await screen.findByText(/last confirmed.*\$50\.00/i);
+      expect(document.activeElement).toBe(trigger);
+    },
+  );
+
   it.each([403, 404])(
     "removes them on a %i, keeps another partner's, and a later failure does not bring them back",
     async (status) => {

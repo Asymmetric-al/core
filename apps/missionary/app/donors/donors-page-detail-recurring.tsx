@@ -44,7 +44,7 @@ import { useQuery } from "@tanstack/react-query";
 import { format, formatDistanceToNow } from "date-fns";
 import { z } from "zod";
 import { Calendar, ChevronRight, Clock, Repeat } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { formatCurrency, getRecurringStatusBadge } from "./donors-model";
 import { parseDisplayDate } from "./donors-page-dates";
@@ -144,7 +144,13 @@ function skippedGifts(line: MissionarySupportRow) {
     : null;
 }
 
-function MonthlySupportLines({ donorId }: { donorId: string }) {
+function MonthlySupportLines({
+  donorId,
+  focusTrigger,
+}: {
+  donorId: string;
+  focusTrigger: () => boolean;
+}) {
   const { refusedNotSetUp } = useDonorsPageViewFields().status;
 
   const queryKey = ["missionary", "monthly-support", donorId];
@@ -158,16 +164,10 @@ function MonthlySupportLines({ donorId }: { donorId: string }) {
   const { data, loadError, refreshError } = readKeptLoad(support);
   const refused = isWorkerRecordNotSetUpError(support.error);
 
-  const noticeView = useFocusHandoff((from) =>
-    focusOn(
-      from
-        .closest('[data-testid="monthly-support"]')
-        ?.querySelector<HTMLElement>('[data-slot="collapsible-trigger"]'),
-    ),
-  );
+  const noticeView = useFocusHandoff(focusTrigger);
 
   const retry = () => {
-    support.refetch().catch(() => undefined);
+    support.refetch({ cancelRefetch: false }).catch(() => undefined);
   };
 
   useEffect(() => {
@@ -178,7 +178,7 @@ function MonthlySupportLines({ donorId }: { donorId: string }) {
 
   if (loadError) {
     return (
-      <Alert variant="destructive">
+      <Alert ref={noticeView} variant="destructive">
         <AlertDescription>
           {loadError.message}
           <Button
@@ -270,6 +270,7 @@ function MonthlySupportLines({ donorId }: { donorId: string }) {
 
 function MonthlySupport({ donorId }: { donorId: string }) {
   const [open, setOpen] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
 
   return (
     <Collapsible
@@ -279,6 +280,7 @@ function MonthlySupport({ donorId }: { donorId: string }) {
       data-testid="monthly-support"
     >
       <CollapsibleTrigger
+        ref={trigger}
         render={
           <Button variant="outline" className="self-start">
             Monthly gifts
@@ -290,7 +292,12 @@ function MonthlySupport({ donorId }: { donorId: string }) {
         }
       />
       <CollapsibleContent>
-        {open ? <MonthlySupportLines donorId={donorId} /> : null}
+        {open ? (
+          <MonthlySupportLines
+            donorId={donorId}
+            focusTrigger={() => focusOn(trigger.current)}
+          />
+        ) : null}
       </CollapsibleContent>
     </Collapsible>
   );
