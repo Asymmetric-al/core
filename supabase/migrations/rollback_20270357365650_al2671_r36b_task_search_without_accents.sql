@@ -17,16 +17,22 @@ DECLARE
 $before$  v_plain text;
   v_pattern text;
 $before$,
-$before$  SELECT s.plain, s.pattern
+$before$  IF pg_catalog.char_length(p_search) > 500 THEN
+    RAISE EXCEPTION 'task_search_invalid' USING ERRCODE = '22023';
+  END IF;
+
+  SELECT s.plain, s.pattern
     INTO v_plain, v_pattern
     FROM authz.search_term(NULLIF(p_search, '')) AS s;
   v_label_found := COALESCE(authz.search_matches('Anonymous partner', v_plain, v_pattern), FALSE);
 $before$,
 $before$     WHERE v_plain IS NOT NULL
 $before$,
-$before$            OR authz.search_matches(COALESCE(NULLIF(d.name, ''), 'Donor'), v_plain, v_pattern))
-$before$,
-$before$               THEN authz.search_matches(COALESCE(NULLIF(d.name, ''), 'Donor'), v_plain, v_pattern)
+$before$       AND CASE
+             WHEN private.donor_named_to_worker(d, v_worker_id)
+               THEN authz.search_matches(COALESCE(NULLIF(d.name, ''), 'Donor'), v_plain, v_pattern)
+             ELSE v_label_found
+           END
 $before$,
 $before$       AND (v_plain IS NULL
             OR authz.search_matches(t.title, v_plain, v_pattern)
@@ -40,9 +46,13 @@ $after$  v_search := NULLIF(pg_catalog.lower(p_search), '');
 $after$,
 $after$     WHERE v_search IS NOT NULL
 $after$,
-$after$            OR pg_catalog.strpos(pg_catalog.lower(COALESCE(NULLIF(d.name, ''), 'Donor')), v_search) > 0)
-$after$,
-$after$               THEN pg_catalog.strpos(pg_catalog.lower(COALESCE(NULLIF(d.name, ''), 'Donor')), v_search) > 0
+$after$       AND (v_label_found
+            OR pg_catalog.strpos(pg_catalog.lower(COALESCE(NULLIF(d.name, ''), 'Donor')), v_search) > 0)
+       AND CASE
+             WHEN private.donor_named_to_worker(d, v_worker_id)
+               THEN pg_catalog.strpos(pg_catalog.lower(COALESCE(NULLIF(d.name, ''), 'Donor')), v_search) > 0
+             ELSE v_label_found
+           END
 $after$,
 $after$       AND (v_search IS NULL
             OR pg_catalog.strpos(pg_catalog.lower(t.title), v_search) > 0

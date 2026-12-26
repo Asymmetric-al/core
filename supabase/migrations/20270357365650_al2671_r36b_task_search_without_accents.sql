@@ -4,12 +4,12 @@
 --
 -- public.missionary_task_page compares a task's title, its description and the
 -- name of its partner with the term through authz.search_term and
--- authz.search_matches (20270357365600), as the staff searches do. Only the
--- comparison changes. A partner the missionary may not see by name is still
--- found by the label shown and never by the stored name. A deleted task stays
--- out. The filter stays before the pages and the counts, so totals, columns
--- and cursors follow it. An empty term still means no search, and spaces are
--- still part of the term.
+-- authz.search_matches (20270357365600), as the staff searches do. Refuse terms
+-- over 500 characters before preparing the pattern. Check permission before
+-- comparing a stored partner name. Hidden partners match only the label
+-- shown. Deleted tasks stay out. Apply the filter before counting and paging
+-- so totals, columns and cursors agree. An empty term still means no search,
+-- and spaces are still part of the term.
 --
 -- The function is changed in place from the definition in force
 -- (20270357313000). It keeps its signature, result, owner, grants, security,
@@ -47,9 +47,13 @@ $before$  v_search := NULLIF(pg_catalog.lower(p_search), '');
 $before$,
 $before$     WHERE v_search IS NOT NULL
 $before$,
-$before$            OR pg_catalog.strpos(pg_catalog.lower(COALESCE(NULLIF(d.name, ''), 'Donor')), v_search) > 0)
-$before$,
-$before$               THEN pg_catalog.strpos(pg_catalog.lower(COALESCE(NULLIF(d.name, ''), 'Donor')), v_search) > 0
+$before$       AND (v_label_found
+            OR pg_catalog.strpos(pg_catalog.lower(COALESCE(NULLIF(d.name, ''), 'Donor')), v_search) > 0)
+       AND CASE
+             WHEN private.donor_named_to_worker(d, v_worker_id)
+               THEN pg_catalog.strpos(pg_catalog.lower(COALESCE(NULLIF(d.name, ''), 'Donor')), v_search) > 0
+             ELSE v_label_found
+           END
 $before$,
 $before$       AND (v_search IS NULL
             OR pg_catalog.strpos(pg_catalog.lower(t.title), v_search) > 0
@@ -59,16 +63,22 @@ $before$];
 $after$  v_plain text;
   v_pattern text;
 $after$,
-$after$  SELECT s.plain, s.pattern
+$after$  IF pg_catalog.char_length(p_search) > 500 THEN
+    RAISE EXCEPTION 'task_search_invalid' USING ERRCODE = '22023';
+  END IF;
+
+  SELECT s.plain, s.pattern
     INTO v_plain, v_pattern
     FROM authz.search_term(NULLIF(p_search, '')) AS s;
   v_label_found := COALESCE(authz.search_matches('Anonymous partner', v_plain, v_pattern), FALSE);
 $after$,
 $after$     WHERE v_plain IS NOT NULL
 $after$,
-$after$            OR authz.search_matches(COALESCE(NULLIF(d.name, ''), 'Donor'), v_plain, v_pattern))
-$after$,
-$after$               THEN authz.search_matches(COALESCE(NULLIF(d.name, ''), 'Donor'), v_plain, v_pattern)
+$after$       AND CASE
+             WHEN private.donor_named_to_worker(d, v_worker_id)
+               THEN authz.search_matches(COALESCE(NULLIF(d.name, ''), 'Donor'), v_plain, v_pattern)
+             ELSE v_label_found
+           END
 $after$,
 $after$       AND (v_plain IS NULL
             OR authz.search_matches(t.title, v_plain, v_pattern)

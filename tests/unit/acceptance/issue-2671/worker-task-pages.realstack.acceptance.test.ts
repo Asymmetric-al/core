@@ -1140,6 +1140,33 @@ describe.skipIf(!ADMIN_URL)(
         ).resolves.toEqual({ tasks: [], next: null });
       }));
 
+    it("accepts up to 500 characters in a task search, even when the caller skips the app", () =>
+      inTx(db, async () => {
+        const { A } = await seedTwoTenants(db);
+        const one = await missionaryIn(A);
+        const limit = "é".repeat(500);
+
+        await addTasks(one, [
+          {
+            title: "Review",
+            donor: await partnerOf(one, "Sécret", { anonymous: true }),
+          },
+        ]);
+
+        await expect(
+          pageAttempt(one, { p_search: limit }),
+        ).resolves.toMatchObject({
+          ok: true,
+        });
+        await expect(
+          pageAttempt(one, { p_search: `${limit}a` }),
+        ).resolves.toMatchObject({
+          ok: false,
+          code: "22023",
+          message: "task_search_invalid",
+        });
+      }));
+
     it("never finds a hidden partner by an accented stored name, and finds them by the label shown with or without accents (FR-76)", () =>
       inTx(db, async () => {
         const { A } = await seedTwoTenants(db);
