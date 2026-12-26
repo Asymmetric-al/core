@@ -842,6 +842,10 @@ const NOT_CALLED = {
     "lists the funds a correction can move a gift to, by stored name, for staff who request or apply corrections",
   "tenant_guard.reveal_worker_identity(uuid,uuid,text)":
     "returns a legal name on purpose, to staff holding safety.restrict_publication who give a reason, and records it",
+  "private.withheld_worker_names(uuid)":
+    "the withheld names themselves; only its owner may run it, and issue-2671/fund-names.realstack covers what its two callers answer",
+  "public.fund_names_to_review()":
+    "lists organization funds whose typed name or note holds a withheld name, on purpose, to staff holding safety.restrict_publication; issue-2671/fund-names.realstack covers it",
   "authz.post_comment_author_names(uuid)":
     "reached through post_comments_for_reader, swept here",
 } satisfies Record<string, string>;
@@ -870,6 +874,8 @@ const SERVES_NO_WORKER_NAME = {
     "a donor's name",
   "public.missionary_own_follower_requests()": "donors' names",
   "public.missionary_own_partners(uuid[],integer,integer)": "donors' names",
+  "public.missionary_partner_gifts(uuid)":
+    "gift ids, dates and amounts; no name of anyone",
   "public.staff_monthly_gifts()":
     "donor and commitment ids, amounts and statuses; no name of anyone",
   "public.missionary_partners_with_gifts(uuid[])":
@@ -879,6 +885,8 @@ const SERVES_NO_WORKER_NAME = {
     "gift and donor ids, dates and amounts; no name of anyone",
   "private.worker_posted_gifts(uuid,uuid,date,integer)":
     "gift and donor ids, dates and amounts; only its owner runs it",
+  "public.missionary_giving_summary(timestamp with time zone,date)":
+    "counts, dates and amounts; no name or id of anyone",
   "public.missionary_monthly_support(uuid[])":
     "counts, amounts and donor ids; no name of anyone",
   "private.worker_recurring_lines(uuid,uuid)":
@@ -912,8 +920,14 @@ const SERVES_NO_WORKER_NAME = {
   "tenant_guard.pin_organization_fund(uuid,uuid)": "fund ids",
   "tenant_guard.list_payment_legal_entities(uuid)": "legal entities' names",
   "tenant_guard.deductibility_defaults(uuid)": "legal entities' names",
+  "tenant_guard.read_data_imports(uuid,boolean,text,text,uuid,date,date,integer,integer)":
+    "imports by name, status and counts, and the login name of the staff member who started each, never of one whose own record is restricted or high risk; ministry administrators only (AL-2562)",
   "tenant_guard.read_accounting_books(uuid,uuid)":
     "the preparations of a legal entity's books and the login names of the staff members who prepared and decided each (AL-3702, to be decided with FR-124)",
+  "tenant_guard.approve_native_books(uuid,uuid,bigint,text,boolean,text,uuid,uuid)":
+    "whether the books of a legal entity started, or the one reason why not; it returns no name (AL-3702)",
+  "tenant_guard.read_opening_package(uuid,uuid,bigint)":
+    "the balances of an opening and what staff wrote about each, the login names of the staff members who saved a version or kept a file, and the names of funds that have no worker (funds_missionary_kind_check); a worker's fund comes back without its name (AL-3702, to be decided with FR-124)",
   "tenant_guard.read_accounting_chart(uuid,uuid)":
     "accounts, board designations with the login name of the staff member who recorded each, and the names of funds that have no worker (funds_missionary_kind_check) (AL-3702, to be decided with FR-124)",
   "tenant_guard.read_bank_evidence(uuid,uuid,uuid,uuid,boolean,date,uuid,integer)":
@@ -923,7 +937,7 @@ const SERVES_NO_WORKER_NAME = {
   "tenant_guard.read_accounting_entries(uuid,uuid,date,uuid,uuid,uuid,text)":
     "entries, ids of the gift and release each comes from, and the login name of the staff member who posted each (AL-3702, to be decided with FR-124)",
   "tenant_guard.read_accounting_entry(uuid,uuid,uuid)":
-    "one entry, ids of the gift and release it comes from, the login name of the staff member who posted it, and the names of funds that have no worker (funds_missionary_kind_check) (AL-3702, to be decided with FR-124)",
+    "one entry, ids of the gift and release it comes from, the login name of the staff member who posted it, the names of funds that have no worker (funds_missionary_kind_check), and whether a line is toward a missionary but never which one, which issue-3702/missionary-gifts.realstack covers (AL-3702, to be decided with FR-124)",
   "tenant_guard.post_accounting_entry(uuid,uuid,jsonb,text,uuid,uuid)":
     "ids and why an entry would be refused; the names of its accounts and funds only go into the digest it compares",
   "tenant_guard.preview_accounting_entry(uuid,uuid,jsonb)":
@@ -976,6 +990,14 @@ const SERVES_NO_WORKER_NAME = {
     "the login name of the care staff member who used emergency access",
   "tenant_guard.add_sealed_care_entry(uuid,uuid,uuid,text,integer)":
     "an id and a number; it stores the login name of the note's author",
+  "tenant_guard.list_agents(uuid,boolean,timestamp with time zone,uuid)":
+    "the names administrators gave agents, and the login name of the staff member who owns each; staff who manage members only (AL-2310, to be decided with FR-124)",
+  "tenant_guard.make_agent(uuid,uuid,text,text[],timestamp with time zone)":
+    "ids, rights and the name the caller just gave the agent; it stores no person's name",
+  "tenant_guard.set_agent_rights(uuid,uuid,text[],timestamp with time zone,timestamp with time zone)":
+    "ids and rights; its audit row carries the agent's name",
+  "tenant_guard.stop_agent(uuid,uuid,text)":
+    "ids, a time and a cause; its audit row carries the agent's name",
   "tenant_guard.set_account_brand(uuid,text)": "the organization's brand name",
   "tenant_guard.tenant_site_settings(uuid)": "the organization's brand name",
   "tenant_guard.tenant_site_settings_v2(uuid)": "the organization's brand name",
@@ -1007,6 +1029,8 @@ const SERVES_NO_WORKER_NAME = {
     "ids, the security level and do_not_publish",
   "public.worker_alias_warnings()":
     "assignment ids and the kinds of source, never a name",
+  "tenant_guard.create_crm_person(uuid,uuid,jsonb)":
+    "an outcome or a refusal's code, the new person's id and whether they are still there",
   "tenant_guard.approve_and_post_staged_gift(uuid,uuid,timestamp with time zone,uuid,text)":
     "ids and the receipt's eligibility and number",
   "tenant_guard.correct_posted_gift(uuid,uuid,integer,uuid,text,jsonb,text,boolean)":

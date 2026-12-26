@@ -19,8 +19,9 @@ import {
   isTaskCountsRead,
   taskCountsAnswer,
 } from "../../apps/missionary/task-server";
+import { metricsPath } from "../../../fixtures/missionary-metrics";
 
-const METRICS = "GET /api/missionaries/explicit-fixture/metrics?months=25";
+const METRICS = `GET ${metricsPath("explicit-fixture")}`;
 
 const NO_SUPPORT = "We couldn’t load your monthly support.";
 const NO_GIFTS = "We couldn’t load your recent gifts.";

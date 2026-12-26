@@ -13,7 +13,7 @@ import { cookies } from "next/headers";
 import { refuseUnlessCoreName } from "./core-name-only";
 import { noStoreJson } from "./sign-in-answers";
 
-const signedOut = () =>
+export const signedOut = () =>
   noStoreJson({ code: "SESSION_EXPIRED", error: "Sign in again." }, 401);
 
 function carriesNoSessionCookie(request: Request): boolean {

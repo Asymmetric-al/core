@@ -241,8 +241,8 @@ export function SlaPolicyForm({
               onCheckedChange={setIsDefault}
               aria-label="Default SLA policy"
             />
-            <span className="text-xs text-muted-foreground">
-              {isDefault ? "Workspace default" : "Not default"}
+            <span aria-hidden="true" className="text-xs text-muted-foreground">
+              {isDefault ? "On" : "Off"}
             </span>
           </div>
         </SettingsRow>

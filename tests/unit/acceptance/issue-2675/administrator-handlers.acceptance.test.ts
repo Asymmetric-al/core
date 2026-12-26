@@ -211,6 +211,20 @@ async function readSession(input: RequestInfo | URL, init?: RequestInit) {
 
       if (
         request.method === "POST" &&
+        pathname === "/rest/v1/rpc/check_staff_session" &&
+        !searchParams.size
+      ) {
+        h.touched.push("staff session");
+
+        return Response.json({
+          state: "active",
+          user_id: session.userId,
+          session_id: "00000000-0000-4000-8000-0000000000f1",
+        });
+      }
+
+      if (
+        request.method === "POST" &&
         pathname === "/rest/v1/rpc/current_user_assignments" &&
         !searchParams.size &&
         (await request.text()) === "{}"
@@ -737,7 +751,7 @@ describe("ADR-0241: the assistant (Eve) governance read is a verified platform o
     expect(JSON.stringify(await response.json())).toContain(
       "requires a platform operator",
     );
-    expect(h.touched).toEqual(OPERATOR_CHECK_ONLY);
+    expect(h.touched).toEqual([...OPERATOR_CHECK_ONLY, "staff session"]);
   });
 
   it("admits a verified platform operator past the gate to its data layer", async () => {

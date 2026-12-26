@@ -322,6 +322,12 @@ export const FUNCTION_READS: FunctionRead[] = [
     new RegExp(String(GIFT_CENTS)),
   ),
   read("member_care_directory_rows", organization, ["care"], WORKER_PHOTO),
+  read(
+    "missionary_giving_summary",
+    "now() - interval '25 months', current_date",
+    ["worker"],
+    NOT_ZERO,
+  ),
   read("missionary_monthly_support", "", ["worker"], NOT_ZERO),
   read("missionary_named_partners", list("donorRecord"), ["worker"]),
   read("missionary_own_donor_activities", list("donorRecord"), ["worker"]),
@@ -336,6 +342,7 @@ export const FUNCTION_READS: FunctionRead[] = [
     ["worker"],
     new RegExp(fixtureIds.workerRecord),
   ),
+  read("missionary_partner_gifts", id("donorRecord"), ["worker"]),
   read("missionary_partners_with_gifts", list("donorRecord"), ["worker"]),
   read("missionary_posted_effective_lines", "", ["worker"]),
   read("missionary_posted_gift_history", "", ["worker"]),
@@ -508,6 +515,8 @@ export const NO_MONEY_OR_MEDIA_ANSWER = {
   donor_own_feed_context: "the caller's own donor record id",
   donor_own_news_opt_out: "whether the caller opted out of news",
   feed_post_authors: "public names of the authors of updates",
+  fund_names_to_review:
+    "the names, codes and visibility of the caller's funds that show a worker's withheld name, never an amount or a gift",
   missionary_own_tasks: "a worker's own to-do list",
   missionary_task_counts: "how many of a worker's own tasks are open or late",
   missionary_task_page: "one page of a worker's own to-do list",
@@ -523,6 +532,8 @@ export const NO_MONEY_OR_MEDIA_ANSWER = {
     "the gift dates a pause of the caller's own monthly gift would cover, without an amount or a name",
   read_accounting_books:
     "who keeps a legal entity's books, what was attested to start them and whether Core already holds a gift for it, never which",
+  read_opening_package:
+    "the balances a legal entity brings into its books in Asym and what they still lack, with how many gifts of each Fund came before them and how much, never whose",
   read_accounting_chart:
     "a legal entity's chart of accounts, what its board set aside and the names of Giving's Funds, never a balance or a gift",
   check_bank_statement:
@@ -636,6 +647,7 @@ export const CHANGES_SOMETHING = {
   create_field_support_assignment:
     "creates a support assignment and its field account",
   create_giving_source_code: "adds a source code",
+  create_ministry_update: "saves a new update",
   create_organization_fund: FUND,
   create_worker: "adds a worker",
   decide_accounting_donor_terms:
@@ -656,6 +668,8 @@ export const CHANGES_SOMETHING = {
   prepare_native_books:
     "keeps what a person attested to start a legal entity's books in Asym",
   confirm_bank_evidence: "writes down a payment a staff member saw at the bank",
+  keep_opening_file:
+    "keeps a file that shows a balance a legal entity's books in Asym open with",
   import_bank_statement: "adds the rows of a bank statement",
   withdraw_bank_evidence:
     "takes back a payment a staff member confirmed by hand",
@@ -665,11 +679,13 @@ export const CHANGES_SOMETHING = {
     "writes down what a board set aside or released in a legal entity's books",
   record_domain_attachment: "records that a web address is connected",
   record_missionary_partner_activity: "writes down a talk with a partner",
+  redeem_recurring_proof: RECURRING,
   relink_staged_gift_donor: "names another donor for a waiting gift",
   request_contribution_change: "asks for a correction",
   request_gift_refund: "asks for a refund",
   request_receipt_resend: "asks for a receipt to be sent again",
   request_receipt_resends: "asks for receipts to be sent again",
+  request_recurring_proof: RECURRING,
   request_site_publish: "publishes a site",
   resolve_gift_hold: "settles a hold on a gift",
   resume_recurring_gift: RECURRING,

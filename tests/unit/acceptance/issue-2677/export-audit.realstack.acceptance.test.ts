@@ -19,19 +19,14 @@ import {
   fixtureSql,
 } from "../issue-2675/harness";
 
-/*
- * Re-check H1 (AL-2677): an export's audit row is readable by every staff
- * member of the tenant (the select policy on audit_logs), so a donor who
- * explicitly chose anonymity is a count there even when finance, who may see
- * the name, exported. Read back through the table as development staff, the
- * row names the donor who made no choice and nothing of the anonymous one.
- */
+import type { JsonObject } from "@asym/database/types";
+
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires the migrate database", () =>
   expect(ADMIN_URL).not.toBe(""),
 );
 
 test.skipIf(!ADMIN_URL)(
-  "a finance export's audit row, read by other staff, names no donor who chose anonymity",
+  "a finance export's audit row names no donor who chose anonymity, and other staff do not read it",
   async () => {
     const db = new Client({ connectionString: ADMIN_URL });
     await db.connect();
@@ -138,8 +133,15 @@ test.skipIf(!ADMIN_URL)(
         `select details from public.audit_logs where id='${row.id}'`,
       );
 
-      expect(read.rows).toHaveLength(1);
-      const stored = readRequiredRow(read.rows[0]);
+      expect(read.code, read.message).toBeNull();
+      expect(read.rows).toEqual([]);
+
+      const kept = await db.query<{ details: JsonObject }>(
+        "select details from public.audit_logs where id = $1",
+        [row.id],
+      );
+
+      const stored = readRequiredRow(kept.rows[0]);
       const text = JSON.stringify(stored.details);
       expect(text).toContain(namedDonor);
       expect(text).not.toContain(anonymousDonor);

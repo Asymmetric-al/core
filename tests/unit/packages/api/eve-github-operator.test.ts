@@ -12,6 +12,7 @@ import {
 import type { EveGithubOperatorInput } from "@asym/api/eve/github-operator";
 
 import type { EveGovernanceSnapshot } from "@asym/api/eve/governance/types";
+import { STOPS_DURING_RUN } from "../../helpers/eve-governance-stops";
 import { eveRpcClient } from "./eve-rpc-client";
 
 const identity = createGithubBotEveAuditIdentity({
@@ -222,7 +223,10 @@ describe("Eve GitHub operator control", () => {
   ) {
     const { client, rpc } = eveRpcClient({ data: response, error: null });
     const audit: EveAuditEventRecord[] = [];
-    const performOperation = vi.fn(async () => ({ resourceId: "fix" }));
+
+    const performOperation = vi.fn(
+      async () => ({ performed: true, resourceId: "fix" }) as const,
+    );
 
     const result = await executeEveGithubOperation(
       input({
@@ -355,7 +359,10 @@ describe("Eve GitHub operator control", () => {
 
   it("gates, performs, and audits one accountable operation", async () => {
     const audit: EveAuditEventRecord[] = [];
-    const performOperation = vi.fn(async () => ({ resourceId: "431" }));
+
+    const performOperation = vi.fn(
+      async () => ({ performed: true, resourceId: "431" }) as const,
+    );
 
     const result = await executeEveGithubOperation(
       input({
@@ -429,7 +436,9 @@ describe("Eve GitHub operator control", () => {
       writeClass: "operational" as const,
     }));
 
-    const performOperation = vi.fn(async () => ({ resourceId: "431" }));
+    const performOperation = vi.fn(
+      async () => ({ performed: true, resourceId: "431" }) as const,
+    );
 
     const result = await executeEveGithubOperation(
       input({
@@ -483,7 +492,9 @@ describe("Eve GitHub operator control", () => {
             loadSnapshot: async () => governance(true, true),
             recordDecision: async () => undefined,
           },
-          performOperation: vi.fn(async () => ({ resourceId: "431" })),
+          performOperation: vi.fn(
+            async () => ({ performed: true, resourceId: "431" }) as const,
+          ),
         },
       );
 
@@ -506,6 +517,62 @@ describe("Eve GitHub operator control", () => {
       expect(append.mock.calls[0]?.[0].decisionSummary).toContain(
         "kill_switch_active",
       );
+    },
+  );
+
+  it.each(STOPS_DURING_RUN)(
+    "withholds the operation when $stop arrives while GitHub is read",
+    async ({ loadStopped, reason }) => {
+      const audit: EveAuditEventRecord[] = [];
+      const consultPolicy = vi.fn(async () => allow);
+      const writes: string[] = [];
+      let stopped = false;
+
+      const result = await executeEveGithubOperation(
+        input({
+          operation: "create_issue",
+          title: "Safe issue",
+          body: "Safe engineering issue body.",
+        }),
+        {
+          auditStore: {
+            append: async (record) => {
+              audit.push(record);
+            },
+          },
+          consultPolicy,
+          governanceStore: {
+            loadSnapshot: async () =>
+              stopped ? await loadStopped() : governance(),
+            recordDecision: async () => undefined,
+          },
+          async performOperation({ request }, recheckGovernance) {
+            stopped = true;
+            const recheck = await recheckGovernance();
+
+            if (!recheck.allowed) {
+              return { performed: false, reason: recheck.reason };
+            }
+
+            writes.push(request.operation);
+
+            return { performed: true };
+          },
+        },
+      );
+
+      expect(result).toEqual({
+        executed: false,
+        operation: "create_issue",
+        reason,
+      });
+      expect(writes).toEqual([]);
+      expect(consultPolicy).toHaveBeenCalledOnce();
+      expect(audit).toMatchObject([
+        { result: "started" },
+        { policyId: "eve-governance-kernel", result: "blocked" },
+      ]);
+      expect(audit.at(-1)?.decisionSummary).toContain(reason);
     },
   );
 });

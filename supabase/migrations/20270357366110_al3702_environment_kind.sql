@@ -25,7 +25,7 @@
 -- SELECT to_regprocedure('private.environment_kind()') IS NOT NULL;
 --
 -- Grants: docs/security/function-execute-grants/al-3702-environment-kind.md.
--- Down: rollback_20270357365540_al3702_environment_kind.sql.
+-- Down: rollback_20270357366110_al3702_environment_kind.sql.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';

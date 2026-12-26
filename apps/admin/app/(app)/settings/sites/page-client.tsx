@@ -234,14 +234,13 @@ function DonorAccountNameSection({
   return (
     <section aria-labelledby={headingId} className="flex flex-col gap-3">
       <h2 id={headingId} className="text-base font-semibold">
-        Donor account name
+        <label htmlFor={fieldId}>Donor account name</label>
       </h2>
       <form
         onSubmit={(event) => runDetached(handleSubmit(event))}
         className="flex max-w-xl flex-col gap-3"
       >
         <Field data-invalid={invalid || undefined}>
-          <FieldLabel htmlFor={fieldId}>Donor account name</FieldLabel>
           <div className="flex gap-2">
             <Input
               id={fieldId}
@@ -551,7 +550,7 @@ function SitesSection({
     <section aria-labelledby={headingId} className="flex flex-col gap-3">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h2 id={headingId} className="text-base font-semibold">
-          Sites
+          All Sites
         </h2>
         {sites.length > 0 ? createButton : null}
       </div>
@@ -751,7 +750,7 @@ function DefaultPublicationReachSection() {
     const trimmedReason = reason.trim();
 
     if (!trimmedReason) {
-      setReasonError("Enter a reason for setting the default reach.");
+      setReasonError("Enter a reason for setting the default page visibility.");
 
       return;
     }
@@ -772,7 +771,7 @@ function DefaultPublicationReachSection() {
         queryKey: PUBLICATION_REACH_DEFAULT_QUERY_KEY,
       });
       toast.success(
-        `Default publication reach set to ${saved.defaultReach === "listed" ? "Listed" : "Link only"}.`,
+        `Default page visibility set to ${saved.defaultReach === "listed" ? "Listed" : "Link only"}.`,
       );
     } catch (error) {
       setSubmitError(errorText(error));
@@ -797,13 +796,14 @@ function DefaultPublicationReachSection() {
     <section aria-labelledby={headingId} className="flex flex-col gap-3">
       <div className="flex flex-wrap items-center gap-2">
         <h2 id={headingId} className="text-base font-semibold">
-          Default publication reach
+          Default page visibility
         </h2>
         {reachBadge}
       </div>
       <p className="max-w-xl text-sm text-muted-foreground">
-        Applied when a publisher publishes without choosing a visibility reach.
-        Restricted workers cannot be listed regardless of default.
+        Web Studio uses this default across your organization unless you choose
+        a different option when publishing a page. Pages about workers marked
+        Restricted or High risk can never be listed.
       </p>
       {reachQuery.isPending ? (
         <div
@@ -811,7 +811,7 @@ function DefaultPublicationReachSection() {
           aria-busy="true"
           className="flex max-w-xl flex-col gap-3"
         >
-          <p className="sr-only">Loading default publication reach…</p>
+          <p className="sr-only">Loading default page visibility…</p>
           <Skeleton className="h-5 w-40" />
           <Skeleton className="h-9 w-full max-w-md" />
           <Skeleton className="h-20 w-full" />
@@ -824,9 +824,7 @@ function DefaultPublicationReachSection() {
               <Alert variant="destructive" role="alert">
                 <AlertDescription>
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span>
-                      Could not load the organization default publication reach.
-                    </span>
+                    <span>Could not load the default page visibility.</span>
                     <Button
                       type="button"
                       variant="outline"
@@ -846,7 +844,9 @@ function DefaultPublicationReachSection() {
             className="flex max-w-xl flex-col gap-4"
           >
             <fieldset className="flex flex-col gap-2">
-              <legend className="text-sm font-medium">Reach option</legend>
+              <legend className="text-sm font-medium">
+                How can people find published pages?
+              </legend>
               <RadioGroup
                 value={effectiveReach}
                 onValueChange={(value) => {
@@ -866,7 +866,7 @@ function DefaultPublicationReachSection() {
                     disabled={formDisabled}
                   />
                   <Label htmlFor={listedId}>
-                    Listed — visible on the site and search
+                    Listed — pages can appear in directories and search results
                   </Label>
                 </div>
                 <div className="flex items-start gap-2">
@@ -876,7 +876,7 @@ function DefaultPublicationReachSection() {
                     disabled={formDisabled}
                   />
                   <Label htmlFor={linkOnlyId}>
-                    Link only — accessible only by direct link
+                    Link only — anyone with the link can view and share the page
                   </Label>
                 </div>
               </RadioGroup>
@@ -912,7 +912,7 @@ function DefaultPublicationReachSection() {
             ) : null}
             <div>
               <Button type="submit" disabled={formDisabled || !effectiveReach}>
-                Set default reach
+                Set default visibility
               </Button>
             </div>
           </form>

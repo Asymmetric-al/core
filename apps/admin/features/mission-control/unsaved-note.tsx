@@ -1,5 +1,6 @@
 "use client";
 
+import { registerUnsavedWork } from "@asym/database/unsaved-work";
 import {
   Alert,
   AlertDescription,
@@ -7,6 +8,7 @@ import {
 } from "@asym/ui/components/shadcn/alert";
 import { Button } from "@asym/ui/components/shadcn/button";
 import { Textarea } from "@asym/ui/components/shadcn/textarea";
+import { useEffect } from "react";
 
 export function UnsavedNote({
   text,
@@ -17,6 +19,8 @@ export function UnsavedNote({
   reason: string;
   onDismiss: () => void;
 }) {
+  useEffect(() => registerUnsavedWork(() => true), []);
+
   return (
     <Alert variant="warning">
       <AlertTitle>Your text is still here</AlertTitle>

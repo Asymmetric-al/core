@@ -349,7 +349,7 @@ export function CareOverview({
           detail="Contact schedules, flags and care status"
         />
         <MetricCard
-          label="Check-ins, last 30 days"
+          label={"Check-ins, last 30\u00A0days"}
           compactOnPhone
           value={recentCheckIns}
           detail={

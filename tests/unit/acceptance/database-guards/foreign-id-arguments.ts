@@ -19,7 +19,9 @@ export type Routine = {
 
 const NAMED_ROW = new Map<string, string | null>(
   Object.entries({
+    after_agent_id: "authz.service_accounts",
     after_gift_id: "public.posted_gifts",
+    agent_id: "authz.service_accounts",
     approval_id: "public.eve_action_approvals",
     artifact_id: "public.eve_replay_artifacts",
     asset_id: "public.media_assets",
@@ -155,7 +157,10 @@ const NAMED_ROW = new Map<string, string | null>(
     "read_field_support_sources.after_id": "public.funds",
     "read_offered_resources.after_id": "public.workspace_resources",
     "read_workspace_resources.after_id": "public.workspace_resources",
+    "create_crm_person.operation_id": null,
     "record_data_import_file.file_id": null,
+    "read_data_imports.started_by":
+      "public.imports_migration_imports:created_by",
     "resume_recurring_gift.group": "paused gift",
     "sealed_care_case_log.before_id": "private.sealed_care_log",
     "set_assignment_legal_entity.membership_id": "colleague membership",
@@ -235,6 +240,9 @@ const NAMED_ROW = new Map<string, string | null>(
     "import_bank_statement.file_id": "bank file to import",
     "import_bank_statement.replaces_statement_id":
       "live bank statement:statement_id",
+    "keep_opening_file.file_id": "kept opening file",
+    "open_opening_file.file_id": "kept opening file",
+    "pending_opening_file.file_id": "opening file to keep",
     "open_bank_statement_file.file_id": "kept bank file",
     "pending_bank_statement_file.file_id": "bank file to import",
     "read_bank_evidence.bank_account_id": "private.tenant_bank_accounts:id",
@@ -282,6 +290,7 @@ const NAMED_ROW = new Map<string, string | null>(
     "invite_worker.legal_entity_id": null,
     "invite_worker.party_id": "new worker",
     "save_ministry_update.expected_updated_at": "public.posts:updated_at",
+    "set_agent_rights.expected_updated_at": "authz.service_accounts:updated_at",
     "set_donor_avatar.asset_id": "donor photo",
     "submit_ministry_update.expected_updated_at": "public.posts:updated_at",
     "set_publication_policy.path": null,
@@ -339,12 +348,15 @@ const NEW_ROW_ID = new Map(
     "set_field_support_source.command_id":
       "private.field_support_sources:command_id",
     "create_crm_note.idempotency_key": "public.crm_notes:idempotency_key",
+    "create_ministry_update.create_key":
+      "private.ministry_update_create_keys:create_key",
     "decide_accounting_donor_terms.command_id":
       "private.accounting_terms_decisions:command_id",
     "create_crm_note.request_id": "public.crm_command_logs:request_id",
     "disable_workspace_guide.command_id":
       "public.workspace_guide_disables:command_id",
     "issue_import_upload.request_id": "private.import_batches:request_id",
+    "make_agent.agent_id": "authz.service_accounts",
     "missionary_task_command.command_id":
       "public.crm_command_logs:idempotency_key",
     "missionary_task_command.request_id": "public.crm_command_logs:request_id",
@@ -356,6 +368,8 @@ const NEW_ROW_ID = new Map(
       "private.accounting_board_designations:command_id",
     "publish_workspace_resource.command_id":
       "public.workspace_resource_publications:command_id",
+    "record_missionary_partner_activity.idempotency_key":
+      "public.crm_command_logs:idempotency_key",
     "request_contribution_change.key":
       "public.contribution_correction_requests:request_command_id",
     "request_gift_refund.command":
@@ -537,6 +551,12 @@ const VALUES = new Map<string, Json>(
     to_exclusive: "2100-01-01",
     "add_partner.frequency": "Monthly",
     "add_partner.type": "Individual",
+    "list_agents.after_is_active": true,
+    "list_agents.after_made_at": "2100-01-01",
+    "make_agent.capabilities": ["accounting.view"],
+    "make_agent.expires_at": "2100-01-01",
+    "set_agent_rights.capabilities": ["accounting.view"],
+    "set_agent_rights.expires_at": "2100-01-01",
     "apply_posted_gift_item.action": "fund_correction",
     "apply_posted_gift_item.revision": 0,
     "authorize_receipt_resend.kind": "provider_case",
@@ -551,6 +571,11 @@ const VALUES = new Map<string, Json>(
     "add_bank_account.last4": "4417",
     "check_bank_statement.file_sha256": "a".repeat(64),
     "check_bank_statement.left_out": [],
+    "keep_opening_file.label": "Schedule of restrictions",
+    "keep_opening_file.shows": "accountant_schedule",
+    "start_opening_file.byte_size": 1024,
+    "start_opening_file.content_type": "application/pdf",
+    "start_opening_file.file_name": "opening-evidence.pdf",
     "start_bank_statement_file.byte_size": 1024,
     "start_bank_statement_file.content_type": "text/csv",
     "start_bank_statement_file.file_name": "bank-statement.csv",
@@ -603,6 +628,7 @@ const VALUES = new Map<string, Json>(
     "read_field_support_sources.list": "assignment",
     "read_field_support_sources.search": null,
     "create_giving_source_code.code": "sweep-code",
+    "create_ministry_update.visibility": "public",
     "create_organization_fund.name": "Sweep fund",
     "create_organization_fund.public_visibility": "listed",
     "create_organization_fund.restriction_class": "unrestricted",
@@ -626,6 +652,8 @@ const VALUES = new Map<string, Json>(
     "invite_worker.precise_location": null,
     "invite_worker.real_country": null,
     "log_care_activity.type": "check_in",
+    "missionary_giving_summary.month": TODAY,
+    "missionary_giving_summary.since": "2000-01-01",
     "missionary_posted_lines_page.after_date": "2100-01-01",
     "missionary_posted_lines_page.after_line": 1,
     "missionary_task_counts.day_end": "2100-01-01",
@@ -657,6 +685,11 @@ const VALUES = new Map<string, Json>(
     "record_board_designation.decided_by": "The board",
     "record_board_designation.decided_on": "2026-02-15",
     "record_board_designation.name": "Building reserve",
+    "read_data_imports.from": null,
+    "read_data_imports.kind": null,
+    "read_data_imports.needs_attention": false,
+    "read_data_imports.status": null,
+    "read_data_imports.to": null,
     "record_data_import_columns.separator": ",",
     "record_data_import_columns.text_encoding": "windows-1252",
     "record_data_import_file.file_type": "csv",

@@ -505,6 +505,29 @@ describe.skipIf(!ADMIN_URL)(
       }
     });
 
+    it("a masked worker stands in the list at the alias's place, not at the real name's", async () => {
+      const worker = workerOf("A", "restricted", "none");
+      const alias = "Zephyr";
+
+      const others = workersOf("A").filter(({ id }) => id !== worker.id);
+
+      await during(
+        () =>
+          asOwner("update public.parties set public_alias = $2 where id = $1", [
+            worker.party,
+            alias,
+          ]),
+        async () => {
+          const { rows } = await relationships("A", "development");
+
+          expect(rows.map((row) => row.displayName)).toEqual([
+            ...others.map(staffSee).sort(),
+            alias,
+          ]);
+        },
+      );
+    });
+
     const duplicates = async (org: Org) =>
       readInteger(
         readColumn(

@@ -90,6 +90,18 @@ export function callerFetch(
     }
 
     if (
+      url.pathname === "/rest/v1/rpc/check_staff_session" &&
+      !request.headers.has("x-asym-tenant") &&
+      !request.headers.has("x-asym-assignment")
+    ) {
+      return Response.json({
+        state: "active",
+        user_id: caller.userId,
+        session_id: "50000000-0000-4000-8000-000000000001",
+      });
+    }
+
+    if (
       request.headers.get("x-asym-tenant") !== caller.tenantId ||
       request.headers.get("x-asym-assignment") !== caller.assignmentId
     ) {

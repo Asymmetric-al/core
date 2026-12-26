@@ -349,13 +349,29 @@ describe("Mission Control's Sites screen (T4)", () => {
     expect(siteButton(view, "Save").disabled).toBe(true);
   });
 
-  it("lists every Site with its status, domain and an action named for it, none on the default", async () => {
+  it("uses one donor account name heading to label the field", async () => {
+    const view = await loaded();
+    const name = "Donor account name";
+    const section = within(view.getByRole("region", { name }));
+    expect(section.getAllByText(name)).toHaveLength(1);
+    expect(section.getByRole("heading", { level: 2, name })).toBeTruthy();
+    expect(section.getByLabelText(name)).toBe(nameField(view));
+  });
+
+  it("distinguishes the list of all Sites from the page heading", async () => {
     const view = await loaded();
     expect(view.getByRole("heading", { level: 1, name: "Sites" })).toBeTruthy();
+    const list = within(view.getByRole("region", { name: "All Sites" }));
     expect(
-      view.getByRole("region", { name: "Donor account name" }),
+      list.getByRole("heading", { level: 2, name: "All Sites" }),
     ).toBeTruthy();
-    expect(view.getByRole("region", { name: "Sites" })).toBeTruthy();
+    expect(
+      list.getByRole("table", { name: "Sites in this organization" }),
+    ).toBeTruthy();
+  });
+
+  it("lists every Site with its status, domain and an action named for it, none on the default", async () => {
+    const view = await loaded();
     const defaultRow = rowOf(view, "GiveHope");
     expect(within(defaultRow).getByText("Default")).toBeTruthy();
     expect(within(defaultRow).getByText("Active")).toBeTruthy();

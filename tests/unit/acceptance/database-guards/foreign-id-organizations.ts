@@ -317,7 +317,10 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
       scope: "all_legal_entities",
     }),
     "authz.service_account_capability_grants": () => ({
-      capability: "partners.add",
+      capability: "accounting.view",
+    }),
+    "authz.service_accounts": ({ staff: maker }) => ({
+      owner_membership_id: maker.assignment,
     }),
     "private.accounting_account_commands": ({ rows, marker }) => ({
       command_id: rows.get("private.accounting_accounts")?.account_id,
@@ -386,7 +389,14 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
       last4: "4417",
     }),
     "private.accounting_entries": ({ marker, cents, year, staff: actor }) => {
-      const content = JSON.stringify({ lines: [`${marker} entry line`] });
+      const seal = randomUUID();
+
+      const content = JSON.stringify({
+        format: "native_entry.v4",
+        content_seal: seal,
+        lines: [`${marker} entry line`],
+      });
+
       const digest = createHash("sha256").update(content).digest("hex");
 
       return {
@@ -398,6 +408,7 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
         policy_sha256: digest,
         request_sha256: digest,
         content,
+        content_seal: seal,
         content_sha256: digest,
         posted_at: "now",
         posted_by: actor.user,
@@ -469,8 +480,15 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
       held_as: "own",
       reason: `${marker} decided these terms`,
     }),
+    "private.accounting_native_decisions": ({ marker }) => ({
+      outcome: "approved",
+      reason: `${marker} starts these books`,
+    }),
     "private.accounting_native_preparations": ({ marker, year }) => {
-      const content = JSON.stringify({ note: `${marker} opening` });
+      const content = JSON.stringify({
+        path: "from_nothing",
+        note: `${marker} opening`,
+      });
 
       return {
         fiscal_year_first_month: 1,
@@ -563,6 +581,10 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
       retention_class: "statement",
       ready_at: minutesFromNow(0),
     }),
+    "private.ministry_update_create_keys": ({ missionary }) => ({
+      author_user_id: missionary.user,
+      create_key: randomUUID(),
+    }),
     "private.import_batches": ({ side, marker, staff: actor }) => {
       const id = randomUUID();
 
@@ -622,6 +644,19 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
       requester_assignment_id: requester.assignment,
       request_command_id: randomUUID(),
       status: "decision_pending",
+    }),
+    "public.crm_audit_events": ({ rows, staff: actor }) => ({
+      actor_profile_id: actor.user,
+      actor_kind: "human",
+      operation: "person.create",
+      resource_type: "party",
+      resource_id: rows.get("public.parties")?.id,
+      source_surface: "crm_record",
+    }),
+    "public.crm_person_receipts": ({ rows }) => ({
+      identity: `crm/${randomUUID()}`,
+      values_digest: "a".repeat(64),
+      party_id: rows.get("public.parties")?.id,
     }),
     "public.crm_command_logs": () => ({
       idempotency_key: randomUUID(),
@@ -1390,7 +1425,38 @@ const bankFile = ({ marker, staff: actor }: Organization): Row => ({
   upload_ends_at: minutesFromNow(60),
 });
 
+const openingFile = (organization: Organization): Row => ({
+  ...bankFile(organization),
+  kind: "opening_evidence",
+  file_name: "opening-evidence.csv",
+  retention_class: "opening_balance_evidence",
+});
+
 const LATE_ROWS: typeof NAMED_ROWS = [
+  ["opening file to keep", "private.stored_files", openingFile],
+  [
+    "kept opening file",
+    "private.stored_files",
+    (organization) => ({
+      ...openingFile(organization),
+      status: "ready",
+      sha256: hexDigest(),
+      object_generation: "1",
+      ready_at: minutesFromNow(0),
+    }),
+  ],
+  [
+    "live opening file",
+    "private.accounting_opening_files",
+    ({ rows, side, staff: actor, marker }) => ({
+      legal_entity_id: side.entity,
+      file_id: rows.get("kept opening file")?.id,
+      shows: "other_record",
+      label: `${marker} count of the bank`,
+      kept_by: actor.user,
+      kept_by_assignment_id: actor.assignment,
+    }),
+  ],
   ["bank file to import", "private.stored_files", bankFile],
   [
     "kept bank file",
@@ -1995,6 +2061,23 @@ async function seedOrganization(
   await db.query(
     "UPDATE public.parties SET security_level = 'restricted', security_level_source = 'manual', public_alias = display_name WHERE id = $1",
     [guarded.party],
+  );
+  await db.query(
+    `INSERT INTO private.party_restricted (tenant_id, party_id, legal_name)
+     VALUES ($1, $2, $3)
+     ON CONFLICT (party_id) DO UPDATE SET legal_name = EXCLUDED.legal_name`,
+    [side.tenant, guarded.party, `${marker} Withheld`],
+  );
+  await db.query(
+    `INSERT INTO public.funds
+       (tenant_id, legal_entity_id, name, fund_code, fund_kind, public_visibility)
+     VALUES ($1, $2, $3, $4, 'organization', 'hidden')`,
+    [
+      side.tenant,
+      side.entity,
+      `${marker} Withheld wells`,
+      `${marker.toLowerCase()}-withheld`,
+    ],
   );
 
   const refusedRows = new Map<string, string>();

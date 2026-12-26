@@ -52,6 +52,7 @@ function NotesPage() {
         hasMore: false,
         isFetchingMore: false,
         isLoading: false,
+        isUpdating: false,
         loadMore: vi.fn<() => void>(),
         missing: [],
         mode: "local",

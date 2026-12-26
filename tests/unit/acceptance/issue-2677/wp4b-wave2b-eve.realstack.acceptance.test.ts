@@ -26,7 +26,11 @@ import { executeEveRuntimePolicyConsult } from "../../../../packages/api/src/eve
 import { loadEveGovernanceOperatorView } from "../../../../packages/api/src/eve/governance/store";
 import { loadActiveEveModelPolicyBinding } from "../../../../packages/api/src/eve/launch-readiness/store";
 import { createDefaultEveModelPolicy } from "../../../../packages/api/src/eve/model-policy/schema";
-import { loadEveModelPolicyById } from "../../../../packages/api/src/eve/model-policy/store";
+import {
+  loadEveModelPolicyById,
+  loadEveModelPolicyCatalog,
+  loadEveModelPolicyVersions,
+} from "../../../../packages/api/src/eve/model-policy/store";
 import { loadEveNotificationWorkerContext } from "../../../../packages/api/src/eve/notifications/store";
 import {
   scanEveSandboxCommand,
@@ -601,7 +605,8 @@ describe.skipIf(!ADMIN_URL)(
                 kill_switch_state = kill_switch_state || jsonb_build_object(
                   'all_automation', $1::text = 'all_automation',
                   'production_writes', $1::text = 'production_writes',
-                  'force_approval', $1::text = 'force_approval'
+                  'force_approval', $1::text = 'force_approval',
+                  'active_runs', $1::text = 'active_runs'
                 )
           WHERE id = 'global'`,
         [closed],
@@ -843,6 +848,7 @@ describe.skipIf(!ADMIN_URL)(
           "all_automation",
           "production_writes",
           "force_approval",
+          "active_runs",
         ]) {
           await govern(closed);
           await expect(autoSave(adminA, "preference"), closed).resolves.toBe(
@@ -922,6 +928,93 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(repeated).toMatchObject({ ok: false, code: "23505" });
+      }));
+
+    it("blocks automatic memory saves when Active runs is stopped while still allowing manual saves and service-role auto saves when Active runs is false", () =>
+      inTx(db, async () => {
+        const A = await eveOrg(db, "Wave2B Memory active runs");
+        const adminA = await verifiedOperator(db, A);
+
+        const run = (who: Caller, command: string, params: unknown[]) =>
+          asCaller(db, who, `SELECT public.${command} AS result`, [
+            A,
+            ...params,
+            randomUUID(),
+          ]);
+
+        const manualSave = (title: string) =>
+          run(
+            adminA,
+            "create_eve_admin_memory_entry($1::uuid, 'admin_private', 'preference', $2, 'Prefer brief summaries', 'manual', $3::uuid)",
+            [title],
+          );
+
+        const guardedAutoSave = async () => {
+          const answer = await run(
+            adminA,
+            "create_eve_admin_memory_entry($1::uuid, 'admin_private', 'preference', 'Active runs', 'Prefer brief summaries', 'auto_save', $2::uuid)",
+            [],
+          );
+
+          return answer.ok ? "saved" : answer.message;
+        };
+
+        await govern("active_runs");
+
+        const stoppedManual = await manualSave(
+          "Manual while active runs stopped",
+        );
+
+        expect(stoppedManual.ok, stoppedManual.message).toBe(true);
+        await expect(guardedAutoSave()).resolves.toBe(
+          "eve_admin_memory_auto_save_governance_blocked",
+        );
+
+        const tracerAutoSaveBlocked = await asRoleInTx(
+          db,
+          "service_role",
+          `SELECT public.create_eve_admin_memory(
+              'admin_private', 'preference', 'Tracer auto save', 'Prefer brief summaries',
+              'auto_save', $1::uuid, $2::text, $3::uuid, 'admin', $4::uuid,
+              'authenticated_admin', $2::text
+            ) AS result`,
+          [randomUUID(), adminA.user, adminA.user, A],
+        );
+
+        expect(tracerAutoSaveBlocked.ok).toBe(false);
+        expect(tracerAutoSaveBlocked.message).toBe(
+          "eve_admin_memory_auto_save_governance_blocked",
+        );
+
+        await govern("nothing");
+
+        const tracerManual = await asRoleInTx(
+          db,
+          "service_role",
+          `SELECT public.create_eve_admin_memory(
+              'admin_private', 'preference', 'Tracer manual', 'Prefer brief summaries',
+              'manual', $1::uuid, $2::text, $3::uuid, 'admin', $4::uuid,
+              'authenticated_admin', $2::text
+            ) AS result`,
+          [randomUUID(), adminA.user, adminA.user, A],
+        );
+
+        expect(tracerManual.ok, tracerManual.message).toBe(true);
+
+        const tracerAutoSaveAllowed = await asRoleInTx(
+          db,
+          "service_role",
+          `SELECT public.create_eve_admin_memory(
+              'admin_private', 'preference', 'Tracer auto save allowed', 'Prefer brief summaries',
+              'auto_save', $1::uuid, $2::text, $3::uuid, 'admin', $4::uuid,
+              'authenticated_admin', $2::text
+            ) AS result`,
+          [randomUUID(), adminA.user, adminA.user, A],
+        );
+
+        expect(tracerAutoSaveAllowed.ok, tracerAutoSaveAllowed.message).toBe(
+          true,
+        );
       }));
 
     it("separates platform operators (operator list + aal2) from tenant admins and refuses non-admin staff", () =>
@@ -1849,6 +1942,104 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(missingRes.ok, missingRes.message).toBe(true);
         expect(missingRes.rows[0]?.r).toBeNull();
+
+        const pageRes = await asCaller(
+          db,
+          adminA,
+          "SELECT public.read_eve_model_policy_catalog($1::uuid, 31) AS r",
+          [A],
+        );
+
+        const catalog = await loadEveModelPolicyCatalog({
+          tenantId: A,
+          sessionClient: rpcResult(
+            "read_eve_model_policy_catalog",
+            pageRes.rows[0]?.r,
+          ),
+        });
+
+        expect(catalog.policies.map(({ version }) => version)).toEqual(
+          Array.from({ length: 30 }, (_, index) => 36 - index),
+        );
+        expect(catalog.nextBeforeVersion).toBe(7);
+
+        const readVersions =
+          "SELECT public.read_eve_model_policy_versions($1::uuid, $2::integer, $3::integer) AS r";
+
+        const versionsOf = (answer: Answer) =>
+          z
+            .array(z.object({ version: z.number() }))
+            .parse(answer.rows[0]?.r)
+            .map(({ version }) => version);
+
+        const olderRes = await asCaller(db, adminA, readVersions, [A, 7, 31]);
+        expect(olderRes.ok, olderRes.message).toBe(true);
+
+        const older = await loadEveModelPolicyVersions({
+          tenantId: A,
+          beforeVersion: 7,
+          sessionClient: rpcResult(
+            "read_eve_model_policy_versions",
+            olderRes.rows[0]?.r,
+          ),
+        });
+
+        expect(older.nextBeforeVersion).toBeUndefined();
+        expect(older.policies.map(({ version }) => version)).toEqual([
+          6, 5, 4, 3, 2, 1,
+        ]);
+        expect(older.policies.at(-1)?.id).toBe(activeId);
+
+        for (const [before, limit, expected] of [
+          [7, 2, [6, 5]],
+          [7, 0, [6]],
+          [1, 31, []],
+          [null, 31, []],
+        ] as const) {
+          const page = await asCaller(db, adminA, readVersions, [
+            A,
+            before,
+            limit,
+          ]);
+
+          expect(page.ok, page.message).toBe(true);
+          expect(versionsOf(page)).toEqual(expected);
+        }
+
+        const defaultPage = await asCaller(db, adminA, readVersions, [
+          A,
+          37,
+          null,
+        ]);
+
+        expect(versionsOf(defaultPage)).toHaveLength(30);
+
+        const administrator = await caller(db, A, "admin");
+
+        const refusals = {
+          administrator: await asOperator(administrator, readVersions, [
+            A,
+            7,
+            31,
+          ]),
+          aal1: await asOperator(adminA, readVersions, [A, 7, 31], "aal1"),
+          anon: await asRoleInTx(db, "anon", readVersions, [A, 7, 31]),
+          service: await asService(readVersions, [A, 7, 31]),
+        };
+
+        for (const answer of [refusals.administrator, refusals.aal1]) {
+          expect(answer).toMatchObject({ ok: false, code: "42501" });
+          expect(answer.message).toMatch(/^platform: /);
+        }
+
+        for (const answer of [refusals.anon, refusals.service]) {
+          expect(answer).toMatchObject({
+            ok: false,
+            code: "42501",
+            message:
+              "permission denied for function read_eve_model_policy_versions",
+          });
+        }
       }));
 
     it("executes the Down header cleanly in a rolled-back transaction without stripping prior migrations' tenant_guard grants", () =>

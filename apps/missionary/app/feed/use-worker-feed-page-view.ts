@@ -11,6 +11,7 @@ import { isPostContentEmpty } from "@asym/ui/components/shadcn/rich-text-editor"
 import { createDraftResource, useRetainedDraft } from "@asym/ui/hooks";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
+import { z } from "zod";
 
 import {
   boundLedger,
@@ -43,7 +44,10 @@ import type {
   WorkerFeedUiState,
 } from "./feed-model";
 import type { MediaItem } from "@asym/database/types";
-import type { FetchFailure } from "@asym/lib/http/fetch-result";
+import type {
+  FetchFailure,
+  FetchJsonResult,
+} from "@asym/lib/http/fetch-result";
 import type { SetStateAction } from "react";
 
 /** Keep console output an Error instance regardless of the failure kind. */
@@ -62,6 +66,42 @@ function fetchFollowerRequests() {
     "/api/follower-requests?status=pending",
     (body) => followerResponse.parse(body),
   );
+}
+
+const OWN_POSTS_PAGE_SIZE = 100;
+
+async function fetchOwnPosts(
+  status: PostStatus,
+  wanted: () => boolean,
+): Promise<FetchJsonResult<{ posts: Post[] }>> {
+  const posts: Post[] = [];
+  const seen = new Set<string>();
+  let offset = 0;
+
+  for (;;) {
+    const result = await fetchDecodedJsonResult(
+      `/api/posts?status=${status}&scope=own&limit=${OWN_POSTS_PAGE_SIZE}&offset=${offset}`,
+      (body) => postsResponse.parse(body),
+    );
+
+    if (!result.ok) {
+      return result;
+    }
+
+    const page = result.data.posts ?? [];
+    offset += page.length;
+
+    for (const post of page) {
+      if (!seen.has(post.id)) {
+        seen.add(post.id);
+        posts.push(post);
+      }
+    }
+
+    if (page.length < OWN_POSTS_PAGE_SIZE || !wanted()) {
+      return { ...result, data: { posts } };
+    }
+  }
 }
 
 type ReadStatus = Post["status"];
@@ -160,6 +200,18 @@ function isConflict(error: FetchFailure) {
     error.status === 409 &&
     !isWorkerRecordNotSetUpError(error)
   );
+}
+
+const changedCreate = z.looseObject({ id: z.string().min(1) });
+
+function changedCreateId(error: FetchFailure) {
+  if (error.kind !== "http" || !isConflict(error)) {
+    return null;
+  }
+
+  const parsed = changedCreate.safeParse(error.payload);
+
+  return parsed.success ? parsed.data.id : null;
 }
 
 function isUnconfirmed(error: FetchFailure) {
@@ -267,6 +319,25 @@ export function useWorkerFeedPageView(): WorkerFeedPageViewModel {
       updateLedger(change(readLedger()), { dirty: false }),
     [readLedger, updateLedger],
   );
+
+  const createKeyOf = useCallback(() => {
+    const kept = readLedger().createKey;
+
+    if (kept) {
+      return kept;
+    }
+
+    const createKey = crypto.randomUUID();
+    changeLedger((ledger) => ({ ...ledger, createKey }));
+
+    return createKey;
+  }, [changeLedger, readLedger]);
+
+  const dropCreateKey = useCallback(() => {
+    if (readLedger().createKey !== undefined) {
+      changeLedger((ledger) => ({ ...ledger, createKey: undefined }));
+    }
+  }, [changeLedger, readLedger]);
 
   const [uiState, setUiState] = useState<WorkerFeedUiState>({
     postType: "Update",
@@ -415,21 +486,28 @@ export function useWorkerFeedPageView(): WorkerFeedPageViewModel {
       if (composerFields.has(key)) {
         const snapshot = composerSnapshot(next);
 
+        const emptied =
+          snapshot.postTitle.trim().length === 0 &&
+          isPostContentEmpty(snapshot.postContent ?? "") &&
+          snapshot.selectedMedia.length === 0;
+
         const dirty =
           manualSaving.current ||
           snapshot.editingPostId !== null ||
-          snapshot.postTitle.trim().length > 0 ||
-          !isPostContentEmpty(snapshot.postContent ?? "") ||
+          !emptied ||
           snapshot.postType !== emptyComposer.postType ||
-          snapshot.postPrivacy !== emptyComposer.postPrivacy ||
-          snapshot.selectedMedia.length > 0;
+          snapshot.postPrivacy !== emptyComposer.postPrivacy;
 
         retainDraft(snapshot, { dirty });
+
+        if (emptied) {
+          dropCreateKey();
+        }
       }
 
       setUiState(next);
     },
-    [canWrite, readDraft, retainDraft],
+    [canWrite, dropCreateKey, readDraft, retainDraft],
   );
 
   const setPostType = useCallback(
@@ -633,19 +711,16 @@ export function useWorkerFeedPageView(): WorkerFeedPageViewModel {
         setFeedError(null);
       }
 
-      const result = await fetchDecodedJsonResult(
-        `/api/posts?status=${status}&scope=own`,
-        (body) => postsResponse.parse(body),
-      );
-
-      const stale =
-        !isCurrent() ||
-        requestSequence !==
+      const wanted = () =>
+        isCurrent() &&
+        requestSequence ===
           (status === "published"
             ? publishedRequestSequenceRef.current
             : draftReadRef.current);
 
-      if (stale) {
+      const result = await fetchOwnPosts(status, wanted);
+
+      if (!wanted()) {
         if (status === "draft") {
           endDraftRead();
         }
@@ -655,10 +730,10 @@ export function useWorkerFeedPageView(): WorkerFeedPageViewModel {
 
       if (result.ok) {
         if (status === "published") {
-          setPosts(result.data.posts ?? []);
+          setPosts(result.data.posts);
           setFeedError(null);
         } else {
-          setDrafts(receiveDrafts(result.data.posts ?? [], requestSequence));
+          setDrafts(receiveDrafts(result.data.posts, requestSequence));
           setDraftsError(false);
         }
       } else {
@@ -752,6 +827,7 @@ export function useWorkerFeedPageView(): WorkerFeedPageViewModel {
     (postId: string) => {
       bumpGeneration(postId);
       changeLedger((ledger) => ({
+        ...ledger,
         holds: without(ledger.holds, postId),
         revisions: without(ledger.revisions, postId),
         gone: rememberGone(ledger.gone, postId),
@@ -998,19 +1074,17 @@ export function useWorkerFeedPageView(): WorkerFeedPageViewModel {
           ? ++publishedRequestSequenceRef.current
           : beginDraftRead();
 
-      const result = await fetchDecodedJsonResult(
-        `/api/posts?status=${status}&scope=own`,
-        (body) => postsResponse.parse(body),
-      );
-
-      if (
-        cancelled ||
-        !isCurrent() ||
-        requestSequence !==
+      const wanted = () =>
+        !cancelled &&
+        isCurrent() &&
+        requestSequence ===
           (status === "published"
             ? publishedRequestSequenceRef.current
-            : draftReadRef.current)
-      ) {
+            : draftReadRef.current);
+
+      const result = await fetchOwnPosts(status, wanted);
+
+      if (!wanted()) {
         if (status === "draft") {
           endDraftRead();
         }
@@ -1020,10 +1094,10 @@ export function useWorkerFeedPageView(): WorkerFeedPageViewModel {
 
       if (result.ok) {
         if (status === "published") {
-          setPosts(result.data.posts ?? []);
+          setPosts(result.data.posts);
           setFeedError(null);
         } else {
-          setDrafts(receiveDrafts(result.data.posts ?? [], requestSequence));
+          setDrafts(receiveDrafts(result.data.posts, requestSequence));
           setDraftsError(false);
         }
       } else {
@@ -1199,7 +1273,10 @@ export function useWorkerFeedPageView(): WorkerFeedPageViewModel {
             (body) => savedAnswer.parse(body),
             {
               method: "POST",
-              headers: { "Content-Type": "application/json" },
+              headers: {
+                "Content-Type": "application/json",
+                "Idempotency-Key": createKeyOf(),
+              },
               body: JSON.stringify(updates),
             },
           );
@@ -1213,6 +1290,7 @@ export function useWorkerFeedPageView(): WorkerFeedPageViewModel {
       }
 
       if (result.ok) {
+        dropCreateKey();
         const post = result.data.post;
         const bound = boundRevision(result.data);
 
@@ -1294,6 +1372,14 @@ export function useWorkerFeedPageView(): WorkerFeedPageViewModel {
           media: snapshot.selectedMedia,
         };
 
+        const current = readDraft();
+
+        const changedId =
+          current?.editingPostId === null &&
+          readLedger().createKey !== undefined
+            ? changedCreateId(result.error)
+            : null;
+
         if (
           result.error.kind === "http" &&
           result.error.status === 401 &&
@@ -1312,6 +1398,11 @@ export function useWorkerFeedPageView(): WorkerFeedPageViewModel {
           }
         } else if (isConflict(result.error) && heldId) {
           holdWords(heldId, words, true);
+          toast.error(CHANGED_NOTICE);
+        } else if (current && changedId) {
+          dropCreateKey();
+          retainDraft({ ...current, editingPostId: changedId });
+          holdWords(changedId, words, true);
           toast.error(CHANGED_NOTICE);
         } else if (
           result.error.kind === "http" &&
@@ -1343,6 +1434,8 @@ export function useWorkerFeedPageView(): WorkerFeedPageViewModel {
       canWrite,
       confirmRevision,
       confirmSaved,
+      createKeyOf,
+      dropCreateKey,
       editingPostId,
       finishSave,
       holdOf,
@@ -1352,8 +1445,10 @@ export function useWorkerFeedPageView(): WorkerFeedPageViewModel {
       placeDraft,
       prepareSave,
       readDraft,
+      readLedger,
       refusedWrite,
       resetComposer,
+      retainDraft,
       revisionOf,
       revokeRead,
       revokeWrite,

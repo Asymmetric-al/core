@@ -263,6 +263,7 @@ export function CarePersonnelGrid({
   lastContacts,
   isLoading = false,
   error,
+  refreshError,
   pageSize = 10,
 }: {
   personnel: CarePersonnel[];
@@ -271,6 +272,7 @@ export function CarePersonnelGrid({
   lastContacts?: MemberCareDerivationInput["lastContacts"];
   isLoading?: boolean;
   error?: DataGridPanelError | null;
+  refreshError?: DataGridPanelError | null;
   pageSize?: number;
 }) {
   const router = useRouter();
@@ -358,6 +360,7 @@ export function CarePersonnelGrid({
       label="Care directory"
       isLoading={isLoading}
       error={error ?? undefined}
+      refreshError={refreshError ?? undefined}
       pagination={personnel.length > pageSize}
       onRowClick={(person) => router.push(careProfileHref(person.id))}
       renderMobileRow={(row: DataGridRow<DirectoryPerson>) => (

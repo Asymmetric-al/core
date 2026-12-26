@@ -163,6 +163,7 @@ const ADMIN_ONLY = ["pdf_templates"];
 
 /** Values a generated row needs where a column's check constraint asks for one. */
 const OVERRIDES = {
+  audit_logs: { action: "'staged_gift_posted'" },
   contribution_adjustments: { source_surface: "'api'", status: "'applied'" },
   contribution_corrections: {
     correction_type: "'metadata_update'",
