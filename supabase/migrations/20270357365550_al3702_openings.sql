@@ -120,7 +120,7 @@
 -- ADD COLUMN attested with SQLSTATE 42701 (duplicate_column) and changes nothing.
 -- Whether the file has committed:
 -- SELECT to_regclass('private.accounting_opening_files') IS NOT NULL;
--- Down: rollback_20270357365210_al3702_openings.sql, which refuses while a package,
+-- Down: rollback_20270357365550_al3702_openings.sql, which refuses while a package,
 -- an evidence file or an entry exists.
 
 BEGIN;
