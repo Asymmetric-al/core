@@ -230,7 +230,7 @@ describe("#2407a criterion 15 [A] editor component", () => {
     ],
     [
       "apps/missionary/app/feed/worker-feed-page-client.tsx",
-      "Ministry post content",
+      "Update content",
       "feed",
     ],
   ])(

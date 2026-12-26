@@ -3119,3 +3119,141 @@ describe("an invitation being typed when the first session answer comes late (FR
     expect(view.queryByDisplayValue("new.person@example.org")).toBeNull();
   });
 });
+
+describe("AL-3339 Unit 5: Members screen keeps loaded data on a failed read", () => {
+  function member(id: string, displayName: string) {
+    return {
+      id,
+      membership_id: `m-${id}`,
+      user_id: id,
+      tenant_id: "t-1",
+      display_name: displayName,
+      email: `${id}@example.org`,
+      role: "staff",
+      staff_role: "development",
+      is_tenant_admin: false,
+      updated_at: "2026-11-23T09:00:00.000Z",
+    };
+  }
+
+  it("keeps loaded members and offers a single Retry when a background read fails with 503", async () => {
+    let memberReads = 0;
+    fetchMock.mockImplementation(async (url: string) => {
+      if (url === "/api/admin/users?limit=100&offset=0") {
+        memberReads += 1;
+
+        if (memberReads === 1) {
+          return {
+            ok: true,
+            json: async () => ({ users: [member("u-1", "Zoe Staff")] }),
+          };
+        }
+
+        return { ok: false, status: 503, json: async () => ({}) };
+      }
+
+      if (url === "/api/admin/members/invitations") {
+        return { ok: true, json: async () => ({ invitations: [] }) };
+      }
+
+      return { ok: true, json: async () => ({ users: [] }) };
+    });
+
+    const view = show();
+    await view.findByText("Zoe Staff");
+
+    await act(async () => {
+      await client.invalidateQueries({
+        queryKey: ["admin", "members-directory"],
+      });
+    });
+
+    await waitFor(() => expect(memberReads).toBe(2));
+
+    const [section] = view.getAllByRole("region", {
+      name: "Active memberships",
+    });
+
+    expect(section).toBeTruthy();
+
+    assert.isDefined(section);
+    expect(within(section).getByText("Zoe Staff")).toBeTruthy();
+
+    const retries = within(section).queryAllByRole("button", {
+      name: /retry/i,
+    });
+
+    expect(retries).toHaveLength(1);
+  });
+
+  it("removes loaded members when a background read is refused with 403", async () => {
+    let memberReads = 0;
+    fetchMock.mockImplementation(async (url: string) => {
+      if (url === "/api/admin/users?limit=100&offset=0") {
+        memberReads += 1;
+
+        if (memberReads === 1) {
+          return {
+            ok: true,
+            json: async () => ({ users: [member("u-1", "Zoe Staff")] }),
+          };
+        }
+
+        return { ok: false, status: 403, json: async () => ({}) };
+      }
+
+      if (url === "/api/admin/members/invitations") {
+        return { ok: true, json: async () => ({ invitations: [] }) };
+      }
+
+      return { ok: true, json: async () => ({ users: [] }) };
+    });
+
+    const view = show();
+    await view.findByText("Zoe Staff");
+
+    await act(async () => {
+      await client.invalidateQueries({
+        queryKey: ["admin", "members-directory"],
+      });
+    });
+
+    await waitFor(() => expect(memberReads).toBe(2));
+    await waitFor(() => expect(view.queryByText("Zoe Staff")).toBeNull());
+  });
+
+  it("says No pending invitations when a kept empty list survives a failed refresh", async () => {
+    let inviteReads = 0;
+    fetchMock.mockImplementation(async (url: string) => {
+      if (url === "/api/admin/members/invitations") {
+        inviteReads += 1;
+
+        if (inviteReads === 1) {
+          return { ok: true, json: async () => ({ invitations: [] }) };
+        }
+
+        return { ok: false, status: 503, json: async () => ({}) };
+      }
+
+      return { ok: true, json: async () => ({ users: [] }) };
+    });
+
+    const view = show();
+
+    const section = within(
+      view.getByRole("region", { name: "Pending invitations" }),
+    );
+
+    await section.findByText("No pending invitations.");
+
+    await act(async () => {
+      await client.invalidateQueries({
+        queryKey: ["admin", "member-invitations"],
+      });
+    });
+
+    await waitFor(() => expect(inviteReads).toBe(2));
+    expect(section.queryByText("Checking invitations…")).toBeNull();
+    expect(section.getByText("No pending invitations.")).toBeTruthy();
+  });
+});
