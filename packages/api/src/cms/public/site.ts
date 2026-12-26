@@ -7,6 +7,11 @@ import {
 } from "@asym/auth/release-admission";
 import type { Json } from "@asym/database/types";
 import { createAnonymousClient } from "@asym/database/supabase/server";
+import {
+  MAX_LABEL,
+  MAX_MENU_ITEMS,
+  shownText,
+} from "@asym/lib/cms/public-menu";
 import { readPublicLinkAddress } from "@asym/lib/payments/checkout-designations";
 import { z } from "zod";
 
@@ -31,10 +36,6 @@ export interface PublicSite {
   generation: number;
 }
 
-const MAX_LABEL = 60;
-const MAX_MENU_ITEMS = 12;
-const UNSHOWABLE = /[\p{Cc}\p{Bidi_Control}\p{Zl}\p{Zp}]/u;
-
 const CANONICAL_SITE_ID =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
@@ -53,34 +54,6 @@ const organizationWebsiteHostRowSchema = z.object({
 const menuItem = z.object({ label: z.string(), href: z.string() });
 
 const menuBody = z.object({ items: z.array(z.unknown()) });
-
-function codePointCount(value: string): number {
-  let count = 0;
-
-  for (
-    let index = 0;
-    index < value.length;
-    index += (value.codePointAt(index) ?? 0) > 65_535 ? 2 : 1
-  ) {
-    count += 1;
-  }
-
-  return count;
-}
-
-function shownText(value: string | null, maxLength: number): string | null {
-  const trimmed = value?.trim() ?? "";
-
-  if (trimmed === "") {
-    return null;
-  }
-
-  if (codePointCount(trimmed) > maxLength || UNSHOWABLE.test(trimmed)) {
-    return null;
-  }
-
-  return trimmed;
-}
 
 function menuOf(navigation: Json): PublicSiteMenuItem[] {
   const body = menuBody.safeParse(navigation);

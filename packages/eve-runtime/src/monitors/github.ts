@@ -16,7 +16,11 @@ import type {
   EveEngineeringFinding,
   EveEngineeringMonitorConfig,
 } from "@asym/api/eve/engineering-monitors";
-import type { EveGovernanceStore } from "@asym/api/eve/governance";
+import type { EveGithubMonitorCommentOutcome } from "@asym/api/eve/github-review";
+import type {
+  EveGovernanceEvaluation,
+  EveGovernanceStore,
+} from "@asym/api/eve/governance";
 
 const severityRank = { low: 0, medium: 1, high: 2, critical: 3 } as const;
 
@@ -78,7 +82,8 @@ async function postDeduplicatedComment(input: {
   headSha: string;
   installationId: number;
   pullRequestNumber: number;
-}) {
+  recheckGovernance: () => Promise<EveGovernanceEvaluation>;
+}): Promise<EveGithubMonitorCommentOutcome> {
   const root = `/repos/Asymmetric-al/core`;
 
   async function verifyHead() {
@@ -142,6 +147,7 @@ async function postDeduplicatedComment(input: {
         comment.user.id === EVE_GITHUB_BOT_ACCOUNT_ID
       ) {
         return {
+          posted: true,
           resourceId: String(comment.id),
           resourceUrl: comment.html_url,
         };
@@ -159,6 +165,12 @@ async function postDeduplicatedComment(input: {
     await verifyHead();
   }
 
+  const recheck = await input.recheckGovernance();
+
+  if (!recheck.allowed) {
+    return { posted: false, reason: recheck.reason };
+  }
+
   const created = await eveGithubRequest(
     {
       body: { body: input.body },
@@ -170,6 +182,7 @@ async function postDeduplicatedComment(input: {
   );
 
   return {
+    posted: true,
     resourceId: String(created.body.id),
     resourceUrl: created.body.html_url,
   };
@@ -237,13 +250,14 @@ export async function runEveEngineeringMonitorFollowup(input: {
         governanceStore: input.governanceStore,
         consultPolicy: ({ targetKey }) =>
           input.policyConsult("engineering.github_operation.write", targetKey),
-        postComment: (comment) =>
+        postComment: (comment, recheckGovernance) =>
           postDeduplicatedComment({
             body: comment.body,
             dedupeKey: comment.dedupeKey,
             headSha: comment.headSha,
             installationId: comment.installationId,
             pullRequestNumber: comment.pullRequestNumber,
+            recheckGovernance,
           }),
       },
     );

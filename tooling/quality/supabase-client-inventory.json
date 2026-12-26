@@ -227,6 +227,15 @@
     "database": "generated"
   },
   {
+    "file": "apps/admin/src/cms/tenancy/core-session.ts",
+    "scope": "production",
+    "line": 386,
+    "column": 27,
+    "kind": "call",
+    "name": "openCoreSession",
+    "database": "generated"
+  },
+  {
     "file": "apps/admin/src/cms/tenancy/page-rules.ts",
     "scope": "production",
     "line": 340,
@@ -1357,7 +1366,7 @@
   {
     "file": "packages/api/src/cms/public/site.ts",
     "scope": "production",
-    "line": 121,
+    "line": 94,
     "column": 18,
     "kind": "call",
     "name": "createAnonymousClient",
@@ -1366,7 +1375,7 @@
   {
     "file": "packages/api/src/cms/public/site.ts",
     "scope": "production",
-    "line": 178,
+    "line": 151,
     "column": 26,
     "kind": "call",
     "name": "createRequestSessionClient",
@@ -4501,7 +4510,7 @@
   {
     "file": "packages/eve-runtime/agent/channels/github.ts",
     "scope": "production",
-    "line": 40,
+    "line": 44,
     "column": 1,
     "kind": "wrapper",
     "name": "getGithubWorkerAdminClient",
@@ -4510,7 +4519,7 @@
   {
     "file": "packages/eve-runtime/agent/channels/github.ts",
     "scope": "production",
-    "line": 42,
+    "line": 46,
     "column": 17,
     "kind": "call",
     "name": "getAdminClient",
@@ -4519,7 +4528,7 @@
   {
     "file": "packages/eve-runtime/agent/channels/github.ts",
     "scope": "production",
-    "line": 136,
+    "line": 140,
     "column": 30,
     "kind": "call",
     "name": "getGithubWorkerAdminClient",
@@ -4528,7 +4537,7 @@
   {
     "file": "packages/eve-runtime/agent/channels/github.ts",
     "scope": "production",
-    "line": 161,
+    "line": 165,
     "column": 30,
     "kind": "call",
     "name": "getGithubWorkerAdminClient",
@@ -4537,7 +4546,7 @@
   {
     "file": "packages/eve-runtime/agent/channels/github.ts",
     "scope": "production",
-    "line": 250,
+    "line": 254,
     "column": 30,
     "kind": "call",
     "name": "getGithubWorkerAdminClient",
@@ -4546,7 +4555,7 @@
   {
     "file": "packages/eve-runtime/agent/channels/github.ts",
     "scope": "production",
-    "line": 393,
+    "line": 406,
     "column": 30,
     "kind": "call",
     "name": "getGithubWorkerAdminClient",
@@ -12606,6 +12615,15 @@
     "database": "generated"
   },
   {
+    "file": "tests/unit/eve-runtime-github-operator.test.ts",
+    "scope": "test",
+    "line": 1300,
+    "column": 24,
+    "kind": "call",
+    "name": "createFakeSupabaseClient",
+    "database": "generated"
+  },
+  {
     "file": "tests/unit/eve-runtime-notification-sweep.test.ts",
     "scope": "test",
     "line": 56,
@@ -17472,7 +17490,7 @@
   {
     "file": "tests/unit/packages/api/eve-engineering-monitors.test.ts",
     "scope": "test",
-    "line": 305,
+    "line": 306,
     "column": 24,
     "kind": "call",
     "name": "createFakeSupabaseClient",
@@ -17481,7 +17499,7 @@
   {
     "file": "tests/unit/packages/api/eve-github-operator.test.ts",
     "scope": "test",
-    "line": 223,
+    "line": 224,
     "column": 29,
     "kind": "call",
     "name": "eveRpcClient",
