@@ -515,6 +515,8 @@ export const NO_MONEY_OR_MEDIA_ANSWER = {
   donor_own_feed_context: "the caller's own donor record id",
   donor_own_news_opt_out: "whether the caller opted out of news",
   feed_post_authors: "public names of the authors of updates",
+  fund_names_to_review:
+    "the names, codes and visibility of the caller's funds that show a worker's withheld name, never an amount or a gift",
   missionary_own_tasks: "a worker's own to-do list",
   missionary_task_counts: "how many of a worker's own tasks are open or late",
   missionary_task_page: "one page of a worker's own to-do list",

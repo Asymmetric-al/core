@@ -133,6 +133,38 @@ export const aliasWarningsEnvelopeSchema = z.strictObject({
   ),
 });
 
+const fundVisibilitySchema = z.enum(["listed", "direct_link_only", "hidden"]);
+
+export const fundNameRowsSchema = z.array(
+  z.strictObject({
+    fund_id: z.guid(),
+    fund_name: z.string(),
+    fund_code: z.string(),
+    public_visibility: fundVisibilitySchema,
+    is_active: z.boolean(),
+    in_name: z.boolean(),
+    in_public_note: z.boolean(),
+    assignment_ids: z.array(z.guid()).min(1),
+  }),
+);
+
+const fundNameSchema = z.strictObject({
+  id: z.guid(),
+  name: z.string(),
+  code: z.string(),
+  visibility: fundVisibilitySchema,
+  isActive: z.boolean(),
+  inName: z.boolean(),
+  inPublicNote: z.boolean(),
+  assignmentIds: z.array(z.guid()).min(1),
+});
+
+export type FundName = z.infer<typeof fundNameSchema>;
+
+export const fundNamesEnvelopeSchema = z.strictObject({
+  funds: z.array(fundNameSchema),
+});
+
 export const RESTRICTION_BASES = ["worker", "name", "unreadable"] as const;
 
 export type RestrictionBasis = (typeof RESTRICTION_BASES)[number];
