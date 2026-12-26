@@ -157,6 +157,7 @@ export default defineConfig({
     "**/auth-crm-reads.spec.ts",
     "**/auth-member-care.spec.ts",
     "**/auth-sealed-care.spec.ts",
+    "**/auth-support-handover.spec.ts",
     "**/auth-worker-record.spec.ts",
     "**/auth-accounting-doorway.spec.ts",
     "**/auth-approval-policy-settings.spec.ts",

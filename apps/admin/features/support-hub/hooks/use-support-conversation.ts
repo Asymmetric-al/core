@@ -61,7 +61,8 @@ export function useSupportConversation(
         throw error;
       }
     },
-    enabled: Boolean(conversationId),
+    enabled: ({ state }) =>
+      Boolean(conversationId) && !isSupportTransferredError(state.error),
     ...supportApiQueryDefaults,
     ...(options.refresh && supportInboxRefresh),
   });

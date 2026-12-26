@@ -301,4 +301,45 @@ describe("another window on a transferred conversation", () => {
       });
     },
   );
+
+  it("keeps the notice in place while Support reads the rest again", async () => {
+    const { client, fetchSupport } = mount();
+    const late = pendingSupportResponse();
+
+    fetchSupport.mockImplementation(async (path) =>
+      path === "/api/admin/support/conversations"
+        ? Response.json({ conversations: [other] })
+        : gone(),
+    );
+    await act(async () => focusManager.setFocused(false));
+    await act(async () => focusManager.setFocused(true));
+
+    const notice = await screen.findByRole("heading", {
+      name: "This conversation was transferred",
+    });
+
+    await waitFor(() => expect(client.isFetching()).toBe(0));
+    fetchSupport.mockClear();
+    fetchSupport.mockImplementation(async (path) =>
+      path === "/api/admin/support/conversations"
+        ? Response.json({ conversations: [other] })
+        : await late.promise,
+    );
+    const back = screen.getByRole("button", { name: "Back to inbox" });
+    back.focus();
+    await act(async () => focusManager.setFocused(false));
+    await act(async () => focusManager.setFocused(true));
+    let reread = Promise.resolve();
+    await act(async () => {
+      reread = client.invalidateQueries({ queryKey: keys.root });
+    });
+
+    expect(notice.isConnected).toBe(true);
+    expect(document.activeElement).toBe(back);
+    expect(fetchSupport.mock.calls.map(([path]) => path)).not.toContain(base);
+    await act(async () => {
+      late.resolve(gone());
+      await reread;
+    });
+  });
 });
