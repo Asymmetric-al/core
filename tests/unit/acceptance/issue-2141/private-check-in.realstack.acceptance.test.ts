@@ -38,6 +38,7 @@ const ACCENT = "e\u0301";
 
 const answerSchema = z.object({
   outcome: z.enum(["offered", "saved", "conflict", "not_offered"]),
+  days: z.number().optional(),
   draft: z
     .object({
       body: z.string(),
@@ -172,6 +173,7 @@ describe.skipIf(!ADMIN_URL)(
         await expect(offered(db, missionary)).resolves.toBe(true);
         await expect(read(db, missionary)).resolves.toEqual({
           outcome: "offered",
+          days: DAYS,
           draft: null,
         });
       });
@@ -202,6 +204,7 @@ describe.skipIf(!ADMIN_URL)(
         ).toBe(DAYS * 86_400_000);
         await expect(read(db, missionary)).resolves.toEqual({
           outcome: "offered",
+          days: DAYS,
           draft: saved.draft,
         });
         await expect(rows(db, tenant)).resolves.toEqual([
@@ -219,6 +222,7 @@ describe.skipIf(!ADMIN_URL)(
         for (const expected of [draft.revision, null, randomUUID()]) {
           await expect(save(db, missionary, "One", expected)).resolves.toEqual({
             outcome: "saved",
+            days: DAYS,
             draft,
           });
         }
@@ -245,6 +249,7 @@ describe.skipIf(!ADMIN_URL)(
         ] as const) {
           await expect(save(db, missionary, body, expected)).resolves.toEqual({
             outcome: "conflict",
+            days: DAYS,
             draft: newer.draft,
           });
         }
@@ -260,7 +265,7 @@ describe.skipIf(!ADMIN_URL)(
         const { missionary, tenant } = await guideOrg(db);
         await setPeriod(db, DAYS);
         const old = await first(db, missionary, "To be deleted");
-        const deleted = { outcome: "saved", draft: null };
+        const deleted = { outcome: "saved", days: DAYS, draft: null };
         await expect(save(db, missionary, "", old.revision)).resolves.toEqual(
           deleted,
         );
@@ -270,12 +275,12 @@ describe.skipIf(!ADMIN_URL)(
         );
         await expect(
           save(db, missionary, "Written before", old.revision),
-        ).resolves.toEqual({ outcome: "conflict", draft: null });
+        ).resolves.toEqual({ outcome: "conflict", days: DAYS, draft: null });
 
         const fresh = await first(db, missionary, "A new one");
         await expect(
           save(db, missionary, "Written before", old.revision),
-        ).resolves.toEqual({ outcome: "conflict", draft: fresh });
+        ).resolves.toEqual({ outcome: "conflict", days: DAYS, draft: fresh });
       });
     });
 
@@ -358,11 +363,12 @@ describe.skipIf(!ADMIN_URL)(
         for (const who of [peer, elsewhere]) {
           await expect(read(db, who)).resolves.toEqual({
             outcome: "offered",
+            days: DAYS,
             draft: null,
           });
           await expect(
             save(db, who, "Overwrite", draft.revision),
-          ).resolves.toEqual({ outcome: "conflict", draft: null });
+          ).resolves.toEqual({ outcome: "conflict", days: DAYS, draft: null });
         }
 
         for (const who of [org.curator, donor, left]) {
@@ -501,6 +507,7 @@ describe.skipIf(!ADMIN_URL)(
 
         await expect(read(db, org.missionary)).resolves.toEqual({
           outcome: "offered",
+          days: DAYS,
           draft: null,
         });
         await expect(read(db, peer)).resolves.toMatchObject({
@@ -508,7 +515,7 @@ describe.skipIf(!ADMIN_URL)(
         });
         await expect(
           save(db, org.missionary, "Written on the old one", old.revision),
-        ).resolves.toEqual({ outcome: "conflict", draft: null });
+        ).resolves.toEqual({ outcome: "conflict", days: DAYS, draft: null });
 
         await role(db, "service_role");
         expect((await attempt(db, DELETE_EXPIRED)).rows).toEqual([{ r: 1 }]);
@@ -534,6 +541,7 @@ describe.skipIf(!ADMIN_URL)(
 
           await setPeriod(db, days ?? DAYS);
           await expect(read(db, missionary)).resolves.toMatchObject({
+            days: days ?? DAYS,
             draft: { body: "Promised" },
           });
 
@@ -555,6 +563,7 @@ describe.skipIf(!ADMIN_URL)(
         const fresh = await first(db, missionary, "New");
         await expect(read(db, missionary)).resolves.toEqual({
           outcome: "offered",
+          days: DAYS,
           draft: fresh,
         });
         await expect(rows(db, tenant)).resolves.toEqual([
@@ -611,6 +620,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(created.won.outcome).toBe("saved");
         expect(created.lost).toEqual({
           outcome: "conflict",
+          days: DAYS,
           draft: created.won.draft,
         });
 
@@ -618,6 +628,7 @@ describe.skipIf(!ADMIN_URL)(
         const changed = await together("Changed first", "Changed second", on);
         expect(changed.lost).toEqual({
           outcome: "conflict",
+          days: DAYS,
           draft: changed.won.draft,
         });
         await expect(rows(db, org.tenant)).resolves.toEqual([

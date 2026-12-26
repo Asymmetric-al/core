@@ -6,9 +6,9 @@
 -- 1. private.check_in_draft_period, new: how many days of 24 hours a check-in is
 --    kept after its last change. It holds one row or none, and starts with none.
 --    While it has none, nobody can write a check-in: every function below answers
---    'not_offered'. AC28-C33-05 asks for a finite period before activation and
---    names no number, so this file sets none. A later migration adds the row once
---    the period is accepted and the daily job of point 4 runs.
+--    'not_offered'. AC28-C33-05 asks for a finite period before activation. The
+--    accepted one is 90 days (the grants file below says why). A later migration
+--    adds it, once the daily job of point 4 runs.
 --    A stored check-in keeps the date it was given: a later change or removal of
 --    the period never hides it before that date and never keeps it longer.
 -- 2. private.check_in_drafts, new: the one private check-in of a person in one
@@ -23,6 +23,8 @@
 --    'saved' and moves no date, so a repeat never makes a check-in live longer.
 --    An empty text removes the row. The limit of 4,000 characters (Unicode scalar
 --    values) is asked of a save only, so a lower limit later hides no older text.
+--    Both the reader and a save also answer the period in days, so that the page
+--    can say before the first word how long a check-in is kept.
 -- 4. public.delete_expired_check_in_drafts(), new, for the daily job: it deletes
 --    the check-ins whose period has ended. The reader does not show them any
 --    more from that moment on, whether or not the job has run.
@@ -141,6 +143,7 @@ SET search_path = ''
 AS $$
 DECLARE
   v_ctx tenant_guard.command_context;
+  v_days INTEGER;
 BEGIN
   v_ctx := tenant_guard.begin_human_command(p_tenant_id, NULL);
 
@@ -149,12 +152,17 @@ BEGIN
       USING ERRCODE = '42501';
   END IF;
 
-  IF NOT EXISTS (SELECT 1 FROM private.check_in_draft_period) THEN
+  SELECT period.days
+    INTO v_days
+    FROM private.check_in_draft_period AS period;
+
+  IF v_days IS NULL THEN
     RETURN pg_catalog.jsonb_build_object('outcome', 'not_offered');
   END IF;
 
   RETURN pg_catalog.jsonb_build_object(
     'outcome', 'offered',
+    'days', v_days,
     'draft', (
       SELECT pg_catalog.jsonb_build_object(
                'body', draft.body,
@@ -190,7 +198,7 @@ SET search_path = ''
 AS $$
 DECLARE
   v_ctx tenant_guard.command_context;
-  v_kept INTERVAL;
+  v_days INTEGER;
   v_now TIMESTAMPTZ;
   v_draft private.check_in_drafts;
   v_outcome TEXT;
@@ -203,11 +211,11 @@ BEGIN
       USING ERRCODE = '22023';
   END IF;
 
-  SELECT pg_catalog.make_interval(hours => 24 * period.days)
-    INTO v_kept
+  SELECT period.days
+    INTO v_days
     FROM private.check_in_draft_period AS period;
 
-  IF v_kept IS NULL THEN
+  IF v_days IS NULL THEN
     RETURN pg_catalog.jsonb_build_object('outcome', 'not_offered');
   END IF;
 
@@ -240,7 +248,7 @@ BEGIN
         (tenant_id, user_id, body, revision, saved_at, kept_until)
       VALUES (
         v_ctx.tenant_id, v_ctx.actor_id, p_body, pg_catalog.gen_random_uuid(),
-        v_now, v_now + v_kept
+        v_now, v_now + pg_catalog.make_interval(hours => 24 * v_days)
       )
       ON CONFLICT (user_id, tenant_id) DO UPDATE
         SET body = EXCLUDED.body,
@@ -253,6 +261,7 @@ BEGIN
 
   RETURN pg_catalog.jsonb_build_object(
     'outcome', v_outcome,
+    'days', v_days,
     'draft', CASE
       WHEN v_draft.revision IS NOT NULL THEN pg_catalog.jsonb_build_object(
         'body', v_draft.body,

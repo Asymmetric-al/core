@@ -11,7 +11,11 @@ import { useEffect, useEffectEvent, useRef } from "react";
 
 import { CHECK_IN_KEY, saveCheckIn } from "@/components/check-in-data";
 
-import type { CheckInAnswer, CheckInDraft } from "@asym/api/check-in/answer";
+import type {
+  CheckInAnswer,
+  CheckInDraft,
+  CheckInSaved,
+} from "@asym/api/check-in/answer";
 
 const SAVE_AFTER_MS = 3000;
 const TRY_AGAIN_AFTER_MS = 15_000;
@@ -24,7 +28,7 @@ const KEEP_OPEN =
   "Keep this tab open. Your text is only here until it’s saved.";
 
 type Problem =
-  | { readonly kind: "conflict"; readonly other: CheckInDraft | null }
+  | { readonly kind: "conflict"; readonly stored: CheckInSaved }
   | { readonly kind: "refused"; readonly reason: string }
   | { readonly kind: "not_offered" }
   | { readonly kind: "unreachable" };
@@ -70,8 +74,9 @@ export function useCheckInDraft() {
   return useRetainedDraft(writingResource);
 }
 
-const offered = (draft: CheckInDraft | null): CheckInAnswer => ({
+const offered = ({ keptDays, draft }: CheckInSaved): CheckInAnswer => ({
   state: "offered",
+  keptDays,
   draft,
 });
 
@@ -158,10 +163,7 @@ export function useCheckInWriting(
 
     if (outcome.kind === "saved") {
       if (client.getQueryState(CHECK_IN_KEY)) {
-        client.setQueryData<CheckInAnswer>(
-          CHECK_IN_KEY,
-          offered(outcome.draft),
-        );
+        client.setQueryData<CheckInAnswer>(CHECK_IN_KEY, offered(outcome));
       }
 
       retained.finishSave(sent, true, (value) => ({
@@ -206,7 +208,7 @@ export function useCheckInWriting(
 
     const next: Problem =
       outcome.kind === "conflict"
-        ? { kind: "conflict", other: outcome.draft }
+        ? { kind: "conflict", stored: outcome }
         : outcome;
 
     retained.update({
@@ -346,7 +348,7 @@ export function useCheckInWriting(
     canWrite: retained.canWrite,
     isSaving: retained.isSaving,
     status: statusOf(),
-    conflict: problem?.kind === "conflict" ? problem : null,
+    conflict: problem?.kind === "conflict" ? problem.stored : null,
     write,
     startComposing: () => {
       composing.current = true;
@@ -370,7 +372,7 @@ export function useCheckInWriting(
 
       retained.update({
         ...now,
-        base: now.problem.other?.revision ?? null,
+        base: now.problem.stored.draft?.revision ?? null,
         problem: null,
       });
       startSave();
@@ -384,7 +386,7 @@ export function useCheckInWriting(
 
       client.setQueryData<CheckInAnswer>(
         CHECK_IN_KEY,
-        offered(now.problem.other),
+        offered(now.problem.stored),
       );
       retained.discard();
     },

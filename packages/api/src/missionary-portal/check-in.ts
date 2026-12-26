@@ -66,7 +66,10 @@ export const PUT = withOperation(async ({ auth, request, sessionClient }) => {
   );
 
   if (result.outcome === "saved") {
-    return NextResponse.json({ draft: result.draft }, { headers: NO_STORE });
+    return NextResponse.json(
+      { keptDays: result.keptDays, draft: result.draft },
+      { headers: NO_STORE },
+    );
   }
 
   if (result.outcome === "conflict") {
@@ -74,6 +77,7 @@ export const PUT = withOperation(async ({ auth, request, sessionClient }) => {
       {
         code: result.outcome,
         error: "This check-in was changed somewhere else.",
+        keptDays: result.keptDays,
         draft: result.draft,
       },
       { status: 409, headers: NO_STORE },

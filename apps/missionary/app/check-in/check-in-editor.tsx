@@ -146,19 +146,19 @@ export function CheckInEditor({ draft }: { draft: CheckInDraft | null }) {
           <Alert variant="warning">
             <TriangleAlert aria-hidden="true" />
             <AlertTitle>
-              {conflict.other
+              {conflict.draft
                 ? "Changed somewhere else"
                 : "Your saved check-in is gone"}
             </AlertTitle>
             <AlertDescription>
               <p>
-                {conflict.other
+                {conflict.draft
                   ? "Another tab or device saved a different text. Yours is still below, but it isn’t saved. Saving yours replaces the other one."
                   : "It was deleted somewhere else, or its time ended. Your text is still below, but it isn’t saved."}
               </p>
             </AlertDescription>
           </Alert>
-          <OtherText other={conflict.other} />
+          <OtherText other={conflict.draft} />
           <div className="flex flex-col gap-2 sm:flex-row">
             <Button
               type="button"
@@ -168,7 +168,7 @@ export function CheckInEditor({ draft }: { draft: CheckInDraft | null }) {
               Save my text
             </Button>
             <Button type="button" variant="outline" onClick={writing.takeOther}>
-              {conflict.other ? "Use the other text" : "Discard my text"}
+              {conflict.draft ? "Use the other text" : "Discard my text"}
             </Button>
           </div>
         </div>

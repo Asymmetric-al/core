@@ -181,6 +181,9 @@ test.describe("AL-2141: a missionary's private check-in", () => {
     await page.keyboard.press("Enter");
     await expect(field(page)).toBeVisible();
     await expect(said(page, "Nothing is saved.")).toBeVisible();
+    await expect(
+      said(page, "Core deletes a check-in 90 days after you last change it."),
+    ).toBeVisible();
     await look(page, "2-empty");
 
     await field(page).focus();

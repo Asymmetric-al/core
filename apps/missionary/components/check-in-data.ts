@@ -9,7 +9,7 @@ import { ownApiFetch } from "@asym/database/own-api";
 import { readRouteRefusal } from "@asym/database/worker-record-state";
 import { useQuery } from "@tanstack/react-query";
 
-import type { CheckInDraft, CheckInSave } from "@asym/api/check-in/answer";
+import type { CheckInSave, CheckInSaved } from "@asym/api/check-in/answer";
 import type { z } from "zod";
 
 const ENTRY_KEY = ["missionary", "check-in", "entry"] as const;
@@ -19,8 +19,7 @@ export const CHECK_IN_KEY = ["missionary", "check-in", "draft"] as const;
 const ENTRY_FRESH_MS = 5 * 60 * 1000;
 
 export type CheckInSaveOutcome =
-  | { readonly kind: "saved"; readonly draft: CheckInDraft | null }
-  | { readonly kind: "conflict"; readonly draft: CheckInDraft | null }
+  | (CheckInSaved & { readonly kind: "saved" | "conflict" })
   | { readonly kind: "refused"; readonly reason: string }
   | { readonly kind: "not_offered" }
   | { readonly kind: "ended" }
@@ -86,9 +85,10 @@ export function useCheckIn() {
 
 async function readSaveAnswer(response: Response): Promise<CheckInSaveOutcome> {
   if (response.ok) {
-    const { draft } = checkInSavedSchema.parse(await response.json());
-
-    return { kind: "saved", draft };
+    return {
+      kind: "saved",
+      ...checkInSavedSchema.parse(await response.json()),
+    };
   }
 
   if (response.status === 403 || response.status === 404) {
@@ -101,7 +101,7 @@ async function readSaveAnswer(response: Response): Promise<CheckInSaveOutcome> {
     );
 
     if (conflict.success) {
-      return { kind: "conflict", draft: conflict.data.draft };
+      return { kind: "conflict", ...conflict.data };
     }
 
     const { code } = await readRouteRefusal(response, "");

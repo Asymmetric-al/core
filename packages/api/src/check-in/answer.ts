@@ -25,11 +25,13 @@ export const checkInDraftSchema = z.object({
   keptUntil: z.iso.datetime({ offset: true }),
 });
 
+export const checkInSavedSchema = z.object({
+  keptDays: z.int().positive(),
+  draft: checkInDraftSchema.nullable(),
+});
+
 export const checkInAnswerSchema = z.discriminatedUnion("state", [
-  z.object({
-    state: z.literal("offered"),
-    draft: checkInDraftSchema.nullable(),
-  }),
+  checkInSavedSchema.extend({ state: z.literal("offered") }),
   z.object({ state: z.literal("not_offered") }),
 ]);
 
@@ -42,11 +44,9 @@ export const checkInSaveSchema = z.strictObject({
   expectedRevision: z.uuid().nullable(),
 });
 
-export const checkInSavedSchema = z.object({
-  draft: checkInDraftSchema.nullable(),
-});
-
 export type CheckInDraft = z.output<typeof checkInDraftSchema>;
+
+export type CheckInSaved = z.output<typeof checkInSavedSchema>;
 
 export type CheckInAnswer = z.output<typeof checkInAnswerSchema>;
 

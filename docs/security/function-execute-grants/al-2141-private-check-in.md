@@ -12,4 +12,14 @@
 
 Migration `20270357422600_al2141_private_check_in.sql` adds three guarded human commands with their `public` wrappers and one function for the daily job. A missionary writes, changes and removes one private check-in in the organization of the request, and only that person can read it: the three commands name the person from the session and take no person argument, only `tenant_guard` reaches `private.check_in_drafts`, and its policy admits only the caller's own row. No staff reader, view, export, search or audit entry exists, and a database test lists every function that names the table.
 
-`private.check_in_draft_period` holds the number of days a check-in is kept after its last change. The migration leaves it empty, and until it has a row every command answers `not_offered`, because AC28-C33-05 asks for a finite period before activation and names none. Each stored row carries the date it was given, so a later change or removal of the period neither hides nor keeps it longer. `delete_expired_check_in_drafts` deletes the rows whose period has ended and returns a count, never a text or a person.
+### How long a check-in is kept
+
+A private check-in is kept for 90 days after its last change (decided on #2141 on 27 December 2026; AC28-C33-05 asks for a finite period before activation and names none). The reasons:
+
+- it has no sending date to count from, so its last change is the only date there is;
+- somebody who writes about once a quarter still finds the last one;
+- confidential text does not stay for years.
+
+This is the period of private check-ins alone. It is not taken from another phase and sets no rule for any other text (AC28-C49-09).
+
+`private.check_in_draft_period` holds the period in days, and the page says it before the first word. This migration leaves the table empty, and until it has a row every command answers `not_offered`. A later migration adds the 90 days, once the daily job runs. Each stored row carries the date it was given, so a later change or removal of the period neither hides nor keeps it longer. `delete_expired_check_in_drafts` deletes the rows whose period has ended and returns a count, never a text or a person.

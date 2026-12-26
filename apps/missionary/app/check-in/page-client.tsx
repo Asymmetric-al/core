@@ -23,7 +23,7 @@ import { useCheckInDraft } from "./use-check-in-writing";
 
 import { useCheckIn } from "@/components/check-in-data";
 
-function BeforeYouWrite() {
+function BeforeYouWrite({ keptDays }: { keptDays: number | null }) {
   return (
     <section
       aria-labelledby="before-you-write"
@@ -41,6 +41,12 @@ function BeforeYouWrite() {
           Private doesn’t mean secret. It’s stored with your organization’s
           records, and the law can require those records to be released.
         </li>
+        {keptDays === null ? null : (
+          <li>
+            Core deletes a check-in {keptDays} {keptDays === 1 ? "day" : "days"}{" "}
+            after you last change it.
+          </li>
+        )}
         <li>
           Leave out medical and counseling matters, what partners gave or told
           you, and exact places in sensitive areas. Core doesn’t check your text
@@ -128,15 +134,15 @@ function CheckIn() {
     return <NotOffered />;
   }
 
-  const draft = data?.state === "offered" ? data.draft : null;
+  const offered = data?.state === "offered" ? data : null;
 
   return (
     <>
       {isWriting ? null : <ReadProblem load={checkIn} />}
       {data || isWriting ? (
         <>
-          <BeforeYouWrite />
-          <CheckInEditor draft={draft} />
+          <BeforeYouWrite keptDays={offered?.keptDays ?? null} />
+          <CheckInEditor draft={offered?.draft ?? null} />
         </>
       ) : null}
       {checkIn.isPending && !isWriting ? <Loading /> : null}

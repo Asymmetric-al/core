@@ -48,6 +48,7 @@ const written = (text: string, number: number): CheckInDraft => ({
 
 const server = {
   offered: true,
+  keptDays: 90,
   stored: null as CheckInDraft | null,
   readStatus: 200,
   saves: Array.of<CheckInSave>(),
@@ -64,7 +65,11 @@ function read() {
 
   return Response.json(
     server.offered
-      ? { state: "offered", draft: server.stored }
+      ? {
+          state: "offered",
+          keptDays: server.keptDays,
+          draft: server.stored,
+        }
       : { state: "not_offered" },
   );
 }
@@ -81,7 +86,12 @@ async function put(sent: CheckInSave) {
 
   if (!same && (server.stored?.revision ?? null) !== sent.expectedRevision) {
     return Response.json(
-      { code: "conflict", error: "Changed", draft: server.stored },
+      {
+        code: "conflict",
+        error: "Changed",
+        keptDays: server.keptDays,
+        draft: server.stored,
+      },
       { status: 409 },
     );
   }
@@ -92,7 +102,10 @@ async function put(sent: CheckInSave) {
       : null;
   }
 
-  return server.after() ?? Response.json({ draft: server.stored });
+  return (
+    server.after() ??
+    Response.json({ keptDays: server.keptDays, draft: server.stored })
+  );
 }
 
 let client: QueryClient;
@@ -612,19 +625,29 @@ describe("AL-2141: a missionary's private check-in", () => {
     ]);
   });
 
-  it("explains privacy before anything is written (AC28-C30-05)", async () => {
-    await openPage();
-    const guidance = screen.getByRole("region", { name: "Before you write" });
+  it.each([
+    [90, "90 days"],
+    [1, "1 day"],
+  ])(
+    "explains privacy and that a check-in is kept for %i days before anything is written (AC28-C30-05, AC28-C33-05)",
+    async (days, spoken) => {
+      server.keptDays = days;
+      await openPage();
+      const guidance = screen.getByRole("region", { name: "Before you write" });
 
-    for (const text of [
-      /Only you can open your check-in in Core/,
-      /Private doesn’t mean secret/,
-      /Leave out medical and counseling matters/,
-      /Core doesn’t check your text for these/,
-    ]) {
-      expect(guidance.textContent).toMatch(text);
-    }
-  });
+      for (const text of [
+        /Only you can open your check-in in Core/,
+        /Private doesn’t mean secret/,
+        /Leave out medical and counseling matters/,
+        /Core doesn’t check your text for these/,
+        new RegExp(
+          `Core deletes a check-in ${spoken} after you last change it`,
+        ),
+      ]) {
+        expect(guidance.textContent).toMatch(text);
+      }
+    },
+  );
 
   it("offers no field while check-ins are off, and a retry when they can't be read (AC28-C33-05, AC28-C33-06)", async () => {
     server.offered = false;

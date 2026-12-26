@@ -11,7 +11,7 @@ import {
 
 import type { Json } from "@asym/database/types";
 import type { RequestSessionClient } from "../shared/request-session-client";
-import type { CheckInAnswer, CheckInDraft, CheckInEntry } from "./answer";
+import type { CheckInAnswer, CheckInEntry, CheckInSaved } from "./answer";
 
 type CheckInDatabase = Pick<RequestSessionClient, "rpc">;
 
@@ -24,10 +24,7 @@ type Found<Answer> = { readonly outcome: "found"; readonly answer: Answer };
 export type CheckInRead<Answer> = Found<Answer> | NotPermitted | Unavailable;
 
 export type CheckInSaveResult =
-  | {
-      readonly outcome: "saved" | "conflict";
-      readonly draft: CheckInDraft | null;
-    }
+  | (CheckInSaved & { readonly outcome: "saved" | "conflict" })
   | { readonly outcome: "not_offered" | "invalid" | "too_long" }
   | NotPermitted
   | Unavailable;
@@ -50,14 +47,16 @@ const draftRow = z
   .pipe(checkInDraftSchema)
   .nullable();
 
+const held = z.object({ days: z.number(), draft: draftRow });
+
 const readRow = z.discriminatedUnion("outcome", [
-  z.object({ outcome: z.literal("offered"), draft: draftRow }),
+  held.extend({ outcome: z.literal("offered") }),
   z.object({ outcome: z.literal("not_offered") }),
 ]);
 
 const saveRow = z.discriminatedUnion("outcome", [
-  z.object({ outcome: z.literal("saved"), draft: draftRow }),
-  z.object({ outcome: z.literal("conflict"), draft: draftRow }),
+  held.extend({ outcome: z.literal("saved") }),
+  held.extend({ outcome: z.literal("conflict") }),
   z.object({ outcome: z.literal("not_offered") }),
 ]);
 
@@ -110,7 +109,11 @@ export function createCheckInService(
         outcome: "found",
         answer:
           row.data.outcome === "offered"
-            ? { state: "offered", draft: row.data.draft }
+            ? {
+                state: "offered",
+                keptDays: row.data.days,
+                draft: row.data.draft,
+              }
             : { state: "not_offered" },
       };
     },
@@ -138,7 +141,17 @@ export function createCheckInService(
 
       const row = saveRow.safeParse(data);
 
-      return row.success ? row.data : unreadable();
+      if (!row.success) {
+        return unreadable();
+      }
+
+      return row.data.outcome === "not_offered"
+        ? row.data
+        : {
+            outcome: row.data.outcome,
+            keptDays: row.data.days,
+            draft: row.data.draft,
+          };
     },
   };
 }

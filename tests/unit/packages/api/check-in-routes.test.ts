@@ -113,12 +113,13 @@ describe("AL-2141: the private check-in's routes", () => {
   });
 
   it("gives the writer their own text, on their own session, and never caches it", async () => {
-    answers({ outcome: "offered", draft: ROW });
+    answers({ outcome: "offered", days: 90, draft: ROW });
     const answer = await GET(ask(PATH));
     expect(answer.status).toBe(200);
     expect(answer.headers.get("cache-control")).toBe("private, no-store");
     await expect(answer.json()).resolves.toEqual({
       state: "offered",
+      keptDays: 90,
       draft: DRAFT,
     });
     expect(database.mock.calls).toEqual([
@@ -145,10 +146,11 @@ describe("AL-2141: the private check-in's routes", () => {
   });
 
   it("saves the text on the revision it was written on", async () => {
-    answers({ outcome: "saved", draft: { ...ROW, revision: NEXT } });
+    answers({ outcome: "saved", days: 90, draft: { ...ROW, revision: NEXT } });
     const answer = await save(ROW.body);
     expect(answer.status).toBe(200);
     await expect(answer.json()).resolves.toEqual({
+      keptDays: 90,
       draft: { ...DRAFT, revision: NEXT },
     });
     expect(database.mock.calls).toEqual([
@@ -168,7 +170,7 @@ describe("AL-2141: the private check-in's routes", () => {
       [ROW, DRAFT],
       [null, null],
     ]) {
-      answers({ outcome: "conflict", draft: stored });
+      answers({ outcome: "conflict", days: 90, draft: stored });
       const answer = await save("Mine");
       expect(answer.status).toBe(409);
       expect(answer.headers.get("cache-control")).toBe("private, no-store");
@@ -176,6 +178,7 @@ describe("AL-2141: the private check-in's routes", () => {
         code: "conflict",
         error: anyText,
         requestId: anyText,
+        keptDays: 90,
         draft,
       });
     }
@@ -192,7 +195,7 @@ describe("AL-2141: the private check-in's routes", () => {
   });
 
   it("counts Unicode scalar values and refuses one too many, never cutting it (AC28-C33-03)", async () => {
-    answers({ outcome: "saved", draft: ROW });
+    answers({ outcome: "saved", days: 90, draft: ROW });
     const family = "👨‍👩‍👧";
     expect(countCharacters(family)).toBe(5);
     expect(countCharacters("e\u0301")).toBe(2);
@@ -238,7 +241,7 @@ describe("AL-2141: the private check-in's routes", () => {
       JSON.stringify({ text: "Mine", expectedRevision: null }).padEnd(bytes);
 
     const streamed = (text: string) => new Blob([text]).stream();
-    answers({ outcome: "saved", draft: ROW });
+    answers({ outcome: "saved", days: 90, draft: ROW });
 
     for (const body of [
       padded(CHECK_IN_MAX_REQUEST_BYTES),
@@ -270,7 +273,7 @@ describe("AL-2141: the private check-in's routes", () => {
     const logged = vi.spyOn(console, "error").mockReturnValue(undefined);
     fails("57014");
     const refused = [await save(ROW.body), await GET(ask(PATH))];
-    answers({ outcome: "saved", draft: { body: ROW.body } });
+    answers({ outcome: "saved", days: 90, draft: { body: ROW.body } });
     refused.push(await save(ROW.body));
 
     for (const answer of refused) {
