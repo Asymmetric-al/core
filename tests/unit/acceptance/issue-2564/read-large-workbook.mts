@@ -5,9 +5,9 @@ import { monitorEventLoopDelay } from "node:perf_hooks";
 
 import { workbook, writeWorkbook } from "../issue-2087/load-reader.mts";
 
-const [step, file = "", kind] = process.argv.slice(2);
+const [step, file = "", kind, sheetBytes] = process.argv.slice(2);
 const COLUMNS = 20;
-const UNPACKED = 995_000_000;
+const UNPACKED = Number(sheetBytes ?? "995000000");
 
 const valueOf = (row: number, column: number) =>
   column === 0 ? `Person ${row}` : `Value ${column} of row ${row}`;

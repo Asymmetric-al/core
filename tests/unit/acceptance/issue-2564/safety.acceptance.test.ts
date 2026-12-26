@@ -12,7 +12,7 @@ import type { CustodyVerdict } from "../../../../packages/api/src/admin/imports-
 import { importProfiles } from "../../../../packages/lib/import/profiles";
 import type * as Reader from "../../../../packages/lib/import/xlsx";
 import { recordedTelemetry } from "../issue-2545/harness";
-import { workbook } from "../issue-2087/harness";
+import { membersOf, workbook } from "../issue-2087/harness";
 import {
   readSentFile,
   sendFile,
@@ -30,6 +30,7 @@ const opened = vi.hoisted(() => ({
   calls: [] as { name: string; target: unknown }[],
   wait: 0,
   isGivingRows: false,
+  limits: {},
 }));
 
 // oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2564: the only seam is one dynamic import, so the test wraps the real reader to see when it is opened and with which limits. The reader still does the work.
@@ -49,7 +50,15 @@ vi.mock("@asym/lib/import/xlsx", async (importOriginal) => {
         });
       }
 
-      return await reader.readWorkbookSheets(...given);
+      const [source, profile] = given;
+      const { workbook: limits } = profile;
+
+      return await reader.readWorkbookSheets(
+        source,
+        limits === undefined
+          ? profile
+          : { ...profile, workbook: { ...limits, ...opened.limits } },
+      );
     },
     readWorkbookInParts: async function* readWorkbookInParts(
       ...given: Parameters<typeof reader.readWorkbookInParts>
@@ -141,6 +150,7 @@ beforeEach(() => {
   opened.calls = [];
   opened.wait = 0;
   opened.isGivingRows = false;
+  opened.limits = {};
   reads.mockReset();
 });
 
@@ -222,6 +232,39 @@ describe("#2564 before an Excel file is opened", () => {
       maxMembers: 4096,
     });
   });
+});
+
+const UNPACKED = membersOf(ONE_SHEET).reduce(
+  (total, { content }) => total + Buffer.byteLength(content),
+  0,
+);
+
+describe("#2564 the limits inside an Excel file", () => {
+  it.each([
+    [
+      "unpacked size",
+      "maxExpandedBytes",
+      UNPACKED,
+      "excel_file_unpacks_too_large",
+    ],
+    [
+      "number of parts",
+      "maxMembers",
+      membersOf(ONE_SHEET).length,
+      "excel_file_has_too_many_parts",
+    ],
+  ] as const)(
+    "take a file of exactly the largest %s and refuse one more, before a sheet is listed",
+    async (_, limit, most, code) => {
+      opened.limits = { [limit]: most };
+      await expect(readStored()).resolves.toMatchObject({ rowCount: 251 });
+
+      opened.limits = { [limit]: most - 1 };
+      opened.calls = [];
+      await expect(readStored()).resolves.toEqual({ outcome: "refused", code });
+      expect(opened.calls.map(({ name }) => name)).toEqual(["sheets"]);
+    },
+  );
 });
 
 describe("#2564 the lease of a long read", () => {
