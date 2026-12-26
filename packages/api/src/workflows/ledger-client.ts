@@ -72,7 +72,7 @@ interface LedgerRead<Row> {
     value: string,
   ) => LedgerRead<Row>;
   in: (
-    column: "status" | "subject_id" | "tenant_id",
+    column: "status" | "subject_id" | "tenant_id" | "idempotency_key",
     values: string[],
   ) => LedgerRead<Row>;
   lte: (
@@ -89,7 +89,10 @@ interface LedgerRead<Row> {
 }
 
 interface LedgerWrite extends Query<null> {
-  eq: ((column: "id" | "tenant_id" | "status", value: string) => LedgerWrite) &
+  eq: ((
+    column: "id" | "tenant_id" | "status" | "next_attempt_at",
+    value: string,
+  ) => LedgerWrite) &
     ((column: "dispatch_attempts", value: number) => LedgerWrite);
   in: (column: "id" | "status", values: string[]) => LedgerWrite;
   select: (() => { maybeSingle: () => Query<LedgerRow> }) &

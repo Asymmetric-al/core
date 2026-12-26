@@ -6,11 +6,12 @@ import { acquireWorkClaim } from "./claims";
 import { EMAIL_INBOUND_PROCESS_EVENT } from "./events";
 import { releaseHeldClaim, workflowDispatchRequestRowSchema } from "./ledger";
 
+import type { AcquireWorkClaimResult } from "./claims";
 import type { ClaimReleaseFailure, WorkflowDispatchRequestRow } from "./ledger";
 import type { WorkflowRecoveryClient } from "./ledger-client";
 
 const DEAD_RETRIES_PER_LOOKUP = 1000;
-const EMAILS_PER_LOOKUP = 100;
+const EMAILS_PER_LOOKUP = 25;
 
 type RetryDispatch = Pick<
   WorkflowDispatchRequestRow,
@@ -58,22 +59,50 @@ interface ParkedAttachmentRetry {
   claimReleaseFailed?: ClaimReleaseFailure;
 }
 
+async function yieldQueuePosition(
+  client: WorkflowRecoveryClient,
+  request: WorkflowDispatchRequestRow,
+  now: Date,
+) {
+  const { error } = await client
+    .from("workflow_dispatch_requests")
+    .update({ next_attempt_at: now.toISOString() })
+    .eq("tenant_id", request.tenant_id)
+    .eq("id", request.id)
+    .eq("status", request.status)
+    .eq("dispatch_attempts", request.dispatch_attempts)
+    .eq("next_attempt_at", request.next_attempt_at);
+
+  if (error) {
+    throw new Error("inbound_attachment_retry_reschedule_failed");
+  }
+}
+
 export async function parkAttachmentRetry(
   client: WorkflowRecoveryClient,
   request: WorkflowDispatchRequestRow,
   now: Date,
   claimedBy: string,
 ): Promise<ParkedAttachmentRetry> {
-  const claim = await acquireWorkClaim(client, {
-    tenantId: request.tenant_id,
-    subject: {
-      type: "inbound_email_attachments_retry",
-      id: request.subject_id,
-    },
-    claimedBy,
-  });
+  let claim: AcquireWorkClaimResult;
+
+  try {
+    claim = await acquireWorkClaim(client, {
+      tenantId: request.tenant_id,
+      subject: {
+        type: "inbound_email_attachments_retry",
+        id: request.subject_id,
+      },
+      claimedBy,
+    });
+  } catch (error) {
+    await yieldQueuePosition(client, request, now);
+    throw error;
+  }
 
   if (!claim.acquired || !claim.claimId) {
+    await yieldQueuePosition(client, request, now);
+
     return { outcome: "held", ended: true };
   }
 
@@ -130,11 +159,15 @@ export async function findDeadLetteredAttachmentRetries(
   for (let from = 0; from < emails.length; from += EMAILS_PER_LOOKUP) {
     const page = emails.slice(from, from + EMAILS_PER_LOOKUP);
 
-    const keys = new Set(
-      page.map(
-        (email) =>
-          `${email.tenant_id}/${attachmentRetryKey(email.id, email.attachment_retrieval_attempts)}`,
-      ),
+    const keys = page.map((email) =>
+      attachmentRetryKey(email.id, email.attachment_retrieval_attempts),
+    );
+
+    const expected = new Map(
+      page.map((email, index) => [
+        `${email.tenant_id}/${keys[index]}`,
+        email.id,
+      ]),
     );
 
     const dead = await client
@@ -142,6 +175,7 @@ export async function findDeadLetteredAttachmentRetries(
       .select("*")
       .eq("workflow_name", EMAIL_INBOUND_PROCESS_EVENT)
       .eq("status", "dead_letter")
+      .in("idempotency_key", keys)
       .in("tenant_id", [...new Set(page.map((email) => email.tenant_id))])
       .eq("subject_type", "email_inbound_message")
       .in(
@@ -161,7 +195,11 @@ export async function findDeadLetteredAttachmentRetries(
       ...z
         .array(workflowDispatchRequestRowSchema)
         .parse(dead.data ?? [])
-        .filter((row) => keys.has(`${row.tenant_id}/${row.idempotency_key}`)),
+        .filter(
+          (row) =>
+            expected.get(`${row.tenant_id}/${row.idempotency_key}`) ===
+            row.subject_id,
+        ),
     );
   }
 

@@ -191,7 +191,7 @@ export function dispatchTransport(
           query.neq(field, value.slice(4));
         } else if (value.startsWith("lte.")) {
           query.lte(field, value.slice(4));
-        } else if (/^in\.\([a-zA-Z0-9_,-]+\)$/.test(value)) {
+        } else if (/^in\.\([a-zA-Z0-9_,/-]+\)$/.test(value)) {
           query.in(field, value.slice(4, -1).split(","));
         } else if (value === "is.null") {
           query.is(field, null);

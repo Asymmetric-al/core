@@ -568,6 +568,152 @@ describe("ledger-backed dispatch recovery", () => {
       expect(table.retrying).toEqual([]);
     });
 
+    it("reports the newest failures first within a batch of stranded retries", async () => {
+      using log = vi.spyOn(console, "error").mockImplementation(() => {});
+      const { table, retry, options } = exhaustedBatch();
+      retry.status = "dead_letter";
+      table.retryEndFails = true;
+
+      const latest = table.receiveRetry(
+        {
+          id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+          tenant_id: TENANT_B,
+          attachment_retrieval_attempts: 2,
+        },
+        10,
+        true,
+        table.now,
+      );
+
+      await expect(
+        runDispatchRecoveryScan({ client: table.client() }, options),
+      ).rejects.toMatchObject({
+        failures: [
+          { operation: "end-attachment-retry", requestId: latest.id },
+          { operation: "end-attachment-retry", requestId: retry.id },
+        ],
+      });
+      expect(log).toHaveBeenCalledTimes(2);
+    });
+
+    it("looks up the current attempt before limiting a batch with 1,000 newer failures", async () => {
+      const { table, retry, options } = exhaustedBatch();
+      retry.status = "dead_letter";
+      const otherId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+      table.retrying.push({
+        id: otherId,
+        tenant_id: TENANT_B,
+        attachment_retrieval_attempts: 1000,
+      });
+
+      for (let i = 0; i < 1000; i++) {
+        table.rows.push(
+          inbound({
+            id: `aaaaaaaa-aaaa-4aaa-8bbb-${String(i).padStart(12, "0")}`,
+            subject_id: otherId,
+            tenant_id: TENANT_B,
+            status: "dead_letter",
+            idempotency_key: `inbound-email-retry/${otherId}/attachments/attempt-${i}`,
+            created_at: "2026-06-11T01:00:00.000Z",
+          }),
+        );
+      }
+
+      await runDispatchRecoveryScan({ client: table.client() }, options);
+
+      expect(table.endedRetries).toEqual([ended]);
+      expect(table.retrying.map((row) => row.id)).toEqual([otherId]);
+    });
+
+    it.each(["held", "unavailable"])(
+      "lets the next tenant progress while a full batch of retry claims stays %s",
+      async (fault) => {
+        using log = vi.spyOn(console, "error").mockImplementation(() => {});
+        const { table, retry, options } = exhaustedBatch();
+
+        const gift = recoverableRow({
+          tenant_id: TENANT_B,
+          id: TENANT_B,
+          next_attempt_at: "2026-06-11T12:00:00.000Z",
+        });
+
+        table.rows.splice(1, table.rows.length, gift);
+
+        if (fault === "held") {
+          table.staffClaims.add(
+            `${TENANT_A}/inbound_email_attachments_retry/${emailId}`,
+          );
+        } else {
+          table.retryClaimFails = true;
+        }
+
+        const dispatcher = vi.fn().mockResolvedValue({
+          dispatched: true,
+          eventIds: ["gift-receipt"],
+          error: null,
+        });
+
+        const scan = (now: Date) =>
+          runDispatchRecoveryScan(
+            { client: table.client(), dispatcher },
+            { limit: 1, now },
+          );
+
+        const firstScan = await Promise.allSettled([scan(options.now)]);
+
+        expect(firstScan).toMatchObject(
+          fault === "held"
+            ? [{ status: "fulfilled", value: { skippedClaimed: 1 } }]
+            : [
+                {
+                  status: "rejected",
+                  reason: {
+                    failures: [
+                      {
+                        operation: "end-attachment-retry",
+                        requestId: retry.id,
+                      },
+                    ],
+                  },
+                },
+              ],
+        );
+        expect(log).toHaveBeenCalledTimes(fault === "held" ? 0 : 1);
+        expect(dispatcher).not.toHaveBeenCalled();
+
+        await expect(
+          scan(new Date("2026-06-12T00:30:00.000Z")),
+        ).resolves.toMatchObject({ dispatched: 1 });
+        expect(gift.status).toBe("dispatched");
+        expect(retry).toMatchObject({
+          status: "failed",
+          dispatch_attempts: 10,
+        });
+        expect(table.endedRetries).toEqual([]);
+      },
+    );
+
+    it("keeps a competing delivery when yielding the retry's queue position", async () => {
+      const { table, retry, options } = exhaustedBatch();
+      table.staffClaims.add(
+        `${TENANT_A}/inbound_email_attachments_retry/${emailId}`,
+      );
+      table.beforeWrite = () => {
+        table.beforeWrite = null;
+        table.deliverElsewhere(retry, "staff-delivery");
+      };
+
+      const previous = retry.next_attempt_at;
+
+      await runDispatchRecoveryScan({ client: table.client() }, options);
+      expect(retry).toMatchObject({
+        status: "dispatched",
+        event_ids: ["staff-delivery"],
+        next_attempt_at: previous,
+      });
+      expect(table.endedRetries).toEqual([]);
+    });
+
     it("finds a dead-lettered retry behind any number of retries still running", async () => {
       const { table, retry, options } = exhaustedBatch();
       retry.status = "dead_letter";

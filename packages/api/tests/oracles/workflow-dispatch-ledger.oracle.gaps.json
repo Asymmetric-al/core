@@ -2818,7 +2818,7 @@
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-ledger.test.ts; tests/unit/packages/api/workflows/work-claims-recovery.test.ts; tests/unit/acceptance/issue-2681/wp8b-3-inbound-dispatch.realstack.acceptance.test.ts"
     },
     {
-      "key": "src/workflows/attachment-retry-recovery.ts#parkAttachmentRetry:binary-swap:if ( ! claim . acquired || ! claim . claimId ) { return { outcome : \"held\" , ended : true } ; }",
+      "key": "src/workflows/attachment-retry-recovery.ts#parkAttachmentRetry:binary-swap:if ( ! claim . acquired || ! claim . claimId ) { await yieldQueuePosition ( client , request , now ) ; return { outcome : \"held\" , ended : true } ; }",
       "operator": "binary-swap",
       "original": "||",
       "replacement": "&&",
@@ -2862,36 +2862,36 @@
       "reference": "openspec/specs/workflow-orchestration/spec.md § Durable Work Uses Product Claims And A Shared Dispatch Ledger"
     },
     {
-      "key": "src/workflows/attachment-retry-recovery.ts#findDeadLetteredAttachmentRetries:binary-swap:for ( let from = 0 ; from < emails . length ; from += EMAILS_PER_LOOKUP ) { const page = emails . slice ( from , from + EMAILS_PER_LOOKUP ) ; const keys = new Set ( page . map ( ( email ) => `${ email . tenant_id } / $ { attachmentRetryKey ( email . id , email . attachment_retrieval_attempts ) } `,\n      ),\n    );\n\n    const dead = await client\n      .from(\"workflow_dispatch_requests\")\n      .select(\"*\")\n      .eq(\"workflow_name\", EMAIL_INBOUND_PROCESS_EVENT)\n      .eq(\"status\", \"dead_letter\")\n      .in(\"tenant_id\", [...new Set(page.map((email) => email.tenant_id))])\n      .eq(\"subject_type\", \"email_inbound_message\")\n      .in(\n        \"subject_id\",\n        page.map((email) => email.id),\n      )\n      .order(\"created_at\", { ascending: false })\n      .limit(DEAD_RETRIES_PER_LOOKUP);\n\n    if (dead.error) {\n      throw new Error(\n        ` inbound_attachment_retry_scan_failed : $ { dead . error . message } `,\n      );\n    }\n\n    found.push(\n      ...z\n        .array(workflowDispatchRequestRowSchema)\n        .parse(dead.data ?? [])\n        .filter((row) => keys.has(` $ { row . tenant_id } / $ { row . idempotency_key } `)),\n    );\n  }",
+      "key": "src/workflows/attachment-retry-recovery.ts#findDeadLetteredAttachmentRetries:binary-swap:for ( let from = 0 ; from < emails . length ; from += EMAILS_PER_LOOKUP ) { const page = emails . slice ( from , from + EMAILS_PER_LOOKUP ) ; const keys = page . map ( ( email ) => attachmentRetryKey ( email . id , email . attachment_retrieval_attempts ) , ) ; const expected = new Map ( page . map ( ( email , index ) => [ `${ email . tenant_id } / $ { keys [ index ] } `,\n        email.id,\n      ]),\n    );\n\n    const dead = await client\n      .from(\"workflow_dispatch_requests\")\n      .select(\"*\")\n      .eq(\"workflow_name\", EMAIL_INBOUND_PROCESS_EVENT)\n      .eq(\"status\", \"dead_letter\")\n      .in(\"idempotency_key\", keys)\n      .in(\"tenant_id\", [...new Set(page.map((email) => email.tenant_id))])\n      .eq(\"subject_type\", \"email_inbound_message\")\n      .in(\n        \"subject_id\",\n        page.map((email) => email.id),\n      )\n      .order(\"created_at\", { ascending: false })\n      .limit(DEAD_RETRIES_PER_LOOKUP);\n\n    if (dead.error) {\n      throw new Error(\n        ` inbound_attachment_retry_scan_failed : $ { dead . error . message } `,\n      );\n    }\n\n    found.push(\n      ...z\n        .array(workflowDispatchRequestRowSchema)\n        .parse(dead.data ?? [])\n        .filter(\n          (row) =>\n            expected.get(` $ { row . tenant_id } / $ { row . idempotency_key } `) ===\n            row.subject_id,\n        ),\n    );\n  }",
       "operator": "binary-swap",
       "original": "<",
       "replacement": "<=",
       "outcome": "not-observed",
       "law": "workflow.ledger.reports-recovery-failures",
       "class": "allowed-alternative",
-      "reason": "When the emails fill whole pages of 100, the probe adds one lookup for no email. It matches no dispatch, so the same retries are found. The probe changes `<` to `<=`.",
+      "reason": "When the emails fill whole pages of 25, the probe adds one lookup for no email. It matches no dispatch, so the same retries are found. The probe changes `<` to `<=`.",
       "reference": "packages/api/src/workflows/attachment-retry-recovery.ts#findDeadLetteredAttachmentRetries"
     },
     {
-      "key": "src/workflows/attachment-retry-recovery.ts#findDeadLetteredAttachmentRetries:field-drop:const dead = await client . from ( \"workflow_dispatch_requests\" ) . select ( \"*\" ) . eq ( \"workflow_name\" , EMAIL_INBOUND_PROCESS_EVENT ) . eq ( \"status\" , \"dead_letter\" ) . in ( \"tenant_id\" , [ ... new Set ( page . map ( ( email ) => email . tenant_id ) ) ] ) . eq ( \"subject_type\" , \"email_inbound_message\" ) . in ( \"subject_id\" , page . map ( ( email ) => email . id ) , ) . order ( \"created_at\" , { ascending : false } ) . limit ( DEAD_RETRIES_PER_LOOKUP ) ;",
+      "key": "src/workflows/attachment-retry-recovery.ts#findDeadLetteredAttachmentRetries:field-drop:const dead = await client . from ( \"workflow_dispatch_requests\" ) . select ( \"*\" ) . eq ( \"workflow_name\" , EMAIL_INBOUND_PROCESS_EVENT ) . eq ( \"status\" , \"dead_letter\" ) . in ( \"idempotency_key\" , keys ) . in ( \"tenant_id\" , [ ... new Set ( page . map ( ( email ) => email . tenant_id ) ) ] ) . eq ( \"subject_type\" , \"email_inbound_message\" ) . in ( \"subject_id\" , page . map ( ( email ) => email . id ) , ) . order ( \"created_at\" , { ascending : false } ) . limit ( DEAD_RETRIES_PER_LOOKUP ) ;",
       "operator": "field-drop",
       "original": "ascending: false",
       "replacement": "",
       "outcome": "not-distinguished",
       "law": "workflow.ledger.reports-recovery-failures",
       "class": "outside-limits",
-      "reason": "The order decides only which dead dispatches are read when 100 emails have more than 1000 of them, and no history has that many. The newest come first because the attempt an email waits on is its latest. The probe drops the direction, so the oldest come first.",
+      "reason": "The scan looks up at most 25 tenants and 25 current attempt keys. Uniqueness by tenant and key bounds the result at 625 rows. Changing the order keeps the same set of failures but changes which ones appear first in describeFailures. The law leaves report order open. The recovery test for newest failures checks the displayed order. The probe drops the direction, so the oldest come first.",
       "reference": "packages/api/src/workflows/attachment-retry-recovery.ts#findDeadLetteredAttachmentRetries"
     },
     {
-      "key": "src/workflows/attachment-retry-recovery.ts#findDeadLetteredAttachmentRetries:bool-flip:const dead = await client . from ( \"workflow_dispatch_requests\" ) . select ( \"*\" ) . eq ( \"workflow_name\" , EMAIL_INBOUND_PROCESS_EVENT ) . eq ( \"status\" , \"dead_letter\" ) . in ( \"tenant_id\" , [ ... new Set ( page . map ( ( email ) => email . tenant_id ) ) ] ) . eq ( \"subject_type\" , \"email_inbound_message\" ) . in ( \"subject_id\" , page . map ( ( email ) => email . id ) , ) . order ( \"created_at\" , { ascending : false } ) . limit ( DEAD_RETRIES_PER_LOOKUP ) ;",
+      "key": "src/workflows/attachment-retry-recovery.ts#findDeadLetteredAttachmentRetries:bool-flip:const dead = await client . from ( \"workflow_dispatch_requests\" ) . select ( \"*\" ) . eq ( \"workflow_name\" , EMAIL_INBOUND_PROCESS_EVENT ) . eq ( \"status\" , \"dead_letter\" ) . in ( \"idempotency_key\" , keys ) . in ( \"tenant_id\" , [ ... new Set ( page . map ( ( email ) => email . tenant_id ) ) ] ) . eq ( \"subject_type\" , \"email_inbound_message\" ) . in ( \"subject_id\" , page . map ( ( email ) => email . id ) , ) . order ( \"created_at\" , { ascending : false } ) . limit ( DEAD_RETRIES_PER_LOOKUP ) ;",
       "operator": "bool-flip",
       "original": "false",
       "replacement": "true",
       "outcome": "not-observed",
       "law": "workflow.ledger.reports-recovery-failures",
       "class": "outside-limits",
-      "reason": "The order decides only which dead dispatches are read when 100 emails have more than 1000 of them, and no history has that many. The newest come first because the attempt an email waits on is its latest. The probe reads the oldest first.",
+      "reason": "The scan looks up at most 25 tenants and 25 current attempt keys. Uniqueness by tenant and key bounds the result at 625 rows. Changing the order keeps the same set of failures but changes which ones appear first in describeFailures. The law leaves report order open. The recovery test for newest failures checks the displayed order. The probe reads the oldest first.",
       "reference": "packages/api/src/workflows/attachment-retry-recovery.ts#findDeadLetteredAttachmentRetries"
     },
     {

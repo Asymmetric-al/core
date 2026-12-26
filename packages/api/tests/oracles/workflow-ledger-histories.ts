@@ -66,11 +66,12 @@ export type Request = {
   rival?: { refusals: number; parks: boolean; under?: Under[] };
 };
 
-export type RetryFault = "list" | "lookup" | "claim" | "end";
+export type RetryFault = "list" | "lookup" | "claim" | "end" | "reschedule";
 
 export type RetryArrival = "exhausted" | "stranded" | "held" | "delivered";
 
 export type Scan = {
+  limit?: 1;
   rivalDeliveryTenant?: number;
   when: "current" | "due";
   fault?: "read" | "deadLetter";

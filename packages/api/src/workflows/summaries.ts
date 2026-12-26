@@ -29,6 +29,7 @@ export interface WorkflowRunSummary {
   subjectType: string;
   subjectId: string;
   state: WorkflowSummaryState;
+  routingReviewPending?: true;
   attempts: number;
   /** Safe machine code only (e.g. workflow_dispatch_failed); never raw text. */
   lastErrorCode: string | null;
@@ -91,7 +92,14 @@ export function projectInboundRoutingFailure(
     !inbound.handedOff.has(dispatchRequestId) &&
     (isRoutingOutcome(summary.state) || isRoutingOutcome(state))
   ) {
-    return { ...summary, state: "unconfirmed", lastErrorCode: null };
+    return {
+      ...summary,
+      state: "unconfirmed",
+      lastErrorCode: null,
+      ...(state === "action_required" && {
+        routingReviewPending: true as const,
+      }),
+    };
   }
 
   return {

@@ -710,7 +710,7 @@ async function runDispatch(
         }
       };
 
-      table.fault = command.fault;
+      table.fault = retryFault === "reschedule" ? "update" : command.fault;
       table.omitDeadLetterCount =
         command.kind === "scan" && Boolean(command.omitDeadLetterCount);
       table.failureOperation = null;
@@ -889,7 +889,11 @@ async function runDispatch(
         } else {
           scanAnswer = await runDispatchRecoveryScan(
             { client, dispatcher },
-            { now: new Date(scanTime), maxAttempts: command.budget },
+            {
+              now: new Date(scanTime),
+              maxAttempts: command.budget,
+              ...(command.limit && { limit: command.limit }),
+            },
           );
         }
       } catch (error) {
@@ -2424,6 +2428,7 @@ type ReportScan = {
 };
 
 type Report = {
+  blockedRetry?: "held" | "claim" | "reschedule";
   resumeFirstMessage?: true;
   rows: ("refuse" | "throw" | "disabled")[];
   scans: ReportScan[];
@@ -2464,6 +2469,11 @@ const reportSequence = fc.array(reportScans, { minLength: 1, maxLength: 3 });
 
 const reportCases: fc.Arbitrary<Report> = fc.oneof(
   fc.record({
+    blockedRetry: fc.constantFrom("held", "claim", "reschedule"),
+    rows: fc.tuple(),
+    scans: fc.tuple(),
+  }),
+  fc.record({
     rows: fc.array(fc.constantFrom("refuse", "throw", "disabled"), {
       minLength: 1,
       maxLength: 3,
@@ -2478,6 +2488,27 @@ const reportCases: fc.Arbitrary<Report> = fc.oneof(
 );
 
 function resolveReport(history: Report): History {
+  if (history.blockedRetry) {
+    const oneSlot = { ...scan(10, "accept", -1, 1), limit: 1 as const };
+    const held: Scan = { ...oneSlot, retries: ["held"] };
+
+    if (history.blockedRetry === "reschedule") {
+      return [{ ...held, retryFault: "reschedule" }, oneSlot];
+    }
+
+    const first: Scan =
+      history.blockedRetry === "held"
+        ? held
+        : { ...oneSlot, retries: ["exhausted"], retryFault: "claim" };
+
+    return [
+      { ...request(0, 0, "refuse"), area: "donations" },
+      first,
+      oneSlot,
+      oneSlot,
+    ];
+  }
+
   const commands: History = [
     ...history.rows.map((start, key): Request => ({
       ...request(key % 2, key, start === "disabled" ? "accept" : start),
@@ -2562,6 +2593,9 @@ const RETRY_UNPARKED = "an attachment retry whose request cannot be updated";
 const RETRY_UNRELEASED =
   "an ended attachment retry whose claim release is refused";
 
+const RETRY_YIELDED = "waiting work progresses after a blocked retry";
+const HELD_BEFORE_GIFT = "a held retry gives the next scan to a waiting gift";
+
 const reportHistories = {
   arbitrary: reportCases,
   runs: 20,
@@ -2625,8 +2659,28 @@ const reportHistories = {
     RETRY_UNENDED,
     RETRY_UNPARKED,
     RETRY_UNRELEASED,
+    RETRY_YIELDED,
   ],
   constructed: [
+    {
+      name: HELD_BEFORE_GIFT,
+      enters: [RETRY_HELD, RETRY_YIELDED],
+      build: (): Report => ({ blockedRetry: "held", rows: [], scans: [] }),
+    },
+    {
+      name: "an unavailable retry claim gives the next scan to a waiting gift",
+      enters: [RETRY_UNCLAIMED, RETRY_YIELDED],
+      build: (): Report => ({ blockedRetry: "claim", rows: [], scans: [] }),
+    },
+    {
+      name: "refusal to reschedule a held retry reaches the scan report",
+      enters: [RETRY_UNPARKED],
+      build: (): Report => ({
+        blockedRetry: "reschedule",
+        rows: [],
+        scans: [],
+      }),
+    },
     {
       name: RETRY_ENDED,
       enters: [RETRY_ENDED, RETRY_HELD, RETRY_DELIVERED],
@@ -3060,6 +3114,14 @@ function reportStates(plan: History, trace: Trace) {
 
     const sent = sentAs(steps, i);
 
+    if (
+      cmd.limit === 1 &&
+      sent.length === 1 &&
+      step.awaitedRetries.length > 0
+    ) {
+      states.add(RETRY_YIELDED);
+    }
+
     let failed =
       cmd.inboxFault !== undefined &&
       (cmd.inboxFault !== "outcome" || Boolean(cmd.deferred));
@@ -3282,7 +3344,12 @@ function reportObligations(plan: History, trace: Trace) {
       failed.add(READ_DUE);
     }
 
-    for (const row of cmd.fault === "read" ? [] : (steps[i - 1]?.rows ?? [])) {
+    const arrivals = entryAt(inbox, i).retries;
+    const occupied = cmd.limit === 1 && arrivals.length > 0;
+
+    for (const row of cmd.fault === "read" || occupied
+      ? []
+      : (steps[i - 1]?.rows ?? [])) {
       const claim = claimOf(row.tenant_id, row.subject_type, row.subject_id);
 
       if (
@@ -3308,8 +3375,6 @@ function reportObligations(plan: History, trace: Trace) {
       sends.push(`request:${row.id}`);
       handOff(row.tenant_id, claim, row.id, sendOf(row.id));
     }
-
-    const arrivals = entryAt(inbox, i).retries;
 
     const arrivedAs = (retry: OwedRetry, arrival: RetryArrival) =>
       arrivals.some(
@@ -3356,7 +3421,11 @@ function reportObligations(plan: History, trace: Trace) {
         continue;
       }
 
-      if (cmd.retryFault === "claim") {
+      if (cmd.limit === 1 && sends.length > 0) {
+        continue;
+      }
+
+      if (cmd.retryFault === "claim" || cmd.retryFault === "reschedule") {
         failed.add(endAttachmentRetryOf(id));
         continue;
       }
@@ -4158,7 +4227,7 @@ oracleProperty({
   id: "workflow.ledger.reports-recovery-failures",
   law: {
     statement:
-      "For every recovery scan, a step that fails for a cause other than a row's own refusal does not pass silently: the scan does not end as a success, and its report tells each such step apart from the others by what the step attempted and by the request, message or settings record it concerns, or by the list it could not read or update. Those steps are a thrown handoff, a claim release that did not succeed, an unreadable inbox, deferred inbox list or due queue, a deferred inbox outcome that was not recorded, a batch of exhausted requests whose update could not be confirmed, an unreadable list of retrying attachments, and an exhausted attachment retry whose claim could not be asked for or whose request or email could not be updated, and the report names no other step. An email stops awaiting its attachment retry once that request is dead, and only then: a retry another worker holds or has delivered keeps its record. After a failed step the scan still sends every due request and waiting message, it keeps no claim whose release succeeded, and it ends as a success when no step failed.",
+      "For every recovery scan, a step that fails for a cause other than a row's own refusal does not pass silently: the scan does not end as a success, and its report tells each such step apart from the others by what the step attempted and by the request, message or settings record it concerns, or by the list it could not read or update. Those steps are a thrown handoff, a claim release that did not succeed, an unreadable inbox, deferred inbox list or due queue, a deferred inbox outcome that was not recorded, a batch of exhausted requests whose update could not be confirmed, an unreadable list of retrying attachments, and an exhausted attachment retry whose claim could not be asked for or whose request or email could not be updated, and the report names no other step. An email stops awaiting its attachment retry once that request is dead, and only then: a retry another worker holds or has delivered keeps its record. After a failed step the scan still sends every due request and waiting message within its capacity. In a full batch a blocked retry gives the next scan to already waiting work. The scan keeps no claim whose release succeeded, and it ends as a success when no step failed.",
     authority: [
       NOT_SILENT,
       ROUTINE,
@@ -4168,7 +4237,7 @@ oracleProperty({
       BOUNDED,
       OUTCOME,
     ].join("\n"),
-    limits: `No accepted text says how the report is carried. The driver reads the list the scan's error carries and turns each entry into the step and the record it names, so the operation and field names, how often an entry repeats, the order of the entries and anything an entry adds beyond its step and record are open here. The examples in tests/unit/packages/api/workflows/dispatch-recovery-ledger.test.ts pin that form: one entry per failed step, in the order the scan meets them, under the names the recovery cron's failed step shows. The scan counters and log lines are open. Payloads are valid and no other writer moves a row outside an attachment retry, so a refused release is owed once per send and once per attachment retry the scan claimed. The deferred inbox's own recovery is outside: its stored key cannot be read, so recovery records an incomplete outcome without calling the mail provider; listing, storing and dispatching recovered mail are checked in tests/unit/packages/api/workflows/work-claims-recovery.test.ts. A claim whose release failed stays held for the rest of the history because the table does not expire claims. Messages arrive between commands, and a scan that meets them writes one millisecond after its own instant, as the database clock runs after a scan starts. A retry arrives already exhausted or already dead; another worker holds or delivers it only in the scan it arrives in. A staff handoff that was accepted without a record on the request is outside. A batch fault uses a one-attempt budget, and it also refuses the update of an attachment retry's request. The report identifies the failed batch as one operation, without attributing a write to any individual exhausted request.${
+    limits: `No accepted text says how the report is carried. The driver reads the list the scan's error carries and turns each entry into the step and the record it names, so the operation and field names, how often an entry repeats, the order of the entries and anything an entry adds beyond its step and record are open here. The examples in tests/unit/packages/api/workflows/dispatch-recovery-ledger.test.ts pin that form: one entry per failed step, in the order the scan meets them, under the names the recovery cron's failed step shows. The scan counters and log lines are open. Payloads are valid and no other writer moves a row outside an attachment retry, so a refused release is owed once per send and once per attachment retry the scan claimed. The deferred inbox's own recovery is outside: its stored key cannot be read, so recovery records an incomplete outcome without calling the mail provider; listing, storing and dispatching recovered mail are checked in tests/unit/packages/api/workflows/work-claims-recovery.test.ts. A claim whose release failed stays held for the rest of the history because the table does not expire claims. Messages arrive between commands, and a scan that meets them writes one millisecond after its own instant, as the database clock runs after a scan starts. In the single-slot histories a retry is due before the one refused gift. The first scan starts after both are due, the next gives the gift a turn, and a third can finish the retry. Other histories have capacity for every due row. A retry arrives already exhausted or already dead; another worker holds or delivers it only in the scan it arrives in. A staff handoff that was accepted without a record on the request is outside. A batch fault uses a one-attempt budget, and it also refuses the update of an attachment retry's request. The report identifies the failed batch as one operation, without attributing a write to any individual exhausted request.${
       SIMULATION
     }`,
   },
@@ -4176,6 +4245,7 @@ oracleProperty({
     "src/workflows/recovery.ts#runDispatchRecoveryScan",
     "src/workflows/ledger.ts#dispatchWithWorkClaim",
     "src/workflows/attachment-retry-recovery.ts#parkAttachmentRetry",
+    "src/workflows/attachment-retry-recovery.ts#yieldQueuePosition",
   ],
   histories: reportHistories,
   resolve: resolveReport,
@@ -4184,6 +4254,14 @@ oracleProperty({
   driver: runDispatch,
   check: checkReport,
   calibrations: [
+    {
+      name: "lose a waiting handoff behind a held attachment retry",
+      law: "reported recovery failures",
+      history: { constructed: HELD_BEFORE_GIFT },
+      corrupt: changeTrace((steps) => {
+        entryAt(steps, 2).calls.splice(0);
+      }),
+    },
     {
       name: "end the email of a retry another worker still holds",
       law: "reported recovery failures",
