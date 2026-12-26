@@ -72,6 +72,9 @@ const MIGRATION =
 const ASK_AGAIN =
   "supabase/migrations/20270357364340_al2671_follow_ups_ask_again.sql";
 
+const QUARANTINED_RESTART =
+  "20270357366400_al3338_quarantined_resume_follow_up.sql";
+
 const CLOSE_SQL = "SELECT public.close_monthly_follow_up($1,$2,$3,$4,$5) AS r";
 
 const WHY = "Checked the subscription with the payment provider";
@@ -122,6 +125,11 @@ describe.skipIf(!ADMIN_URL)(
       ]);
 
     const finance = (gift: Gift) => staff(db, gift.side, "finance");
+
+    const rollBackQuarantinedRestart = () =>
+      db.query(
+        migrationBody(`supabase/migrations/rollback_${QUARANTINED_RESTART}`),
+      );
 
     async function openItem(who: Staff) {
       const items = await readAttention(db, who);
@@ -330,6 +338,230 @@ describe.skipIf(!ADMIN_URL)(
     ];
 
     describe("the monthly tasks no screen showed", () => {
+      async function duePause() {
+        const { gift, op } = await pausedGift(db, {
+          dueIn: 2,
+          resumesOn: dayFrom(5),
+        });
+
+        await daysPass(db, gift, 7);
+
+        return { gift, op };
+      }
+
+      async function dueRestart() {
+        const { gift, op } = await duePause();
+        await look(db, op);
+
+        const restart = await lastOp(db, gift, "resume_collection");
+
+        return { gift, op, restart };
+      }
+
+      async function quarantine(gift: Gift) {
+        await rowsOf(
+          db,
+          "UPDATE public.recurring_cohorts SET ctrl_state='quarantined' WHERE tenant_id=$1 AND id=$2",
+          [gift.side.tenant, gift.cohort],
+        );
+      }
+
+      const quarantinedSummary = (gift: Gift) =>
+        `This monthly gift is quarantined. Core cannot restart it automatically. Review the gift and check the subscription with the payment provider. Commitment ${gift.group}.`;
+
+      const ordinarySummary = (gift: Gift) =>
+        `A paused monthly gift could not start again. Check the card and the subscription with the payment provider. Commitment ${gift.group}.`;
+
+      it("shows the quarantine that blocked an automatic restart only to staff who can correct this gift", () =>
+        inTx(db, async () => {
+          const { gift, restart } = await dueRestart();
+          await quarantine(gift);
+          await expect(claim(db, restart)).resolves.toMatchObject({
+            outcome: "refused",
+          });
+
+          const who = await finance(gift);
+          const item = await openItem(who);
+          const admin = await staff(db, gift.side, "admin");
+          const hr = await staff(db, gift.side, "development");
+          const otherFinance = await staff(db, gift.other, "finance");
+
+          await rowsOf(
+            db,
+            "UPDATE authz.memberships SET staff_role='hr' WHERE id IN ($1,$2)",
+            [admin.assignment, hr.assignment],
+          );
+          await expect(openItem(admin)).resolves.toEqual(item);
+
+          await expect(
+            asCaller(
+              db,
+              who,
+              "SELECT description FROM public.mission_control_tasks WHERE id=$1",
+              [item.taskId],
+            ),
+          ).resolves.toMatchObject({ ok: false, code: "42501" });
+
+          for (const reader of [otherFinance, gift.donor, gift.missionary]) {
+            await expect(
+              asCaller(
+                db,
+                reader,
+                "SELECT summary FROM public.mission_control_attention_items WHERE id=$1",
+                [item.id],
+              ),
+            ).resolves.toMatchObject({ ok: true, rows: [] });
+          }
+
+          for (const reader of [
+            await staff(db, gift.side, "member_care"),
+            await staff(db, gift.side, "development"),
+            await staff(db, gift.side, "mobilizer"),
+            hr,
+            otherFinance,
+          ]) {
+            await expect(readAttention(db, reader)).resolves.toEqual([]);
+          }
+
+          expect(item).toMatchObject({
+            issueType: "recurring_resume_blocked",
+            summary: quarantinedSummary(gift),
+            destination: "monthly_gifts",
+            answers: ["dismissed"],
+            contributionId: null,
+            donorId: null,
+          });
+        }));
+
+      it("keeps the card guidance for a missing card", () =>
+        inTx(db, async () => {
+          const { gift, restart } = await dueRestart();
+          await answerHold(db, gift, restart, {
+            result: "refused",
+            errorCode: "card_missing",
+          });
+
+          await expect(openItem(await finance(gift))).resolves.toMatchObject({
+            summary: ordinarySummary(gift),
+          });
+        }));
+
+      it("updates an existing follow-up even if quarantine prevented queuing a restart, and rolls back in place", () =>
+        inTx(db, async () => {
+          await rollBackQuarantinedRestart();
+          const { gift, op } = await duePause();
+          await quarantine(gift);
+          await look(db, op);
+          await expect(
+            rowsOf(
+              db,
+              "SELECT id FROM public.recurring_provider_ops WHERE cohort_id=$1 AND request_kind='resume_collection'",
+              [gift.cohort],
+            ),
+          ).resolves.toEqual([]);
+          const who = await finance(gift);
+          const first = await openItem(who);
+          expect(first.summary).toBe(ordinarySummary(gift));
+
+          await db.query(
+            migrationBody(`supabase/migrations/${QUARANTINED_RESTART}`),
+          );
+          const current = await openItem(who);
+          expect(current).toMatchObject({
+            id: first.id,
+            taskId: first.taskId,
+            firstSeenAt: first.firstSeenAt,
+            summary: quarantinedSummary(gift),
+          });
+          expect(current.lastSeenAt).not.toBe(first.lastSeenAt);
+
+          await rollBackQuarantinedRestart();
+          await expect(openItem(who)).resolves.toMatchObject({
+            id: first.id,
+            summary: first.summary,
+          });
+        }));
+
+      it("updates an open follow-up as quarantine starts and ends before the next automatic check", () =>
+        inTx(db, async () => {
+          const { gift, restart } = await dueRestart();
+          await quarantine(gift);
+          await expect(claim(db, restart)).resolves.toMatchObject({
+            outcome: "refused",
+          });
+
+          const who = await finance(gift);
+          const blocked = await openItem(who);
+          expect(blocked.summary).toBe(quarantinedSummary(gift));
+
+          await rowsOf(
+            db,
+            "UPDATE public.recurring_cohorts SET ctrl_state='managed' WHERE tenant_id=$1 AND id=$2",
+            [gift.side.tenant, gift.cohort],
+          );
+          const cleared = await openItem(who);
+          expect(cleared).toMatchObject({
+            id: blocked.id,
+            firstSeenAt: blocked.firstSeenAt,
+            summary: ordinarySummary(gift),
+          });
+          await expect(
+            close(db, who, blocked, "dismissed"),
+          ).resolves.toMatchObject(NOT_CURRENT);
+
+          await quarantine(gift);
+          const current = await openItem(who);
+          expect(current.summary).toBe(quarantinedSummary(gift));
+          await expect(
+            close(db, who, cleared, "dismissed"),
+          ).resolves.toMatchObject(NOT_CURRENT);
+          outcomeOf(await close(db, who, current, "dismissed"));
+          await rowsOf(
+            db,
+            "UPDATE public.recurring_cohorts SET ctrl_state='managed' WHERE tenant_id=$1 AND id=$2",
+            [gift.side.tenant, gift.cohort],
+          );
+          await quarantine(gift);
+          await expect(readAttention(db, who)).resolves.toEqual([]);
+        }));
+
+      it("refreshes the same follow-up when quarantine replaces a disconnect and rejects an answer to the old guidance", () =>
+        inTx(db, async () => {
+          const { gift, op, restart } = await dueRestart();
+          await rowsOf(
+            db,
+            "UPDATE public.payment_account_bindings SET status='disconnected' WHERE id=$1",
+            [gift.side.binding],
+          );
+          await look(db, op);
+          const who = await finance(gift);
+          const first = await openItem(who);
+          expect(first.summary).toBe(ordinarySummary(gift));
+
+          await quarantine(gift);
+          await look(db, op);
+          await expect(
+            rowsOf(
+              db,
+              "SELECT last_error FROM public.recurring_provider_ops WHERE id=$1",
+              [restart],
+            ),
+          ).resolves.toEqual([{ last_error: "account_disconnected" }]);
+          const changed = await openItem(who);
+          expect(changed.id).toBe(first.id);
+          expect(changed.lastSeenAt).not.toBe(first.lastSeenAt);
+          expect(changed.summary).toBe(quarantinedSummary(gift));
+          await expect(
+            close(db, who, first, "dismissed"),
+          ).resolves.toMatchObject(NOT_CURRENT);
+
+          await look(db, op);
+          await expect(openItem(who)).resolves.toEqual(changed);
+          outcomeOf(await close(db, who, changed, "dismissed"));
+          await look(db, op);
+          await expect(readAttention(db, who)).resolves.toEqual([]);
+        }));
+
       it.each(OTHER_KINDS)(
         "shows %s to the staff who may correct gifts, and to no one else",
         (issue, open, label, sentence) =>
@@ -1650,6 +1882,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const since = readText(readRow(opened).created_at);
 
+        await rollBackQuarantinedRestart();
         await db.query(
           migrationBody(MIGRATION.replace("/2027", "/rollback_2027")),
         );
