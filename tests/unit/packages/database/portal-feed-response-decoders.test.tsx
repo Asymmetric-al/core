@@ -255,6 +255,26 @@ describe("donor portal save receipt", () => {
 });
 
 describe("missionary portal: the partial snapshots the endpoint sends stay whole", () => {
+  it("requests the snapshot without task cards and keeps them absent", async () => {
+    const portal = { support: { monthlyPartnerCount: 3 } };
+
+    const read = vi
+      .fn<typeof fetch>()
+      .mockResolvedValue(Response.json({ portal }));
+
+    vi.stubGlobal("fetch", read);
+
+    await expect(fetchMissionaryPortalSnapshot()).resolves.toStrictEqual(
+      portal,
+    );
+    expect(read).toHaveBeenCalledExactlyOnceWith(
+      "/api/missionary/portal",
+      expect.objectContaining({ method: "GET", cache: "no-store" }),
+    );
+    const headers = new Headers(read.mock.calls[0]?.[1]?.headers);
+    expect(headers.get("x-asym-omit-task-cards")).toBe("1");
+  });
+
   it.each([null, "2026-10-05T02:21:00.123456+00:00"])(
     "keeps a task whose timestamps are %s",
     async (timestamp) => {
