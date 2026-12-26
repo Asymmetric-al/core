@@ -34,7 +34,8 @@
     "RUN-036",
     "RUN-037",
     "RUN-038",
-    "RUN-039"
+    "RUN-039",
+    "RUN-040"
   ],
   "to_remove": ["RUN-015", "RUN-026"],
   "rows": [
@@ -840,6 +841,22 @@
           "file": "scripts/verify/tenant-rls-catalog.mjs",
           "symbol": "RETIRED_RLS_EXCEPTIONS",
           "kinds": ["table"]
+        }
+      ]
+    },
+    {
+      "id": "RUN-040",
+      "place": "Monthly-gift mailbox proof link that Core sends so a donor can verify an email-matched recurring gift.",
+      "owner": "Donor Portal",
+      "disposition": "target_live_candidate",
+      "closure": "open",
+      "commit": null,
+      "evidence": "specified",
+      "places": [
+        {
+          "file": "packages/api/src/donor-portal/recurring-proof.ts",
+          "symbol": "liveDependencies",
+          "kinds": ["gateway"]
         }
       ]
     }
