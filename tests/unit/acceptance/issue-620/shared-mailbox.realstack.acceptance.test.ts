@@ -670,7 +670,7 @@ describe.skipIf(!ADMIN_URL)("#620 what an import row was added without", () => {
       },
       "22023",
     ],
-  ])("is stored for an added row only: %j", async (outcome, code) => {
+  ] as const)("is stored for an added row only: %j", async (outcome, code) => {
     const { world, id, rows, request, token } = await claimedImport(
       db,
       await realWorld(db),

@@ -372,7 +372,7 @@ describe.skipIf(!ADMIN_URL)(
           refused_fields: ["phone"],
         },
       ],
-    ])("stores nothing left out for %s", async (_, row, patch) => {
+    ] as const)("stores nothing left out for %s", async (_, row, patch) => {
       await expect(checkWith(row, patch)).resolves.toMatchObject({
         codes: ["22023"],
       });
