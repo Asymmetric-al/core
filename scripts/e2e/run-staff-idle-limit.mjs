@@ -9,7 +9,12 @@ const repoRoot = path.resolve(import.meta.dirname, "../..");
 
 const ANSWER_LIMIT_MS = 300_000;
 const SPEC = "tests/e2e/staff-idle-limit.spec.ts";
-const TENANT_SPEC = "tests/e2e/admin-tenant-address.spec.ts";
+
+const SPECS_ON_THE_SAME_BUILD = [
+  "tests/e2e/admin-tenant-address.spec.ts",
+  "tests/e2e/admin-request-scope.spec.ts",
+];
+
 const TASKKILL_NOT_FOUND = 128;
 
 export function runnerPorts(env = process.env) {
@@ -60,15 +65,19 @@ export function specArguments(args = [], spec = SPEC) {
  * @returns {Promise<number>} The first exit code that is not 0, or 0.
  */
 export async function runSpecs(args, { runSpec, resetStub }) {
-  const idleLimit = runSpec(specArguments(args));
+  let code = runSpec(specArguments(args));
 
   if (args.length > 0) {
-    return idleLimit;
+    return code;
   }
 
-  await resetStub();
+  for (const spec of SPECS_ON_THE_SAME_BUILD) {
+    await resetStub();
+    const specCode = runSpec(specArguments([], spec));
+    code ||= specCode;
+  }
 
-  return runSpec(specArguments([], TENANT_SPEC)) || idleLimit;
+  return code;
 }
 
 function start(args, env) {

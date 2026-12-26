@@ -297,7 +297,8 @@ CI runs them in two places:
 - `instant-nav`, on a `develop` pull request that can affect Mission Control:
   Mission Control's spec, on the build that the staff idle limit spec already
   makes. Two cases skip there: Web Studio needs a Payload database, and
-  `instant()` needs the testing API in the build.
+  `instant()` needs the testing API in the build. The request-scope spec,
+  `tests/e2e/admin-request-scope.spec.ts`, runs next on the same build.
 - `tenant-address-production`, for a production release: everything, both apps.
   Pushes to `develop` compile nothing, so it does not run there. When you change
   the missionary cases or what they guard, run the command yourself or start

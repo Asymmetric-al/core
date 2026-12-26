@@ -61,62 +61,86 @@ describe("the staff idle limit runner", () => {
     );
   });
 
-  describe("the tenant address spec on the same build", () => {
+  describe("the tenant address and request scope specs on the same build", () => {
     const IDLE = "tests/e2e/staff-idle-limit.spec.ts";
     const TENANT = "tests/e2e/admin-tenant-address.spec.ts";
+    const SCOPE = "tests/e2e/admin-request-scope.spec.ts";
+    const EVERY_STEP = [IDLE, "reset", TENANT, "reset", SCOPE];
 
-    async function record(args: string[], failing?: string) {
+    function recorder(codes: Record<string, number> = {}) {
       const steps: string[] = [];
 
-      const code = await runSpecs(args, {
-        runSpec: (command) => {
+      return {
+        steps,
+        runSpec: (command: string[]) => {
           const spec = command.find((word) => word.endsWith(".spec.ts")) ?? "";
           steps.push(spec);
 
-          return spec === failing ? 1 : 0;
+          return codes[spec] ?? 0;
         },
         resetStub: () => {
           steps.push("reset");
 
           return Promise.resolve();
         },
-      });
-
-      return { steps, code };
+      };
     }
 
-    it("follows the idle limit spec, once the stub has its rows and its clock back", async () => {
-      await expect(record([])).resolves.toEqual({
-        steps: [IDLE, "reset", TENANT],
-        code: 0,
-      });
-      expect(specArguments([], TENANT)).toEqual(
-        expect.arrayContaining([
-          "playwright.admin.config.ts",
-          TENANT,
-          "--project=admin-boneyard",
-          "--retries=0",
-          "--output=test-results/admin-tenant-address",
-        ]),
-      );
-      expect(specArguments([], TENANT)).not.toContain(IDLE);
+    it("follow the idle limit spec, each once the stub has its rows and its clock back", async () => {
+      const run = recorder();
+      await expect(runSpecs([], run)).resolves.toBe(0);
+      expect(run.steps).toEqual(EVERY_STEP);
     });
 
-    it.each([IDLE, TENANT])(
-      "fails when %s fails, and runs both",
-      async (spec) => {
-        await expect(record([], spec)).resolves.toEqual({
-          steps: [IDLE, "reset", TENANT],
-          code: 1,
-        });
+    it.each([
+      [TENANT, "--output=test-results/admin-tenant-address"],
+      [SCOPE, "--output=test-results/admin-request-scope"],
+    ])(
+      "runs %s alone in the Mission Control project, without retries, with its own output",
+      (spec, output) => {
+        expect(specArguments([], spec)).toEqual(
+          expect.arrayContaining([
+            "playwright.admin.config.ts",
+            spec,
+            "--project=admin-boneyard",
+            "--retries=0",
+            output,
+          ]),
+        );
+        expect(specArguments([], spec)).not.toContain(IDLE);
       },
     );
 
-    it("is left out when a person passes arguments, which name idle limit cases", async () => {
-      await expect(record(["--grep", "60 minutes"])).resolves.toEqual({
-        steps: [IDLE],
-        code: 0,
-      });
+    it.each([IDLE, TENANT, SCOPE])(
+      "fails when only %s fails, and runs all three",
+      async (spec) => {
+        const run = recorder({ [spec]: 3 });
+        await expect(runSpecs([], run)).resolves.toBe(3);
+        expect(run.steps).toEqual(EVERY_STEP);
+      },
+    );
+
+    it("returns the first exit code that is not 0 when more than one fails", async () => {
+      const run = recorder({ [IDLE]: 4, [TENANT]: 5, [SCOPE]: 6 });
+      await expect(runSpecs([], run)).resolves.toBe(4);
+      expect(run.steps).toEqual(EVERY_STEP);
+    });
+
+    it("stops with the error when the stub cannot be reset, rather than run a spec on another's rows", async () => {
+      const run = recorder();
+      await expect(
+        runSpecs([], {
+          runSpec: run.runSpec,
+          resetStub: () => Promise.reject(new Error("reset answered 500")),
+        }),
+      ).rejects.toThrow("reset answered 500");
+      expect(run.steps).toEqual([IDLE]);
+    });
+
+    it("are left out when a person passes arguments, which name idle limit cases", async () => {
+      const run = recorder({ [IDLE]: 2 });
+      await expect(runSpecs(["--grep", "60 minutes"], run)).resolves.toBe(2);
+      expect(run.steps).toEqual([IDLE]);
     });
   });
 
