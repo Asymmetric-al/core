@@ -10,7 +10,7 @@
 --    digest and sets erased_at. Nothing else about a receipt ever changes.
 -- 3. tenant_guard.create_person is the core. Its entry here is create_crm_person, for staff with
 --    admin.crm.manage in their own session. The entry for a People import is in the next file,
---    20270357401001_al620_create_imported_person.sql.
+--    20270357365576_al620_create_imported_person.sql.
 -- 4. A field the CRM has no place for is refused (value_not_accepted) and never dropped. A phone
 --    number may name its country. The number is stored as it was typed, and the country stands in
 --    the audit event as phone_country.
@@ -32,7 +32,7 @@
 -- Recovery. A second run stops at CREATE TABLE (42P07) and changes nothing. This file has
 -- committed when this read-only check is true:
 --   SELECT to_regclass('public.crm_person_receipts') IS NOT NULL;
--- Down: rollback_20270357401001_al620_create_imported_person.sql first, then
+-- Down: rollback_20270357365576_al620_create_imported_person.sql first, then
 -- rollback_20270357365575_al620_create_person.sql, only while no person was made by this
 -- command. After the first one, repair forward.
 

@@ -1,6 +1,6 @@
 -- Rollback of 20270357365575_al620_create_person.sql. Only while no person was made by the command:
 -- it stops when a receipt or an audit event exists. The code that calls the
--- entry goes first, and rollback_20270357401001_al620_create_imported_person.sql before this file.
+-- entry goes first, and rollback_20270357365576_al620_create_imported_person.sql before this file.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 SET LOCAL search_path = '';
@@ -11,7 +11,7 @@ DO $$
 BEGIN
   IF pg_catalog.to_regprocedure(
        'public.create_imported_person(uuid, uuid, integer, uuid, jsonb, uuid[])') IS NOT NULL THEN
-    RAISE EXCEPTION 'al620: roll back 20270357401001 first' USING ERRCODE = '55000';
+    RAISE EXCEPTION 'al620: roll back 20270357365576 first' USING ERRCODE = '55000';
   END IF;
 
   IF EXISTS (SELECT FROM public.crm_person_receipts) OR EXISTS (SELECT FROM public.crm_audit_events) THEN

@@ -15,7 +15,7 @@
 -- Recovery. A second run stops at CREATE FUNCTION (42723) and changes nothing. This file has
 -- committed when this read-only check is true:
 --   SELECT to_regprocedure('public.create_imported_person(uuid,uuid,integer,uuid,jsonb,uuid[])') IS NOT NULL;
--- Down: rollback_20270357401001_al620_create_imported_person.sql, before the rollback of 20270357365575.
+-- Down: rollback_20270357365576_al620_create_imported_person.sql, before the rollback of 20270357365575.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';
