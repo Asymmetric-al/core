@@ -357,6 +357,10 @@ const UNREACHED_BY_REASON: [string, string[]][] = [
     ],
   ],
   [
+    "Finds nothing: the seed holds no partner whom a missionary removed from partners-only updates",
+    ["public.missionary_removed_update_readers(uuid[])"],
+  ],
+  [
     "Refused after finding the caller's domain: it is already active",
     [
       "public.activate_domain(uuid, text)",

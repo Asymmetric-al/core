@@ -270,10 +270,10 @@ function DonorDetailIdentity({
           ) : null}
         </div>
         {selectedDonor.updates_removed ? (
-          <Badge variant="outline" className="h-auto w-fit whitespace-normal">
-            <EyeOff data-icon="inline-start" aria-hidden />
+          <p className="flex items-center gap-1 text-sm text-muted-foreground">
+            <EyeOff className="size-3 shrink-0" aria-hidden="true" />
             Removed from partners-only updates
-          </Badge>
+          </p>
         ) : null}
         {selectedDonor.updates_removed === null &&
         !selectedDonor.is_anonymous ? (
