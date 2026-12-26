@@ -1,4 +1,5 @@
 import { escapeIdentifier } from "pg";
+import type { Client } from "pg";
 import { z } from "zod";
 
 import {
@@ -8,10 +9,16 @@ import {
 } from "../../../../packages/api/tests/fixtures/fake-supabase-client";
 import { readRows } from "../issue-2681/postgres-result";
 import type { Attempt } from "../issue-2681/wp8a-p2r1a-harness";
+import { attempt, role } from "../issue-2681/wp8a-rest2a-harness";
 
 type Ask = (sql: string, values: unknown[]) => Promise<Attempt>;
 
 const requestBody = z.record(z.string(), z.json());
+
+const signatureRow = z.object({
+  many: z.boolean(),
+  lists: z.array(z.string()),
+});
 
 function rowsAskedFor(target: string, searchParams: URLSearchParams) {
   const values: string[] = [];
@@ -40,19 +47,44 @@ function rowsAskedFor(target: string, searchParams: URLSearchParams) {
   };
 }
 
-async function functionCalled(name: string, init?: RequestInit) {
+async function functionCalled(ask: Ask, name: string, init?: RequestInit) {
   const args = await parsePostgrestJsonBody(init, requestBody);
   const fn = `public.${escapeIdentifier(name)}`;
+
+  const signature = await ask(
+    `select p.proretset as many,
+            to_jsonb(array(select p.proargnames[a.place]
+                             from unnest(p.proargtypes) with ordinality a(type, place)
+                             join pg_type t on t.oid = a.type
+                            where t.typcategory = 'A')) as lists
+       from pg_proc p where p.oid = $1::regproc`,
+    [fn],
+  );
+
+  const { many, lists } = signatureRow.parse(signature.rows[0]);
 
   const given = Object.keys(args).map(
     (arg, index) => `${escapeIdentifier(arg)} => $${index + 1}`,
   );
 
   return {
-    sql: `select to_jsonb(r) as r, (select proretset from pg_proc where oid = '${fn}'::regproc) as many
-            from ${fn}(${given.join(", ")}) r`,
-    values: Object.values(args),
+    sql: `select to_jsonb(r) as r, ${many} as many from ${fn}(${given.join(", ")}) r`,
+    values: Object.entries(args).map(([arg, value]) =>
+      value instanceof Object && !lists.includes(arg)
+        ? JSON.stringify(value)
+        : value,
+    ),
   };
+}
+
+export async function asService(db: Client, sql: string, values: unknown[]) {
+  await role(db, null);
+  await db.query("select set_config('app.current_tenant_id','',true)");
+  await role(db, "service_role");
+  const answer = await attempt(db, sql, values);
+  await role(db, null);
+
+  return answer;
 }
 
 export function supabaseOver(ask: Ask) {
@@ -70,7 +102,7 @@ export function supabaseOver(ask: Ask) {
     const [target = "", name] = pathname.slice("/rest/v1/".length).split("/");
 
     const { sql, values } = name
-      ? await functionCalled(name, init)
+      ? await functionCalled(inTurn, name, init)
       : rowsAskedFor(target, searchParams);
 
     const answer = await inTurn(sql, values);

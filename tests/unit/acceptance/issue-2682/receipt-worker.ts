@@ -11,8 +11,9 @@ import {
   postgrestRequestUrl,
 } from "../../../../packages/api/tests/fixtures/fake-supabase-client";
 import { readRow } from "../issue-2681/postgres-result";
-import { attempt, role } from "../issue-2681/wp8a-rest2a-harness";
+import { role } from "../issue-2681/wp8a-rest2a-harness";
 import type { SampleOrganization } from "./sample-organization";
+import { asService } from "./supabase-client";
 
 const OBJECT_PATH = /^\/storage\/v1\/object\/gift-files\//u;
 
@@ -58,17 +59,12 @@ export function receiptWorker(
     storage: receiptStorage(db, stored),
     rpc: async (fn, args = {}) => {
       const names = Object.keys(args).map((name, i) => `${name} => $${i + 1}`);
-      await role(db, null);
-      await db.query("select set_config('app.current_tenant_id', '', true)");
-      await role(db, "service_role");
 
-      const answer = await attempt(
+      const answer = await asService(
         db,
         `select public.${fn}(${names.join(", ")}) as r`,
         Object.values(args),
       );
-
-      await role(db, null);
 
       return answer.ok
         ? { data: readRow(answer.rows[0]).r, error: null }
