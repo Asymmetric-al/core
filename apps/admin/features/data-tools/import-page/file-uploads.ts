@@ -27,6 +27,10 @@ const LONGEST_PART_MS = 900_000;
 interface Session {
   readonly operationId: string;
   uploadId?: string;
+  attempt?: {
+    readonly signal: AbortSignal;
+    readonly sessionEnded: () => boolean;
+  };
 }
 
 export class FileNotReadAnyMoreError extends Error {
@@ -127,8 +131,13 @@ export function createFileUploads({
     file,
     { signal, onProgress, onConnectionLost },
   ) => {
-    const sessionEnded = watchWaitingChange();
     const session = sessionOf(file);
+
+    const sessionEnded = session.attempt?.signal.aborted
+      ? session.attempt.sessionEnded
+      : watchWaitingChange();
+
+    session.attempt = { signal, sessionEnded };
     onSending(session.uploadId);
     let sentFrom = -1;
     let furthest = -1;

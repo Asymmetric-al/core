@@ -9,6 +9,7 @@ import {
   within,
 } from "@testing-library/react";
 import type { JSDOM } from "jsdom";
+import { Activity } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
@@ -119,6 +120,12 @@ let observer: MutationObserver;
 const STORE =
   "http://127.0.0.1:54321/storage/v1/object/upload/sign/staff-import-files";
 
+const urlOf = (input: Parameters<typeof fetch>[0]) =>
+  new URL(
+    input instanceof Request ? input.url : input,
+    "https://core.example.test",
+  );
+
 const placeAt = (from: number) => ({
   address: `${STORE}/tenant/file/part-${from}?token=signed`,
   byteLength: Math.min(PART_BYTES, SIZE - from),
@@ -174,14 +181,16 @@ const pass = async (ms = 50) => {
   });
 };
 
+const fileStep = (hidden: boolean) => (
+  <NuqsTestingAdapter>
+    <QueryClientProvider client={new QueryClient()}>
+      <ImportSteps importId={ID} hidden={hidden} />
+    </QueryClientProvider>
+  </NuqsTestingAdapter>
+);
+
 const open = async (hidden = false) => {
-  render(
-    <NuqsTestingAdapter>
-      <QueryClientProvider client={new QueryClient()}>
-        <ImportSteps importId={ID} hidden={hidden} />
-      </QueryClientProvider>
-    </NuqsTestingAdapter>,
-  );
+  render(fileStep(hidden));
   await pass();
 };
 
@@ -223,10 +232,7 @@ beforeEach(async () => {
   asked = [];
   spoken = [];
   vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
-    const url = new URL(
-      input instanceof Request ? input.url : input,
-      "https://core.example.test",
-    );
+    const url = urlOf(input);
 
     const part = /\/upload\/sign\/.*\/part-(\d+)$/.exec(url.pathname)?.[1];
 
@@ -446,6 +452,65 @@ describe("#2558 a session hold while sending", () => {
     },
   );
 
+  const restoreDuringUpload = async (withHold: boolean, hiddenMs = 0) => {
+    const pending = Promise.withResolvers<Response>();
+    const page = fileStep(false);
+    const { rerender } = render(<Activity mode="visible">{page}</Activity>);
+    await pass();
+    once("PUT part", async () => await pending.promise);
+    await give();
+    expect(requests("PUT part")).toHaveLength(1);
+
+    if (withHold) {
+      expire();
+      checkSessionPerson();
+      signIn();
+    }
+
+    rerender(<Activity mode="hidden">{page}</Activity>);
+
+    if (hiddenMs > 0) {
+      await pass(hiddenMs);
+    }
+
+    rerender(<Activity mode="visible">{page}</Activity>);
+    await pass();
+    pending.resolve(broken());
+    await pass(2000);
+  };
+
+  it("waits for Continue sending when a held upload returns with the page", async () => {
+    await restoreDuringUpload(true);
+    expect(requests("POST file")).toHaveLength(1);
+    expect(requests("PUT file")).toHaveLength(1);
+    expect(requests("PUT part")).toHaveLength(1);
+    await resume();
+  });
+
+  it("does not repeat a held write when the hidden page has dropped its query", async () => {
+    await restoreDuringUpload(true, 50);
+    expect(requests("POST file")).toHaveLength(1);
+    expect(requests("PUT file")).toHaveLength(1);
+    expect(requests("PUT part")).toHaveLength(1);
+  });
+
+  it("recovers the same upload when the page returns without a hold", async () => {
+    await restoreDuringUpload(false);
+    expect(requests("POST file")).toHaveLength(1);
+    expect(requests("PUT file")[1]?.body).toBe(
+      JSON.stringify({ uploadId: UPLOAD }),
+    );
+    expect(requests("PUT part").map(({ from }) => from)).toEqual([
+      0,
+      0,
+      PART_BYTES,
+      PART_BYTES * 2,
+      PART_BYTES * 3,
+    ]);
+    expect(received).toBe(SIZE);
+    expect(heading("Your file")).not.toBeNull();
+  });
+
   it.each(["a retry timer", "a PUT already in flight"])(
     "does not write again after signing back in during %s",
     async (when) => {
@@ -485,7 +550,7 @@ describe("#2558 sending a file", () => {
     const reply = fetched.getMockImplementation();
 
     fetched.mockImplementation(async (input, init) => {
-      if (String(input).startsWith(STORE)) {
+      if (urlOf(input).href.startsWith(STORE)) {
         const bytes = init?.body;
         const wanted = expected[matches.length];
         matches.push(
