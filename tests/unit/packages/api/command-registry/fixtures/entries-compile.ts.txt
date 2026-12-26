@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { defineEntry } from "__API__/command-registry/entry";
+import type { OpenRead } from "__API__/command-registry/entry";
 
 const words = {
   name: "sample.record.read",
@@ -21,4 +22,8 @@ export const entries = [
   defineEntry({ ...words, kind: "read", input, serverFills: ["legalEntityId"], agents: open }),
   defineEntry({ ...words, kind: "read", input, serverFills: [], agents: closed }),
   defineEntry({ ...words, kind: "command", input, serverFills: [], agents: closed }),
+];
+
+export const forAgents: readonly OpenRead[] = [
+  defineEntry({ ...words, kind: "read", input, serverFills: [], agents: open }),
 ];

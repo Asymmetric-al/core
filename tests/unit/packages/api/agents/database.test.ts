@@ -4,12 +4,17 @@ import { inspect } from "node:util";
 
 import type { JsonObject } from "@asym/database/types";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 
 import {
   AgentReadsUnavailableError,
   readReportForAgent,
   readReportGapsForAgent,
 } from "../../../../../packages/api/src/agents/database";
+import {
+  ACCOUNTING_REPORT_GAPS_READ,
+  ACCOUNTING_REPORT_READ,
+} from "../../../../../packages/api/src/command-registry/accounting";
 import { readRow } from "../../../acceptance/issue-2681/postgres-result";
 import { ENTITY, RECORDED } from "../command-registry/accounting-answers";
 
@@ -243,6 +248,7 @@ describe("AL-2898: the server's reads for an agent", () => {
       ["an empty legal entity", { ...asked, legalEntityId: undefined }],
       ["a field it doesn't know", { ...asked, tenantId: ENTITY }],
       ["a month that is none", { ...asked, lastMonth: "November" }],
+      ["a year that is none", { ...asked, lastMonth: "0000-01-01" }],
       ["no object", "2026-11-01"],
       ["nothing", null],
     ])("refuses input that names %s, before any call", async (_what, given) => {
@@ -256,30 +262,52 @@ describe("AL-2898: the server's reads for an agent", () => {
     it("throws one error that holds neither the token nor its digest", async () => {
       const lost = new Error(`lost ${TOKEN} \\x${DIGEST}`);
 
-      const failures: [Reply, Reply, string | null][] = [
-        [lost, says(null), null],
-        [fails("42501"), says(null), "42501"],
-        [fails(`42501 ${TOKEN}`), says(null), null],
-        [says({ outcome: TOKEN }), says(null), null],
-        [says({ outcome: "wait" }), says(null), null],
-        [says({ outcome: "wait", retry_after_seconds: 0 }), says(null), null],
-        [says(null), says(null), null],
-        [ADMITTED, lost, null],
-        [ADMITTED, fails("42501"), "42501"],
-        [ADMITTED, fails("PGRST202"), "PGRST202"],
-        [ADMITTED, fails("42P01"), "42P01"],
-        [ADMITTED, fails(DIGEST), null],
-        [ADMITTED, fails(""), null],
-        [ADMITTED, says(null), null],
-        [ADMITTED, says({ outcome: "found", said: TOKEN }), null],
-        [ADMITTED, says({ outcome: "agent_refused", reason: TOKEN }), null],
+      const noAnswer = { reason: "no_answer", code: null, paths: [] };
+      const ofDatabase = { reason: "database_error", paths: [] };
+
+      const unknown = (...paths: string[]) => ({
+        reason: "unknown_answer",
+        code: null,
+        paths,
+      });
+
+      const failures: [Reply, Reply, object][] = [
+        [lost, says(null), noAnswer],
+        [fails("42501"), says(null), { ...ofDatabase, code: "42501" }],
+        [fails(`42501 ${TOKEN}`), says(null), { ...ofDatabase, code: null }],
+        [says({ outcome: TOKEN }), says(null), unknown("outcome")],
+        [says({ outcome: "wait" }), says(null), unknown("retry_after_seconds")],
+        [
+          says({ outcome: "wait", retry_after_seconds: 0 }),
+          says(null),
+          unknown("retry_after_seconds"),
+        ],
+        [says({ outcome: "admitted", [TOKEN]: 1 }), says(null), unknown("")],
+        [says(null), says(null), unknown("")],
+        [ADMITTED, lost, noAnswer],
+        [ADMITTED, fails("42501"), { ...ofDatabase, code: "42501" }],
+        [ADMITTED, fails("PGRST202"), { ...ofDatabase, code: "PGRST202" }],
+        [ADMITTED, fails("42P01"), { ...ofDatabase, code: "42P01" }],
+        [ADMITTED, fails(DIGEST), { ...ofDatabase, code: null }],
+        [ADMITTED, fails(""), { ...ofDatabase, code: null }],
+        [ADMITTED, says(null), unknown("")],
+        [
+          ADMITTED,
+          says({ outcome: "found", said: TOKEN }),
+          { reason: "unknown_answer", code: null },
+        ],
+        [
+          ADMITTED,
+          says({ outcome: "agent_refused", reason: TOKEN }),
+          { reason: "unknown_answer", code: null },
+        ],
       ];
 
-      for (const [admission, answer, code] of failures) {
+      for (const [admission, answer, expected] of failures) {
         answers(admission, answer);
         const error = await thrownBy(() => read(REQUEST, asked));
         expect(error).toBeInstanceOf(AgentReadsUnavailableError);
-        expect(error).toMatchObject({ code });
+        expect(error).toMatchObject(expected);
         expect(error).not.toHaveProperty("cause");
         expect(everythingIn(error)).not.toContain(TOKEN);
         expect(everythingIn(error)).not.toContain(DIGEST);
@@ -290,6 +318,52 @@ describe("AL-2898: the server's reads for an agent", () => {
       expect(inspect(written, { depth: Infinity })).not.toContain(DIGEST);
     });
   });
+
+  it.each<
+    [
+      name: string,
+      entry: { answer: z.ZodType },
+      read: () => Promise<{ outcome: string }>,
+    ]
+  >([
+    [REPORT, ACCOUNTING_REPORT_READ, () => readReportForAgent(REQUEST, {})],
+    [
+      GAPS,
+      ACCOUNTING_REPORT_GAPS_READ,
+      () => readReportGapsForAgent(REQUEST, { lastMonth: MONTH }),
+    ],
+  ])(
+    "%s: names the places that differ from the answer its entry promises, ten at most",
+    async (name, entry, read) => {
+      const recorded = RECORDED.find(
+        ({ handler, status }) => handler === name && status === 200,
+      );
+
+      answers(ADMITTED, says(recorded?.database.data));
+      await expect(read()).resolves.toMatchObject({ outcome: "answered" });
+
+      vi.spyOn(entry.answer, "safeParse").mockReturnValue({
+        success: false,
+        error: new z.ZodError(
+          Array.from({ length: 11 }, (_each, line) => ({
+            code: "custom",
+            path: ["lines", line, "amount"],
+            message: `wrong in ${TOKEN}`,
+          })),
+        ),
+      });
+
+      const error = await thrownBy(read);
+      expect(error).toMatchObject({
+        reason: "unknown_answer",
+        paths: Array.from(
+          { length: 10 },
+          (_each, line) => `lines.${line}.amount`,
+        ),
+      });
+      expect(everythingIn(error)).not.toContain(TOKEN);
+    },
+  );
 
   it.each(READS)(
     "$name: ends a call that nobody answers after six seconds, the count and the read",
@@ -327,7 +401,7 @@ describe("AL-2898: the server's reads for an agent", () => {
 
         const error = await thrownBy(() => read(REQUEST, asked));
         expect(error).toBeInstanceOf(AgentReadsUnavailableError);
-        expect(error).toMatchObject({ code: null });
+        expect(error).toMatchObject({ reason: "no_answer", code: null });
         expect(everythingIn(error)).not.toContain(TOKEN);
         expect(limits).toEqual(
           Array.from({ length: calledBefore }, () => 6000),
@@ -363,6 +437,7 @@ describe("AL-2898: the server's reads for an agent", () => {
 
     const error = await thrownBy(() => readReportForAgent(REQUEST, {}));
     expect(error).toBeInstanceOf(AgentReadsUnavailableError);
+    expect(error).toMatchObject({ reason: "no_answer" });
     expect(everythingIn(error)).not.toContain(TOKEN);
   });
 
@@ -387,6 +462,7 @@ describe("AL-2898: the server's reads for an agent", () => {
 
     const error = await thrownBy(() => fresh.readReportForAgent(REQUEST, {}));
     expect(error).toBeInstanceOf(fresh.AgentReadsUnavailableError);
+    expect(error).toMatchObject({ reason: "no_client" });
     expect(everythingIn(error)).not.toContain(TOKEN);
     expect(calls).toEqual([]);
   });

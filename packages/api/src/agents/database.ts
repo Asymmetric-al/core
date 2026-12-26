@@ -22,7 +22,7 @@ import {
   ACCOUNTING_REPORT_GAPS_READ,
   ACCOUNTING_REPORT_READ,
 } from "../command-registry/accounting";
-import type { AnswerOf, Entry } from "../command-registry/entry";
+import type { AnswerOf, OpenRead } from "../command-registry/entry";
 
 export interface AgentRequest {
   readonly token: string;
@@ -56,13 +56,29 @@ export type AgentRead<Answer> =
 
 const ERROR_CODE = /^(?:[0-9A-Z]{5}|PGRST[0-9X]\d{2})$/;
 
-export class AgentReadsUnavailableError extends Error {
-  readonly code: string | null;
+const MOST_PATHS = 10;
 
-  constructor(code: string | null = null) {
+export class AgentReadsUnavailableError extends Error {
+  readonly reason:
+    | "no_client"
+    | "no_answer"
+    | "database_error"
+    | "unknown_answer";
+  readonly code: string | null;
+  readonly paths: readonly string[];
+
+  constructor(
+    reason: AgentReadsUnavailableError["reason"],
+    { code = null, cause }: { code?: string | null; cause?: unknown } = {},
+  ) {
     super("Core's reads for agents are unavailable.");
     this.name = "AgentReadsUnavailableError";
+    this.reason = reason;
     this.code = code !== null && ERROR_CODE.test(code) ? code : null;
+    this.paths =
+      cause instanceof z.ZodError
+        ? cause.issues.slice(0, MOST_PATHS).map(({ path }) => path.join("."))
+        : [];
   }
 }
 
@@ -76,11 +92,15 @@ interface AbortableRpcClient {
     name: FnName,
     args: Database["public"]["Functions"][FnName]["Args"],
   ) => {
-    abortSignal: (signal: AbortSignal) => PromiseLike<RpcResponse<FnName>>;
+    abortSignal: (
+      signal: AbortSignal,
+    ) => PromiseLike<RpcResponse<FnName> & { readonly status: number }>;
   };
 }
 
 const CALL_LIMIT_MS = 6000;
+
+const NOBODY_ANSWERED = 0;
 
 const signalForCall = () => AbortSignal.timeout(CALL_LIMIT_MS);
 
@@ -96,20 +116,24 @@ async function callDatabase<FnName extends AgentRpcName>(
   const { client } = getAdminClient();
 
   if (!client) {
-    throw new AgentReadsUnavailableError();
+    throw new AgentReadsUnavailableError("no_client");
   }
 
   const functions: AbortableRpcClient = client;
 
   try {
-    const { data, error } = await functions
+    const { data, error, status } = await functions
       .rpc(name, args)
       .abortSignal(signalForCall());
 
-    return { data, code: error ? error.code : null };
+    if (status !== NOBODY_ANSWERED) {
+      return { data, code: error ? error.code : null };
+    }
   } catch {
-    throw new AgentReadsUnavailableError();
+    throw new AgentReadsUnavailableError("no_answer");
   }
+
+  throw new AgentReadsUnavailableError("no_answer");
 }
 
 const LOCK_NOT_AVAILABLE = "55P03";
@@ -121,7 +145,7 @@ const refusedRow = z.strictObject({
   reason: z.enum(["credential", "right", "busy"]),
 });
 
-const admissionRow = z.union([
+const admissionRow = z.discriminatedUnion("outcome", [
   z.strictObject({ outcome: z.literal("admitted") }),
   z.strictObject({
     outcome: z.literal("wait"),
@@ -144,10 +168,16 @@ async function stoppedByLimit(caller: Caller): Promise<AgentStopped | null> {
     return { outcome: "busy" };
   }
 
+  if (code !== null) {
+    throw new AgentReadsUnavailableError("database_error", { code });
+  }
+
   const admission = admissionRow.safeParse(data);
 
-  if (code !== null || !admission.success) {
-    throw new AgentReadsUnavailableError(code);
+  if (!admission.success) {
+    throw new AgentReadsUnavailableError("unknown_answer", {
+      cause: admission.error,
+    });
   }
 
   switch (admission.data.outcome) {
@@ -173,7 +203,7 @@ async function stoppedByLimit(caller: Caller): Promise<AgentStopped | null> {
 }
 
 function inputOf<Input extends z.ZodObject>(
-  { input, serverFills }: Pick<Entry<Input>, "input" | "serverFills">,
+  { input, serverFills }: Pick<OpenRead<Input>, "input" | "serverFills">,
   asked: Json,
 ) {
   const parsed = input.safeParse(asked);
@@ -184,14 +214,14 @@ function inputOf<Input extends z.ZodObject>(
     : null;
 }
 
-interface Call<Named extends Entry> {
+interface Call<Named extends OpenRead> {
   readonly entry: Named;
   readonly name: AgentReadName;
   readonly read: () => Promise<Returned>;
   readonly answerOf: (data: Json) => ReadAnswer<AnswerOf<Named>>;
 }
 
-async function readForAgent<Named extends Entry>(
+async function readForAgent<Named extends OpenRead>(
   caller: Caller,
   { entry, name, read, answerOf }: Call<Named>,
 ): Promise<AgentRead<AnswerOf<Named>>> {
@@ -212,7 +242,7 @@ async function readForAgent<Named extends Entry>(
   }
 
   if (code !== null) {
-    throw new AgentReadsUnavailableError(code);
+    throw new AgentReadsUnavailableError("database_error", { code });
   }
 
   const refused = refusedRow.safeParse(data);
@@ -223,12 +253,18 @@ async function readForAgent<Named extends Entry>(
 
   const result = answerOf(data);
 
-  if (
-    result.outcome === "unavailable" ||
-    (result.outcome === "answered" &&
-      !entry.answer.safeParse(result.answer).success)
-  ) {
-    throw new AgentReadsUnavailableError();
+  if (result.outcome === "unavailable") {
+    throw new AgentReadsUnavailableError("unknown_answer", result);
+  }
+
+  if (result.outcome === "answered") {
+    const promised = entry.answer.safeParse(result.answer);
+
+    if (!promised.success) {
+      throw new AgentReadsUnavailableError("unknown_answer", {
+        cause: promised.error,
+      });
+    }
   }
 
   return result;
