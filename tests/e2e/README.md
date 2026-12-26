@@ -17,7 +17,7 @@
 
 Find the affected spec and its CI invocation using `docs/ci.md`, “Local checks before a handback”. For example, run the Chromium smoke command with the one spec that drives the changed route.
 
-CI does not run every spec here. `tooling/quality/manual-tests.json` lists each one it leaves out, with the reason and how to run it. `bun run verify:typescript-programs` fails on a test file that no CI step runs and that list does not name, so give a new spec a CI step or an entry there. On `develop`, the `test-e2e` job runs only after a merge, so a failure in it blocks none. A spec that a required job also runs, such as `donate.spec.ts`, still blocks there.
+CI does not run every spec here. `tooling/quality/manual-tests.json` lists each one it leaves out, with the reason and how to run it. `bun run verify:typescript-programs` fails on a test file that no CI step runs and that list does not name, so give a new spec a CI step or an entry there. It also fails on a test that [every CI run skips](../../docs/ai/rules/testing.md#a-test-that-every-ci-run-skips). On `develop`, the `test-e2e` job runs only after a merge, so a failure in it blocks none. A spec that a required job also runs, such as `donate.spec.ts`, still blocks there.
 
 Uses `scripts/run-with-ci-env.mjs` so `SKIP_ENV_VALIDATION` and placeholder Supabase URLs apply unless `.env.local` overrides them.
 

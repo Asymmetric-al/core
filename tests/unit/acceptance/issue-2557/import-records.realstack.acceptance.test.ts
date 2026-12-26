@@ -1328,11 +1328,12 @@ describe.skipIf(!ADMIN_URL)("#2557 two starts at the same moment", () => {
       ]);
 
       const { rows } = await watcher.query(
-        `select count(*)::int as confirms from ${STEPS} where tenant_id = $1 and step = 'import_confirmed'`,
+        `select import_id, count(*)::int as confirms from ${STEPS}
+          where tenant_id = $1 and step = 'import_confirmed' group by import_id`,
         [world.A],
       );
 
-      expect(rows).toEqual([{ confirms: 1 }]);
+      expect(rows).toEqual([{ import_id: id, confirms: 1 }]);
     });
   }, 30_000);
 

@@ -6,7 +6,7 @@ import {
   monthlyYearOverYear,
   partnerRetention,
 } from "../../../../apps/missionary/app/analytics/analytics-model";
-import type { AnalyticsGift } from "../../../../apps/missionary/app/analytics/analytics-model";
+import { givingLastYear } from "../../../fixtures/missionary-metrics";
 
 const NOW = new Date(2026, 10, 10, 12); // 10 Nov 2026, local time
 
@@ -14,16 +14,19 @@ const gift = (
   ymd: [number, number, number],
   amountCents: number,
   donorId: string | null = "d1",
-  extra: Partial<AnalyticsGift> = {},
-): AnalyticsGift => ({
+  extra: { currency?: string | null; type?: string; status?: string } = {},
+) => ({
   amountCents,
-  currency: "USD",
+  currency: "USD" as string | null,
   date: new Date(ymd[0], ymd[1] - 1, ymd[2], 9).toISOString(),
   donorId,
   type: "one_time",
   status: "completed",
   ...extra,
 });
+
+const yearOf = (gifts: ReturnType<typeof gift>[]) =>
+  givingYear(gifts, givingLastYear(gifts, NOW), NOW);
 
 describe("givingYear", () => {
   it("keeps counts but contains mixed or unknown monetary analytics", () => {
@@ -34,7 +37,7 @@ describe("givingYear", () => {
       ],
       [gift([2026, 11, 1], 1000, "d1", { currency: null })],
     ]) {
-      const summary = givingYear(gifts, NOW);
+      const summary = yearOf(gifts);
       expect(summary.last12Cents).toBeNull();
       expect(summary.changePct).toBeNull();
       expect(summary.averageGiftCents).toBeNull();
@@ -46,15 +49,12 @@ describe("givingYear", () => {
   });
 
   it("compares the last 12 months with the 12 before, completed gifts only", () => {
-    const summary = givingYear(
-      [
-        gift([2026, 11, 5], 10_000),
-        gift([2026, 1, 15], 20_000),
-        gift([2025, 10, 1], 15_000), // prior window
-        gift([2026, 6, 1], 99_999, "d2", { status: "failed" }),
-      ],
-      NOW,
-    );
+    const summary = yearOf([
+      gift([2026, 11, 5], 10_000),
+      gift([2026, 1, 15], 20_000),
+      gift([2025, 10, 1], 15_000), // prior window
+      gift([2026, 6, 1], 99_999, "d2", { status: "failed" }),
+    ]);
 
     expect(summary).toEqual({
       currency: "USD",
@@ -68,24 +68,21 @@ describe("givingYear", () => {
   });
 
   it("uses the middle gift so one large gift doesn’t skew the typical gift", () => {
-    const summary = givingYear(
-      [
-        gift([2026, 2, 1], 2500),
-        gift([2026, 3, 1], 5000),
-        gift([2026, 4, 1], 250_000),
-      ],
-      NOW,
-    );
+    const summary = yearOf([
+      gift([2026, 2, 1], 2500),
+      gift([2026, 3, 1], 5000),
+      gift([2026, 4, 1], 250_000),
+    ]);
 
     expect(summary.medianGiftCents).toBe(5000);
     expect(
-      givingYear([gift([2026, 2, 1], 2000), gift([2026, 3, 1], 3000)], NOW)
+      yearOf([gift([2026, 2, 1], 2000), gift([2026, 3, 1], 3000)])
         .medianGiftCents,
     ).toBe(2500);
   });
 
   it("has no change or average without the gifts to compute them", () => {
-    expect(givingYear([gift([2026, 3, 1], 5000)], NOW)).toEqual({
+    expect(yearOf([gift([2026, 3, 1], 5000)])).toEqual({
       currency: "USD",
       last12Cents: 5000,
       prior12Cents: 0,
@@ -94,8 +91,8 @@ describe("givingYear", () => {
       averageGiftCents: 5000,
       medianGiftCents: 5000,
     });
-    expect(givingYear([], NOW).averageGiftCents).toBeNull();
-    expect(givingYear([], NOW).medianGiftCents).toBeNull();
+    expect(yearOf([]).averageGiftCents).toBeNull();
+    expect(yearOf([]).medianGiftCents).toBeNull();
   });
 });
 
@@ -114,8 +111,8 @@ describe("one period everywhere", () => {
       0,
     );
 
-    expect(givingYear(gifts, NOW).last12Cents).toBe(chartCents);
-    expect(givingYear(gifts, NOW).last12Cents).toBe(15_000);
+    expect(yearOf(gifts).last12Cents).toBe(chartCents);
+    expect(yearOf(gifts).last12Cents).toBe(15_000);
     const mix = givingMix(gifts, NOW);
     assert(mix.recurringCents !== null);
     assert(mix.oneTimeCents !== null);
@@ -128,27 +125,14 @@ describe("one period everywhere", () => {
 
 describe("partnerRetention", () => {
   it("is the share of last year's partners who gave again this year", () => {
-    const retention = partnerRetention(
-      [
-        gift([2025, 6, 1], 1000, "kept"),
-        gift([2026, 9, 1], 1000, "kept"),
-        gift([2025, 3, 1], 1000, "lost"),
-        gift([2026, 10, 1], 1000, "new"),
-        gift([2025, 7, 1], 1000, null), // anonymous gift: no partner to follow
-      ],
-      NOW,
-    );
+    const year = { giftCount: 3, medianGiftCents: 1000 };
 
-    expect(retention).toEqual({
-      priorPartners: 2,
-      retainedPartners: 1,
-      ratePct: 50,
-    });
-  });
-
-  it("can't give a rate without last year's partners", () => {
     expect(
-      partnerRetention([gift([2026, 9, 1], 1000)], NOW).ratePct,
+      partnerRetention({ ...year, priorPartners: 2, retainedPartners: 1 }),
+    ).toEqual({ priorPartners: 2, retainedPartners: 1, ratePct: 50 });
+    expect(
+      partnerRetention({ ...year, priorPartners: 0, retainedPartners: 0 })
+        .ratePct,
     ).toBeNull();
   });
 });

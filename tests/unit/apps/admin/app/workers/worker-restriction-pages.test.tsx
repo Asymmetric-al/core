@@ -54,7 +54,7 @@ function page(n: number, overrides: Partial<RestrictionPage> = {}) {
 
 const down = (n: number, overrides: Partial<RestrictionPage> = {}) => ({
   ...page(n, overrides),
-  withdrawnAt: "2026-12-24T12:00:00+00:00",
+  withdrawnAt: new Date(2026, 11, 24, 12).toISOString(),
 });
 
 type Reply = { status: number; body: unknown };
@@ -64,7 +64,7 @@ let capabilities: string[];
 let client: QueryClient;
 let requests: { method: string; path: string; body: unknown }[];
 let previewReply: (body: unknown) => Reply | Promise<Reply>;
-let downReply: () => Reply;
+let downReply: () => Reply | Promise<Reply>;
 
 const sent = (path: string) =>
   requests.filter((request) => request.path === path);
@@ -104,7 +104,7 @@ beforeEach(() => {
       }
 
       if (path === DOWN) {
-        return downReply();
+        return await downReply();
       }
 
       return {
@@ -348,6 +348,7 @@ describe("AL-2671 FR-82: the Restrict dialog says which live pages go down", () 
 
 describe("AL-2671 FR-82: a worker's record lists the pages a restriction took down", () => {
   const SECTION = "Pages this restriction took down";
+  const CHECKING_DOWN = "Checking whether a restriction took any pages down…";
 
   const LIST_FAILED =
     "The pages this restriction took down could not be loaded.";
@@ -414,6 +415,19 @@ describe("AL-2671 FR-82: a worker's record lists the pages a restriction took do
 
     expect(section.getByText("Page 1")).toBeTruthy();
     expect(section.queryByRole("link")).toBeNull();
+  });
+
+  it("says that it is looking while the list loads, and nothing more once nothing is down", async () => {
+    const answer = Promise.withResolvers<Reply>();
+    downReply = () => answer.promise;
+    show();
+    await expect(screen.findByText(CHECKING_DOWN)).resolves.toBeTruthy();
+    expect(screen.queryByRole("region", { name: SECTION })).toBeNull();
+
+    answer.resolve({ status: 200, body: { count: 0, pages: [] } });
+    await waitFor(() => expect(screen.queryByText(CHECKING_DOWN)).toBeNull());
+    expect(screen.queryByRole("region", { name: SECTION })).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 
   it("shows no section when nothing is down, and asks for no list without the Restrict publication permission", async () => {

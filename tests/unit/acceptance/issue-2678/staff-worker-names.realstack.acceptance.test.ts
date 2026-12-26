@@ -18,6 +18,7 @@ test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
 );
 
 const MIGRATION = "20270357290000_al2671_staff_worker_names.sql";
+const LATER_PAGE = "20270357364356_al2671_monthly_commitments.sql";
 
 const CARE = "public.member_care_directory_rows(uuid,uuid,integer)";
 const DIRECTORY = "public.admin_missionary_directory_rows(integer,integer)";
@@ -504,6 +505,29 @@ describe.skipIf(!ADMIN_URL)(
       }
     });
 
+    it("a masked worker stands in the list at the alias's place, not at the real name's", async () => {
+      const worker = workerOf("A", "restricted", "none");
+      const alias = "Zephyr";
+
+      const others = workersOf("A").filter(({ id }) => id !== worker.id);
+
+      await during(
+        () =>
+          asOwner("update public.parties set public_alias = $2 where id = $1", [
+            worker.party,
+            alias,
+          ]),
+        async () => {
+          const { rows } = await relationships("A", "development");
+
+          expect(rows.map((row) => row.displayName)).toEqual([
+            ...others.map(staffSee).sort(),
+            alias,
+          ]);
+        },
+      );
+    });
+
     const duplicates = async (org: Org) =>
       readInteger(
         readColumn(
@@ -658,13 +682,15 @@ describe.skipIf(!ADMIN_URL)(
           )
         ).rows;
 
-      const installed = await definitions();
-
       await during(
         async () => {
-          await db.query(migrationBody(`${MIG}/rollback_${MIGRATION}`));
+          await db.query(migrationBody(`${MIG}/rollback_${LATER_PAGE}`));
         },
         async () => {
+          const installed = await definitions();
+
+          await db.query(migrationBody(`${MIG}/rollback_${MIGRATION}`));
+
           const before = await definitions();
 
           expect(before.map((row) => row.body)).toEqual([

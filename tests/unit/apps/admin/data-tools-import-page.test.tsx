@@ -32,7 +32,7 @@ import {
 } from "../../../../packages/api/src/admin/imports-migration/import-words";
 import type { OutcomeCode } from "../../../../packages/api/src/admin/imports-migration/outcome-codes";
 import { OUTCOMES } from "../../../../packages/api/src/admin/imports-migration/outcome-codes";
-import { readFile } from "./file-fixture";
+import { openUploadScope, readFile } from "./file-fixture";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
@@ -224,7 +224,8 @@ const giveFile = async () => {
   await pass();
 };
 
-beforeEach(() => {
+beforeEach(async () => {
+  await openUploadScope();
   vi.useFakeTimers();
   replies = new Map();
   asked = [];

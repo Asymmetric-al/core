@@ -29,6 +29,10 @@ export const SHARED_RECEIPT_DUE_LABELS: Record<
 
 export const SHARED_NO_GIFT_DATE_LABEL = "No gift date yet";
 
+export const SHARED_RECORDED_OUTSIDE_ASYM_LABEL = "Recorded outside Asym";
+
+export const SHARED_NO_RECEIPT_FROM_ASYM_LABEL = "No receipt from Asym";
+
 export interface SharedGiftDateText {
   date: string;
   started: string | null;
@@ -69,9 +73,19 @@ export function sharedGiftDatePhrase(
 }
 
 export function sharedReceiptDisplay(
-  shared: Pick<SharedContributionRowFields, "receiptStatus" | "receiptDue">,
+  shared: Pick<
+    SharedContributionRowFields,
+    "receiptStatus" | "receiptDue" | "recordedOutsideAsym"
+  >,
   delivery: ReceiptDeliveryState | null | undefined,
 ): SharedReceiptDisplay {
+  if (shared.recordedOutsideAsym) {
+    return {
+      status: "not_sent",
+      label: SHARED_NO_RECEIPT_FROM_ASYM_LABEL,
+    };
+  }
+
   if (delivery) {
     return {
       status: shared.receiptStatus,

@@ -157,7 +157,24 @@ describe("cells stay the text of the file", () => {
     ]);
   });
 
-  it("keeps each value as it is, for any digits", async () => {
+  const planIdAndZip = (id: string, zip: string) =>
+    planOf(
+      fileOf([
+        ["Id", "Zip"],
+        [id, zip],
+      ]),
+      [["id"], ["postal"]],
+    );
+
+  it.each([
+    ["z000-00-0000", "z000-00-0000"],
+    ["z000 00-0000", "02134"],
+    ["0007", "z000-00 0000"],
+  ])("pauses for an SSN in the ID or ZIP code (%s, %s)", async (id, zip) => {
+    await expect(planIdAndZip(id, zip)).resolves.toEqual(PROTECTED);
+  });
+
+  it("keeps the text or pauses for an SSN, for any digits", async () => {
     await assert(
       asyncProperty(
         array(constantFrom(..."0123456789 -.xA".split("")), {
@@ -167,18 +184,24 @@ describe("cells stay the text of the file", () => {
         async (characters) => {
           const cell = `z${characters.join("")}`;
 
-          const rows = await rowsOf(
-            fileOf([
-              ["Id", "Zip"],
-              [cell, cell],
-            ]),
-            [["id"], ["postal"]],
-          );
+          const maskedNumber = cell
+            .replaceAll(/^\D+|\D+$/gu, "")
+            .replaceAll(/ ?- ?/gu, " ")
+            .replaceAll(/\d/gu, "0");
 
-          expect(rows[0]?.effects.map(({ value }) => value)).toEqual([
-            cell,
-            cell,
-          ]);
+          const expected =
+            maskedNumber === "000 00 0000"
+              ? PROTECTED
+              : [
+                  { field: "id", column: 1, value: cell },
+                  { field: "postal", column: 2, value: cell },
+                ];
+
+          const planned = await planIdAndZip(cell, cell);
+
+          expect(planned.ok ? planned.value.rows[0]?.effects : planned).toEqual(
+            expected,
+          );
         },
       ),
       { numRuns: 50 },
@@ -258,6 +281,29 @@ describe("dates", () => {
       { field: "born", column: 1, value: "03/04/2019", date: "2019-03-04" },
     ]);
     expect(problemsIn(rows)).toEqual([[], ["date_not_read"]]);
+  });
+
+  it("stops a row whose two columns read the same text as different dates", async () => {
+    const content = fileOf([
+      ["Born", "Birthday"],
+      ["01/02/2024", "01/02/2024"],
+      ["03/03/2024", "03/03/2024"],
+      ["25/12/2019", "25/12/2019"],
+    ]);
+
+    const rows = await rowsOf(content, [
+      ["born", { dateFormat: "day_first" }],
+      ["born", { dateFormat: "month_first" }],
+    ]);
+
+    expect(problemsIn(rows)).toEqual([
+      ["conflicting_value", "conflicting_value"],
+      [],
+      ["date_not_read"],
+    ]);
+    expect(rows[1]?.effects).toEqual([
+      { field: "born", column: 1, value: "03/03/2024", date: "2024-03-03" },
+    ]);
   });
 
   it("never pads a partial date, and lets it go to a text field", async () => {

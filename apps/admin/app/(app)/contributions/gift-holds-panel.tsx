@@ -9,6 +9,7 @@ import { Button } from "@asym/ui/components/shadcn/button";
 import { Card, CardContent } from "@asym/ui/components/shadcn/card";
 import {
   Field,
+  FieldDescription,
   FieldError,
   FieldLabel,
 } from "@asym/ui/components/shadcn/field";
@@ -133,14 +134,21 @@ function ResolveHoldForm({ holdId }: { holdId: string }) {
         <Textarea
           id={reasonId}
           aria-invalid={Boolean(reasonError)}
-          aria-describedby={reasonError ? `${reasonId}-error` : undefined}
+          aria-describedby={
+            reasonError
+              ? `${reasonId}-hint ${reasonId}-error`
+              : `${reasonId}-hint`
+          }
           value={reason}
           onChange={(event) => {
             setReason(event.target.value);
             setReasonError(null);
           }}
-          placeholder="Why this hold no longer blocks posting, in 3 to 500 characters."
+          placeholder="Why this hold no longer blocks posting"
         />
+        <FieldDescription id={`${reasonId}-hint`}>
+          Use 3 to 500 characters.
+        </FieldDescription>
         <FieldError
           id={`${reasonId}-error`}
           errors={reasonError ? [{ message: reasonError }] : []}

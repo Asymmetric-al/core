@@ -1,26 +1,41 @@
 "use client";
 
 import { cn } from "@asym/ui/lib/utils";
-import { useEffect, useState } from "react";
+import { useEffect, useReducer } from "react";
 
 import { MissionariesLink } from "./missionaries-link";
 import {
-  SUPPORT_FRAGMENT,
   SupportFragmentScroll,
+  isSupportAsked,
 } from "./support-fragment-scroll";
 
+type Visit = { asked: boolean; times: number };
+
+const readVisit = (visit: Visit, asked: boolean): Visit =>
+  asked === visit.asked
+    ? visit
+    : { asked, times: asked ? visit.times + 1 : visit.times };
+
 export function NoGiftsHere() {
-  const [asked, setAsked] = useState(false);
+  const [{ asked, times }, setAsked] = useReducer(readVisit, {
+    asked: false,
+    times: 0,
+  });
 
   useEffect(() => {
-    const readAddress = () => {
-      setAsked(window.location.hash === SUPPORT_FRAGMENT);
-    };
+    const readAddress = () => setAsked(isSupportAsked());
+
+    const readRouterMove = () => queueMicrotask(readAddress);
+    const { navigation } = window;
 
     readAddress();
     window.addEventListener("hashchange", readAddress);
+    navigation?.addEventListener("currententrychange", readRouterMove);
 
-    return () => window.removeEventListener("hashchange", readAddress);
+    return () => {
+      window.removeEventListener("hashchange", readAddress);
+      navigation?.removeEventListener("currententrychange", readRouterMove);
+    };
   }, []);
 
   return (
@@ -29,10 +44,11 @@ export function NoGiftsHere() {
         aria-labelledby="support-our-ministry-heading"
         className={cn(
           "border-t border-border bg-background py-16",
-          !asked && "hidden group-target:block",
+          !asked && "hidden",
+          times === 0 && "group-target:block",
         )}
       >
-        {asked ? <SupportFragmentScroll /> : null}
+        {asked ? <SupportFragmentScroll isLateToShow={times > 1} /> : null}
         <div className="container mx-auto max-w-5xl px-6">
           <h2
             id="support-our-ministry-heading"

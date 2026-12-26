@@ -1,79 +1,40 @@
-import { NonRetriableError } from "inngest";
-
 import type { ChunkJob, ChunkWork } from "../../workflows/chunk-job";
-import { runImportsStep } from "./job-step";
+import { systemSteps } from "./job-step";
+import type { SystemSteps } from "./job-step";
+import { settleStorageHolds } from "./legal-hold-storage";
+import { LIVE_RETENTION_PORTS } from "./retention-ports";
+import type { RetentionPorts } from "./retention-ports";
 import { openSweepRecords } from "./retention-sweep-records";
 import type { SweepArtifact } from "./retention-sweep-records";
-import { createTelemetry, identifier } from "./telemetry";
-import type { SafeFacts, TelemetryPorts } from "./telemetry";
+import { createTelemetry } from "./telemetry";
+import type { TelemetryPorts } from "./telemetry";
 
 const ARTIFACTS_PER_PAGE = 50;
 const ROWS_PER_PIECE = 1000;
 const LEASE_SECONDS = 300;
 
-const factsOf = (work: ChunkWork) =>
-  ({
-    tenantId: identifier(work.tenantId),
-    requestId: identifier(work.dispatchRequestId),
-    chunk: work.chunk,
-  }) satisfies SafeFacts;
-
-async function sweepStep<Answer>(
-  work: ChunkWork,
-  step: () => Promise<Answer>,
+export function createRetentionSweepJob(
   telemetry?: TelemetryPorts,
-): Promise<Answer> {
-  return await runImportsStep(factsOf(work), step, telemetry, {
-    systemJob: "import_sweep",
-  });
-}
-
-async function usable<Answer>(
-  work: ChunkWork,
-  answer: Answer | "authority_lost" | "lease_lost" | "refused",
-  telemetry?: TelemetryPorts,
-): Promise<Answer> {
-  if (answer === "lease_lost") {
-    await work.renew();
-  }
-
-  if (
-    answer === "lease_lost" ||
-    answer === "refused" ||
-    answer === "authority_lost"
-  ) {
-    const error =
-      answer === "lease_lost"
-        ? new Error("unexpected_failure")
-        : new NonRetriableError("job_request_refused");
-
-    return await sweepStep(
-      work,
-      async () => await Promise.reject(error),
-      telemetry,
-    );
-  }
-
-  return answer;
-}
-
-export function createRetentionSweepJob(telemetry?: TelemetryPorts): ChunkJob {
+  { storedFiles }: Pick<RetentionPorts, "storedFiles"> = LIVE_RETENTION_PORTS,
+): ChunkJob {
   const reports = createTelemetry(telemetry);
 
-  const deleteArtifact = async (work: ChunkWork, artifact: SweepArtifact) => {
+  const deleteArtifact = async (
+    work: ChunkWork,
+    { step, usable }: SystemSteps,
+    artifact: SweepArtifact,
+  ) => {
     const records = openSweepRecords(work.client, work);
 
     const nextPiece = async () =>
-      await sweepStep(
-        work,
+      await step(
         async () => await records.deletePiece(artifact, ROWS_PER_PIECE),
-        telemetry,
       ).catch(() => "failed" as const);
 
     let answer = await nextPiece();
 
     while (answer !== "failed") {
-      const { outcome } = await usable(work, answer, telemetry);
+      const { outcome } = await usable(answer);
 
       if (outcome !== "more") {
         return;
@@ -96,40 +57,37 @@ export function createRetentionSweepJob(telemetry?: TelemetryPorts): ChunkJob {
       }),
 
     processChunk: async (work) => {
+      const steps = systemSteps(work, "import_sweep", telemetry);
+      const { facts, step, usable } = steps;
       const records = openSweepRecords(work.client, work);
 
-      const page = await usable(
-        work,
-        await sweepStep(work, records.reportPage, telemetry),
-        telemetry,
-      );
+      const page = await usable(await step(records.reportPage));
 
       if (page.outcome === "ended") {
         return { result: {}, hasNext: false };
       }
 
       for (const artifact of page.delete) {
-        await deleteArtifact(work, artifact);
+        await deleteArtifact(work, steps, artifact);
         await work.renew();
       }
 
       reports.log("progress_recorded", {
-        ...factsOf(work),
+        ...facts,
         rowCount: page.seen,
         heldCount: page.kept,
       });
 
-      if (page.last_page) {
-        await usable(
-          work,
-          await sweepStep(work, records.finish, telemetry),
-          telemetry,
-        );
+      const files = await settleStorageHolds(work, storedFiles, steps);
+      const isLast = page.last_page && files.lastPage;
+
+      if (isLast) {
+        await usable(await step(records.finish));
       }
 
       return {
         result: { seen: page.seen, due: page.due, kept: page.kept },
-        hasNext: !page.last_page,
+        hasNext: !isLast,
       };
     },
   };

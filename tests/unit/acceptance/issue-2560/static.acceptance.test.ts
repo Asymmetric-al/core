@@ -18,7 +18,8 @@ import { checked, columnsStage, named, preparedOf, TEMPLATE } from "./harness";
 const NAME = "20270357405000_al2560_columns_step.sql";
 
 const HEAVY_JOB = "20270357386100_al2571_one_heavy_job.sql";
-const ADD_ONLY = "20270357364660_al2568_add_only.sql";
+const CONFIRM = "20270357386000_al2571_confirm_what_was_seen.sql";
+const ADD_ONLY = "20270357366960_al2568_add_only.sql";
 
 const functionIn = (text: string, name: string) =>
   new RegExp(
@@ -161,6 +162,7 @@ describe("#2560 migration and CI", () => {
 
   it.each([
     ["confirm_data_import", HEAVY_JOB],
+    ["count_import_people", CONFIRM],
     ["read_data_import", HEAVY_JOB],
     ["read_import_chunk", ADD_ONLY],
     ["read_import_chunk_sources", ADD_ONLY],

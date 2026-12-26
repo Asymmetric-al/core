@@ -1084,7 +1084,7 @@ describe.skipIf(!ADMIN_URL)(
         await expect(take(kept)).resolves.toMatchObject({ admitted: true });
       }));
 
-    it("repeat checks add no donation columns, keep the audit staff-only and refuse invalid terms before any pause after a second donor is refused", () =>
+    it("repeat checks add no donation columns, keep an audit row that nobody reads directly and refuse invalid terms before any pause after a second donor is refused", () =>
       inTx(db, async () => {
         const w = await rest2aWorld(db);
         await role(db, null);
@@ -1117,7 +1117,7 @@ describe.skipIf(!ADMIN_URL)(
           return a.ok ? readInteger(readRow(a.rows[0]).n) : a.code;
         };
 
-        await expect(seen(admin)).resolves.toBe(1);
+        await expect(seen(admin)).resolves.toBe(0);
         await expect(seen(otherOrg)).resolves.toBe(0);
         await expect(
           seen(
@@ -1127,6 +1127,8 @@ describe.skipIf(!ADMIN_URL)(
         ).resolves.toBe(0);
 
         await role(db, null);
+        const kept = await db.query(read, [made.donation_id]);
+        expect(kept.rows).toEqual([{ n: 1 }]);
         await expectSecondDonorRefused(db, w.A.tenant, readText(login.party));
 
         for (const bad of [

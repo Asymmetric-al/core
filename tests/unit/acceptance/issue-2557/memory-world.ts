@@ -1236,6 +1236,7 @@ export function memoryWorld(
                       ...handed,
                       record_id: staged.record_id,
                       record_revision: staged.record_revision,
+                      fitted_record_ids: staged.fitted_record_ids,
                       ...strippedChanges(stored.leftOut, staged.changes ?? []),
                     },
                   ];
@@ -1354,11 +1355,17 @@ export function memoryWorld(
       confirmed: args.p_confirmed ?? null,
     });
 
+    const namespaceId = args.p_confirmed === true ? source : null;
+
     return change(stored, operation, {
       ...planGone(row),
       ...NO_CHECK,
       mapping_version: mappings.length,
-      source_namespace_id: args.p_confirmed === true ? source : null,
+      source_namespace_id: namespaceId,
+      reviewed_plan_revision:
+        row.source_namespace_id === namespaceId
+          ? row.reviewed_plan_revision
+          : null,
     });
   };
 
@@ -1616,6 +1623,24 @@ export function memoryWorld(
           .flatMap(({ outcomes }) => [...outcomes.values()])
           .toSorted((first, second) => first.row_number - second.row_number),
       ),
+    receiving: async ({ tenantId, importId, fileId, from }) => {
+      const draft = imports.get(`${tenantId}/${importId}`)?.row;
+
+      return await Promise.resolve(
+        draft?.confirmed_at === null &&
+          files
+            .recorded()
+            .some(
+              (file) =>
+                file.tenant_id === tenantId &&
+                file.import_id === importId &&
+                file.id === fileId &&
+                file.import_revision === draft.revision &&
+                file.state === "receiving" &&
+                file.received_bytes === from,
+            ),
+      );
+    },
     personOf: (tenant) => people.get(tenant) ?? randomUUID(),
     assignmentOf: (tenant) => staff.get(tenant) ?? newMember(),
     addColleague: async (tenant) => {

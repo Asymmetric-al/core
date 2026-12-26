@@ -164,7 +164,7 @@ describe("the tickets page's track list after a refused filter", () => {
 
     expect(
       screen.getByText(
-        "Requests for donor care, mobilization and missionary support.",
+        "Requests for donor care, mobilization and missionary support. Find email in the Inbox.",
       ),
     ).toBeTruthy();
     const track = screen.getByRole("combobox", { name: /support track/i });

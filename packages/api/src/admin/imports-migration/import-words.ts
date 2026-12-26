@@ -36,10 +36,7 @@ export const STATUS_WORDS: Readonly<Record<ImportStatus, string>> = {
   stopped: "Stopped",
 };
 
-export const SIGNED_OUT = {
-  happened: "You're signed out.",
-  nextStep: "Sign in again.",
-} as const;
+export { SIGNED_OUT } from "./data-tools-words";
 
 export const IMPORT_WORDS = {
   writeAccessible: "Add or update people you can access",

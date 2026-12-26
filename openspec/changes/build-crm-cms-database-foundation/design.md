@@ -22,18 +22,18 @@ says what is implemented, integrated or verified.
 
 ## The Ten Decisions (plan section 11.2)
 
-| #   | Decision                           | Adjudicated outcome                                                                                                                                          | Recorded in                               |
-| --- | ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------- |
-| 1   | How the public reads content       | Per-page immutable release rows in Core; one publish may activate several documents in one transaction; whole-Site generations deferred with stated triggers | ADR-0229; ADR-0145, 0027, 0030 amendments |
-| 2   | Isolation inside `cms`             | Application-enforced through one factory and two ports, with the runtime role confined to `cms`; a stated exception                                          | ADR-0227, 0225; ADR-0028 amendment        |
-| 3   | How human server work reaches data | The caller's token for reads and commands; the service key only for the platform allowlist and for system entries that derive their tenant from stored rows  | ADR-0224                                  |
-| 4   | Owner of missionary updates        | Operational `posts` with review state                                                                                                                        | ADR-0230                                  |
-| 5   | CMS tenant and Site records        | No `cms.tenants`; `site-presentations` shares the Site's ID as a soft reference                                                                              | ADR-0207 amendment                        |
-| 6   | Existing hosted data               | Census with owner sign-off, then rebuild from source; transform only what the owner keeps; production in place or fresh is the owner's call                  | ADR-0226; ADR-0179 amendment              |
-| 7   | Identity model depth               | Party, account link and ministry assignment now; households, organizations and the relationship graph later                                                  | ADR-0213 amendment                        |
-| 8   | Legal entity and merchant binding  | Created before any real charge; Stripe Connect with tenant-owned accounts                                                                                    | ADR-0234, 0235, 0237                      |
-| 9   | Media                              | Private immutable bytes, synchronous metadata stripping, a Core route that checks the asset is live; separate derivative worker deferred                     | ADR-0231; ADR-0126, 0171 amendments       |
-| 10  | Block storage                      | JSON blocks if the qualification suite passes, otherwise relational                                                                                          | ADR-0178 amendment                        |
+| #   | Decision                           | Adjudicated outcome                                                                                                                                                                                                                  | Recorded in                               |
+| --- | ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------- |
+| 1   | How the public reads content       | Per-page immutable release rows in Core; one publish may activate several documents in one transaction; whole-Site generations deferred with stated triggers                                                                         | ADR-0229; ADR-0145, 0027, 0030 amendments |
+| 2   | Isolation inside `cms`             | Application-enforced through one factory and two ports, with the runtime role confined to `cms`; a stated exception                                                                                                                  | ADR-0227, 0225; ADR-0028 amendment        |
+| 3   | How human server work reaches data | The caller's token for reads and commands; the service key only for the platform allowlist and for system entries that derive their tenant from stored rows, those for agents outside the app included (amended 2026-12-25, AL-2898) | ADR-0224                                  |
+| 4   | Owner of missionary updates        | Operational `posts` with review state                                                                                                                                                                                                | ADR-0230                                  |
+| 5   | CMS tenant and Site records        | No `cms.tenants`; `site-presentations` shares the Site's ID as a soft reference                                                                                                                                                      | ADR-0207 amendment                        |
+| 6   | Existing hosted data               | Census with owner sign-off, then rebuild from source; transform only what the owner keeps; production in place or fresh is the owner's call                                                                                          | ADR-0226; ADR-0179 amendment              |
+| 7   | Identity model depth               | Party, account link and ministry assignment now; households, organizations and the relationship graph later                                                                                                                          | ADR-0213 amendment                        |
+| 8   | Legal entity and merchant binding  | Created before any real charge; Stripe Connect with tenant-owned accounts                                                                                                                                                            | ADR-0234, 0235, 0237                      |
+| 9   | Media                              | Private immutable bytes, synchronous metadata stripping, a Core route that checks the asset is live; separate derivative worker deferred                                                                                             | ADR-0231; ADR-0126, 0171 amendments       |
+| 10  | Block storage                      | JSON blocks if the qualification suite passes, otherwise relational                                                                                                                                                                  | ADR-0178 amendment                        |
 
 Preserved dissent: decision 1 does not give one Site-wide head, so two separately
 cached fragments can disagree briefly (plan section 11.3). What would change the
@@ -56,6 +56,8 @@ recommendation, and the smallest test for each, is plan section 11.4.
   reached through tenant-deriving wrappers, platform commands in a `platform`
   schema behind the operator list and MFA, and two named system entries: gift
   intake and publish fulfilment (plan 5.4; ADR-0224, ADR-0228, ADR-0236).
+  Agents outside the app get system entries of their own (amended 2026-12-25,
+  AL-2898; ADR-0224, Amendments).
 - **Revocation and people.** Membership checks are live on every path; a
   tenant's erasure stops at that tenant; closing an account is the person's own
   act (plan 5.5; ADR-0239).

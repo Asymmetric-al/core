@@ -4,7 +4,7 @@ import type { Metadata } from "next";
 
 export const metadata: Metadata = {
   title: "Reset your password",
-  description: "Reset your missionary portal password by email.",
+  description: "Reset your Missionary Workspace password by email.",
 };
 
 export default function ForgotPasswordPage() {

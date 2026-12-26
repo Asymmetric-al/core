@@ -12,8 +12,13 @@ export interface HeldFile {
 export interface FilePart extends HeldFile {
   readonly importId: string;
   readonly from: number;
-  readonly body: AsyncIterable<Uint8Array>;
+  readonly byteLength: number;
 }
+
+export type FilePlace =
+  | { readonly state: "open"; readonly address: string }
+  | { readonly state: "arrived" }
+  | { readonly state: "closed" };
 
 export interface SealedFile {
   readonly sizeBytes: number;
@@ -364,9 +369,10 @@ export type FoundWrite =
 
 export interface ImportOwners {
   readonly custody: {
-    readonly store: (part: FilePart) => Promise<{
+    readonly take: (file: HeldFile) => Promise<{
       readonly receivedBytes: number;
     }>;
+    readonly place: (part: FilePart) => Promise<FilePlace>;
     readonly finish: (file: HeldFile) => Promise<SealedFile>;
     readonly discard: (file: HeldFile) => Promise<void>;
     readonly verdict: (file: HeldFile) => Promise<CustodyVerdict>;

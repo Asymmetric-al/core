@@ -4,8 +4,14 @@ import { readFileSync } from "node:fs";
 import type pg from "pg";
 
 import { readRow, readRowId } from "../issue-2681/postgres-result";
-import { attempt, role, staff } from "../issue-2681/wp8a-rest1-harness";
+import {
+  attempt,
+  enterAs,
+  role,
+  staff,
+} from "../issue-2681/wp8a-rest1-harness";
 import type { Staff } from "../issue-2681/wp8a-rest1-harness";
+import { createProviderSession } from "../shared/provider-session";
 
 export const MIGRATION =
   "supabase/migrations/20270357363150_al2310_service_accounts.sql";
@@ -37,6 +43,51 @@ export const forward = () => transactionBody(migrationText());
 
 export const backward = () => transactionBody(readFileSync(ROLLBACK, "utf-8"));
 
+const LIVE_AGENT = "20270357364365_al2311_live_agent.sql";
+
+export const liveAgentForward = () =>
+  transactionBody(readFileSync(`supabase/migrations/${LIVE_AGENT}`, "utf-8"));
+
+export const liveAgentBackward = () =>
+  transactionBody(
+    readFileSync(`supabase/migrations/rollback_${LIVE_AGENT}`, "utf-8"),
+  );
+
+const LIMIT_STOP = "20270357365578_al2310_make_limit_stop_agents.sql";
+
+export const limitStopForward = () =>
+  transactionBody(readFileSync(`supabase/migrations/${LIMIT_STOP}`, "utf-8"));
+
+export const limitStopBackward = () =>
+  transactionBody(
+    readFileSync(`supabase/migrations/rollback_${LIMIT_STOP}`, "utf-8"),
+  );
+
+export async function offerToAgents(
+  db: pg.Client,
+  capabilities: readonly string[],
+) {
+  await role(db, null);
+  await db.query(
+    `CREATE OR REPLACE FUNCTION authz.agent_capabilities() RETURNS text[]
+     LANGUAGE sql IMMUTABLE PARALLEL SAFE SET search_path = ''
+     AS $$ SELECT '{${capabilities.join(",")}}'::text[] $$`,
+  );
+}
+
+export const STOPPED_FIELDS =
+  "is_active = false, stopped_at = clock_timestamp(), stop_cause = 'person'";
+
+export const LIVE_AGENT_CHECK =
+  "tenant_guard.lock_live_agent(uuid,uuid,uuid,bigint,text)";
+
+export const REFUSED = {
+  ok: false,
+  code: "42501",
+  message:
+    "tenant_guard: the caller does not hold the authority this command requires",
+};
+
 type Membership = Pick<Staff, "tenant" | "assignment">;
 
 export type AccountValues = {
@@ -44,8 +95,11 @@ export type AccountValues = {
   owner_membership_id?: string | null;
   display_name?: string;
   is_active?: boolean;
+  stopped_at?: string | null;
+  stop_cause?: string | null;
   credential_epoch?: number;
   sender_constraint?: string | null;
+  updated_at?: string;
 };
 
 export type GrantValues = {
@@ -79,7 +133,7 @@ export async function tryAccount(
   const { sql, values: given } = insertInto("authz.service_accounts", {
     tenant_id: owner.tenant,
     owner_membership_id: owner.assignment,
-    display_name: "Thank-you drafts",
+    display_name: `Agent ${randomUUID()}`,
     ...values,
   });
 
@@ -137,6 +191,82 @@ export async function grantTo(
   return readRowId(added.rows[0]);
 }
 
+export async function operatorOf(db: pg.Client) {
+  const operator: string = randomUUID();
+  await role(db, null);
+  await db.query("INSERT INTO auth.users (id) VALUES ($1)", [operator]);
+  await db.query(
+    "INSERT INTO authz.platform_operators (user_id, added_by, reason) VALUES ($1, 'al-2310', 'Suspends an organization')",
+    [operator],
+  );
+
+  return { operator, session: await createProviderSession(db, operator) };
+}
+
+export async function setStatusAsOperator(
+  db: pg.Client,
+  { operator, session }: Awaited<ReturnType<typeof operatorOf>>,
+  tenant: string,
+  status: "active" | "suspended",
+) {
+  await db.query(
+    "SELECT set_config('request.jwt.claims', $1, true), set_config('request.headers', '', true)",
+    [
+      JSON.stringify({
+        sub: operator,
+        role: "authenticated",
+        aal: "aal2",
+        session_id: session,
+      }),
+    ],
+  );
+  await db.query("SET LOCAL ROLE authenticated");
+  await db.query("SELECT public.set_tenant_status($1::uuid, $2, 'AL-2310')", [
+    tenant,
+    status,
+  ]);
+  await role(db, null);
+}
+
+export async function removeOperator(db: pg.Client, operator: string) {
+  await db.query("DELETE FROM authz.platform_operators WHERE user_id = $1", [
+    operator,
+  ]);
+}
+
+export type AgentClaim = {
+  tenant: string | null;
+  agent: string | null;
+  owner: string | null;
+  epoch: number | null;
+  capability: string | null;
+};
+
+const ASK = "SELECT * FROM tenant_guard.lock_live_agent($1, $2, $3, $4, $5)";
+
+const valuesOf = ({ tenant, agent, owner, epoch, capability }: AgentClaim) => [
+  tenant,
+  agent,
+  owner,
+  epoch,
+  capability,
+];
+
+export const lockAgent = (db: pg.Client, claim: AgentClaim) =>
+  attempt(db, ASK, valuesOf(claim));
+
+export const lockAgentOrThrow = (db: pg.Client, claim: AgentClaim) =>
+  db.query(ASK, valuesOf(claim));
+
+export async function actAsAgent(
+  db: pg.Client,
+  claim: AgentClaim & { tenant: string },
+) {
+  await enterAs(db, "tenant_guard", claim.tenant);
+
+  return await lockAgent(db, claim);
+}
+
 export async function one(db: pg.Client, sql: string, values: unknown[] = []) {
   return readRow((await db.query(sql, values)).rows[0]);
 }
@@ -159,6 +289,19 @@ export async function organization(db: pg.Client) {
     tenant,
     admin: await staff(db, { tenant }, "admin"),
     owner: await staff(db, { tenant }, "finance"),
+  };
+}
+
+export async function agentAtWork(db: pg.Client, capability: string) {
+  const { tenant, admin, owner } = await organization(db);
+  const agent = await accountOf(db, owner);
+  await grantTo(db, admin, agent, { capability });
+
+  return {
+    tenant,
+    admin,
+    owner,
+    claim: { tenant, agent, owner: owner.assignment, epoch: 0, capability },
   };
 }
 

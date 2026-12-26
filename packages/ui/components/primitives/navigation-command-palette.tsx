@@ -89,6 +89,7 @@ export function NavigationCommandPalette({
         title={title}
         description="Find a page in your workspace."
         commandLabel={searchLabel}
+        listFit="dialog"
         open={open}
         onOpenChange={setOpen}
       >

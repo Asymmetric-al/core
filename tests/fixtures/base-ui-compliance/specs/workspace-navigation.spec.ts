@@ -199,6 +199,81 @@ for (const { workspace, dialogName, settingsPath } of WORKSPACE_PALETTES) {
   });
 }
 
+async function paletteRows(page: Page) {
+  return await page.locator('[data-slot="command-list"]').evaluate((list) => {
+    const bounds = list.getBoundingClientRect();
+
+    return {
+      scrolls: list.scrollHeight > list.clientHeight,
+      rows: [...list.querySelectorAll('[role="option"]')].map((option) => {
+        const row = option.getBoundingClientRect();
+
+        return {
+          name: option.textContent,
+          shown: row.top >= bounds.top && row.bottom <= bounds.bottom,
+        };
+      }),
+    };
+  });
+}
+
+test("missionary palette shows every page on open while the screen has room", async ({
+  page,
+}) => {
+  await page.goto("/workspace.html?workspace=missionary");
+
+  const trigger = page.getByRole("button", { name: "Search missionary pages" });
+
+  const dialog = page.getByRole("dialog", { name: "Missionary navigation" });
+  await trigger.click();
+  await expect(dialog).toBeVisible();
+  expect(await paletteRows(page)).toEqual({
+    scrolls: false,
+    rows: [
+      "Home",
+      "Partners",
+      "Tasks",
+      "Updates",
+      "Analytics",
+      "Giving page",
+      "Settings",
+      "About this app",
+    ].map((name) => ({ name, shown: true })),
+  });
+  await page.keyboard.press("Escape");
+  await expect(trigger).toBeFocused();
+
+  await page.setViewportSize({ width: 844, height: 390 });
+  await trigger.click();
+
+  const search = dialog.getByRole("combobox", {
+    name: "Search missionary navigation",
+  });
+
+  await expect(search).toBeFocused();
+  const layout = await paletteRows(page);
+  expect(layout.scrolls).toBe(true);
+  expect(layout.rows.at(-1)).toEqual({ name: "About this app", shown: false });
+  const frame = await dialog.boundingBox();
+  expect(frame?.y).toBeGreaterThanOrEqual(0);
+  expect((frame?.y ?? 0) + (frame?.height ?? Infinity)).toBeLessThanOrEqual(
+    390,
+  );
+
+  for (let step = 1; step < layout.rows.length; step += 1) {
+    await page.keyboard.press("ArrowDown");
+  }
+
+  const about = dialog.getByRole("option", { name: "About this app" });
+  await expect(about).toHaveAttribute("aria-selected", "true");
+  await expect(about).toBeInViewport({ ratio: 1 });
+  expect((await paletteRows(page)).rows.at(-1)?.shown).toBe(true);
+  await page.keyboard.press("Enter");
+  await expect(
+    page.getByRole("status", { name: "Navigation destination" }),
+  ).toHaveText("/help/about");
+});
+
 test("donor portal sections are labelled links at desktop and phone widths", async ({
   page,
 }) => {

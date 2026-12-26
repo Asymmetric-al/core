@@ -2,7 +2,10 @@ import { describe, expect, it } from "vitest";
 
 import { buildDonorPortalSnapshot } from "../../../../../packages/api/src/donor-portal/model";
 
-import type { DonorPortalDonationRow } from "../../../../../packages/api/src/donor-portal/model";
+import type {
+  DonorPortalDonationRow,
+  DonorPostedGiftLine,
+} from "../../../../../packages/api/src/donor-portal/model";
 
 const STARTED = "2026-12-22T09:15:00.000Z";
 const INTAKE_DAY = "2026-12-22";
@@ -60,7 +63,26 @@ const row = (
   ...over,
 });
 
-function giftOf(over: Partial<DonorPortalDonationRow>) {
+const POSTED_LINE: DonorPostedGiftLine = {
+  tenant_id: "t1",
+  donor_id: "d1",
+  donation_id: "g1",
+  posted_gift_id: "pg1",
+  legal_entity_id: "le1",
+  fund_id: null,
+  missionary_id: null,
+  gift_date: "2026-12-21",
+  currency: "usd",
+  effective_amount_cents: 5000,
+  recorded_outside_asym: false,
+  is_anonymous: false,
+  posted_at: "2026-12-21T00:00:00Z",
+};
+
+function giftOf(
+  over: Partial<DonorPortalDonationRow>,
+  postedGiftLines: DonorPostedGiftLine[] = [],
+) {
   const [gift] = buildDonorPortalSnapshot({
     profile: {
       id: "p1",
@@ -75,6 +97,7 @@ function giftOf(over: Partial<DonorPortalDonationRow>) {
     donor,
     donations: [row(over)],
     pledges: [],
+    postedGiftLines,
     feedPreferences: null,
     now: new Date("2026-12-23T12:00:00Z"),
   }).donations;
@@ -111,6 +134,64 @@ describe("AL-2671 FR-77: a donor's gift that was never paid shows the day it was
       expect(gift.status).toBe(status);
       expect(gift.date).toBe("2026-12-21");
       expect(gift).not.toHaveProperty("dateKind");
+    },
+  );
+
+  it.each([
+    ["received", "Received"],
+    ["needs_review", "Received"],
+    ["ready_to_post", "Received"],
+    ["refunded", "Refunded"],
+    ["voided", "Reversed"],
+  ])(
+    "A-5: a paid gift (%s) that nobody has dated yet keeps its stored day and says it was started then, whatever instant the intake has",
+    (staged, status) => {
+      expect(
+        giftOf({
+          staged_gift: { status: staged, gift_date: null },
+          gift_date: "2027-01-01",
+          created_at: "2026-12-31T23:30:00.000Z",
+        }),
+      ).toMatchObject({
+        status,
+        date: "2027-01-01",
+        dateKind: "started",
+        statementYear: null,
+      });
+    },
+  );
+
+  it.each([
+    [
+      "dated by the organization",
+      { status: "needs_review", gift_date: "2026-12-21" },
+    ],
+    [
+      "posted before staged gifts were dated",
+      { status: "posted", gift_date: null },
+    ],
+    ["read from a database that does not say", { status: "needs_review" }],
+  ])("A-5: a paid gift %s keeps its own date", (_name, staged_gift) => {
+    const gift = giftOf({ staged_gift, gift_date: "2026-12-21" });
+
+    expect(gift.date).toBe("2026-12-21");
+    expect(gift).not.toHaveProperty("dateKind");
+  });
+
+  it.each(["refunded", "voided"])(
+    "A-5: a gift in the books keeps its own date, also when its staged gift (%s) was never dated",
+    (status) => {
+      const undated = {
+        staged_gift: { status, gift_date: null },
+        gift_date: "2026-12-21",
+      };
+
+      expect(giftOf(undated)).toMatchObject({ dateKind: "started" });
+
+      const posted = giftOf(undated, [POSTED_LINE]);
+
+      expect(posted.date).toBe("2026-12-21");
+      expect(posted).not.toHaveProperty("dateKind");
     },
   );
 

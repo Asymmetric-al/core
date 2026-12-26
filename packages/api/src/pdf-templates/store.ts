@@ -15,6 +15,8 @@ import type {
 import { commandHttpError } from "../shared/command-rpc";
 import type { CommandRpcError } from "../shared/command-rpc";
 import { ApiHttpError } from "../shared/http-errors";
+import { newestFirst } from "../shared/newest-first";
+import { readAllAfterId } from "../shared/read-all-pages";
 
 import type { RequestSessionClient } from "../shared/request-session-client";
 
@@ -300,30 +302,41 @@ export async function listPdfTemplates(
   tenantId: string,
   filters: PdfTemplateListFilters = {},
 ): Promise<PdfTemplateRow[]> {
-  let query = client
-    .from(PDF_TEMPLATES_TABLE)
-    .select(PDF_TEMPLATE_COLUMNS)
-    .eq("tenant_id", tenantId);
+  const rows = await readAllAfterId(async (afterId, pageSize) => {
+    let query = client
+      .from(PDF_TEMPLATES_TABLE)
+      .select(PDF_TEMPLATE_COLUMNS)
+      .eq("tenant_id", tenantId);
 
-  if (filters.category) {
-    query = query.eq("category", filters.category);
-  }
+    if (filters.category) {
+      query = query.eq("category", filters.category);
+    }
 
-  if (filters.status) {
-    query = query.eq("status", filters.status);
-  } else if (!filters.includeArchived) {
-    query = query.neq("status", "archived");
-  }
+    if (filters.status) {
+      query = query.eq("status", filters.status);
+    } else if (!filters.includeArchived) {
+      query = query.neq("status", "archived");
+    }
 
-  const { data, error } = await query.order("updated_at", {
-    ascending: false,
+    if (afterId !== null) {
+      query = query.gt("id", afterId);
+    }
+
+    const { data, error } = await query
+      .order("id", { ascending: true })
+      .limit(pageSize);
+
+    if (error) {
+      throwSupabaseError(error);
+    }
+
+    return {
+      data: z.array(storedPdfTemplateRowSchema).parse(data),
+      error: null,
+    };
   });
 
-  if (error) {
-    throwSupabaseError(error);
-  }
-
-  return z.array(storedPdfTemplateRowSchema).parse(data ?? []);
+  return rows.sort(newestFirst("updated_at"));
 }
 
 export async function readPdfTemplate(

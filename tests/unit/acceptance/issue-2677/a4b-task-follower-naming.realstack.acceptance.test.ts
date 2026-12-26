@@ -1032,6 +1032,54 @@ describe.skipIf(!ADMIN_URL)(
       );
     });
 
+    it("AL-3339 ISM-11: a follower request is decided once: a later decision returns no row and leaves its status, access level and resolution time alone", async () => {
+      const stored = async () => {
+        const read = await db.query<Row>(
+          "SELECT status, access_level, resolved_at FROM public.follower_requests WHERE id = $1",
+          [id.requestNamed],
+        );
+
+        return readRequiredRow(read.rows[0]);
+      };
+
+      const decide = (status: string, level: string) =>
+        asCaller<Row>(
+          ctxA,
+          "SELECT * FROM public.decide_follower_request($1, 'update', $2, $3, $4)",
+          [id.tenant, id.requestNamed, status, level],
+        );
+
+      await db.query("SAVEPOINT sp_a4b_decided_once");
+
+      try {
+        expect(rowsOf(await decide("approved", "view"))).toHaveLength(1);
+        await db.query(
+          "UPDATE public.follower_requests SET resolved_at = '2026-12-05T00:00:00Z' WHERE id = $1",
+          [id.requestNamed],
+        );
+        const settled = await stored();
+        expect(settled).toEqual({
+          status: "approved",
+          access_level: "view",
+          resolved_at: new Date("2026-12-05T00:00:00Z"),
+        });
+
+        for (const { status, level } of [
+          { status: "rejected", level: "view" },
+          { status: "approved", level: "comment" },
+        ]) {
+          const later = await decide(status, level);
+          await expect(stored(), `${status}/${level}`).resolves.toEqual(
+            settled,
+          );
+          expect(rowsOf(later), `${status}/${level}`).toHaveLength(0);
+        }
+      } finally {
+        await db.query("ROLLBACK TO SAVEPOINT sp_a4b_decided_once");
+        await db.query("RELEASE SAVEPOINT sp_a4b_decided_once");
+      }
+    });
+
     it("keeps each function's signature, owner, grants, security, volatility, parallel mark and search path, with the flag added after the two old columns", async () => {
       const attrs = await db.query<{
         fn: string;

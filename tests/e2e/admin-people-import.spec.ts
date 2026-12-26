@@ -20,6 +20,7 @@ import {
 } from "../unit/acceptance/issue-2569/people";
 import { OTHER_FILE, PERSON } from "../unit/acceptance/issue-2560/harness";
 import { openAs } from "./helpers/data-tools";
+import { checkPartCors } from "./helpers/import-part-cors";
 import { hideNextDevOverlay } from "./helpers/next-dev-overlay";
 import { csv, manyPeople, serveImports } from "./helpers/people-import";
 import type { ServedImports } from "./helpers/people-import";
@@ -1020,37 +1021,97 @@ test("hides the values of the file, its name and the name of the import", async 
   await check(page);
 });
 
+test("sends a part only after the other origin permits the PUT preflight", async ({
+  page,
+}) => {
+  const { origin, results, requests } = await checkPartCors(page);
+
+  const preflight = {
+    origin,
+    method: "OPTIONS",
+    requestedMethod: "PUT",
+    requestedHeaders: "content-type",
+    bytes: 0,
+  };
+
+  expect(results).toEqual([false, true]);
+  expect(requests).toEqual([
+    { ...preflight, denied: true },
+    { ...preflight, denied: false },
+    { origin, method: "PUT", denied: false, bytes: 3 },
+  ]);
+});
+
 test("sends a large file in parts, over a lost connection, and gives it up on Cancel", async ({
   page,
 }) => {
   test.setTimeout(900_000);
-  const people = manyPeople(80_000);
+
+  const people = manyPeople(80_000)
+    .split("\n")
+    .map((row, index) => `${row},${index === 0 ? "Notes" : "n".repeat(80)}`)
+    .join("\n");
+
   await startImport(page);
   await picture(page, "choose");
 
-  const passOn = imports().holdNext("PUT file", 1);
+  const passOn = imports().holdNext("PUT part", 1);
   await input(page).setInputFiles(csv("people.csv", people));
-  await expect(page.getByText(/^1 MB of 2\.9 MB sent\./)).toBeVisible();
+  await expect(page.getByText(/^4\.2 MB of 9\.3 MB sent\./)).toBeVisible();
   await expect(
     page.getByRole("progressbar", { name: "Sending your file" }),
-  ).toHaveAttribute("aria-valuenow", "34");
+  ).toHaveAttribute("aria-valuenow", "44");
   await picture(page, "sending");
+
+  await expect
+    .poll(() => imports().asked.filter((name) => name === "PUT part"))
+    .toHaveLength(2);
+
+  const partsSent = () =>
+    imports().parts.map(({ byteLength, status }) => [byteLength, status]);
+
+  const cancelled = page.waitForResponse(
+    (response) =>
+      response.request().method() === "DELETE" &&
+      new URL(response.url()).pathname.endsWith("/file"),
+  );
+
   await press(page, button(page, "Cancel"));
   await expect(button(page, "Choose a file")).toBeFocused();
   await expect(page.getByRole("progressbar")).toHaveCount(0);
+  expect((await cancelled).status()).toBe(200);
+  expect(imports().asked).toContain("DELETE file");
   passOn();
-  await expect.poll(() => imports().asked).toContain("DELETE file");
+  await expect.poll(partsSent).toEqual([
+    [4_194_304, 200],
+    [4_194_304, 403],
+  ]);
 
   imports().asked.length = 0;
   imports().calls.length = 0;
-  imports().loseAnswerTo("PUT file");
+  imports().parts.length = 0;
+  imports().loseAnswerTo("PUT part");
   imports().loseAnswerTo("PUT file");
   await input(page).setInputFiles(csv("people.csv", people));
   await expect(heading(page, "Which row names your columns?")).toBeFocused();
-  expect(imports().calls.filter((name) => name === "store")).toHaveLength(3);
-  expect(
-    imports().asked.filter((name) => name === "POST file").length,
-  ).toBeGreaterThan(1);
+  expect(partsSent()).toEqual([
+    [4_194_304, 200],
+    [4_194_304, 200],
+    [949_212, 200],
+  ]);
+
+  for (const { headers } of imports().parts) {
+    expect(headers).toMatchObject({
+      "content-type": "application/octet-stream",
+    });
+    expect(headers).not.toHaveProperty("cookie");
+    expect(headers).not.toHaveProperty("referer");
+    expect(headers).not.toHaveProperty("authorization");
+  }
+
+  expect(imports().asked.filter((name) => name === "POST file")).toHaveLength(
+    1,
+  );
   await expect(
     page.getByRole("region", { name: "What we found in your file" }),
   ).toContainText("80,001");

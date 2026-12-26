@@ -53,6 +53,27 @@ test("blocks reversed intervals and focuses the labelled closing time", async ()
   expect(fetchSupport).not.toHaveBeenCalled();
 });
 
+test("blocks a timezone that is not an IANA zone name and saves a valid one", async () => {
+  const fetchSupport = renderHours();
+  const timezone = screen.getByRole("textbox", { name: "Timezone" });
+  fireEvent.change(timezone, { target: { value: "Central time" } });
+  fireEvent.click(screen.getByRole("button", { name: "Create schedule" }));
+  await expect(
+    screen.findByText("Enter an IANA timezone, such as America/Chicago."),
+  ).resolves.toBeTruthy();
+  expect(timezone.getAttribute("aria-invalid")).toBe("true");
+  await waitFor(() => expect(document.activeElement).toBe(timezone));
+  expect(fetchSupport).not.toHaveBeenCalled();
+  fireEvent.change(timezone, { target: { value: " America/Chicago " } });
+  fireEvent.click(screen.getByRole("button", { name: "Create schedule" }));
+  await waitFor(() => expect(fetchSupport).toHaveBeenCalledOnce());
+  const request = fetchSupport.mock.lastCall;
+  assert.isDefined(request);
+  expect(supportWriteBody(request[1])).toMatchObject({
+    timezone: "America/Chicago",
+  });
+});
+
 test("adds a local-calendar holiday with an empty focused name, handles clear, and trims on save", async () => {
   const fetchSupport = renderHours();
   fireEvent.click(screen.getByRole("button", { name: "Add" }));

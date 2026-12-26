@@ -9,7 +9,6 @@ import {
   getDonorCallUnavailableReason,
   getDonorEmailHref,
   getDonorEmailUnavailableReason,
-  getGivingHistoryRows,
   hasDonorsActiveFilters,
   nextPartnerLinkStep,
   toPartnerSafeDonor,
@@ -121,28 +120,6 @@ describe("donors page model helpers", () => {
     ).toEqual(["Toronto, ON", "Canada"]);
 
     expect(formatDonorAddress({ country: "United States" })).toEqual([]);
-  });
-
-  it("derives giving history rows from gift activities only", () => {
-    const gift = createActivity({
-      id: "gift-activity",
-      type: "gift",
-      amount: 50,
-    });
-
-    const note = createActivity({
-      id: "note-activity",
-      type: "note",
-    });
-
-    expect(
-      getGivingHistoryRows(
-        createDonor({
-          activities: [note, gift],
-        }),
-      ),
-    ).toEqual([gift]);
-    expect(getGivingHistoryRows(null)).toEqual([]);
   });
 
   it("keeps the Partners anonymous label aligned with the server redaction SSOT", () => {

@@ -100,6 +100,8 @@ function report(data: SupportReportSeries) {
     isReady: true,
     isLoading: false,
     isError: false,
+    isStale: false,
+    truncatedAt: null,
     refetch: async (): Promise<never> => refuse("Unexpected report retry"),
   };
 }

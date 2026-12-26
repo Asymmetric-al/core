@@ -504,7 +504,13 @@ describe("AL-1042: what accounting can use", () => {
       "Expenses and reimbursements: Not ready",
     ]);
 
-    for (const item of items) {
+    const [gifts, ...others] = items;
+    expect(gifts?.textContent).toContain(
+      "Asym checks new organizations within a few hours. There’s nothing for your team to do. Contact Asym if you still see this tomorrow.",
+    );
+    expect(others).toHaveLength(3);
+
+    for (const item of others) {
       expect(item.textContent).toContain(
         "Asym has to connect these to accounting first.",
       );
@@ -553,6 +559,39 @@ describe("AL-1042: what accounting can use", () => {
           name: "Expenses and reimbursements: Not ready",
         }).textContent,
       ).toContain(words);
+    },
+  );
+
+  it.each([
+    [
+      "evidence_stale",
+      "Asym’s check of your gifts is out of date. Asym runs it again by itself. Contact Asym if you still see this tomorrow.",
+    ],
+    [
+      "disabled",
+      "Asym stopped releases here because of how your gifts are recorded, so that your books stay right. Asym has to put it right. Your gifts and receipts go on as usual. Contact Asym if you still see this tomorrow.",
+    ],
+  ])(
+    "says for gifts that are %s who acts, and leaves the other names as they were",
+    async (status, words) => {
+      answers.read = () =>
+        Promise.resolve(
+          Response.json(
+            found(true, {
+              posted_contributions: status,
+              credit_adjustments: status,
+            }),
+          ),
+        );
+      const view = show();
+      const items = within(await list(view));
+      expect(
+        items.getByRole("listitem", { name: "Gifts: Not ready" }).textContent,
+      ).toContain(words);
+      expect(
+        items.getByRole("listitem", { name: "Donor credit changes: Not ready" })
+          .textContent,
+      ).not.toContain("your gifts");
     },
   );
 

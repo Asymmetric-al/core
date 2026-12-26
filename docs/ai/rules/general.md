@@ -67,7 +67,9 @@ Use this as the default rulebook for any repo change or AL-### issue workflow.
      `docs/ci.md`, "Local checks before a handback", says how a file is named;
   3. when you changed a screen or a route a person sees, the browser spec
      that drives it, by the command its CI step runs (the lookup is in the
-     same section). A search for file names does not find it;
+     same section). A search for file names does not find it. For a change to
+     Web Studio the required `affected-cms` job runs its specs on the pull
+     request;
   4. every test that pins a symbol, option, script name, workflow step or
      database object you changed (grep `tests/` and `scripts/`);
   5. for a migration, the replay

@@ -66,7 +66,7 @@ function mountDetail(layout: "sheet" | "inline") {
     },
   ]);
   client.setQueryData(keys.conversation(conversation.id), conversation);
-  client.setQueryData(keys.conversations, [conversation]);
+  client.setQueryData(keys.conversations, { conversations: [conversation] });
 
   const message: SupportMessage = {
     id: "message-1",

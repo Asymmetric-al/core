@@ -223,6 +223,29 @@ describe("strict table fake", () => {
     expect(later.data).toEqual([{ id: "s1" }]);
   });
 
+  it("pages rows after a UUID in Postgres's byte order, and refuses a text id beside it", async () => {
+    const rows = [
+      "00000000-0000-4000-8000-0000000000a0",
+      "f0000000-0000-4000-8000-000000000000",
+      "00000000-0000-4000-8000-000000000009",
+    ].map((id) => ({ id }));
+
+    const after = (seeded: { id: string }[]) =>
+      strictTableClient({ seeded })
+        .from("seeded")
+        .select("id")
+        .order("id")
+        .gt("id", "00000000-0000-4000-8000-000000000009");
+
+    await expect(after(rows)).resolves.toEqual({
+      data: [rows[0], rows[1]],
+      error: null,
+    });
+    await expect(Promise.resolve(after([{ id: "g1" }]))).rejects.toThrow(
+      'gt("id", "00000000-0000-4000-8000-000000000009") on "seeded" is not modelled',
+    );
+  });
+
   it("refuses a range filter on null, text or a time without an offset, and a cell of another kind than its bound", async () => {
     const from = () => strictTableClient({ gifts }).from("gifts").select("id");
     expect(() => from().gte("amount", null)).toThrow(

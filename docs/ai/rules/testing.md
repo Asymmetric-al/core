@@ -50,7 +50,7 @@ Use this when adding tests, modifying critical flows, or verifying changes.
   `tests/e2e/instant-navigation.spec.ts`; rules:
   `docs/ai/rules/frontend.md` → Instant Navigation). Add `instant()` coverage
   when building or changing navigation-critical routes.
-- **Local checks before a handback:** sized by the change, never the whole suites: the tests you added or changed, every test file that names a file you changed, the browser spec that drives a screen you changed, the pins, and for a migration the replay and your own real-stack suites. `git push` runs the fast profile itself, so do not run it separately. The merge queue runs the whole suites once, before the change lands; a same-repository pull request runs only the fast checks unless it targets `production`. Of the tests, those include only the unit tests that name a changed file or scan the source (`affected-tests`) and, for a change to the database, the real-stack suites it edits and the ones that read the whole schema (`affected-database`), so any other test runs before the queue only if you run it here. The rule is in `docs/ai/rules/general.md` (CI gate); the searches are in `docs/ci.md` ("Local checks before a handback"). The full profile (`bun run ci:preflight`; `-- --full` compiles every app) stays the local mirror of CI for a push to `production`, the Samson workflow's publish step and a machine you do not share.
+- **Local checks before a handback:** sized by the change, never the whole suites: the tests you added or changed, every test file that names a file you changed, the browser spec that drives a screen you changed, the pins, and for a migration the replay and your own real-stack suites. `git push` runs the fast profile itself, so do not run it separately. The merge queue runs the whole suites once, before the change lands; a same-repository pull request runs only the fast checks unless it targets `production`. Of the tests, those include only the unit tests that name a changed file or scan the source (`affected-tests`) and, for a change to the database, the real-stack suites it edits and the ones that read the whole schema (`affected-database`). Of the browser specs, they include only the Web Studio ones, for a change to Web Studio (`affected-cms`). Any other test runs before the queue only if you run it here. The rule is in `docs/ai/rules/general.md` (CI gate); the searches are in `docs/ci.md` ("Local checks before a handback"). The full profile (`bun run ci:preflight`; `-- --full` compiles every app) stays the local mirror of CI for a push to `production`, the Samson workflow's publish step and a machine you do not share.
 - **Whole-suite local gate:** `bun run check` runs `lint`, `typecheck`, the whole `test:unit` and `verify:down-sql-ownership`. Use it only on a machine you do not share with other agents.
 - **Pre-push gate:** `git push` runs the fast profile (`bun run ci:preflight -- --fast`) automatically: changed-file formatting, lint of the changed files and affected workspaces (the whole repository when lint configuration changes), affected typechecks, and the verifiers whose inputs the push changed, with no unit, acceptance or build stage. Required CI runs the whole-repository lint on every pull request. Stages and coverage: `docs/ci.md`.
 - **Full mirror:** `bun run ci:preflight` runs `scripts/verify/ci-preflight.mjs`, which mirrors the blocking stages in `.github/workflows/ci.yml` (through `test:unit` and `test:acceptance`). It does **not** run `verify:deployment-discipline`; use `bun run verify:deployment-discipline` or `bun run release:production` when branch-protection or Vercel release posture changes.
@@ -164,6 +164,38 @@ does not change it to pass, writes an independent one. A separate author,
 session, model family or person can strengthen a review of the expected
 side: where one is used, say so, and where none is, call it a self-check.
 
+## A test that every CI run skips
+
+A skipped test looks like a passed one, so `bun run verify:typescript-programs`
+(CI's `integrity` job) reports a test that no CI run ever runs. For each test it
+reads the conditions of its skips (`skip`, `fixme`, `skipIf`, `runIf`, a skip in
+the body or in a hook, a test added under an `if`) and the settings that each CI
+step which picks up the file has. A job that only starts by hand does not count.
+When a skip holds in every one of those runs:
+
+- let a CI job run the test, if one can at a fair cost; or
+- put `@manual` in the title of the test or its group, and add an entry to
+  `tooling/quality/manual-tests.json` with the reason and how to run it:
+  `"<file> @manual"` when CI still runs the rest of the file, `"<file>"` when it
+  runs none of it.
+
+The local Supabase suites have a second check, on their own run's report:
+`scripts/github/run-local-stack-suites.mjs` fails when the stack skipped a test.
+A check that only runs when its setup is missing says "(fails, never skips)" in
+its title, and that runner accepts it.
+
+What the check cannot see:
+
+- a condition that is only known while the test runs: the project, the app under
+  test, a session, an answer from a server, the operating system;
+- a setting that a CI step or its scripts name but leave empty or give another
+  value, such as a secret that is not there;
+- a skip that a loop, a `try`, a `switch` or an earlier way out of the test may
+  pass by, and one that hangs on a list the file changes or hands to a function;
+- a skip inside a helper function that the test calls;
+- a CI step whose own `if` never holds;
+- `it.todo`, which holds no test, and the oracles, whose own gate refuses skips.
+
 ## Acceptance tests assert behavior, not bytes
 
 An acceptance or regression test fails when behavior or a structural invariant
@@ -257,8 +289,19 @@ server bound to `127.0.0.1`) runs only on production builds:
 `bun run test:e2e:tenant-address:production [admin|missionary] [-- <playwright args>]`
 (`scripts/e2e/tenant-address-production.sh`). It builds each app against the
 Supabase stub and needs `PAYLOAD_DATABASE_URI` naming a Payload database on
-this machine, migrated with `bun run cms:migrate`. CI does not run it yet: it needs two
-extra production builds and a Payload database in a job of its own.
+this machine, migrated with `bun run cms:migrate`. The Mission Control run also
+takes the "stub only" case of `tests/e2e/cms-web-studio-tenant.spec.ts`.
+
+CI runs them in two places:
+
+- `instant-nav`, on a `develop` pull request that can affect Mission Control:
+  Mission Control's spec, on the build that the staff idle limit spec already
+  makes. Two cases skip there: Web Studio needs a Payload database, and
+  `instant()` needs the testing API in the build.
+- `tenant-address-production`, for a production release: everything, both apps.
+  Pushes to `develop` compile nothing, so it does not run there. When you change
+  the missionary cases or what they guard, run the command yourself or start
+  `ci-integration.yml` by hand on your branch.
 
 The runner sets `VERCEL_ENV=preview` for the build alone, where each app's
 `next.config.ts` needs it to compile the instant-navigation testing API in. It
@@ -591,7 +634,7 @@ npx playwright show-report
   earlier steps' outcomes; a read of anything else (a head ref, a pull
   request number, the actor, a variable, a step output) is reported as
   "reads <member>". Three kinds of step may be skipped by design: a step
-  whose condition is exactly `failure()`, the fork reject (the pinned
+  whose condition is exactly `failure()` or `failure() || cancelled()`, the fork reject (the pinned
   fork-only condition and exactly the two lines `echo "fork PRs need a
   maintainer to run CI"` and `exit 1`), and the steps the helper's
   `EVENT_ALTERNATIVES` names (today the affected typecheck on pull requests
@@ -605,7 +648,7 @@ npx playwright show-report
   It reads other run scripts as text, against a denylist that misses a pipe
   without `pipefail`, `|| exit 00`, `if ! cmd`, `trap 'exit 0' EXIT`, a
   trailing `&` and `|| true` inside a quoted command substitution; it
-  accepts work placed under exactly `failure()`, which never runs on a green
+  accepts work placed under exactly one of those conditions, which never runs on a green
   job; it reads a step id inside an expanded composite action as a step
   of the job; it compares a job's `name:` as written, so a name that an
   expression or a matrix value builds on another job is not matched; and it

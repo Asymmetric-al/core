@@ -3,6 +3,7 @@ import {
   confirmedAnswer,
   decidedAnswer,
   ENDS_THE_UPLOAD,
+  FILE_BUCKET,
   fileStartAnswer,
   importAnswer,
   kindsAnswer,
@@ -19,11 +20,13 @@ import type {
   RowsAnswer,
   Separator,
 } from "@asym/api/admin/imports-migration/import-answers";
+import { listAnswer } from "@asym/api/admin/imports-migration/import-list-answer";
 import {
   PAGE_WORDS,
   SIGNED_OUT,
 } from "@asym/api/admin/imports-migration/import-words";
 import { ownApiFetch } from "@asym/database/own-api";
+import { putToSignedAddress } from "@asym/database/signed-upload";
 import { z } from "zod";
 
 import {
@@ -45,6 +48,9 @@ export const importKey = (importId: string, hidden: boolean) =>
 
 export const rowsKey = (importId: string, hidden: boolean) =>
   [...importKey(importId, hidden), "rows"] as const;
+
+export const listKey = (query: string) =>
+  ["data-tools", "imports-list", query] as const;
 
 export const kindsKey = ["data-tools", "import-kinds"] as const;
 
@@ -119,6 +125,9 @@ export interface ColumnChoice {
 
 export const readKinds = async (signal: AbortSignal) =>
   await read(`${ROUTE}/import-kinds`, kindsAnswer, signal);
+
+export const readImports = async (query: string, signal: AbortSignal) =>
+  await read(`${ROUTE}/imports${query}`, listAnswer, signal);
 
 export const readImport = async (importId: string, signal: AbortSignal) =>
   await read(importRoute(importId), importAnswer, signal);
@@ -257,21 +266,30 @@ export const startUpload = async (
     }),
   );
 
-export const sendPart = async (
+export const nextPart = async (
   importId: string,
   uploadId: string,
-  from: number,
-  part: BufferSource,
   signal: AbortSignal,
 ) =>
   await upload(() =>
-    ownApiFetch(fileRoute(importId, { uploadId, from: `${from}` }), {
+    ownApiFetch(`${importRoute(importId)}/file`, {
+      ...jsonOf({ uploadId }),
       method: "PUT",
-      headers: { "content-type": "application/octet-stream" },
-      body: part,
       signal,
     }),
   );
+
+export const sendPart = async (
+  address: string,
+  part: ArrayBuffer,
+  signal: AbortSignal,
+) =>
+  await putToSignedAddress(address, {
+    bucket: FILE_BUCKET,
+    contentType: "application/octet-stream",
+    body: part,
+    signal,
+  });
 
 export const cancelUpload = async (importId: string, uploadId: string) =>
   await writeRoute(

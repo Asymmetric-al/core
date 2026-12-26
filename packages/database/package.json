@@ -88,6 +88,10 @@
       "types": "./command-keys.ts",
       "default": "./command-keys.ts"
     },
+    "./partner-gift": {
+      "types": "./partner-gift.ts",
+      "default": "./partner-gift.ts"
+    },
     "./missionary-tasks": {
       "types": "./missionary-tasks.ts",
       "default": "./missionary-tasks.ts"
@@ -135,6 +139,10 @@
     "./own-api": {
       "types": "./own-api.ts",
       "default": "./own-api.ts"
+    },
+    "./signed-upload": {
+      "types": "./signed-upload.ts",
+      "default": "./signed-upload.ts"
     },
     "./request-scope-headers": {
       "types": "./request-scope-headers.ts",

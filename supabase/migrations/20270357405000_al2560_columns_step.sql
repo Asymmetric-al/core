@@ -729,6 +729,7 @@ BEGIN
                        ELSE pg_catalog.jsonb_build_object(
                               'record_id', s.record_id,
                               'record_revision', s.record_revision,
+                              'fitted_record_ids', s.fitted_record_ids,
                               'changes', (
                                 SELECT coalesce(pg_catalog.jsonb_agg(pg_catalog.jsonb_strip_nulls(pg_catalog.jsonb_build_object(
                                          'field', c.item -> 'field', 'kept', c.item -> 'kept',

@@ -248,7 +248,10 @@ export function ReportsCharts({
   const charts = {
     giving: {
       title: givingTitle,
-      description: `Net giving, largest first. Period: ${period}.`,
+      description:
+        currencyNotice === null
+          ? `Net giving, largest first. Period: ${period}.`
+          : `Period: ${period}.`,
       summary:
         currencyNotice ??
         `Net giving after refunds and corrections. Period: ${period}. ${giving.map((point) => `${point.label}: ${exact.format(point.amount)}`).join("; ")}.`,
@@ -260,7 +263,10 @@ export function ReportsCharts({
     },
     donors: {
       title: donorsTitle,
-      description: `Different donors giving to each ${group.singular}, in the same order. Period: ${period}.`,
+      description:
+        currencyNotice === null
+          ? `Different donors giving to each ${group.singular}, highest net giving first. Period: ${period}.`
+          : `Different donors giving to each ${group.singular}. Period: ${period}.`,
       summary: `Distinct donors per ${group.singular}, not an additive total. Period: ${period}. ${donors.map((point) => `${point.label}: ${point.donors.toLocaleString("en-US")} ${point.donors === 1 ? "donor" : "donors"}`).join("; ")}.`,
       isEmpty,
       emptyMessage: "No donors yet.",

@@ -26,6 +26,7 @@ import {
   WorkerRecordNotSetUp,
   WorkerRecordStatus,
 } from "../../../../packages/missionary/components/worker-record-not-set-up";
+import { metricsPath } from "../../../fixtures/missionary-metrics";
 
 const NOT_SET_UP_BODY = {
   error: WORKER_RECORD_NOT_SET_UP_MESSAGE,
@@ -120,9 +121,7 @@ describe("AL-2678 WP5 rest part C: the workspace's not-set-up answer on the page
   });
 
   it("the gift history hook keeps the answer's code, so the analytics page and the home tiles can show the state (red: only the status's words)", async () => {
-    const sent = workspaceRequests(
-      "/api/missionaries/missionary-test/metrics?months=25",
-    );
+    const sent = workspaceRequests(metricsPath("missionary-test"));
 
     const { result } = renderHook(() => useDonationMetrics("missionary-test"));
     await waitFor(() => expect(result.current.isLoading).toBe(false));

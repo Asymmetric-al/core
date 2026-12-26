@@ -307,8 +307,8 @@ export function describeOneHeavyJob(
     });
 
     describe("a file of two parts", () => {
-      const NOTE = "n".repeat(30_000);
-      const ROWS = 40;
+      const NOTE = "n".repeat(64 * 1024);
+      const ROWS = Math.ceil(PART_BYTES / NOTE.length);
 
       const longFile = [
         "First name,Last Name,Email,Shoe size",

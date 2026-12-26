@@ -289,6 +289,7 @@ export type Ledger = {
   holds: Readonly<Record<string, Hold>>;
   revisions: Readonly<Record<string, string | null>>;
   gone: readonly string[];
+  createKey?: string;
 };
 
 export const LEDGER_GONE_LIMIT = 50;

@@ -7,6 +7,7 @@ import {
   useRoutePathname as usePathname,
   useTenantRouter as useRouter,
 } from "@asym/auth/tenant-navigation";
+import { readKeptLoad } from "@asym/database/load-failure";
 import {
   ImportRequestError,
   importApi,
@@ -15,6 +16,7 @@ import {
   useImportBatch,
 } from "@asym/database/hooks";
 import { useMC } from "@asym/lib/mission-control/context";
+import { DataGridRefreshNotice } from "@asym/ui/components/data-grid-panel";
 import { PageShell } from "@asym/ui/components/primitives/page-shell";
 import {
   Alert,
@@ -79,7 +81,11 @@ function ImportsNoAccess() {
   );
 }
 
-function StartImport({ onStarted }: { onStarted: (batchId: string) => void }) {
+export function StartImport({
+  onStarted,
+}: {
+  onStarted: (batchId: string) => void;
+}) {
   const sourceId = useId();
   const fileId = useId();
   const fileHelpId = useId();
@@ -97,9 +103,13 @@ function StartImport({ onStarted }: { onStarted: (batchId: string) => void }) {
 
     const slug = source.trim();
 
-    const badSource = IMPORT_SOURCE_PATTERN.test(slug)
-      ? null
-      : "Use letters, numbers, dashes or underscores, up to 100.";
+    let badSource: string | null = null;
+
+    if (slug === "") {
+      badSource = "Enter the source system.";
+    } else if (!IMPORT_SOURCE_PATTERN.test(slug)) {
+      badSource = "Use letters, numbers, dashes or underscores, up to 100.";
+    }
 
     const badFile = file && file.size > 0 ? null : "Choose the file to import.";
 
@@ -217,6 +227,7 @@ export function BatchView({
 }) {
   const validBatchId = batchIdSchema.safeParse(batchId).data ?? null;
   const batch = useImportBatch(validBatchId);
+  const { data, loadError, refreshError } = readKeptLoad(batch);
   let body;
 
   if (validBatchId === null || importNotFound(batch.error?.status)) {
@@ -228,12 +239,12 @@ export function BatchView({
         </AlertDescription>
       </Alert>
     );
-  } else if (batch.error) {
+  } else if (loadError) {
     body = (
       <Alert variant="destructive">
         <AlertTitle>The import could not be read</AlertTitle>
         <AlertDescription>
-          <p>{batch.error.message}</p>
+          <p>{loadError.message}</p>
           <div className="pt-2">
             <Button
               variant="outline"
@@ -247,8 +258,24 @@ export function BatchView({
         </AlertDescription>
       </Alert>
     );
-  } else if (batch.data) {
-    body = <ImportBatchPanel status={batch.data} />;
+  } else if (data) {
+    body = (
+      <>
+        {refreshError ? (
+          <DataGridRefreshNotice
+            className="px-0"
+            error={{
+              title: "Couldn’t refresh this import",
+              message: "This is the last loaded import. It may be out of date.",
+              onRetry: () => {
+                runDetached(batch.refetch());
+              },
+            }}
+          />
+        ) : null}
+        <ImportBatchPanel status={data} />
+      </>
+    );
   } else {
     body = <Skeleton className="h-64 w-full" />;
   }

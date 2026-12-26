@@ -540,6 +540,63 @@ export function describeMatching(
           pressConfirm(s, reviewed.id, { planRevision: 1 }),
         ).resolves.toEqual({ outcome: "refused", code: "changed_elsewhere" });
       });
+
+      it.each([
+        "the same source",
+        "another source",
+        "a source removed and restored",
+      ])(
+        "carries decisions only within one source namespace on recheck with %s",
+        async (change) => {
+          const { s, known } = opened();
+          known.add("Anita", "ana@example.org");
+          known.add("Benedict", "ben@example.org");
+          known.add("Cyrus", "cy@example.org");
+          const first = await review(s, THREE);
+          await decide(s, first.id, 2, "use_match");
+          await decide(s, first.id, 3, "add_as_new");
+          await decide(s, first.id, 4, "leave_out");
+
+          if (change === "a source removed and restored") {
+            const plain = saved(
+              await s.commands.confirmColumns(s.caller(), {
+                ...target(await readImport(s, first.id)),
+                columns: COLUMNS.map((column) =>
+                  column.field === SOURCE_FIELD
+                    ? { ...column, field: null, reason: "not_needed" }
+                    : column,
+                ),
+              }),
+            );
+
+            expect(plain.sourceNamespaceId).toBeUndefined();
+          }
+
+          const remapped = saved(
+            await s.commands.confirmColumns(s.caller(), {
+              ...target(await readImport(s, first.id)),
+              columns: COLUMNS,
+              source: {
+                name:
+                  change === "another source"
+                    ? "Another system"
+                    : "Site Stacker",
+              },
+            }),
+          );
+
+          expect(remapped.sourceNamespaceId === first.sourceNamespaceId).toBe(
+            change !== "another source",
+          );
+          await checkRows(s, target(remapped));
+
+          await expect(countsOf(s, first.id)).resolves.toMatchObject(
+            change === "the same source"
+              ? { needs_decision: 0, no_change: 1, new: 1, left_out: 1 }
+              : { needs_decision: 3, no_change: 0, new: 0, left_out: 0 },
+          );
+        },
+      );
     });
 
     describe("which person a row matches", () => {

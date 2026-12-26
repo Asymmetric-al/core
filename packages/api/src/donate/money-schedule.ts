@@ -88,6 +88,7 @@ export type ProviderPayment = {
   livemode: boolean;
   created: number | null;
   paid_at?: number | null;
+  invoice_reference?: string | null;
 };
 
 export type ProviderRefund = {
@@ -193,7 +194,7 @@ type ReversalKind = (typeof REVERSAL_KINDS)[number];
 
 type Bounded<T> = { timedOut: true } | { timedOut: false; value: T };
 
-async function withinDeadline<T>(
+export async function withinDeadline<T>(
   call: (signal: AbortSignal) => Promise<T>,
   deadlineMs: number,
 ): Promise<Bounded<T>> {
@@ -834,6 +835,16 @@ async function runDueRows(
     return runFailureRank(failed?.message) > 0 ? failed : null;
   };
 
+  const answeredInTime = async <T>(read: () => Promise<T>): Promise<T> => {
+    const answer = await withinDeadline(read, readerReserve);
+
+    if (answer.timedOut) {
+      throw new Error("provider_listing_late");
+    }
+
+    return answer.value;
+  };
+
   async function flagLostAccess(
     accountRow: string,
     account: string,
@@ -879,12 +890,12 @@ async function runDueRows(
 
     while (withinBudget(pageReserve)) {
       let page: Awaited<ReturnType<PaymentReader["list"]>>;
+      const wanted = listPage(createdGte, cursor);
       const listedAt = Date.now() / 1000;
 
       try {
-        page = await paymentReader().list(
-          account,
-          listPage(createdGte, cursor),
+        page = await answeredInTime(() =>
+          paymentReader().list(account, wanted),
         );
       } catch (error) {
         if (classifyProviderReadFailure(error) !== "access_lost") {
@@ -1057,10 +1068,11 @@ async function runDueRows(
 
     while (withinBudget(pageReserve)) {
       let page: { items: { id: string }[]; hasMore: boolean };
+      const wanted = listPage(createdGte, cursor);
       const listedAt = Date.now() / 1000;
 
       try {
-        page = await list(account, listPage(createdGte, cursor));
+        page = await answeredInTime(async () => await list(account, wanted));
       } catch (error) {
         if (classifyProviderReadFailure(error) !== "access_lost") {
           const text = failureMessage.parse(error);

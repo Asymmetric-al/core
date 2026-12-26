@@ -67,6 +67,20 @@ describe("ChartCard for area builders", () => {
     ).toBeTruthy();
   });
 
+  it("reports a failed read without guessing the cause or suggesting an unavailable retry", () => {
+    render(
+      <ChartCard title="Gifts by month" isError isEmpty>
+        {null}
+      </ChartCard>,
+    );
+
+    expect(screen.getByRole("alert").textContent).toBe(
+      "The chart could not load",
+    );
+    expect(screen.queryByRole("button")).toBeNull();
+    expect(screen.queryByRole("status")).toBeNull();
+  });
+
   it("offers a retry when the data failed to load", () => {
     const onRetry = vi.fn<() => void>();
     render(
@@ -78,6 +92,7 @@ describe("ChartCard for area builders", () => {
     expect(screen.getByRole("alert").textContent).toContain(
       "The chart could not load",
     );
+    expect(screen.getByRole("alert").textContent).not.toMatch(/connection/i);
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(onRetry).toHaveBeenCalledOnce();
     expect(screen.queryByRole("figure")).toBeNull();

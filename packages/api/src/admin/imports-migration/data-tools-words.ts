@@ -1,3 +1,8 @@
+export const SIGNED_OUT = {
+  happened: "You're signed out.",
+  nextStep: "Sign in again.",
+} as const;
+
 export const DATA_TOOLS_WORDS = {
   name: "Data Tools",
   sections: "Data Tools sections",
@@ -20,7 +25,6 @@ export const DATA_TOOLS_WORDS = {
     "Values are hidden on every Data Tools page until you turn this off or sign out.",
   valuesShown: "Values are shown.",
   hideValuesNotSaved: "We couldn't change this. Try again.",
-  importsEmpty: "Your ministry's imports will be listed here.",
   switchEmpty: "Your ministry's Switch will be prepared here.",
   rememberedMappingsEmpty:
     "Column and value choices your ministry has made before will be kept here.",

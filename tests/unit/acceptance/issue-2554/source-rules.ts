@@ -17,6 +17,9 @@ const SQL_WRITE =
 const SQL_TEXT =
   /\b(?:insert\s+into|delete\s+from|merge\s+into|update\s+\S+\s+set)\b/i;
 
+const SQL_FUNCTION =
+  /\bcreate\s+(?:or\s+replace\s+)?function\s+([\w."]+)\s*\([\s\S]*?\bas\s+(\$\w*\$)([\s\S]*?)\2/gi;
+
 const PLAIN_FROM = new Set(["Array", "Buffer", "Object", "Uint8Array"]);
 
 const SOURCE_ID =
@@ -110,23 +113,80 @@ export function writeProblems(file: string, text: string): string[] {
   return [...problems];
 }
 
+const functionsOf = (code: string) =>
+  [...code.matchAll(SQL_FUNCTION)].map(
+    ({ 0: whole, 1: name = "", 3: body = "", index }) => ({
+      name: name.replaceAll('"', "").toLowerCase(),
+      body,
+      start: index,
+      end: index + whole.length,
+    }),
+  );
+
+const statementAt = (code: string, index: number) =>
+  code.slice(index).split(";", 1).join("").replaceAll(/\s+/g, " ").trim();
+
+const writesOf = (code: string) =>
+  [...code.matchAll(SQL_WRITE)].map(({ index }) => statementAt(code, index));
+
+function carriedOver(
+  migrations: Sources,
+  file: string,
+  code: string,
+): (index: number) => boolean {
+  const functions = functionsOf(code);
+
+  const earlier = [...migrations]
+    .filter(([other]) => other < file)
+    .toSorted(([a], [b]) => b.localeCompare(a));
+
+  const before = (name: string) => {
+    for (const [, sql] of earlier) {
+      if (sql.toLowerCase().includes(name.split(".").at(-1) ?? name)) {
+        const known = functionsOf(withoutComments(sql)).findLast(
+          (candidate) => candidate.name === name,
+        );
+
+        if (known !== undefined) {
+          return writesOf(known.body);
+        }
+      }
+    }
+
+    return [];
+  };
+
+  return (index) => {
+    const owner = functions.find(
+      ({ start, end }) => start < index && index < end,
+    );
+
+    return (
+      owner !== undefined &&
+      before(owner.name).includes(statementAt(code, index))
+    );
+  };
+}
+
 export function migrationProblems(migrations: Sources): string[] {
   return [...migrations]
     .filter(([, sql]) => PHASE_30_MIGRATION.test(sql))
     .flatMap(([file, sql]) => {
       const code = withoutComments(sql);
+      const isCarriedOver = carriedOver(migrations, file, code);
 
       const writes = [...code.matchAll(SQL_WRITE)].flatMap(
         ({ 0: verb, 1: schema = "", 2: name = "", index }) => {
           const table = `${schema}.${name}`.toLowerCase();
-          const [statement = ""] = code.slice(index).split(";", 1);
+          const statement = statementAt(code, index);
 
           const onlyInserts =
             /^insert/i.test(verb) && !/\bdo\s+update\b/i.test(statement);
 
           return table.startsWith(`public.${PHASE_30_TABLE_PREFIX}`) ||
             PLATFORM_WRITES.has(table) ||
-            (onlyInserts && PLATFORM_INSERTS.has(table))
+            (onlyInserts && PLATFORM_INSERTS.has(table)) ||
+            isCarriedOver(index)
             ? []
             : [table];
         },

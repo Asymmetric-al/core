@@ -14,6 +14,7 @@ import type {
 
 import type { EveAuditEventRecord } from "@asym/api/eve/audit";
 import type { EveGovernanceSnapshot } from "@asym/api/eve/governance/types";
+import { STOPS_DURING_RUN } from "../../helpers/eve-governance-stops";
 
 const HEAD_SHA = "a".repeat(40);
 
@@ -117,69 +118,6 @@ function governance(activeRunsPaused = false): EveGovernanceSnapshot {
     updatedAt: "2026-07-17T00:00:00.000Z",
   };
 }
-
-function governanceWith(
-  overrides: Partial<EveGovernanceSnapshot>,
-  switches: Partial<EveGovernanceSnapshot["killSwitchState"]> = {},
-): EveGovernanceSnapshot {
-  const cleared = governance();
-
-  return {
-    ...cleared,
-    ...overrides,
-    killSwitchState: { ...cleared.killSwitchState, ...switches },
-  };
-}
-
-const STOPS_DURING_RUN = [
-  {
-    stop: "the emergency stop",
-    reason: "emergency_off",
-    loadStopped: async () => governanceWith({ emergencyOff: true }),
-  },
-  {
-    stop: "a closed release gate",
-    reason: "release_disabled",
-    loadStopped: async () => governanceWith({ releaseEnabled: false }),
-  },
-  {
-    stop: "the all_automation switch",
-    reason: "kill_switch_active",
-    loadStopped: async () => governanceWith({}, { all_automation: true }),
-  },
-  {
-    stop: "the github_actions switch",
-    reason: "kill_switch_active",
-    loadStopped: async () => governanceWith({}, { github_actions: true }),
-  },
-  {
-    stop: "the active_runs switch",
-    reason: "kill_switch_active",
-    loadStopped: async () => governanceWith({}, { active_runs: true }),
-  },
-  {
-    stop: "the production_writes switch",
-    reason: "kill_switch_active",
-    loadStopped: async () => governanceWith({}, { production_writes: true }),
-  },
-  {
-    stop: "a policy that is no longer ready",
-    reason: "policy_not_ready",
-    loadStopped: async () => governanceWith({ policyStatus: "blocked" }),
-  },
-  {
-    stop: "a missing governance state",
-    reason: "governance_unavailable",
-    loadStopped: async () => null,
-  },
-  {
-    stop: "an unreadable governance state",
-    reason: "governance_unavailable",
-    loadStopped: async () => {
-      throw new Error("database unavailable");
-    },
-  },
-];
 
 function interruptedRun(input: {
   loadStopped: () => Promise<EveGovernanceSnapshot | null>;

@@ -27,11 +27,14 @@ import {
 } from "../issue-2557/harness";
 import { peopleFile } from "../issue-2557/job-scenarios";
 import {
+  addBatch,
+  callAs,
   committedRows,
   realWorld,
   removeWorld,
 } from "../issue-2557/real-world";
 import type { RealWorld } from "../issue-2557/real-world";
+import { dayFromNow } from "./hold-world";
 import {
   age,
   countOf,
@@ -44,14 +47,21 @@ import {
 const ADMIN_URL = process.env.TENANT_GUARD_IT_ADMIN_DATABASE_URL ?? "";
 const REPORTS = T("sweep_class_reports");
 
+const holdSchema = z.object({
+  data: z.object({ hold: z.object({ id: z.string() }) }),
+});
+
 describe.skipIf(!ADMIN_URL)("#2555 two sessions at once", () => {
   const db = new pg.Client({ connectionString: ADMIN_URL });
   const other = new pg.Client({ connectionString: ADMIN_URL });
   const worlds: RealWorld[] = [];
+  let dbPid = 0;
   const counted: Record<string, number>[] = [];
 
   beforeAll(async () => {
     await Promise.all([db.connect(), other.connect()]);
+    const { rows } = await db.query("select pg_backend_pid() as pid");
+    dbPid = z.object({ pid: z.number() }).parse(rows[0]).pid;
   });
 
   beforeEach(async () => {
@@ -154,6 +164,7 @@ describe.skipIf(!ADMIN_URL)("#2555 two sessions at once", () => {
     await asService(db, "report_import_sweep_page", anchor);
 
     return {
+      anchor,
       claim,
       deletion: (artifactId: string) => ({
         ...anchor,
@@ -164,13 +175,41 @@ describe.skipIf(!ADMIN_URL)("#2555 two sessions at once", () => {
     };
   };
 
-  const waits = async (pending: Promise<unknown>) =>
-    await Promise.race([
-      pending.then(() => "went through"),
-      new Promise((resolve) => {
-        setTimeout(resolve, 400, "waits");
-      }),
-    ]);
+  const waits = async (pending: Promise<unknown>) => {
+    let answer = "";
+
+    const settled = (async () => {
+      try {
+        await pending;
+
+        return "went through";
+      } catch {
+        return "failed";
+      }
+    })();
+
+    while (answer === "") {
+      const { rows } = await other.query(
+        "select cardinality(pg_blocking_pids($1)) > 0 as blocked",
+        [dbPid],
+      );
+
+      const [{ blocked }] = z
+        .tuple([z.object({ blocked: z.boolean() })])
+        .parse(rows);
+
+      answer = blocked
+        ? "waits"
+        : await Promise.race([
+            settled,
+            new Promise<string>((resolve) => {
+              setTimeout(resolve, 20, "");
+            }),
+          ]);
+    }
+
+    return answer;
+  };
 
   it("keeps a draft that is confirmed while the sweep comes for it", async () => {
     await withReports(async () => {
@@ -324,6 +363,218 @@ describe.skipIf(!ADMIN_URL)("#2555 two sessions at once", () => {
       ).resolves.toMatchObject({ data: { outcome: "kept" } });
       await expect(logOf(db, id)).resolves.toEqual([]);
     });
+  });
+
+  const placeAs = async (
+    session: pg.Client,
+    world: RealWorld,
+    importId: string | null = null,
+  ) =>
+    await callAs(session, world.staffOf(world.A), "place_import_legal_hold", {
+      p_tenant_id: world.A,
+      p_operation_id: randomUUID(),
+      p_scope: importId === null ? "ministry" : "import",
+      p_import_id: importId,
+      p_reason: "litigation",
+      p_review_on: dayFromNow(30),
+    });
+
+  it("answers a Legal hold only when a deletion under way has ended, and says what is gone", async () => {
+    await withReports(async () => {
+      const world = await setup();
+      const { id } = await finishedImport(world);
+      await age(db, id, 31);
+      await setting(world, "run_staging", "deleting");
+      const { deletion } = await sweepOf(world);
+
+      await other.query("begin");
+      await other.query("set local role service_role");
+      await other.query(
+        "select public.delete_import_sweep_artifact($1, $2, $3, $4, 1)",
+        Object.values(deletion(id)).slice(0, 4),
+      );
+
+      await db.query("begin");
+      const placing = placeAs(db, world, id);
+      await expect(waits(placing)).resolves.toBe("waits");
+      await other.query("commit");
+      await expect(placing).resolves.toMatchObject({
+        data: { outcome: "recorded", hold: { partly_deleted: 1 } },
+      });
+      await db.query("commit");
+      await expect(
+        asService(db, "delete_import_sweep_artifact", deletion(id)),
+      ).resolves.toMatchObject({ data: { outcome: "kept" } });
+      await expect(logOf(db, id)).resolves.toEqual([]);
+    });
+  });
+
+  it("keeps an import while a Legal hold is being placed", async () => {
+    await withReports(async () => {
+      const world = await setup();
+      const { id } = await finishedImport(world);
+      await age(db, id, 31);
+      await setting(world, "run_staging", "deleting");
+      const { deletion } = await sweepOf(world);
+
+      await other.query("begin");
+      await expect(placeAs(other, world)).resolves.toMatchObject({
+        data: { outcome: "recorded" },
+      });
+
+      const deleting = asService(
+        db,
+        "delete_import_sweep_artifact",
+        deletion(id),
+      );
+
+      await expect(waits(deleting)).resolves.toBe("waits");
+      await other.query("commit");
+      await expect(deleting).resolves.toMatchObject({
+        data: { outcome: "kept" },
+      });
+      await expect(
+        countOf(db, T("staged_rows"), "import_id = $1", [id]),
+      ).resolves.toBe(3);
+      await expect(logOf(db, id)).resolves.toEqual([]);
+    });
+  });
+
+  it.each(["placed", "released"])(
+    "lets no hold be %s by a person whose assignment ends at that moment",
+    async (change) => {
+      const world = await setup();
+      const member = world.staffOf(world.A);
+      await db.query("begin");
+      const placed = await placeAs(db, world);
+      await db.query("commit");
+
+      await other.query("begin");
+      await other.query(
+        "update authz.memberships set is_active = false, revoked_at = now() where id = $1",
+        [member.assignment],
+      );
+      await db.query("begin");
+
+      const changing =
+        change === "placed"
+          ? placeAs(db, world)
+          : callAs(db, member, "release_import_legal_hold", {
+              p_tenant_id: world.A,
+              p_operation_id: randomUUID(),
+              p_hold_id: holdSchema.parse(placed).data.hold.id,
+              p_reason: "matter_ended",
+            });
+
+      await expect(waits(changing)).resolves.toBe("waits");
+      await other.query("commit");
+      await expect(changing).resolves.toMatchObject({ code: "42501" });
+      await db.query("commit");
+    },
+  );
+
+  const holdJob = async (world: RealWorld) => {
+    await db.query("begin");
+    const placed = await placeAs(db, world);
+    await db.query("commit");
+
+    const { request_id: request } = z
+      .object({ data: z.object({ request_id: z.string() }) })
+      .parse(placed).data;
+
+    const claimed = await asService(db, "claim_workflow_chunk", {
+      ...claimArgs(world.A, request),
+      p_chunk_size: 50,
+    });
+
+    const { fencing_token: token } = z
+      .object({ fencing_token: z.number() })
+      .parse(dataOf(claimed));
+
+    return {
+      p_dispatch_request_id: request,
+      p_fencing_token: token,
+      p_offset: 0,
+      p_limit: 50,
+    };
+  };
+
+  it("starts one hold on a file when two workers plan at once", async () => {
+    const world = await setup();
+    await finishedImport(world);
+    const planning = await holdJob(world);
+    const { anchor } = await sweepOf(world);
+
+    await other.query("begin");
+    await other.query("set local role service_role");
+    await other.query(
+      "select public.plan_import_storage_holds($1, $2, $3, $4)",
+      Object.values(planning),
+    );
+
+    const second = asService(db, "plan_import_storage_holds", {
+      ...planning,
+      ...anchor,
+    });
+
+    await expect(waits(second)).resolves.toBe("waits");
+    await other.query("commit");
+    await expect(second).resolves.toMatchObject({
+      data: { work: [{ action: "apply" }] },
+    });
+    await expect(
+      countOf(db, T("storage_holds"), "tenant_id = $1", [world.A]),
+    ).resolves.toBe(1);
+  });
+
+  it("takes no storage work from a worker with an old token or an ended lease", async () => {
+    const world = await setup();
+    await finishedImport(world);
+    const planning = await holdJob(world);
+
+    const plan = async (token = planning.p_fencing_token) =>
+      await asService(db, "plan_import_storage_holds", {
+        ...planning,
+        p_fencing_token: token,
+      });
+
+    await expect(plan(planning.p_fencing_token + 1)).resolves.toMatchObject({
+      code: "55000",
+    });
+    await expect(plan()).resolves.toMatchObject({
+      data: { outcome: "planned" },
+    });
+
+    await db.query(
+      "update public.workflow_chunk_leases set lease_expires_at = now() - interval '1 second' where dispatch_request_id = $1",
+      [planning.p_dispatch_request_id],
+    );
+    await expect(plan()).resolves.toMatchObject({ code: "55000" });
+  });
+
+  it("lets the first importer claim no purge while a Legal hold is being placed", async () => {
+    const world = await setup();
+
+    const id = await addBatch(db, world.staffOf(world.A), {
+      state: "committed",
+      phase: null,
+    });
+
+    await db.query(
+      "update private.import_batches set purge_at = now() - interval '1 day' where id = $1",
+      [id],
+    );
+    await other.query("begin");
+    await placeAs(other, world);
+
+    const claiming = db.query(
+      "select tenant_guard.claim_import_purge($1, $2) as claim",
+      [world.A, id],
+    );
+
+    await expect(waits(claiming)).resolves.toBe("waits");
+    await other.query("commit");
+    await expect(claiming).rejects.toMatchObject({ code: "P2555" });
   });
 
   it("refuses a change by an operator who is being removed", async () => {

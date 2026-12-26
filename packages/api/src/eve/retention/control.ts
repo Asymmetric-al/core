@@ -46,6 +46,10 @@ function mapError(error: CommandRefusal | null): never {
     throw new ApiHttpError(404, "Replay artifact was not found.");
   }
 
+  if (message.includes("missing_eve_retention_category")) {
+    throw new ApiHttpError(404, "Retention category was not found.");
+  }
+
   if (message.includes("missing_eve_retention_hold")) {
     throw new ApiHttpError(404, "Retention hold was not found.");
   }

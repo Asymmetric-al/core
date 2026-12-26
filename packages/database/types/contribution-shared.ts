@@ -110,6 +110,7 @@ export interface SharedContributionRowFields {
    * send one, so clients planning a send read this flag.
    */
   receiptSuppressed?: true;
+  recordedOutsideAsym?: true;
   amountNetOfRefunds?: true;
   postingState?: SharedContributionPostingState;
   receiptDue?: SharedContributionReceiptDue;

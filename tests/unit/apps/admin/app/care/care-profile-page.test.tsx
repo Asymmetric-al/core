@@ -335,6 +335,150 @@ describe("Care profile page", () => {
     expect(screen.queryByText("Latest call")).toBeNull();
   });
 
+  it("keeps the loaded profile and open emergency text on a transient refresh failure (ISM-04)", async () => {
+    const user = { id: "user-1", email: "staff@example.test" };
+
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+
+    let detailCalls = 0;
+    vi.stubGlobal("fetch", async (url: string) => {
+      if (url === "/api/auth/session") {
+        return Response.json({ user });
+      }
+
+      if (url === "/api/admin/member-care/directory/p-1") {
+        detailCalls++;
+
+        if (detailCalls === 1) {
+          return Response.json(detail);
+        }
+
+        return Response.json({ error: "Unavailable" }, { status: 503 });
+      }
+
+      if (url.startsWith("/api/admin/member-care/directory/p-1?")) {
+        return Response.json({ items: [], nextCursor: null });
+      }
+
+      if (url === "/api/admin/member-care/directory/p-1/sealed-cases") {
+        return Response.json({ cases: [], emergency: null });
+      }
+
+      if (url === "/api/admin/member-care/emergency-access/reviews") {
+        return Response.json({ reviews: [] });
+      }
+
+      throw new Error(`Unexpected request ${url}`);
+    });
+
+    const initialState = createMCBootstrapState({
+      userId: user.id,
+      email: user.email,
+      tenantId: "tenant-1",
+      role: "staff",
+      capabilities: ["care.access"],
+    });
+
+    render(
+      <QueryClientProvider client={client}>
+        <PathParamsContext value={{ id: PERSON.id }}>
+          <MCProvider initialState={initialState}>
+            <CareProfilePage />
+          </MCProvider>
+        </PathParamsContext>
+      </QueryClientProvider>,
+    );
+
+    await screen.findByRole("region", { name: "Details" });
+
+    fireEvent.click(screen.getByRole("button", { name: "More care actions" }));
+    fireEvent.click(
+      await screen.findByRole("menuitem", { name: "Emergency access…" }),
+    );
+    fireEvent.change(await screen.findByRole("textbox"), {
+      target: { value: "My drafted emergency reason" },
+    });
+
+    await client.refetchQueries({
+      queryKey: ["admin", "member-care", "detail", "p-1"],
+    });
+
+    await screen.findByText(/may be out of date/i, undefined, {
+      timeout: 2000,
+    });
+    expect(
+      screen.getByRole("region", { name: "Details", hidden: true }),
+    ).toBeTruthy();
+    expect(
+      screen.getByDisplayValue("My drafted emergency reason"),
+    ).toBeTruthy();
+    expect(screen.queryByText("Couldn't load this care profile")).toBeNull();
+    expect(screen.queryByText("This care profile does not exist")).toBeNull();
+  });
+
+  it("withdraws the loaded profile on a later 403 refusal of the detail read (ISM-04)", async () => {
+    const user = { id: "user-1", email: "staff@example.test" };
+
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+
+    let detailCalls = 0;
+    vi.stubGlobal("fetch", async (url: string) => {
+      if (url === "/api/auth/session") {
+        return Response.json({ user });
+      }
+
+      if (url === "/api/admin/member-care/directory/p-1") {
+        detailCalls++;
+
+        if (detailCalls === 1) {
+          return Response.json(detail);
+        }
+
+        return Response.json({ error: "Denied" }, { status: 403 });
+      }
+
+      if (url === "/api/admin/member-care/directory/p-1/sealed-cases") {
+        return Response.json({ cases: [], emergency: null });
+      }
+
+      if (url === "/api/admin/member-care/emergency-access/reviews") {
+        return Response.json({ reviews: [] });
+      }
+
+      throw new Error(`Unexpected request ${url}`);
+    });
+
+    const initialState = createMCBootstrapState({
+      userId: user.id,
+      email: user.email,
+      tenantId: "tenant-1",
+      role: "staff",
+      capabilities: ["care.access"],
+    });
+
+    render(
+      <QueryClientProvider client={client}>
+        <PathParamsContext value={{ id: PERSON.id }}>
+          <MCProvider initialState={initialState}>
+            <CareProfilePage />
+          </MCProvider>
+        </PathParamsContext>
+      </QueryClientProvider>,
+    );
+
+    await screen.findByRole("region", { name: "Details" });
+    await client.refetchQueries({
+      queryKey: ["admin", "member-care", "detail", "p-1"],
+    });
+
+    await screen.findByText("No access to Member Care");
+    expect(screen.queryByRole("region", { name: "Details" })).toBeNull();
+  });
+
   it("keeps a missing name in the muted description instead of presenting it as a worker name", async () => {
     await renderProfile({
       ...detail,
@@ -508,5 +652,69 @@ describe("Care profile page", () => {
     await screen.findByRole("heading", { name: "Worker a" });
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(screen.queryByDisplayValue("Words about b")).toBeNull();
+  });
+
+  it("keeps each details label on one line and moves a long value below it instead", async () => {
+    await renderProfile();
+
+    const details = screen.getByRole("region", { name: "Details" });
+
+    for (const label of ["Contact schedule", "Local time", "Last contact"]) {
+      const term = within(details).getByText(label);
+      expect(term.tagName).toBe("DT");
+      expect(term.className).toContain("shrink-0");
+      expect(term.className).toContain("whitespace-nowrap");
+      expect(term.parentElement?.className).toContain("flex-wrap");
+      expect(term.nextElementSibling?.className).toContain("ml-auto");
+    }
+  });
+
+  it("keeps numbers with their units and the working-hours phrase together", async () => {
+    const NBSP = "\u00A0";
+
+    vi.useFakeTimers({
+      toFake: ["Date"],
+      now: new Date("2026-12-21T19:00:00Z"),
+    });
+
+    try {
+      await renderProfile({
+        ...detail,
+        requirements: [
+          {
+            id: "r1",
+            personnelId: PERSON.id,
+            activityType: "In-Person Visit",
+            intervalDays: 90,
+          },
+        ],
+      });
+
+      const details = screen.getByRole("region", { name: "Details" });
+      expect(details.textContent).toContain(`every 90${NBSP}days`);
+      expect(details.textContent).toContain(
+        `outside${NBSP}working${NBSP}hours`,
+      );
+
+      const healthSignals = screen.getByRole("region", {
+        name: "Health signals",
+      });
+
+      expect(healthSignals.textContent).toContain(
+        `scores out${NBSP}of${NBSP}100.`,
+      );
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps the default check-in interval with its unit", async () => {
+    const NBSP = "\u00A0";
+    await renderProfile();
+
+    const details = screen.getByRole("region", { name: "Details" });
+    expect(details.textContent).toContain(
+      `Check-in every 30${NBSP}days (default)`,
+    );
   });
 });

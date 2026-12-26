@@ -107,9 +107,13 @@ function PaginationPageCount<TData extends RowData>({
   pagination: PaginationState;
   table: Table<TData>;
 }) {
+  const pageCount = table.getPageCount();
+
   return (
     <div className="flex items-center justify-center text-sm font-medium whitespace-nowrap">
-      Page {pagination.pageIndex + 1} of {table.getPageCount() || 1}
+      {pageCount < 0
+        ? `Page ${pagination.pageIndex + 1}`
+        : `Page ${pagination.pageIndex + 1} of ${pageCount || 1}`}
     </div>
   );
 }
@@ -196,7 +200,9 @@ function PaginationNavigation<TData extends RowData>({
         }}
         onFocus={() => setFocusedAction("last")}
         onBlur={() => setFocusedAction(null)}
-        disabled={urlStatePending || !table.getCanNextPage()}
+        disabled={
+          urlStatePending || table.getPageCount() < 0 || !table.getCanNextPage()
+        }
         focusableWhenDisabled={
           pendingAction === "last" && focusedAction === "last"
         }
@@ -302,6 +308,30 @@ function DataTablePaginationImpl<TData extends RowData>({
       ? pageSizes
       : [pagination.pageSize, ...pageSizes];
 
+  const pageCount = table.getPageCount();
+  const rowCount = table.getRowCount();
+
+  const selectedCount = showSelectedCount
+    ? table.getFilteredSelectedRowModel().rows.length
+    : 0;
+
+  const filteredCount = showSelectedCount
+    ? table.getFilteredRowModel().rows.length
+    : 0;
+
+  const showsPageNavigation =
+    pageCount > 1 || pageCount === -1 || pagination.pageIndex > 0;
+
+  const showsPageSize =
+    showsPageNavigation || rowCount > Math.min(...availablePageSizes);
+
+  const showsSelectedCount =
+    showSelectedCount && (filteredCount > 0 || selectedCount > 0);
+
+  if (!(showsPageSize || showsSelectedCount)) {
+    return null;
+  }
+
   return (
     <div
       className={cn(
@@ -310,29 +340,35 @@ function DataTablePaginationImpl<TData extends RowData>({
       )}
       aria-busy={urlStatePending || undefined}
     >
-      {showSelectedCount && (
+      {showsSelectedCount && (
         <div className="text-sm text-muted-foreground @3xl/pagination:mr-auto">
-          {table.getFilteredSelectedRowModel().rows.length} of{" "}
-          {table.getFilteredRowModel().rows.length} row(s) selected
+          {selectedCount} of {filteredCount}{" "}
+          {filteredCount === 1 ? "row" : "rows"} selected
         </div>
       )}
-      <div className="flex min-w-0 flex-wrap items-center justify-center gap-4 @xl/pagination:gap-6 @3xl/pagination:ml-auto @3xl/pagination:gap-8">
-        <PaginationPageSize
-          availablePageSizes={availablePageSizes}
-          pagination={pagination}
-          table={table}
-          urlStatePending={urlStatePending}
-        />
-        <PaginationPageCount pagination={pagination} table={table} />
-        <PaginationNavigation
-          setPendingAction={setPendingAction}
-          table={table}
-          setFocusedAction={setFocusedAction}
-          urlStatePending={urlStatePending}
-          pendingAction={pendingAction}
-          focusedAction={focusedAction}
-        />
-      </div>
+      {showsPageSize && (
+        <div className="flex min-w-0 flex-wrap items-center justify-center gap-4 @xl/pagination:gap-6 @3xl/pagination:ml-auto @3xl/pagination:gap-8">
+          <PaginationPageSize
+            availablePageSizes={availablePageSizes}
+            pagination={pagination}
+            table={table}
+            urlStatePending={urlStatePending}
+          />
+          {showsPageNavigation && (
+            <>
+              <PaginationPageCount pagination={pagination} table={table} />
+              <PaginationNavigation
+                setPendingAction={setPendingAction}
+                table={table}
+                setFocusedAction={setFocusedAction}
+                urlStatePending={urlStatePending}
+                pendingAction={pendingAction}
+                focusedAction={focusedAction}
+              />
+            </>
+          )}
+        </div>
+      )}
     </div>
   );
 }

@@ -41,6 +41,7 @@ const BASE_KEYS = {
   build: "build",
   affected: "affected-tests",
   database: "affected-database",
+  cms: "affected-cms",
 } satisfies Record<string, string>;
 
 const res = (id: string) => `\${{ needs.${id}.result }}`;

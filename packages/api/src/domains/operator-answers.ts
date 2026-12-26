@@ -8,6 +8,8 @@ import {
   operatorSiteSummarySchema,
 } from "./records";
 
+export { uuidSchema as organizationIdSchema } from "./records";
+
 export const operatorDomainsAnswerSchema = z.object({
   onboarding_enabled: z.boolean(),
   tenant_status: z.string(),
