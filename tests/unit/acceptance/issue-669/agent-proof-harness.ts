@@ -154,6 +154,8 @@ export async function issueToken(
         connection_id: connection,
         access_digest: digest,
         access_expires_at: expiresAt,
+        refresh_digest: randomBytes(32),
+        refresh_expires_at: inMinutes(60),
       }),
     ),
   };

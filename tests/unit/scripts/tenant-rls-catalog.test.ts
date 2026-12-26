@@ -2040,7 +2040,7 @@ describe("TENANT_RLS_CATALOG_SQL", () => {
     expect(TENANT_RLS_CATALOG_SQL).toContain("'wrappers'");
     expect(TENANT_RLS_CATALOG_SQL).toContain("'grants'");
     expect(TENANT_RLS_CATALOG_SQL).toMatch(
-      /'agent_token_readers'[\s\S]*?has_function_privilege\('service_role', p\.oid, 'EXECUTE'\)[\s\S]*?~\* 'agent_tokens'/,
+      /'agent_token_readers'[\s\S]*?has_function_privilege\('service_role', p\.oid, 'EXECUTE'\)[\s\S]*?~\* 'agent_\(tokens\|authorization_requests\)'/,
     );
     expect(TENANT_RLS_CATALOG_SQL).toContain(
       "a.privilege_type in ('TRUNCATE', 'REFERENCES', 'TRIGGER', 'MAINTAIN')",

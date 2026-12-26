@@ -16,10 +16,13 @@ import {
 } from "../issue-2681/wp8a-rest1-harness";
 import { endAssignment } from "../issue-3581/assignment-legal-entities-harness";
 import { administrators, made } from "./agent-commands-harness";
+import { EXCHANGE_ENTRIES } from "./agent-reach";
 import { BEGIN_AGENT_COMMAND } from "./agent-proof-harness";
 import {
   agentProofBackward,
+  exchangesBackward,
   agentProofForward,
+  exchangesForward,
   one,
   organization,
   queueAuditBackward,
@@ -299,6 +302,7 @@ describe.skipIf(!ADMIN_URL)(
         };
 
         await role(db, null);
+        await db.query(exchangesBackward());
         await db.query(agentProofBackward());
         const after = await functions();
         await db.query(queueAuditBackward());
@@ -352,6 +356,7 @@ describe.skipIf(!ADMIN_URL)(
         await db.query(queueAuditForward());
         await expect(functions()).resolves.toEqual(after);
         await db.query(agentProofForward());
+        await db.query(exchangesForward());
         await role(db, null);
         outcomeOf(
           await asCaller(
@@ -363,12 +368,16 @@ describe.skipIf(!ADMIN_URL)(
         );
       }));
 
-    it("is asked by the opening of an agent's entry alone", async () => {
+    it("is asked only by the opening and the credential commands", async () => {
       const { rows } = await db.query(
         "SELECT oid::regprocedure::text AS caller FROM pg_proc WHERE prosrc ~ 'name_agent_for_audit' OR (prosrc ~ 'app\\.agent_' AND proname NOT IN ('name_agent_for_audit', 'fill_audit_agent'))",
       );
 
-      expect(readRows(rows)).toEqual([{ caller: BEGIN_AGENT_COMMAND }]);
+      expect(
+        readRows(rows)
+          .map(({ caller }) => readText(caller))
+          .toSorted(),
+      ).toEqual([BEGIN_AGENT_COMMAND, ...EXCHANGE_ENTRIES].toSorted());
     });
   },
 );

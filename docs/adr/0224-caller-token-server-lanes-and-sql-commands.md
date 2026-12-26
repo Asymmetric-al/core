@@ -180,7 +180,7 @@ workers:
 
 The lifetime of a credential, its rotation, its binding to the organization's
 address and the ways to end it follow ADR-0240. A refresh token opens no entry
-but the one that exchanges it for new tokens.
+but the one that exchanges it for new tokens and the one that ends its connection.
 When one that was already exchanged is used again, the whole grant ends
 ([RFC 9700, section 4.14.2](https://www.rfc-editor.org/rfc/rfc9700.html#section-4.14.2)).
 This is no privileged lane and no new database role: ADR-0225 and ADR-0238 keep

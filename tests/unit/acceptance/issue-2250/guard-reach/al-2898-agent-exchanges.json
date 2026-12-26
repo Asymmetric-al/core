@@ -1,0 +1,13 @@
+{
+  "reasons": [
+    "AL-2898 (20270357416000). The six new private invokers and the existing connection state check act with the guard’s own row policies. Only the stored assignment may prove a scoped right. Issue writes one token pair, and only closure changes a connection after issue. The guard can insert requests, connections and tokens and can update only decision, counter, rotation and end columns."
+  ],
+  "entries": [
+    "private.agent_client_host(text) EXECUTE",
+    "private.issue_agent_token(authz.agent_connections,bytea,bytea,integer,timestamp with time zone) EXECUTE",
+    "private.close_agent_connection(uuid,uuid,text,uuid) EXECUTE",
+    "private.end_live_agent_connection(authz.agent_connections,text,uuid) EXECUTE",
+    "private.agent_exchange_refusal(authz.agent_connections,uuid,text) EXECUTE",
+    "private.refuse_agent_exchange(authz.agent_connections,uuid,text,text,text,integer,timestamp with time zone) EXECUTE"
+  ]
+}

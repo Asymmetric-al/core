@@ -24,6 +24,9 @@ BEGIN
     DELETE FROM authz.agent_tokens;
     DELETE FROM authz.agent_connections;
   END IF;
+  IF to_regclass('authz.agent_authorization_requests') IS NOT NULL THEN
+    DELETE FROM authz.agent_authorization_requests;
+  END IF;
   IF to_regclass('authz.service_accounts') IS NOT NULL THEN
     DELETE FROM authz.service_accounts;
   END IF;

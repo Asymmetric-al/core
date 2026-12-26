@@ -322,13 +322,71 @@ export const reviewedAgentOpening = Object.freeze({
   }),
 });
 
-export const AGENT_TOKEN_READERS = Object.freeze([]);
+const exchangeLimits = Object.freeze({
+  statement_timeout: "8s",
+  lock_timeout: "7s",
+});
+
+const limitedByWrapper = Object.freeze({
+  because:
+    "The public wrapper sets the limits on the outer statement. The guard schema is not exposed.",
+});
+
+export const AGENT_TOKEN_READERS = Object.freeze(
+  Object.fromEntries([
+    [
+      "public.exchange_agent_code(p_code_digest bytea, p_client_id text, p_redirect_uri text, p_challenge text, p_address text, p_access_digest bytea, p_refresh_digest bytea)",
+      exchangeLimits,
+    ],
+    [
+      "tenant_guard.exchange_agent_code(p_tenant_id uuid, p_code_digest bytea, p_client_id text, p_redirect_uri text, p_challenge text, p_address text, p_access_digest bytea, p_refresh_digest bytea)",
+      limitedByWrapper,
+    ],
+    [
+      "public.exchange_agent_refresh(p_refresh_digest bytea, p_client_id text, p_address text, p_access_digest bytea, p_new_refresh_digest bytea)",
+      exchangeLimits,
+    ],
+    [
+      "tenant_guard.exchange_agent_refresh(p_tenant_id uuid, p_refresh_digest bytea, p_client_id text, p_address text, p_access_digest bytea, p_new_refresh_digest bytea)",
+      limitedByWrapper,
+    ],
+    [
+      "public.end_agent_connection_by_token(p_digest bytea, p_client_id text)",
+      exchangeLimits,
+    ],
+    [
+      "tenant_guard.end_agent_connection_by_token(p_tenant_id uuid, p_digest bytea, p_client_id text)",
+      limitedByWrapper,
+    ],
+    [
+      "public.trim_agent_credentials(p_limit integer)",
+      Object.freeze({
+        because:
+          "Maintenance deletes a bounded batch with SKIP LOCKED, outside the queues, and holds no live credential.",
+      }),
+    ],
+  ]),
+);
 
 export const AGENT_ENTRIES_WITHOUT_ENTITY = Object.freeze({});
 
 const NAMES_AGENT_OPENING = /\bbegin_agent_command\b/i;
 
-const NAMES_AGENT_TOKENS = /\bagent_tokens\b/i;
+const NAMES_AGENT_TOKENS = /\bagent_(?:tokens|authorization_requests)\b/i;
+
+const bareName = (command) =>
+  command.function
+    .slice(command.function.indexOf(".") + 1, command.function.indexOf("("))
+    .replaceAll("$", String.raw`\$`);
+
+const keepsItsLimits = (limits, settings) =>
+  limits.because === undefined
+    ? ["statement_timeout", "lock_timeout"].every(
+        (name) =>
+          /^[1-9]\d*(?:ms|s)$/.test(limits[name] ?? "") &&
+          settings?.includes(`${name}=${limits[name]}`),
+      )
+    : limits.because.trim() !== "";
 
 const AGENT_ENTRY_OPENING =
   /^\s*PERFORM\s+tenant_guard\.enter\s*\(\s*([a-z_][\w$]*)\s*\)\s*;\s*([a-z_][\w$]*)\s*:=\s*tenant_guard\.begin_agent_command\s*\(\s*\1\s*,\s*[a-z_][\w$]*\s*,\s*[a-z_][\w$]*\s*,\s*'([a-z][a-z0-9_.]+)'\s*\)\s*;/i;
@@ -392,7 +450,7 @@ const isAgentEntry = (command, frame, outerBlockHasHandler, withoutEntity) => {
 };
 
 export function agentOpeningExceptions(
-  { commands, wrappers, tokenReaders },
+  { commands, wrappers, tokenReaders, tokenRelations = [] },
   {
     reviewed = reviewedAgentOpening,
     readers = AGENT_TOKEN_READERS,
@@ -465,30 +523,68 @@ export function agentOpeningExceptions(
     }
   }
 
-  for (const reader of tokenReaders) {
-    if (
-      !readers.includes(reader.function) &&
-      names(reader, NAMES_AGENT_TOKENS)
-    ) {
+  for (const { relation, body } of tokenRelations) {
+    if (names({ body }, NAMES_AGENT_TOKENS)) {
       failures.push({
-        code: "AGENT_TOKEN_READER",
-        function: reader.function,
+        code: "AGENT_TOKEN_RELATION",
+        relation,
         detail:
-          "service_role may run it and it names authz.agent_tokens: only the functions in AGENT_TOKEN_READERS find a request's organization by its token",
+          "a view or a rule names a credential table: only the functions in AGENT_TOKEN_READERS read a token",
       });
     }
   }
 
-  for (const reader of readers) {
-    if (
-      !tokenReaders.some(
-        (row) => row.function === reader && names(row, NAMES_AGENT_TOKENS),
-      )
-    ) {
+  const agentEntries = commands.filter(
+    (command) =>
+      command.function !== signature &&
+      (names(command, NAMES_AGENT_OPENING) ||
+        (command.service_role && names(command, NAMES_AGENT_TOKENS))),
+  );
+
+  const namesAgentEntry =
+    agentEntries.length > 0
+      ? new RegExp(
+          String.raw`(?<![\w$])(?:${agentEntries.map(bareName).join("|")})(?![\w$])`,
+          "i",
+        )
+      : null;
+
+  const reviewedReaders = new Map(
+    [
+      ...tokenReaders.filter((row) => names(row, NAMES_AGENT_TOKENS)),
+      ...(namesAgentEntry
+        ? [...commands, ...wrappers].filter((row) =>
+            names(row, namesAgentEntry),
+          )
+        : []),
+    ].map((row) => [row.function, row]),
+  );
+
+  for (const reader of reviewedReaders.values()) {
+    if (!Object.hasOwn(readers, reader.function)) {
+      failures.push({
+        code: "AGENT_TOKEN_READER",
+        function: reader.function,
+        detail:
+          "it names a credential table and service_role may run it, or it calls an agent's entry: only the functions in AGENT_TOKEN_READERS find a request's organization and carry its limits",
+      });
+    } else if (!keepsItsLimits(readers[reader.function], reader.settings)) {
+      failures.push({
+        code: "AGENT_TOKEN_READER_LIMIT",
+        function: reader.function,
+        detail:
+          "its statement_timeout and lock_timeout are not the ones AGENT_TOKEN_READERS says, or the list gives neither limits nor a reason",
+      });
+    }
+  }
+
+  for (const reader of Object.keys(readers)) {
+    if (tokenReaders.length > 0 && !reviewedReaders.has(reader)) {
       failures.push({
         code: "AGENT_TOKEN_READER_STALE",
         function: reader,
-        detail: "AGENT_TOKEN_READERS names a function that reads no token",
+        detail:
+          "AGENT_TOKEN_READERS names a function that reads no token and calls no agent's entry",
       });
     }
   }

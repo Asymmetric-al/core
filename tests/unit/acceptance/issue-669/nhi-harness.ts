@@ -73,6 +73,16 @@ export const queueAuditBackward = () =>
     readFileSync(`supabase/migrations/rollback_${QUEUE_AUDIT}`, "utf-8"),
   );
 
+const EXCHANGES = "20270357416000_al2898_agent_exchanges.sql";
+
+export const exchangesForward = () =>
+  transactionBody(readFileSync(`supabase/migrations/${EXCHANGES}`, "utf-8"));
+
+export const exchangesBackward = () =>
+  transactionBody(
+    readFileSync(`supabase/migrations/rollback_${EXCHANGES}`, "utf-8"),
+  );
+
 const AGENT_PROOF = "20270357365581_al2898_begin_agent_command.sql";
 
 export const agentProofForward = () =>

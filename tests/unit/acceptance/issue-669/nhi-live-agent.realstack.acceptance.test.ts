@@ -34,7 +34,9 @@ import {
   actAsAgent,
   agentAtWork,
   agentProofBackward,
+  exchangesBackward,
   agentProofForward,
+  exchangesForward,
   grantTo,
   limitStopBackward,
   limitStopForward,
@@ -475,6 +477,7 @@ describe.skipIf(!ADMIN_URL)(
         };
 
         await expect(present()).resolves.toEqual(all);
+        await db.query(exchangesBackward());
         await db.query(agentProofBackward());
         await db.query(queueAuditBackward());
         await db.query(limitStopBackward());
@@ -490,6 +493,7 @@ describe.skipIf(!ADMIN_URL)(
         await db.query(limitStopForward());
         await db.query(queueAuditForward());
         await db.query(agentProofForward());
+        await db.query(exchangesForward());
         await expect(present()).resolves.toEqual(all);
       }));
 
