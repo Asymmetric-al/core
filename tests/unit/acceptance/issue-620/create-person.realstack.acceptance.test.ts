@@ -1087,9 +1087,22 @@ describe.skipIf(!ADMIN_URL)("#620 one command creates a person", () => {
          select tenant_id, 'crm/' || id, repeat('a', 64), id from ${PARTIES} where tenant_id = $1`,
         [world.A],
       );
+      await db.query(
+        `with events as (
+           insert into ${AUDIT}
+             (tenant_id, actor_kind, operation, resource_type, resource_id, source_surface, changed_fields)
+           select tenant_id, 'system', 'person.create', 'party', id, 'api', '{first_name}'
+             from ${PARTIES} where tenant_id = $1
+           returning tenant_id, id, resource_id
+         )
+         insert into ${AUDIT_VALUES} (tenant_id, event_id, after_snapshot)
+         select e.tenant_id, e.id, jsonb_build_object('first_name', p.display_name)
+           from events e join ${PARTIES} p on p.tenant_id = e.tenant_id and p.id = e.resource_id`,
+        [world.A],
+      );
       await db.query("set local session_replication_role = origin");
 
-      for (const table of [PARTIES, DONORS, RECEIPTS]) {
+      for (const table of [PARTIES, DONORS, RECEIPTS, AUDIT, AUDIT_VALUES]) {
         await db.query(`analyze ${table}`);
       }
 
@@ -1381,10 +1394,14 @@ describe.skipIf(!ADMIN_URL)("#620 a late worker of an import", () => {
         `alter table ${AUDIT} disable trigger crm_audit_events_append_only`,
       );
       await db.query(
+        `alter table ${AUDIT_VALUES} disable trigger crm_audit_values_guard`,
+      );
+      await db.query(
         `alter table ${RECEIPTS} disable trigger crm_person_receipts_guard`,
       );
 
       for (const table of [
+        AUDIT_VALUES,
         AUDIT,
         RECEIPTS,
         "private.donor_email_provenance",
@@ -1399,9 +1416,23 @@ describe.skipIf(!ADMIN_URL)("#620 a late worker of an import", () => {
         `alter table ${AUDIT} enable always trigger crm_audit_events_append_only`,
       );
       await db.query(
+        `alter table ${AUDIT_VALUES} enable always trigger crm_audit_values_guard`,
+      );
+      await db.query(
         `alter table ${RECEIPTS} enable always trigger crm_person_receipts_guard`,
       );
       await db.query("commit");
+
+      const auditValuesRemain = await valueOf(
+        db,
+        `select exists(select from ${AUDIT_VALUES} where tenant_id = $1) as value`,
+        [world.A],
+      );
+
+      if (auditValuesRemain !== false) {
+        throw new Error("CRM audit values were left behind");
+      }
+
       await removeWorld(db, world);
     }
 
