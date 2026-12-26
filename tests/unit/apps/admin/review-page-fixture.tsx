@@ -48,6 +48,7 @@ export const PREPARED: Prepared = {
   mapping: {
     headerRow: 1,
     separator: ",",
+    sheet: null,
     confirmed: true,
     columns: [
       {

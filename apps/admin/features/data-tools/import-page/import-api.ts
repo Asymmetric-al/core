@@ -275,18 +275,20 @@ export const cancelUpload = async (importId: string, uploadId: string) =>
     CHANGE_FAILED,
   );
 
+export type ReadPlace =
+  | { readonly separator: Separator }
+  | { readonly sheet: number };
+
 export const readFileAgain = async (
   { importId, ...edit }: Edit,
   uploadId: string,
-  separator?: Separator,
-) => {
-  const again = { ...edit, uploadId };
-
-  return await post(
-    `${importRoute(importId)}/file/read`,
-    separator === undefined ? again : { ...again, separator },
-  );
-};
+  place?: ReadPlace,
+) =>
+  await post(`${importRoute(importId)}/file/read`, {
+    ...edit,
+    uploadId,
+    ...place,
+  });
 
 export const confirmLetters = async (importId: string, uploadId: string) =>
   await post(`${importRoute(importId)}/file/letters`, { uploadId });
@@ -294,12 +296,12 @@ export const confirmLetters = async (importId: string, uploadId: string) =>
 export const confirmHeaderRow = async (
   { importId, ...edit }: Edit,
   headerRow: number,
-  separator: Separator,
+  place: ReadPlace,
 ) =>
   await post(`${importRoute(importId)}/header-row`, {
     ...edit,
     headerRow,
-    separator,
+    ...place,
   });
 
 export const confirmColumns = async (

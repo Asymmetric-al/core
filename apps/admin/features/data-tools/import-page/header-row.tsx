@@ -76,7 +76,9 @@ export function HeaderRow({
   const { separator: chosen, headerRow } = kept ?? {
     separator: file.separator,
     headerRow:
-      mapping?.separator === file.separator ? mapping?.headerRow : undefined,
+      mapping?.separator === file.separator && mapping?.sheet === file.sheet
+        ? mapping?.headerRow
+        : undefined,
   };
 
   const [missing, setMissing] = useState(false);
@@ -88,6 +90,7 @@ export function HeaderRow({
       file.id,
       view.revision,
       chosen,
+      file.sheet,
     ],
     queryFn: async ({ signal }) => await readFileStart(view.id, chosen, signal),
     gcTime: 0,
@@ -183,14 +186,19 @@ export function HeaderRow({
                       expectedRevision: view.revision,
                     },
                     file.id,
-                    separator,
+                    { separator },
                   ),
               });
 
               return;
             }
 
-            if (headerRow === undefined || separator === null) {
+            const place =
+              file.sheet === null
+                ? separator !== null && { separator }
+                : { sheet: file.sheet };
+
+            if (headerRow === undefined || place === false) {
               setMissing(true);
               rows.current
                 ?.querySelector<HTMLElement>('[role="radio"]')
@@ -200,7 +208,7 @@ export function HeaderRow({
             }
 
             change({
-              same: `row/${view.revision}/${headerRow}/${separator}`,
+              same: `row/${view.revision}/${headerRow}/${JSON.stringify(place)}`,
               carryOut: async (operationId) =>
                 await confirmHeaderRow(
                   {
@@ -209,41 +217,43 @@ export function HeaderRow({
                     expectedRevision: view.revision,
                   },
                   headerRow,
-                  separator,
+                  place,
                 ),
             });
           }}
         >
-          <FieldSet className="gap-3">
-            <FieldLegend id={`${id}-separator`} variant="label">
-              {FILE_WORDS.separator}
-            </FieldLegend>
-            <FieldDescription id={`${id}-separator-note`}>
-              {separator === null
-                ? FILE_WORDS.separatorUnknown
-                : FILE_WORDS.separatorNote}
-            </FieldDescription>
-            <RadioGroup
-              aria-labelledby={`${id}-separator`}
-              aria-describedby={`${id}-separator-note`}
-              value={separator}
-              onValueChange={(value: string) => {
-                onKeep({
-                  separator: separatorSchema.parse(value),
-                  headerRow: undefined,
-                  tried,
-                });
-              }}
-            >
-              <div className="flex flex-wrap gap-x-6 gap-y-3">
-                {SEPARATORS.map(([value, label]) => (
-                  <Choice key={label} id={`${id}-${label}`} value={value}>
-                    {label}
-                  </Choice>
-                ))}
-              </div>
-            </RadioGroup>
-          </FieldSet>
+          {file.sheet === null ? (
+            <FieldSet className="gap-3">
+              <FieldLegend id={`${id}-separator`} variant="label">
+                {FILE_WORDS.separator}
+              </FieldLegend>
+              <FieldDescription id={`${id}-separator-note`}>
+                {separator === null
+                  ? FILE_WORDS.separatorUnknown
+                  : FILE_WORDS.separatorNote}
+              </FieldDescription>
+              <RadioGroup
+                aria-labelledby={`${id}-separator`}
+                aria-describedby={`${id}-separator-note`}
+                value={separator}
+                onValueChange={(value: string) => {
+                  onKeep({
+                    separator: separatorSchema.parse(value),
+                    headerRow: undefined,
+                    tried,
+                  });
+                }}
+              >
+                <div className="flex flex-wrap gap-x-6 gap-y-3">
+                  {SEPARATORS.map(([value, label]) => (
+                    <Choice key={label} id={`${id}-${label}`} value={value}>
+                      {label}
+                    </Choice>
+                  ))}
+                </div>
+              </RadioGroup>
+            </FieldSet>
+          ) : null}
           {loading}
           {isUnread && chosen !== null && isOther ? (
             <Notice
@@ -251,7 +261,8 @@ export function HeaderRow({
               nextStep={FILE_WORDS.separatorWrongNextStep}
             />
           ) : null}
-          {found?.length === 0 && separator !== null ? (
+          {found?.length === 0 &&
+          (separator !== null || file.sheet !== null) ? (
             <div role="status" className="text-sm">
               <p className="font-medium">{FILE_WORDS.noRows}</p>
               <p className="text-muted-foreground">

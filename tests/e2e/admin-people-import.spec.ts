@@ -11,6 +11,13 @@ import {
   knownPeople as peopleInAsym,
 } from "../unit/acceptance/issue-2568/known-people";
 import {
+  THREE_SHEETS,
+  NAMES as SHEET_NAMES,
+  people as sheetPeople,
+  rowsOf as sheetRows,
+} from "../unit/acceptance/issue-2564/harness";
+import { workbook } from "../unit/acceptance/issue-2087/harness";
+import {
   FIELDS as FIELDS_WITH_ID,
   fileOf as fileWithIds,
 } from "../unit/acceptance/issue-2569/people";
@@ -1192,5 +1199,129 @@ test("sets the rules of each column with the keyboard, and plans by them", async
   await expect(step(page, "Columns").getByRole("button")).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(heading(page, "Confirm your columns")).toBeVisible();
+  expect(imports().failures).toEqual([]);
+});
+
+const excel = (name: string, content: Uint8Array) => ({
+  name,
+  mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  buffer: Buffer.from(content),
+});
+
+const WHICH_SHEET = "Which sheet holds the rows to import?";
+
+const sheetChoice = (page: Page, name: string | RegExp) =>
+  page
+    .getByRole("radiogroup", { name: WHICH_SHEET })
+    .getByRole("radio", { name });
+
+for (const width of [1280, 320]) {
+  test(`imports the chosen sheet of an Excel file with the keyboard at ${width} px`, async ({
+    page,
+  }) => {
+    test.setTimeout(360_000);
+    await page.setViewportSize({ width, height: 800 });
+    await startImport(page);
+    await tabTo(page, button(page, "Choose a file"));
+    const chooser = page.waitForEvent("filechooser");
+    await page.keyboard.press("Enter");
+    await (
+      await chooser
+    ).setFiles(excel("members.xlsx", workbook(THREE_SHEETS)));
+
+    const sheets = page.getByRole("radiogroup", { name: WHICH_SHEET });
+
+    const rowQuestion = page.getByRole("radiogroup", {
+      name: "Which row names your columns?",
+    });
+
+    await expect(sheets.getByRole("radio")).toHaveCount(3);
+    await expect(sheets.getByRole("radio", { checked: true })).toHaveCount(0);
+    await expect(sheets).toContainText("Hidden in the file");
+    await expect(rowQuestion).toHaveCount(0);
+    await expect(page.getByText("Nothing to import here")).toHaveCount(0);
+    await check(page);
+
+    await press(page, button(page, "Read this sheet"));
+    await expect(page.getByText("Choose a sheet.").first()).toBeVisible();
+    await expect(sheetChoice(page, "Read me")).toBeFocused();
+    await page.keyboard.press("ArrowUp");
+    await expect(sheetChoice(page, "Members 😀 2027")).toBeChecked();
+    await press(page, button(page, "Read this sheet"));
+
+    await expect(rowQuestion).toBeVisible();
+    await expect(
+      page.getByRole("region", { name: "What we found" }),
+    ).toContainText("Members 😀 2027");
+    await check(page);
+    await page.reload();
+    await expect(sheetChoice(page, "Members 😀 2027")).toBeChecked();
+    await tabTo(page, page.getByRole("radio", { name: "Row 1", exact: true }));
+    await page.keyboard.press("ArrowDown");
+    await expect(
+      page.getByRole("radio", { name: "Row 3", exact: true }),
+    ).toBeChecked();
+    await press(page, button(page, "Use this row"));
+    await expect(heading(page, "Confirm your columns")).toBeFocused();
+
+    await press(page, step(page, "Columns").getByRole("button"), "ArrowLeft");
+    await page.keyboard.press("Enter");
+    await expect(
+      page.getByText("Another sheet means you confirm your columns again."),
+    ).toBeVisible();
+    await expect(button(page, "Read this sheet")).toHaveCount(0);
+    await tabTo(page, sheetChoice(page, "Members 😀 2027"));
+    await page.keyboard.press("ArrowUp");
+    await expect(sheetChoice(page, /^Old list/)).toBeChecked();
+    await expect(rowQuestion).toHaveCount(0);
+    await press(page, button(page, "Read this sheet"));
+    await expect(
+      page.getByRole("region", { name: "What we found" }),
+    ).toContainText("Old list");
+    await expect(step(page, "Columns")).toContainText(
+      "First confirm the row that names your columns.",
+    );
+
+    await tabTo(page, sheetChoice(page, /^Old list/));
+    await page.keyboard.press("ArrowDown");
+    await press(page, button(page, "Read this sheet"));
+    await expect(
+      page.getByRole("region", { name: "What we found" }),
+    ).toContainText("Members 😀 2027");
+    await confirmEach(page, "Row 3");
+    await expect(groupCount(page, "New")).toHaveText("New98");
+    await check(page);
+    expect(imports().failures).toEqual([]);
+  });
+}
+
+test("shows the sheets and what an Excel file holds at every width", async ({
+  page,
+}) => {
+  test.setTimeout(480_000);
+  await startImport(page);
+  await page.mouse.move(0, 0);
+  await checkEachLook(page, "excel-choose");
+  await input(page).setInputFiles(
+    excel(
+      "members.xlsx",
+      workbook({
+        sheets: [
+          {
+            name: "AVeryLongNameWithoutAnySpace123",
+            rows: `${sheetRows([SHEET_NAMES, ...sheetPeople(2)])}<row r="4"><c r="A4"><f>B2</f><v>1</v></c></row>`,
+          },
+          { name: "Old list", state: "hidden", rows: sheetRows([["Old"]]) },
+        ],
+      }),
+    ),
+  );
+  await expect(sheetChoice(page, /^AVery/)).toBeVisible();
+  await checkEachLook(page, "excel-sheets");
+  await sheetChoice(page, /^AVery/).click();
+  await button(page, "Read this sheet").click();
+  await page.mouse.move(0, 0);
+  await expect(page.getByText(/^1 cell holds a formula/)).toBeVisible();
+  await checkEachLook(page, "excel-read");
   expect(imports().failures).toEqual([]);
 });

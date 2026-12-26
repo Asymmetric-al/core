@@ -74,11 +74,12 @@ const HEADINGS: Record<Place, string> = {
   results: STEP_WORDS.review,
 };
 
+const asksOnlyForRow = (prepared: Prepared) =>
+  prepared.file?.state === "separator_needed" ||
+  (isReady(prepared) && (prepared.file?.sheets.length ?? 0) < 2);
+
 const headingOf = (place: Place, { prepared }: ImportAnswer) =>
-  place === "file" &&
-  prepared !== null &&
-  !isReady(prepared) &&
-  prepared.file?.state !== "separator_needed"
+  place === "file" && prepared !== null && !asksOnlyForRow(prepared)
     ? FILE_WORDS.yourFile
     : HEADINGS[place];
 

@@ -47,6 +47,7 @@ import { cellWorld } from "../../unit/acceptance/issue-2559/harness";
 import { boundSources } from "../../unit/acceptance/issue-2569/people";
 import { setScenario, signedInPerson } from "./data-tools";
 import type { Persona } from "./data-tools";
+import { serveExcelReader } from "./excel-reader";
 import { TENANTS } from "./tenant-address";
 
 const PROFILE = "00000000-0000-4000-8000-000000000011";
@@ -243,6 +244,7 @@ export async function serveImports(
   const ask = async (route: Route, request: NextRequest) =>
     await runWithImportPorts(ports, async () => await route(request));
 
+  const stopExcelReader = serveExcelReader();
   const usual = globalThis.fetch;
   globalThis.fetch = answerFrom(s.world.backend);
 
@@ -420,6 +422,7 @@ export async function serveImports(
         server.close(resolve);
       });
       globalThis.fetch = usual;
+      stopExcelReader();
     },
   };
 }

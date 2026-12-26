@@ -226,7 +226,9 @@ const zoneProps = {
 } satisfies FileDropZoneProps;
 
 function mount(
-  props: Pick<FileDropZoneProps, "shownFileName" | "transfer"> = {},
+  props: Partial<
+    Pick<FileDropZoneProps, "shownFileName" | "transfer" | "validate" | "words">
+  > = {},
 ) {
   const onFileChange = vi.fn<(file: File | null) => void>();
   const all = { ...zoneProps, onFileChange, ...props };
@@ -486,6 +488,26 @@ describe("FileDropZone sending a file through its port", () => {
     expect(screen.getAllByText("No network")).not.toEqual([]);
     expect(screen.queryByText("Server busy")).toBeNull();
     expect(spoken).toEqual(["people.csv picked", "Server busy", "No network"]);
+  });
+
+  it("refuses a file for the reason its page gives, and takes another one", async () => {
+    const refused = vi.fn<FileDropZoneProps["words"]["refused"]>(
+      () => "Refused",
+    );
+
+    const { onFileChange } = mount({
+      words: { ...WORDS, refused },
+      validate: ({ name }) => (name === "old.csv" ? "too-old" : null),
+    });
+
+    await drop(closedFile("old.csv"));
+    expect(refused).toHaveBeenLastCalledWith(
+      [expect.objectContaining({ fileName: "old.csv", reasons: ["too-old"] })],
+      false,
+    );
+    expect(onFileChange).not.toHaveBeenCalled();
+    await drop(closedFile("people.csv"));
+    expect(onFileChange).toHaveBeenCalledOnce();
   });
 
   it("tells the words of a refusal whether another file was taken with it", async () => {
