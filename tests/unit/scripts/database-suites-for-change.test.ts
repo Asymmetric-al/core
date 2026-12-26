@@ -119,6 +119,15 @@ describe("which suites the early database check runs (AL-3450)", () => {
     );
   });
 
+  it("lists the suites that failed in the merge queue on 26 December 2026 for a migration that did not edit them", () => {
+    expect(SCHEMA_WIDE_SUITES).toEqual(
+      expect.arrayContaining([
+        "tests/unit/acceptance/issue-2685/al695-signup-terms.realstack.acceptance.test.ts",
+        "tests/unit/acceptance/issue-694/do-not-publish-targets.realstack.acceptance.test.ts",
+      ]),
+    );
+  });
+
   it("names only suites that exist and that a database job in the merge queue runs too", () => {
     const queued = new Set(
       migrationJobs().flatMap((job) =>

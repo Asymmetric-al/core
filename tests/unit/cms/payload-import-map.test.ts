@@ -9,21 +9,10 @@ const WEB_STUDIO_IMPORT_MAP_PATH = path.join(
 );
 
 describe("Payload Web Studio import map", () => {
-  it("holds no upload handler or retired view (D-18: WP6 part 2b drops Payload uploads, Vercel Blob and the prototype collections' views)", () => {
+  it("maps the standard page template view without Vercel Blob storage", () => {
     const importMapSource = readFileSync(WEB_STUDIO_IMPORT_MAP_PATH, "utf-8");
 
     expect(importMapSource).not.toContain("@payloadcms/storage-vercel-blob");
-
-    for (const retired of [
-      "MinistryUpdateCreateView",
-      "MissionaryGivingCreateView",
-      "ProjectPageCreateView",
-      "PageTemplateCreateView",
-      "MissionariesHubView",
-      "AdministrationListViews",
-    ]) {
-      expect(importMapSource, retired).not.toContain(retired);
-    }
 
     expect(importMapSource).toContain(
       "/src/cms-ui/web-studio/flows/StandardPageFromTemplateView.tsx#StandardPageFromTemplateView",

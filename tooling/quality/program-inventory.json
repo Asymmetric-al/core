@@ -577,13 +577,6 @@
       "kind": ""
     },
     {
-      "path": "tests/unit/dom-pointer-events.test.ts",
-      "files": 1,
-      "class": "compiled",
-      "roots": "tests/tsconfig.json, tests/tsconfig.node.json",
-      "kind": ""
-    },
-    {
       "path": "tests/unit/eve-app-entry-points.test.ts",
       "files": 1,
       "class": "compiled",

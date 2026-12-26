@@ -127,6 +127,23 @@ beforeEach(() => {
       return Promise.resolve(answers.one());
     }
 
+    if (route.startsWith("/api/missionary/tasks/counts?")) {
+      return Promise.resolve(
+        Response.json({
+          by_status: {
+            not_started: 0,
+            in_progress: 0,
+            waiting: 0,
+            completed: 0,
+            deferred: 0,
+          },
+          overdue: 0,
+          due_today: 0,
+          oldest_overdue: null,
+        }),
+      );
+    }
+
     if (route === "/api/follower-requests?status=pending") {
       return Promise.resolve(Response.json({ requests: [] }));
     }

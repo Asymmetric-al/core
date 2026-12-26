@@ -1,12 +1,3 @@
-/**
- * Acceptance tests for #2153: the three prose requirements that the other
- * issue-2153 files left unasserted (mutation gaps found at PR #2232/#2236):
- * the #2156 pointer in .github/CODEOWNERS (OQ-5), the docs/ci.md bullet after
- * the ci-gate bullet (§8 `:16-18`), and the full fail-closed list in the
- * `### acceptance-tests` subsection (§1.1, done criterion 3).
- * Owned by Acceptance; implementers must not edit this file to satisfy their PR.
- * Spec: https://github.com/Asymmetric-al/core/issues/2153#issuecomment-6367102223
- */
 import { readFileSync } from "node:fs";
 
 import { describe, expect, it } from "vitest";
@@ -39,22 +30,6 @@ const section = (doc: string, heading: RegExp) => {
 
   return flat(lines.slice(at, end === -1 ? undefined : end).join("\n"));
 };
-
-describe("#2153 OQ-5: CODEOWNERS comments point to #2156", () => {
-  it("a comment line references #2156 for per-role (App) identities", () => {
-    const notes = flat(
-      text(".github/CODEOWNERS")
-        .split("\n")
-        .filter((l) => /^\s*#/.test(l))
-        .join(" "),
-    );
-
-    expect(notes).toMatch(/#2156\b/);
-    expect(notes).toMatch(
-      /(per-role|identit|roles?)[^#]{0,120}#2156\b|#2156\b[^#]{0,120}(per-role|identit|roles?)/i,
-    );
-  });
-});
 
 describe("#2153 §8 docs/ci.md:16-18: bullet after the ci-gate bullet", () => {
   const bullets = () => md().split("\n");

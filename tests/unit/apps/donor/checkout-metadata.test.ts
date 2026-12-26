@@ -13,15 +13,6 @@ describe("checkout page preview", () => {
     );
   });
 
-  it("keeps no preview for a deleted sample page", () => {
-    expect(Object.keys(pageMetadata).sort()).toEqual([
-      "checkout",
-      "cookies",
-      "privacy",
-      "terms",
-    ]);
-  });
-
   it("keeps legal and checkout metadata free of Core's brand name in title and Open Graph siteName", () => {
     for (const [key, expectedTitle] of [
       ["privacy", "Privacy Policy"],

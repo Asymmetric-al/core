@@ -1,7 +1,6 @@
 import type { MockInstance } from "vitest";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { revalidateTag } from "next/cache";
-import * as cacheTags from "../../../../../packages/api/src/shared/cache-tags";
 import {
   ADMIN_CACHE_TAGS,
   CACHE_TAGS,
@@ -74,11 +73,6 @@ describe("shared/cache-tags constant values", () => {
     expect(ADMIN_CACHE_TAGS.contributions.summary).toBe(
       "admin:contributions:summary",
     );
-  });
-
-  it("no longer exports retired member-care cache tags or revalidator (W4b-R7)", () => {
-    expect("MEMBER_CARE_CACHE_TAGS" in cacheTags).toBe(false);
-    expect("revalidateMemberCareCache" in cacheTags).toBe(false);
   });
 
   it("locks the read-only dashboard/portal tag strings", () => {

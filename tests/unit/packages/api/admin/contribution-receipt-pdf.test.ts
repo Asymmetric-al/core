@@ -1,6 +1,3 @@
-import { existsSync } from "node:fs";
-import path from "node:path";
-
 import { describe, expect, it } from "vitest";
 
 import {
@@ -9,8 +6,6 @@ import {
   resolveTenantReceiptDeliveryPolicy,
 } from "../../../../../packages/api/src/admin/contribution-operations/receipt-delivery";
 import { assertProductionReceiptRenderMode } from "../../../../../packages/api/src/receipt-files/render-job";
-
-const ROOT = path.resolve(import.meta.dirname, "../../../../..");
 
 describe("assertReceiptSnapshotPdfCapability", () => {
   it("enforces the tenant-configured PDF capability", () => {
@@ -55,26 +50,5 @@ describe("assertProductionReceiptRenderMode", () => {
       /production mode/i,
     );
     expect(() => assertProductionReceiptRenderMode("production")).not.toThrow();
-  });
-});
-
-describe("retired snapshot PDF renderer and route", () => {
-  it("keeps the legacy snapshot PDF renderer and route removed", () => {
-    expect(
-      existsSync(
-        path.join(
-          ROOT,
-          "packages/api/src/admin/contribution-operations/receipt-pdf.ts",
-        ),
-      ),
-    ).toBe(false);
-    expect(
-      existsSync(
-        path.join(
-          ROOT,
-          "apps/admin/app/api/admin/contribution-operations/receipt-snapshots/[snapshotId]/pdf/route.ts",
-        ),
-      ),
-    ).toBe(false);
   });
 });

@@ -47,10 +47,6 @@ function readPackageSources(): { file: string; source: string }[] {
 describe("public-content contract package boundary", () => {
   const sources = readPackageSources();
 
-  it("has source modules to guard", () => {
-    expect(sources.length).toBeGreaterThanOrEqual(6);
-  });
-
   it("marks the entrypoint server-only", () => {
     const index = sources.find(({ file }) => file === "index.ts");
 

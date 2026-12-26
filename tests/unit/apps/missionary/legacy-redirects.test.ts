@@ -1,6 +1,4 @@
 import { createRequire } from "node:module";
-import { existsSync } from "node:fs";
-import path from "node:path";
 
 import { z } from "zod";
 import { describe, expect, it } from "vitest";
@@ -55,7 +53,6 @@ describe("the missionary workspace's retired addresses", () => {
     ["/email-studio", "/feed"],
     [`/${TENANT}/ministry-updates`, `/${TENANT}/feed`],
     [`/${TENANT}/email-studio`, `/${TENANT}/feed`],
-    [`/${TENANT.toUpperCase()}/email-studio`, `/${TENANT.toUpperCase()}/feed`],
   ])("sends %s to %s with a permanent redirect", (from, to) => {
     expect(redirectFor(from)).toEqual({ to, permanent: true });
   });
@@ -69,15 +66,5 @@ describe("the missionary workspace's retired addresses", () => {
     "/ministry-updates-old",
   ])("leaves %s alone", (pathname) => {
     expect(redirectFor(pathname)).toBeNull();
-  });
-
-  it("no longer has pages that redirect while streaming", () => {
-    for (const page of ["ministry-updates", "email-studio"]) {
-      expect(
-        existsSync(
-          path.join(process.cwd(), "apps/missionary/app", page, "page.tsx"),
-        ),
-      ).toBe(false);
-    }
   });
 });

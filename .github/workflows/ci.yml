@@ -431,7 +431,7 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - uses: ./.github/actions/setup-migration-database
-      # From here to the tenant step, each step is test-e2e's own, in its order:
+      # From here to the tenant step, each step is test-e2e-cms's own, in its order:
       # the tenant step has no retries and needs the CMS step to have compiled
       # Web Studio's views. tests-once-in-merge-queue.test.ts keeps them equal.
       - name: Apply demo seed

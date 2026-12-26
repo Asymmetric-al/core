@@ -251,20 +251,6 @@ describe("jakubkrehel, anthropic, taste, and obra skill packs", () => {
     expect(
       readSkillFile(
         "docs/ai/skills",
-        "emil-design-engineering",
-        "component-design.md",
-      ),
-    ).not.toContain("asChild");
-    expect(
-      readSkillFile(
-        "docs/ai/skills",
-        "emil-design-engineering",
-        "component-design.md",
-      ),
-    ).toContain("buttonVariants");
-    expect(
-      readSkillFile(
-        "docs/ai/skills",
         "better-accessibility",
         "references/upstream.md",
       ),

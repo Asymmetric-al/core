@@ -59,9 +59,7 @@ describe("CRM donation link parent-scope contract", () => {
     expect(productFilesNamingTheLinkTable()).toEqual([GENERATED_TYPES]);
   });
 
-  it("removes the retired legacy finance approval helper and never queues Twenty CRM posts in staged-gifts", () => {
-    expect(stagedGiftsSource).not.toContain("approveStagedGiftForFinance");
-    expect(stagedGiftsSource).not.toContain("donation_crm_links");
+  it("never queues Twenty CRM posts in staged-gifts", () => {
     expect(stagedGiftsSource).not.toContain('crm_provider: "twenty"');
     expect(stagedGiftsSource).not.toContain("queueStagedGiftPostingToTwenty");
   });

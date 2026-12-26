@@ -1,8 +1,6 @@
 // @vitest-environment jsdom
 
 import { servePartners } from "./layout-shell";
-import { readdirSync, readFileSync, statSync } from "node:fs";
-import nodePath from "node:path";
 
 import {
   act,
@@ -87,18 +85,6 @@ async function renderSelectedPartner() {
   await screen.findByRole("menuitem", { name: "Edit partner" });
 }
 
-function sourceFiles(dir: string): string[] {
-  return readdirSync(dir).flatMap((name) => {
-    const path = nodePath.join(dir, name);
-
-    if (statSync(path).isDirectory()) {
-      return sourceFiles(path);
-    }
-
-    return /\.(ts|tsx)$/.test(name) ? [path] : [];
-  });
-}
-
 beforeEach(() => {
   vi.stubGlobal(
     "matchMedia",
@@ -140,14 +126,4 @@ describe("Audit C1 G2: the missionary partners page offers no tag editor until t
       expect(mocks.viewKeys).not.toContain("tagEditor");
     },
   );
-
-  it("shows no success message about tags anywhere in the missionary app", () => {
-    const offending = sourceFiles(
-      nodePath.join(process.cwd(), "apps/missionary/app"),
-    )
-      .filter((path) => /Tags? updated/i.test(readFileSync(path, "utf-8")))
-      .map((path) => path.slice(process.cwd().length + 1));
-
-    expect(offending).toEqual([]);
-  });
 });

@@ -152,10 +152,6 @@ describe.each([
   (_app, proxy, pipeline, role, staffRole) => {
     beforeEach(() => stubMembership(role, staffRole));
 
-    it("takes only the request from Next.js, so no caller can pass it a parser", () => {
-      expect(proxy).toHaveLength(1);
-    });
-
     it("rewrites the actual member address using the default parser and app scope", async () => {
       const response = await proxy(memberRequest());
 

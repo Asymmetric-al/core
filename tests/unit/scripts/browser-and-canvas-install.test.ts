@@ -79,6 +79,7 @@ const installerJobs = [
   ["ci-integration", "smoke", false],
   ["ci-integration", "test-e2e-smoke", true],
   ["ci-integration", "test-e2e", true],
+  ["ci-integration", "test-e2e-cms", true],
   ["ci-integration", "instant-nav", true],
   ["ci-integration", "tenant-address-production", true],
   ["local-supabase", "local-supabase", true],
@@ -152,7 +153,11 @@ apt_run_recorded bash -c 'exit ${status}'`,
 
 const verifyCommand = "bash scripts/github/canvas-prebuild.sh verify";
 
-const usesSetupAction = new Set(["migrate", "tenant-address-production"]);
+const usesSetupAction = new Set([
+  "migrate",
+  "test-e2e-cms",
+  "tenant-address-production",
+]);
 
 function expectInstallCommands(installSteps: WorkflowStep[], job: string) {
   expect(installSteps.flatMap((step) => step.run?.trim().split("\n"))).toEqual([
