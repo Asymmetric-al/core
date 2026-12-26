@@ -7,7 +7,10 @@ SET LOCAL lock_timeout = '5s';
 SET LOCAL search_path = '';
 
 DROP FUNCTION public.read_data_imports(uuid, boolean, text, text, uuid, date, date, integer, integer);
+
+SET LOCAL ROLE tenant_guard;
 DROP FUNCTION tenant_guard.read_data_imports(uuid, boolean, text, text, uuid, date, date, integer, integer);
+RESET ROLE;
 
 NOTIFY pgrst, 'reload schema';
 COMMIT;
