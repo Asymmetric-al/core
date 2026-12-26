@@ -142,6 +142,72 @@ describe("The moderation page reads each answer through its route's schema", () 
     expect(screen.queryByText("River")).toBeNull();
   });
 
+  it("updates the loading status when there are no profile revisions", async () => {
+    stubServer();
+    mount();
+    fireEvent.click(await screen.findByRole("tab", { name: "Profiles" }));
+
+    const profiles = within(
+      screen.getByRole("region", { name: "Profile revisions" }),
+    );
+
+    const status = profiles.getByRole("status");
+    expect(status.textContent).toBe("Loading profile revisions…");
+    await profiles.findByText("No profile revisions yet.");
+    expect(profiles.getByRole("status")).toBe(status);
+    expect(status.textContent).toBe("No profile revisions yet.");
+    expect(profiles.queryByRole("button")).toBeNull();
+  });
+
+  it("lets staff return to earlier profile revisions when the next page fails or comes back empty", async () => {
+    const revisions = Array.from({ length: 20 }, (_, index) => ({
+      id: String(index),
+      ministry_assignment_id: WORKER,
+      display_name: `Revision ${index + 1}`,
+      story: null,
+      tagline: null,
+      photo_asset_id: null,
+      review_state: "withdrawn",
+    }));
+
+    const secondPage = [
+      Response.json({}, { status: 503 }),
+      Response.json({ revisions: [], hasMore: false }),
+    ];
+
+    answerReads((url) => {
+      if (url.endsWith("/profile-revisions?offset=0")) {
+        return Response.json({ revisions, hasMore: true });
+      }
+
+      return url.endsWith("/profile-revisions?offset=20")
+        ? secondPage.shift()
+        : undefined;
+    });
+    mount();
+    fireEvent.click(await screen.findByRole("tab", { name: "Profiles" }));
+
+    const profiles = within(
+      screen.getByRole("region", { name: "Profile revisions" }),
+    );
+
+    fireEvent.click(await profiles.findByRole("button", { name: "Next" }));
+
+    const alert = await profiles.findByRole("alert");
+    expect(alert.textContent).toContain("Couldn’t load profile revisions.");
+    expect(profiles.getByRole("button", { name: "Previous" })).toBeTruthy();
+    expect(profiles.queryByRole("button", { name: "Next" })).toBeNull();
+    fireEvent.click(within(alert).getByRole("button", { name: "Try again" }));
+    await expect(
+      profiles.findByText("No profile revisions on this page."),
+    ).resolves.toBeTruthy();
+    expect(profiles.queryByRole("alert")).toBeNull();
+    expect(profiles.queryByRole("button", { name: "Next" })).toBeNull();
+    fireEvent.click(profiles.getByRole("button", { name: "Previous" }));
+    await expect(profiles.findByText("Revision 1")).resolves.toBeTruthy();
+    expect(profiles.queryByRole("button", { name: "Previous" })).toBeNull();
+  });
+
   it("says a publication policy is unavailable when its mode is one the page does not know", async () => {
     identity.capabilities = ["updates.review", "safety.restrict_publication"];
     stubServer({

@@ -100,6 +100,8 @@ export type MissionaryPortalPostRow = {
   post_type: string | null;
   visibility: string | null;
   status: string | null;
+  review_state?: string | null;
+  worker_withheld?: boolean | null;
   created_at: string | null;
   like_count: number | null;
   prayer_count: number | null;
@@ -167,6 +169,7 @@ export type MissionaryPortalSnapshot = {
   };
   donorRelationships: MissionaryPortalDonorRelationship[] | null;
   recentGifts: MissionaryPortalGift[] | null;
+  giftHistoryComplete: boolean;
   tasks: MissionaryPortalTask<string | null>[] | null;
   ministryUpdates: MissionaryPortalUpdate[] | null;
   actions: {
@@ -235,6 +238,8 @@ export type MissionaryPortalUpdate = {
   imageUrl: string | null;
   visibility: string;
   status: string;
+  reviewState: string | null;
+  workerWithheld: boolean;
   createdAt: string | null;
   engagementCount: number;
 };
@@ -390,6 +395,7 @@ export function buildMissionaryPortalSnapshot(input: {
   missionary: MissionaryPortalMissionaryRow;
   donations: MissionaryPortalDonationRow[] | null;
   donors: MissionaryPortalDonorRow[] | null;
+  giftHistoryComplete: boolean;
   monthlySupport: MonthlySupport | null;
   tasks: MissionaryPortalTaskRow[];
   posts: MissionaryPortalPostRow[] | null;
@@ -486,6 +492,7 @@ export function buildMissionaryPortalSnapshot(input: {
     },
     donorRelationships: donorRelationships ?? null,
     recentGifts: gifts ?? null,
+    giftHistoryComplete: input.giftHistoryComplete,
     tasks: input.tasks.map(mapMissionaryTask),
     ministryUpdates:
       input.posts?.map((post) => ({
@@ -496,6 +503,8 @@ export function buildMissionaryPortalSnapshot(input: {
         imageUrl: postImageUrl(post),
         visibility: post.visibility || "public",
         status: post.status || "published",
+        reviewState: post.review_state ?? null,
+        workerWithheld: post.worker_withheld === true,
         createdAt: post.created_at,
         engagementCount:
           (post.like_count ?? 0) +

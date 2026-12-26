@@ -53,7 +53,8 @@ function sameSiteChrome(
   return left.menu.every(
     (item, index) =>
       item.label === right.menu[index]?.label &&
-      item.href === right.menu[index]?.href,
+      item.href === right.menu[index]?.href &&
+      item.opensInNewTab === right.menu[index]?.opensInNewTab,
   );
 }
 
