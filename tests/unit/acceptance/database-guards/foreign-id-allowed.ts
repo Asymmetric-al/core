@@ -162,6 +162,14 @@ export const GHOST_DIFF_ALLOWLIST = new Map<string, GhostDifference[]>([
   ]),
   ...inBothSchemas("request_eve_policy_approval_for_session", [takenAuditId]),
   ...inBothSchemas("set_eve_admin_memory_auto_save_setting", [takenAuditId]),
+  ...inBothSchemas("start_agent_connection", [
+    {
+      argument: "p_request_id",
+      answer: "refused P0002 no request with that id",
+      reason:
+        "The ID of a new request is one the caller makes up, a UUID: a refusal tells nothing about a record they could have known",
+    },
+  ]),
   ...inBothSchemas("update_eve_admin_memory_entry", [takenAuditId]),
 ]);
 
@@ -206,6 +214,17 @@ const UNREACHED_BY_REASON: [string, string[]][] = [
     [
       "authz.ministry_update_asset_ids(text, jsonb)",
       "public.worker_public_display_name(text, text, text)",
+    ],
+  ],
+  [
+    "Answers only the session that began the request, which the sweep's own session did not; agent-consent.realstack sends another organization's request to each",
+    [
+      "public.allow_agent_connection(uuid, uuid, uuid, uuid, text[], bytea)",
+      "public.check_agent_client(uuid, uuid, text)",
+      "public.refuse_agent_connection(uuid, uuid)",
+      "tenant_guard.allow_agent_connection(uuid, uuid, uuid, uuid, text[], bytea)",
+      "tenant_guard.check_agent_client(uuid, uuid, text)",
+      "tenant_guard.refuse_agent_connection(uuid, uuid)",
     ],
   ],
   [

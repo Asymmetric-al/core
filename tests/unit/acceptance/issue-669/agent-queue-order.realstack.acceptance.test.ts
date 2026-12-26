@@ -44,7 +44,27 @@ const LOCKS_ALONE = [
 ];
 
 const FIRST_LOCK =
-  /\bfor\s+(?:no\s+key\s+)?(?:update|share)\b|\b(?:insert\s+into|update|delete\s+from|merge\s+into)\s+(?:only\s+)?[a-z_]+\.[a-z_]+|private\.share_lock_tenant\s*\(|tenant_guard\.lock_live_a(?:gent|ssignment)\s*\(|pg_advisory_xact_lock/i;
+  /\bfor\s+(?:no\s+key\s+)?(?:update|share)\b|\b(?:insert\s+into|update|delete\s+from|merge\s+into)\s+(?:only\s+)?[a-z_]+\.[a-z_]+|private\.share_lock_tenant\s*\(|tenant_guard\.lock_live_a(?:gent|ssignment)\s*\(|private\.lock_own_agent_request\s*\(|pg_advisory_xact_lock/i;
+
+const CHANGES_ADDRESS =
+  /\b(?:update|delete\s+from|merge\s+into)\s+(?:only\s+)?public\.(?:site_domains|sites)\b/i;
+
+const CHANGES_NO_LIVE_ADDRESS = {
+  "platform.record_domain_attachment(uuid,text,text)":
+    "records who attached a name; an active name stays active",
+  "private.activate_site_domain(uuid,text,uuid,uuid)":
+    "makes a name active, and fills the main address only while it is empty",
+  "private.claim_site_domain(uuid,uuid,timestamp with time zone,jsonb)":
+    "changes only a name that is not active yet",
+  "private.record_site_domain_check(uuid,bigint,timestamp with time zone,text,uuid,uuid,jsonb)":
+    "the proofs that come before a name is active",
+  "private.save_website_recheck(uuid,bigint,timestamp with time zone,boolean,boolean,boolean,text,timestamp with time zone)":
+    "the result of a check and nothing else",
+  "tenant_guard.set_site_identity(uuid,uuid,text,boolean)":
+    "a Site's name and footer",
+  "tenant_guard.set_site_status(uuid,uuid,text)":
+    "a default Site cannot be switched off (sites_check)",
+};
 
 const QUEUED = {
   "tenant_guard.accept_membership_invitation(text,text)": "organization",
@@ -89,12 +109,30 @@ const ORGANIZATION_ALONE = {
 };
 
 const AGENT_COMMANDS = {
+  "tenant_guard.allow_agent_connection(uuid,uuid,uuid,uuid,text[],bytea)":
+    "agent",
+  "tenant_guard.end_agent_connection(uuid,uuid)": "agent",
+  "tenant_guard.end_program_connections(uuid,text)": "agent",
   "tenant_guard.make_agent(uuid,uuid,text,text[],timestamp with time zone)":
     "agent",
   "tenant_guard.set_agent_rights(uuid,uuid,text[],timestamp with time zone,timestamp with time zone)":
     "agent",
   "tenant_guard.stop_agent(uuid,uuid,text)": "agent",
+  "tenant_guard.stop_all_agents(uuid,text)": "agent",
 } as const satisfies Record<string, keyof typeof QUEUES>;
+
+const LOST_ADDRESS = "private.end_connections_of_lost_address()";
+
+const OWN_REQUESTS_FIRST = new Map([
+  [
+    "tenant_guard.allow_agent_connection(uuid,uuid,uuid,uuid,text[],bytea)",
+    /v_request := private\.lock_own_agent_request\(v_ctx, p_request_id\);/,
+  ],
+  [
+    "tenant_guard.end_program_connections(uuid,text)",
+    /PERFORM 1\s+FROM authz\.agent_authorization_requests AS request\s[^;]+FOR UPDATE;/,
+  ],
+]);
 
 const CALLERS_OF_LOCK_TENANT = [
   "private.set_tenant_deductibility_default(uuid,text)",
@@ -197,7 +235,7 @@ describe.skipIf(!ADMIN_URL)(
         "private.lock_tenant(uuid)",
       ]),
     ])("%s takes its queue before every other lock and every write", (name) => {
-      const body = bodyOf(name);
+      const body = bodyOf(name).replace(OWN_REQUESTS_FIRST.get(name) ?? "", "");
 
       const queue = Math.min(
         ...Object.values(QUEUES)
@@ -234,7 +272,12 @@ describe.skipIf(!ADMIN_URL)(
       ).toEqual(EXCHANGE_ENTRIES.toSorted());
       expect(
         named((body) => /\bclose_agent_connection\s*\(/i.test(body)),
-      ).toEqual([END_LIVE]);
+      ).toEqual([
+        LOST_ADDRESS,
+        END_LIVE,
+        "tenant_guard.end_agent_connection(uuid,uuid)",
+        "tenant_guard.end_program_connections(uuid,text)",
+      ]);
       const body = bodyOf(END_LIVE);
       expect(body).toMatch(
         /private\.hold_agent_work\([^;]+;\s*PERFORM private\.share_lock_tenant\([^;]+;\s*PERFORM private\.close_agent_connection\(/i,
@@ -333,9 +376,35 @@ describe.skipIf(!ADMIN_URL)(
       expect(opening.slice(0, proof)).not.toMatch(FIRST_LOCK);
     });
 
-    it("the trigger that ends an owner's agents stays out of the queue", () => {
-      expect(bodyOf("private.stop_agents_of_ended_owner()")).not.toMatch(
-        /agent_work|lock_tenant/,
+    it.each(["private.stop_agents_of_ended_owner()", LOST_ADDRESS])(
+      "the trigger %s stays out of the queue",
+      (name) => {
+        expect(bodyOf(name)).not.toMatch(/agent_work|lock_tenant/);
+      },
+    );
+
+    it.each([...OWN_REQUESTS_FIRST])(
+      "%s locks only the person's requests before its queue",
+      (name, ownRequests) => {
+        const body = bodyOf(name);
+        const found = body.search(ownRequests);
+        expect(found).toBeGreaterThan(-1);
+        expect(found).toBeLessThan(body.search(QUEUES.agent));
+      },
+    );
+
+    it("whoever holds the queue never waits for a program's request", () => {
+      const body = bodyOf("tenant_guard.end_program_connections(uuid,text)");
+      const queued = body.slice(body.search(QUEUES.agent));
+      expect(queued).toMatch(/FOR UPDATE NOWAIT/);
+      expect(queued.replaceAll("FOR UPDATE NOWAIT", "")).not.toMatch(
+        /\bfor\s+(?:no\s+key\s+)?(?:update|share)\b/i,
+      );
+    });
+
+    it("knows every function that changes a Site or its names; one that takes an address away takes the agents' queue first", () => {
+      expect(named((body) => CHANGES_ADDRESS.test(body))).toEqual(
+        Object.keys(CHANGES_NO_LIVE_ADDRESS).toSorted(),
       );
     });
   },

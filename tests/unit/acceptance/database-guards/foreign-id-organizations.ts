@@ -334,6 +334,7 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
     "authz.agent_connections": ({ staff: maker, marker }) => ({
       allowed_by_assignment_id: maker.assignment,
       capabilities: ["accounting.view"],
+      client_id: "https://client.example/metadata",
       issued_for_host: `agents-${marker.toLowerCase()}.example.org`,
     }),
     "authz.service_account_capability_grants": () => ({

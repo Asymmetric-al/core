@@ -101,6 +101,18 @@ export async function websiteOf(db: pg.Client, tenant: string, host: string) {
   return { site, host, generation };
 }
 
+export async function switchOffAddressTriggers(db: pg.Client) {
+  await role(db, null);
+  await db.query(
+    `SET CONSTRAINTS public.sites_primary_domain_fk, public.donor_portal_hosts_primary_domain_fk IMMEDIATE;
+     SET CONSTRAINTS public.sites_primary_domain_fk, public.donor_portal_hosts_primary_domain_fk DEFERRED;
+     ALTER TABLE public.site_domains
+       DISABLE TRIGGER site_domains_end_agent_connections,
+       DISABLE TRIGGER site_domains_removed_end_agent_connections;
+     ALTER TABLE public.sites DISABLE TRIGGER sites_end_agent_connections`,
+  );
+}
+
 export async function renameWebsite(
   db: pg.Client,
   { site, host }: Awaited<ReturnType<typeof websiteOf>>,

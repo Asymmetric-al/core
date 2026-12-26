@@ -73,15 +73,31 @@ export const queueAuditBackward = () =>
     readFileSync(`supabase/migrations/rollback_${QUEUE_AUDIT}`, "utf-8"),
   );
 
+const CONSENT = "20270357425000_al2898_agent_consent_commands.sql";
+
+export const consentForward = () =>
+  transactionBody(readFileSync(`supabase/migrations/${CONSENT}`, "utf-8"));
+
+export const consentBackward = () =>
+  transactionBody(
+    readFileSync(`supabase/migrations/rollback_${CONSENT}`, "utf-8"),
+  );
+
 const EXCHANGES = "20270357366450_al2898_agent_exchanges.sql";
 
 export const exchangesForward = () =>
-  transactionBody(readFileSync(`supabase/migrations/${EXCHANGES}`, "utf-8"));
+  [
+    transactionBody(readFileSync(`supabase/migrations/${EXCHANGES}`, "utf-8")),
+    consentForward(),
+  ].join("\n");
 
 export const exchangesBackward = () =>
-  transactionBody(
-    readFileSync(`supabase/migrations/rollback_${EXCHANGES}`, "utf-8"),
-  );
+  [
+    consentBackward(),
+    transactionBody(
+      readFileSync(`supabase/migrations/rollback_${EXCHANGES}`, "utf-8"),
+    ),
+  ].join("\n");
 
 const AGENT_PROOF = "20270357366430_al2898_begin_agent_command.sql";
 
