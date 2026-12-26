@@ -17,6 +17,8 @@ export type StudioFundRow = {
 const PAGE_SIZE = 200;
 const LOAD_ERROR = "Funds didn't load. Try again.";
 
+const fundIdSchema = z.guid();
+
 const studioFundsPageSchema = z.object({
   funds: z.array(
     z.object({
@@ -26,34 +28,55 @@ const studioFundsPageSchema = z.object({
   ),
 });
 
+type FundFetcher = (path: string, init?: RequestInit) => Promise<Response>;
+
+async function fetchFundPage(
+  query: string,
+  signal: AbortSignal | undefined,
+  fetcher: FundFetcher,
+): Promise<StudioFundRow[]> {
+  const response = await fetcher(`/api/admin/funds?${query}`, {
+    credentials: "include",
+    signal,
+  });
+
+  if (!response.ok) {
+    throw new Error(LOAD_ERROR);
+  }
+
+  const parsed = studioFundsPageSchema.safeParse(await response.json());
+
+  if (!parsed.success) {
+    throw new Error(LOAD_ERROR);
+  }
+
+  return parsed.data.funds;
+}
+
+export async function fetchStudioFundName(id: string, signal: AbortSignal) {
+  const rows = fundIdSchema.safeParse(id).success
+    ? await fetchFundPage(`id=${id}`, signal, ownApiFetch)
+    : [];
+
+  return rows.find((row) => row.id === id)?.name?.trim();
+}
+
 export async function fetchStudioFunds(
   signal?: AbortSignal,
-  fetcher: (
-    path: string,
-    init?: RequestInit,
-  ) => Promise<Response> = ownApiFetch,
+  fetcher: FundFetcher = ownApiFetch,
 ): Promise<StudioFundRow[]> {
   const funds: StudioFundRow[] = [];
 
   for (let offset = 0; ; offset += PAGE_SIZE) {
-    const response = await fetcher(
-      `/api/admin/funds?limit=${PAGE_SIZE}&offset=${offset}`,
-      { credentials: "include", signal },
+    const page = await fetchFundPage(
+      `limit=${PAGE_SIZE}&offset=${offset}`,
+      signal,
+      fetcher,
     );
 
-    if (!response.ok) {
-      throw new Error(LOAD_ERROR);
-    }
+    funds.push(...page);
 
-    const parsed = studioFundsPageSchema.safeParse(await response.json());
-
-    if (!parsed.success) {
-      throw new Error(LOAD_ERROR);
-    }
-
-    funds.push(...parsed.data.funds);
-
-    if (parsed.data.funds.length < PAGE_SIZE) {
+    if (page.length < PAGE_SIZE) {
       return funds;
     }
   }
