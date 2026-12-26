@@ -3,7 +3,6 @@ import { randomUUID } from "node:crypto";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
-import { PART_BYTES } from "../../../../packages/api/src/admin/imports-migration/import-answers";
 import { createImportCommands } from "../../../../packages/api/src/admin/imports-migration/import-commands";
 import type { UploadResult } from "../../../../packages/api/src/admin/imports-migration/import-file-commands";
 import { createImportFileJob } from "../../../../packages/api/src/admin/imports-migration/import-file-job";
@@ -28,6 +27,7 @@ import {
   readWith,
   saved,
   sendFile,
+  sendRest,
   stage,
   start,
   target,
@@ -39,7 +39,6 @@ import {
 import type { Stage, World } from "../issue-2557/harness";
 import { confirmedImport } from "../issue-2557/job-scenarios";
 import { LETTERS, LETTERS_FILE, utf16, windows1252 } from "./files";
-import { partsOf } from "./memory-custody";
 
 const refused = (code: string) => ({ outcome: "refused", code });
 
@@ -115,18 +114,22 @@ export function describeFileStep(
 
       const begun = accepted(await s.commands.startUpload(s.caller(), request));
 
-      const part = async (
-        from: number,
-        body: AsyncIterable<Uint8Array>,
-        by = s,
-      ) =>
-        await by.commands.sendPart(
-          by.caller(),
-          { importId: draft.id, uploadId: begun.upload.id, from },
-          body,
-        );
+      const place = { importId: draft.id, uploadId: begun.upload.id };
 
-      return { draft, request, begun, part };
+      const askNext = async (by = s) =>
+        await by.commands.nextPart(by.caller(), place);
+
+      const openPlace = async () => {
+        const { upload: at } = accepted(await askNext());
+
+        if (at.nextPart === undefined) {
+          throw new Error("No place was given");
+        }
+
+        return at.nextPart;
+      };
+
+      return { draft, request, begun, place, askNext, openPlace };
     };
 
     const queued = async (sent: UploadResult | JobResult) => {
@@ -180,138 +183,6 @@ export function describeFileStep(
     const FILE = "First name,Last name,Email\nAna,Reyes,ana@example.org\n";
 
     describe("the upload", () => {
-      it("takes a file in parts, and gives it to the import only when it is whole", async () => {
-        const s = stage(world);
-        const content = bytesOf(LONG_FILE);
-        const { draft, begun, part } = await begin(s, content);
-        const received: number[] = [];
-
-        expect(content.length).toBeGreaterThan(2 * PART_BYTES);
-
-        let sent = begun;
-
-        while (!sent.upload.finished) {
-          const { receivedBytes: from } = sent.upload;
-
-          await expect(viewOf(s, draft.id)).resolves.toMatchObject({
-            status: { code: "draft" },
-            revision: draft.revision,
-            prepared: { file: undefined },
-          });
-
-          sent = accepted(
-            await part(from, partsOf(content.slice(from, from + PART_BYTES))),
-          );
-          received.push(sent.upload.receivedBytes);
-        }
-
-        expect(received).toEqual([PART_BYTES, 2 * PART_BYTES, content.length]);
-        expect(sent.import).toMatchObject({
-          status: "checking_file",
-          file: { id: begun.upload.id, name: "people.csv", type: "csv" },
-        });
-        expect(s.files.get(`${world.A}/${begun.upload.id}`)?.bytes).toEqual(
-          content,
-        );
-        await expect(fileOf(s, draft.id)).resolves.toMatchObject({
-          state: "waiting",
-          advice: {
-            happened: "This file is waiting for the File safety check.",
-          },
-        });
-      });
-
-      it("goes on from the last byte that arrived after the connection dropped", async () => {
-        const s = stage(world);
-        const content = bytesOf(LONG_FILE);
-        const { request, part } = await begin(s, content);
-
-        await part(0, partsOf(content.slice(0, PART_BYTES)));
-        await expect(
-          part(PART_BYTES, broken(content.slice(PART_BYTES, PART_BYTES + 10))),
-        ).rejects.toThrow("connection lost");
-
-        const again = accepted(
-          await s.commands.startUpload(s.caller(), request),
-        );
-
-        expect(again.upload).toMatchObject({
-          receivedBytes: PART_BYTES,
-          finished: false,
-        });
-
-        const rest = await sendFile(s, request, content);
-
-        expect(accepted(rest).upload).toEqual({
-          id: again.upload.id,
-          receivedBytes: content.length,
-          finished: true,
-        });
-        expect(s.files.get(`${world.A}/${again.upload.id}`)?.bytes).toEqual(
-          content,
-        );
-      });
-
-      it("stores no part twice, and none that begins in another place", async () => {
-        const s = stage(world);
-        const content = bytesOf(LONG_FILE);
-        const { part } = await begin(s, content);
-        const first = content.slice(0, PART_BYTES);
-
-        await part(0, partsOf(first));
-        s.calls.length = 0;
-
-        for (const from of [0, 10, 2 * PART_BYTES]) {
-          await expect(part(from, partsOf(first))).resolves.toMatchObject({
-            upload: { receivedBytes: PART_BYTES, finished: false },
-          });
-        }
-
-        expect(s.calls).toEqual([]);
-      });
-
-      it("records what custody holds of a part that arrived in half", async () => {
-        const s = stage(world);
-        const { part } = await begin(s, FILE);
-
-        await expect(part(0, bodyOf(FILE.slice(0, 20)))).resolves.toMatchObject(
-          {
-            upload: { receivedBytes: 20, finished: false },
-          },
-        );
-        await expect(part(20, bodyOf(FILE.slice(20)))).resolves.toMatchObject({
-          upload: { receivedBytes: FILE.length, finished: true },
-        });
-      });
-
-      it("records no byte more than the file was said to hold, and no part that is too large", async () => {
-        const s = stage(world);
-
-        const cases = [
-          [FILE, `${FILE}Di,Marsh,\n`],
-          [LONG_FILE, LONG_FILE.slice(0, PART_BYTES + 1)],
-        ] as const;
-
-        for (const [content, sent] of cases) {
-          const { draft, part } = await begin(s, content);
-          const before = await world.recorded();
-
-          await expect(part(0, partsOf(bytesOf(sent)))).resolves.toEqual(
-            refused("file_incomplete"),
-          );
-          await expect(world.recorded()).resolves.toEqual(before);
-          await expect(viewOf(s, draft.id)).resolves.toMatchObject({
-            prepared: { file: undefined },
-          });
-
-          for (const { bytes } of s.files.values()) {
-            expect(bytes.length).toBeLessThanOrEqual(
-              Math.min(PART_BYTES, Buffer.byteLength(content)),
-            );
-          }
-        }
-      });
-
       it.each([
         ["over the limit", { sizeBytes: 3_000_000_000 }, "file_too_large"],
         ["of another type", { fileType: "xlsx" }, "file_type_not_readable"],
@@ -356,23 +227,20 @@ export function describeFileStep(
             },
           });
 
-          const { draft, begun, part } = await begin({ ...s, commands }, FILE);
+          const changed = { ...s, commands };
+          const { draft, place, askNext } = await begin(changed, FILE);
 
           await expect(
-            part(0, bodyOf(FILE), { ...s, commands }),
+            sendRest(changed, place, bytesOf(FILE)),
           ).resolves.toEqual(refused(code));
           expect(s.files.size).toBe(0);
           await expect(viewOf(s, draft.id)).resolves.toMatchObject({
             revision: draft.revision,
             prepared: { file: undefined },
           });
-          await expect(
-            s.commands.sendPart(
-              s.caller(),
-              { importId: draft.id, uploadId: begun.upload.id, from: 0 },
-              bodyOf(FILE),
-            ),
-          ).resolves.toEqual(refused("changed_elsewhere"));
+          await expect(askNext()).resolves.toEqual(
+            refused("changed_elsewhere"),
+          );
         },
       );
 
@@ -399,7 +267,7 @@ export function describeFileStep(
           "upload_out_of_date",
         ],
       ] as const)(
-        "stores no part of an upload that was started past us with %s",
+        "gives no place to an upload that was started past us with %s",
         async (_, changes, code) => {
           const s = stage(world);
           const draft = await start(s);
@@ -429,11 +297,10 @@ export function describeFileStep(
           }
 
           const send = async () =>
-            await s.commands.sendPart(
-              s.caller(),
-              { importId: draft.id, uploadId: begun.upload.id, from: 0 },
-              bodyOf(FILE),
-            );
+            await s.commands.nextPart(s.caller(), {
+              importId: draft.id,
+              uploadId: begun.upload.id,
+            });
 
           await expect(send()).resolves.toEqual(refused(code));
           expect(s.calls).toEqual(["discard"]);
@@ -505,76 +372,9 @@ export function describeFileStep(
         );
       });
 
-      const sendWhileCancelled = async (
-        breaksOff: boolean,
-        custody: Partial<ImportOwners["custody"]> = {},
-      ) => {
-        const s = stage(world);
-        const { store } = s.owners.custody;
-        const { draft, begun } = await begin(s, FILE);
-        const place = { importId: draft.id, uploadId: begun.upload.id };
-
-        const commands = createImportCommands({
-          ...s.ports,
-          owners: {
-            ...s.owners,
-            custody: {
-              ...s.owners.custody,
-              store: async (part) =>
-                await store({
-                  ...part,
-                  body: (async function* cancelled() {
-                    yield* part.body;
-                    await s.commands.cancelUpload(s.caller(), place);
-
-                    if (breaksOff) {
-                      throw new Error("aborted");
-                    }
-                  })(),
-                }),
-              ...custody,
-            },
-          },
-        });
-
-        return {
-          files: s.files,
-          sent: commands.sendPart(
-            s.caller(),
-            { ...place, from: 0 },
-            bodyOf(FILE),
-          ),
-        };
-      };
-
-      it("keeps no byte of a part that was still being stored on Cancel", async () => {
-        const { files, sent } = await sendWhileCancelled(false);
-
-        await expect(sent).resolves.toEqual(refused("changed_elsewhere"));
-        expect(files.size).toBe(0);
-      });
-
-      it("keeps no byte of a part whose request broke off on Cancel", async () => {
-        const { files, sent } = await sendWhileCancelled(true);
-
-        await expect(sent).rejects.toThrow("aborted");
-        expect(files.size).toBe(0);
-      });
-
-      it("tells why a part broke off, also when its bytes can't be discarded", async () => {
-        const discard = vi.fn<ImportOwners["custody"]["discard"]>(async () => {
-          await Promise.reject(new Error("no store"));
-        });
-
-        const { sent } = await sendWhileCancelled(true, { discard });
-
-        await expect(sent).rejects.toThrow("aborted");
-        expect(discard).toHaveBeenCalledTimes(1);
-      });
-
       it("answers a repeated request like the first, and asks for one read", async () => {
         const s = stage(world);
-        const { draft, request, begun, part } = await begin(s, FILE);
+        const { draft, request, begun, place, askNext } = await begin(s, FILE);
 
         await expect(
           s.commands.startUpload(s.caller(), request),
@@ -583,18 +383,26 @@ export function describeFileStep(
           upload: begun.upload,
         });
 
-        const first = accepted(await part(0, bodyOf(FILE)));
+        const first = accepted(await sendRest(s, place, bytesOf(FILE)));
 
         expect(first.job).toMatchObject({
           subject: { type: "import_file", id: begun.upload.id },
         });
 
-        for (const from of [0, FILE.length]) {
-          await expect(part(from, bodyOf(FILE))).resolves.toMatchObject({
-            import: { revision: first.import.revision },
-            upload: { id: begun.upload.id, finished: true },
+        s.calls.length = 0;
+
+        for (const _ of [1, 2]) {
+          const { import: record, upload: again } = accepted(await askNext());
+
+          expect(record.revision).toBe(first.import.revision);
+          expect(again).toEqual({
+            id: begun.upload.id,
+            receivedBytes: FILE.length,
+            finished: true,
           });
         }
+
+        expect(s.calls).toEqual([]);
 
         const requests = await world.work.requests();
 
@@ -611,7 +419,7 @@ export function describeFileStep(
 
       it("keeps the file that was whole first when two are sent at once", async () => {
         const s = stage(world);
-        const { draft, request, begun, part } = await begin(s, FILE);
+        const { draft, request, begun, place } = await begin(s, FILE);
 
         const second = accepted(
           await s.commands.startUpload(s.caller(), {
@@ -621,14 +429,13 @@ export function describeFileStep(
         );
 
         expect(second.upload.id).not.toBe(begun.upload.id);
-        accepted(await part(0, bodyOf(FILE)));
+        accepted(await sendRest(s, place, bytesOf(FILE)));
 
         await expect(
-          s.commands.sendPart(
-            s.caller(),
-            { importId: draft.id, uploadId: second.upload.id, from: 0 },
-            bodyOf(FILE),
-          ),
+          s.commands.nextPart(s.caller(), {
+            importId: draft.id,
+            uploadId: second.upload.id,
+          }),
         ).resolves.toEqual(refused("changed_elsewhere"));
         await expect(fileOf(s, draft.id)).resolves.toMatchObject({
           id: begun.upload.id,
@@ -638,17 +445,21 @@ export function describeFileStep(
 
       it("gives up an upload on Cancel, and changes nothing about a whole file", async () => {
         const s = stage(world);
-        const { draft, request, begun, part } = await begin(s, FILE);
-        const place = { importId: draft.id, uploadId: begun.upload.id };
 
-        await part(0, bodyOf(FILE.slice(0, 20)));
+        const { draft, request, place, askNext, openPlace } = await begin(
+          s,
+          FILE,
+        );
+
+        const { address } = await openPlace();
+
+        expect(s.files.size).toBe(1);
         await expect(
           s.commands.cancelUpload(s.caller(), place),
         ).resolves.toMatchObject({ outcome: "recorded" });
         expect(s.files.size).toBe(0);
-        await expect(part(20, bodyOf(FILE.slice(20)))).resolves.toEqual(
-          refused("changed_elsewhere"),
-        );
+        expect(s.put(address, bytesOf(FILE))).toBe(403);
+        await expect(askNext()).resolves.toEqual(refused("changed_elsewhere"));
         await expect(
           s.commands.startUpload(s.caller(), request),
         ).resolves.toEqual(refused("changed_elsewhere"));
@@ -664,21 +475,18 @@ export function describeFileStep(
         expect(s.files.size).toBe(1);
       });
 
-      it("takes parts from nobody but the person who began the upload", async () => {
+      it("gives a place to nobody but the person who began the upload", async () => {
         const s = stage(world);
-        const { draft, begun, part } = await begin(s, FILE);
-        const place = { importId: draft.id, uploadId: begun.upload.id };
+        const { place, askNext } = await begin(s, FILE);
         const other: Stage = { ...s, caller: () => s.caller(world.B) };
 
         s.calls.length = 0;
-        await expect(part(0, bodyOf(FILE), other)).resolves.toEqual(
+        await expect(askNext(other)).resolves.toEqual(
           refused("import_not_found"),
         );
 
         await s.handToColleague();
-        await expect(part(0, bodyOf(FILE))).resolves.toEqual(
-          refused("import_not_found"),
-        );
+        await expect(askNext()).resolves.toEqual(refused("import_not_found"));
         await expect(
           s.commands.cancelUpload(s.caller(), place),
         ).resolves.toEqual(refused("import_not_found"));

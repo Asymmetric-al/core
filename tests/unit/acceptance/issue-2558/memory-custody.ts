@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 
+import { FILE_BUCKET } from "../../../../packages/api/src/admin/imports-migration/import-answers";
 import type {
   CustodyVerdict,
   HeldFile,
@@ -7,10 +8,20 @@ import type {
   SealedFile,
 } from "../../../../packages/api/src/admin/imports-migration/import-owners";
 
+interface OpenPlace {
+  readonly id: string;
+  readonly byteLength: number;
+  stored?: Uint8Array;
+}
+
 export interface HeldBytes {
   bytes: Uint8Array;
+  open?: OpenPlace | undefined;
   sealed?: SealedFile;
 }
+
+const STORE = "http://127.0.0.1:54321";
+const PLACES = `/storage/v1/object/upload/sign/${FILE_BUCKET}/`;
 
 export async function* partsOf(bytes: Uint8Array) {
   for (let start = 0; start < bytes.length; start += 65_536) {
@@ -18,44 +29,104 @@ export async function* partsOf(bytes: Uint8Array) {
   }
 }
 
-export function memoryCustody() {
+export function memoryCustody(store = STORE) {
   const files = new Map<string, HeldBytes>();
+  const ended = new Set<string>();
+  const signed = new Map<string, string>();
   const calls: string[] = [];
   let state: CustodyVerdict["state"] = "clean";
 
   const keyOf = ({ tenantId, fileId }: HeldFile) => `${tenantId}/${fileId}`;
 
+  const placeAt = (address: string) => {
+    const { pathname, search } = new URL(address);
+    const key = signed.get(`${pathname}${search}`);
+    const file = key === undefined ? undefined : files.get(key);
+
+    return {
+      isSigned: key !== undefined,
+      place:
+        file?.open !== undefined && pathname.endsWith(`/${file.open.id}`)
+          ? file.open
+          : undefined,
+    };
+  };
+
+  const put = (address: string, bytes: Uint8Array): number => {
+    const { isSigned, place } = placeAt(address);
+
+    if (!isSigned) {
+      return 400;
+    }
+
+    if (place === undefined) {
+      return 403;
+    }
+
+    if (place.stored !== undefined) {
+      return 409;
+    }
+
+    if (bytes.length !== place.byteLength) {
+      return 403;
+    }
+
+    place.stored = Uint8Array.from(bytes);
+
+    return 200;
+  };
+
+  const storeUnchecked = (address: string, bytes: Uint8Array) => {
+    const { place } = placeAt(address);
+
+    if (place === undefined) {
+      throw new Error("No open place has this address");
+    }
+
+    place.stored = Uint8Array.from(bytes);
+  };
+
   const custody: ImportOwners["custody"] = {
-    store: async ({ from, body, ...held }) => {
-      calls.push("store");
+    take: async (held) => {
+      calls.push("take");
+      await Promise.resolve();
+
+      const file = files.get(keyOf(held));
+      const stored = file?.open?.stored;
+
+      if (file !== undefined && stored !== undefined) {
+        if (stored.length === file.open?.byteLength) {
+          file.bytes = new Uint8Array(Buffer.concat([file.bytes, stored]));
+        }
+
+        file.open = undefined;
+      }
+
+      return { receivedBytes: file?.bytes.length ?? 0 };
+    },
+
+    place: async ({ from, byteLength, ...held }) => {
+      calls.push("place");
+      await Promise.resolve();
 
       const key = keyOf(held);
       const file = files.get(key) ?? { bytes: new Uint8Array() };
 
-      if (file.sealed !== undefined) {
-        throw new Error("The bytes of this file never change");
+      if (ended.has(key) || file.sealed !== undefined) {
+        return { state: "closed" };
       }
 
-      const parts: Uint8Array[] = [];
-
-      try {
-        for await (const part of body) {
-          parts.push(part);
-        }
-      } finally {
-        const written = Buffer.concat(parts);
-
-        file.bytes = new Uint8Array(
-          Buffer.concat([
-            file.bytes.slice(0, from),
-            written,
-            file.bytes.slice(from + written.length),
-          ]),
-        );
-        files.set(key, file);
+      if (file.bytes.length !== from || file.open?.stored !== undefined) {
+        return { state: "arrived" };
       }
 
-      return { receivedBytes: from + Buffer.concat(parts).length };
+      file.open ??= { id: randomUUID(), byteLength };
+      files.set(key, file);
+
+      const path = `${PLACES}${key}/${file.open.id}?token=${randomUUID()}`;
+      signed.set(path, key);
+
+      return { state: "open", address: `${store}${path}` };
     },
 
     finish: async (held) => {
@@ -64,6 +135,7 @@ export function memoryCustody() {
       const key = keyOf(held);
       const file = files.get(key) ?? { bytes: new Uint8Array() };
       files.set(key, file);
+      file.open = undefined;
 
       file.sealed ??= {
         sizeBytes: file.bytes.length,
@@ -76,6 +148,7 @@ export function memoryCustody() {
 
     discard: async (held) => {
       calls.push("discard");
+      ended.add(keyOf(held));
       files.delete(keyOf(held));
       await Promise.resolve();
     },
@@ -105,6 +178,8 @@ export function memoryCustody() {
     custody,
     files,
     calls,
+    put,
+    storeUnchecked,
     say: (verdict: CustodyVerdict["state"]) => {
       state = verdict;
     },

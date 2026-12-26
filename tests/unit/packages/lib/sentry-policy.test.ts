@@ -162,6 +162,47 @@ describe("Sentry collection and compatibility policy", () => {
     },
   );
 
+  it.each(["plain", "percent-encoded"])(
+    "keeps the signed address of an upload out of a recording and a breadcrumb: %s",
+    async (form) => {
+      const { getInviteSafeReplayOptions, getSentryCompatibilityOptions } =
+        await import("../../../../packages/lib/monitoring/sentry-policy");
+
+      const address =
+        "https://project.supabase.example/storage/v1/object/upload/sign/staff-import-files/tenant-1/file-1/part-1?token=signed-token";
+
+      const written = form === "plain" ? address : encodeURIComponent(address);
+      const options = getSentryCompatibilityOptions();
+
+      const seen = JSON.stringify([
+        getInviteSafeReplayOptions().beforeAddRecordingEvent?.({
+          type: 5,
+          timestamp: 1,
+          data: {
+            tag: "performanceSpan",
+            payload: {
+              op: "resource.fetch",
+              description: written,
+              startTimestamp: 1,
+              endTimestamp: 2,
+              data: {},
+            },
+          },
+        }),
+        options.beforeBreadcrumb({
+          category: "fetch",
+          message: `PUT ${written} failed`,
+          data: { url: written, method: "PUT" },
+        }),
+      ]);
+
+      expect(seen).toContain("resource.fetch");
+      expect(seen).toContain("project.supabase.example");
+      expect(seen).toContain(" failed");
+      expect(seen).not.toMatch(/signed-token|tenant-1|file-1|part-1/);
+    },
+  );
+
   it("does not initialize application telemetry when DSNs are absent", async () => {
     vi.stubEnv("SENTRY_DSN", "");
     vi.stubEnv("NEXT_PUBLIC_SENTRY_DSN", "");

@@ -1,9 +1,9 @@
-import { PART_BYTES } from "@asym/api/admin/imports-migration/import-answers";
 import type { FileTransferPort } from "@asym/ui/components/primitives/file-drop-zone";
 
 import {
   cancelUpload,
   endsTheUpload,
+  nextPart,
   refusalOf,
   sendPart,
   startUpload,
@@ -16,6 +16,7 @@ import { runDetached } from "@/lib/detached";
 const REPEATS = 6;
 const FIRST_WAIT_MS = 500;
 const LONGEST_ANSWER_MS = 120_000;
+const LONGEST_PART_MS = 900_000;
 
 interface Session {
   readonly operationId: string;
@@ -32,9 +33,9 @@ export interface FileUploads {
   readonly isSending: () => boolean;
 }
 
-async function readPart(file: File, from: number) {
+async function readPart(file: File, from: number, byteLength: number) {
   try {
-    return await file.slice(from, from + PART_BYTES).arrayBuffer();
+    return await file.slice(from, from + byteLength).arrayBuffer();
   } catch {
     throw new FileNotReadAnyMoreError();
   }
@@ -122,65 +123,67 @@ export function createFileUploads({
   ) => {
     const session = sessionOf(file);
     onSending(session.uploadId);
-    let from: number | undefined;
+    let sentFrom = -1;
     let furthest = -1;
     let failures = 0;
 
-    const within = () =>
-      AbortSignal.any([signal, AbortSignal.timeout(LONGEST_ANSWER_MS)]);
+    const within = (milliseconds: number) =>
+      AbortSignal.any([signal, AbortSignal.timeout(milliseconds)]);
 
-    const sendNext = async () => {
-      if (from === undefined || session.uploadId === undefined) {
-        return await startUpload(
-          {
-            importId,
-            operationId: session.operationId,
-            expectedRevision: revision,
-          },
-          file,
-          within(),
-        );
-      }
-
-      const part = await readPart(file, from);
-
-      const sent = await sendPart(
-        importId,
-        session.uploadId,
-        from,
-        part,
-        within(),
-      );
-
-      if (!sent.finished && sent.receivedBytes <= from) {
-        throw new UnknownOutcomeError();
-      }
-
-      return sent;
-    };
+    const ask = async () =>
+      session.uploadId === undefined
+        ? await startUpload(
+            {
+              importId,
+              operationId: session.operationId,
+              expectedRevision: revision,
+            },
+            file,
+            within(LONGEST_ANSWER_MS),
+          )
+        : await nextPart(importId, session.uploadId, within(LONGEST_ANSWER_MS));
 
     while (!signal.aborted) {
       try {
-        const sent = await sendNext();
+        const isStart = session.uploadId === undefined;
+        const answer = await ask();
+        signal.throwIfAborted();
 
-        if (session.uploadId === undefined && sessions.get(file) === session) {
-          onSending(sent.uploadId);
+        if (isStart && sessions.get(file) === session) {
+          onSending(answer.uploadId);
         }
 
-        session.uploadId = sent.uploadId;
-        from = sent.receivedBytes;
+        session.uploadId = answer.uploadId;
 
-        if (sent.finished || from > furthest) {
+        const { receivedBytes: from, finished, nextPart: place } = answer;
+
+        if (finished || from > furthest) {
           furthest = from;
           failures = 0;
           onProgress({ receivedBytes: from, totalBytes: file.size });
         }
 
-        if (sent.finished) {
+        if (finished) {
           sessions.delete(file);
           onArrived();
 
           return;
+        }
+
+        if (!isStart) {
+          if (place === null || from <= sentFrom) {
+            throw new UnknownOutcomeError();
+          }
+
+          const part = await readPart(file, from, place.byteLength);
+
+          if (part.byteLength !== place.byteLength) {
+            throw new UnknownOutcomeError();
+          }
+
+          signal.throwIfAborted();
+          sentFrom = from;
+          await sendPart(place.address, part, within(LONGEST_PART_MS));
         }
       } catch (error) {
         if (signal.aborted) {
@@ -210,7 +213,7 @@ export function createFileUploads({
           throw error;
         }
 
-        from = undefined;
+        sentFrom = -1;
         failures += 1;
         onConnectionLost();
 

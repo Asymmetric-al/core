@@ -65,14 +65,13 @@ export const startUpload = withImportsOperation(
     }),
 );
 
-export const sendPart = withImportsOperation(
+export const nextPart = withImportsOperation(
   async ({ auth, request, sessionClient }) =>
-    await handlers().sendPart({
+    await handlers().nextPart({
       subject: accessSubject(auth),
       request,
       client: sessionClient,
     }),
-  { fileBytes: true },
 );
 
 export const cancelUpload = withImportsOperation(

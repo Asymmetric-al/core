@@ -89,34 +89,53 @@ interface Asked {
   readonly address: string;
   readonly from: number | undefined;
   readonly body: string;
+  readonly bytes: number;
 }
 
 type Reply = () => Response | Promise<Response>;
 
 let view: ImportAnswer;
 let received: number;
+let arrived: number;
 let next: Map<string, Reply[]>;
 let asked: Asked[];
 let spoken: string[];
 let observer: MutationObserver;
 
-const uploaded = () =>
+const STORE =
+  "http://127.0.0.1:54321/storage/v1/object/upload/sign/staff-import-files";
+
+const placeAt = (from: number) => ({
+  address: `${STORE}/tenant/file/part-${from}?token=signed`,
+  byteLength: Math.min(PART_BYTES, SIZE - from),
+});
+
+const answerAt = (nextPart: ReturnType<typeof placeAt> | null) =>
   Response.json({
     importId: ID,
     revision: received === SIZE ? 4 : 3,
     uploadId: UPLOAD,
     receivedBytes: received,
     finished: received === SIZE,
+    nextPart: received === SIZE ? null : nextPart,
   });
 
-const takePart = (body: BodyInit | null | undefined) => {
-  received += sentPart.parse(body).byteLength;
+const uploaded = () => answerAt(null);
+
+const takeArrived = () => {
+  received = arrived;
 
   if (received === SIZE) {
     view = withFile(WAITING);
   }
 
-  return uploaded();
+  return answerAt(placeAt(received));
+};
+
+const storePart = (body: BodyInit | null | undefined) => {
+  arrived = received + sentPart.parse(body).byteLength;
+
+  return new Response(null, { status: 200 });
 };
 
 const once = (address: string, ...replies: Reply[]) => {
@@ -183,6 +202,7 @@ beforeEach(() => {
   });
   view = DRAFT;
   received = 0;
+  arrived = 0;
   next = new Map();
   asked = [];
   spoken = [];
@@ -192,14 +212,20 @@ beforeEach(() => {
       "https://core.example.test",
     );
 
-    const place = url.pathname.split(ID).at(-1)?.slice(1) ?? "";
+    const part = /\/upload\/sign\/.*\/part-(\d+)$/.exec(url.pathname)?.[1];
+
+    const place =
+      part === undefined
+        ? (url.pathname.split(ID).at(-1)?.slice(1) ?? "")
+        : "part";
+
     const address = `${init?.method ?? "GET"} ${place}`.trim();
-    const from = url.searchParams.get("from");
 
     asked.push({
       address,
-      from: from === null ? undefined : Number(from),
+      from: part === undefined ? undefined : Number(part),
       body: z.string().catch("").parse(init?.body),
+      bytes: sentPart.safeParse(init?.body).data?.byteLength ?? 0,
     });
 
     const reply = next.get(address)?.shift();
@@ -218,7 +244,11 @@ beforeEach(() => {
       }
 
       case "PUT file": {
-        return takePart(init?.body);
+        return takeArrived();
+      }
+
+      case "PUT part": {
+        return storePart(init?.body);
       }
 
       case "GET file": {
@@ -321,47 +351,64 @@ describe("#2558 sending a file", () => {
     await open();
     await give();
 
-    expect(requests("PUT file").map(({ from }) => from)).toEqual([
-      0,
-      PART_BYTES,
-      PART_BYTES * 2,
-      PART_BYTES * 3,
+    expect(
+      requests("PUT part").map(({ from, bytes }) => [from, bytes]),
+    ).toEqual([
+      [0, 4_194_304],
+      [PART_BYTES, 4_194_304],
+      [PART_BYTES * 2, 4_194_304],
+      [PART_BYTES * 3, 5],
     ]);
     expect(requests("POST file")).toHaveLength(1);
+    expect(requests("PUT file").map(({ body }) => body)).toEqual(
+      Array.from({ length: 5 }, () => JSON.stringify({ uploadId: UPLOAD })),
+    );
+    expect(
+      asked.filter(({ address, bytes }) => address !== "PUT part" && bytes > 0),
+    ).toEqual([]);
+    expect(document.documentElement.innerHTML).not.toContain("token=");
+    expect(
+      JSON.stringify([
+        Object.entries(localStorage),
+        Object.entries(sessionStorage),
+      ]),
+    ).not.toContain("token=");
     expect(heading("Your file")).not.toBeNull();
     expect(screen.getByText(FILE_STATE_WORDS.waiting.happened)).toBeDefined();
   });
 
-  it("shows how much has arrived", async () => {
+  it("shows how much Core has counted, not what was handed to the store", async () => {
     const waits = Promise.withResolvers<Response>();
-    once("PUT file", async () => await waits.promise);
     await open();
-    received = PART_BYTES;
+    once("PUT file", takeArrived, takeArrived, async () => await waits.promise);
     await give();
 
     const bar = screen.getByRole("progressbar", { name: "Sending your file" });
+    expect(requests("PUT part")).toHaveLength(2);
     expect(bar.getAttribute("aria-valuenow")).toBe("33");
     expect(
       screen.getByText(
-        "1 MB of 3 MB sent. Stay on this step until your file has arrived.",
+        "4.2 MB of 12.6 MB sent. Stay on this step until your file has arrived.",
       ),
     ).toBeDefined();
-    waits.resolve(uploaded());
+    waits.resolve(takeArrived());
+    await pass();
+    expect(heading("Your file")).not.toBeNull();
   });
 
   it("goes on from the last byte that arrived, by itself, and says so once", async () => {
     await open();
-    once("PUT file", () => {
-      received = PART_BYTES;
+    once("PUT part", () => {
+      arrived = PART_BYTES;
 
       return offline();
     });
-    once("POST file", uploaded, offline, offline);
+    once("PUT file", takeArrived, offline, offline);
     await give();
     expect(screen.getByText(/^We can't send right now\./)).toBeDefined();
     await pass(10_000);
 
-    expect(requests("PUT file").map(({ from }) => from)).toEqual([
+    expect(requests("PUT part").map(({ from }) => from)).toEqual([
       0,
       PART_BYTES,
       PART_BYTES * 2,
@@ -377,10 +424,11 @@ describe("#2558 sending a file", () => {
   it("waits while the device is offline, and goes on when it is back", async () => {
     const online = vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
     await open();
-    once("PUT file", offline);
+    once("PUT part", offline);
+    once("PUT file", takeArrived, offline);
     await give();
     await pass(600_000);
-    expect(requests("POST file")).toHaveLength(1);
+    expect(requests("PUT file")).toHaveLength(2);
 
     online.mockReturnValue(true);
     globalThis.dispatchEvent(new Event("online"));
@@ -390,8 +438,8 @@ describe("#2558 sending a file", () => {
 
   it("offers to go on after too long a break, with the same session", async () => {
     await open();
-    once("PUT file", offline);
-    once("POST file", uploaded, ...Array.from({ length: 6 }, () => offline));
+    once("PUT part", offline);
+    once("PUT file", takeArrived, ...Array.from({ length: 7 }, () => offline));
     await give();
     await pass(60_000);
 
@@ -463,11 +511,11 @@ describe("#2558 sending a file", () => {
 
   it("gives up when only the parts fail, and says so once", async () => {
     await open();
-    always("PUT file", broken);
+    always("PUT part", broken);
     await give();
     await pass(120_000);
 
-    expect(requests("PUT file")).toHaveLength(7);
+    expect(requests("PUT part")).toHaveLength(7);
     expect(
       screen.getAllByText(/^We couldn't send your file for a while\./),
     ).not.toEqual([]);
@@ -475,21 +523,149 @@ describe("#2558 sending a file", () => {
     expect(says("Sending goes on.")).toEqual([]);
   });
 
-  it("gives up when no part gets the file any further", async () => {
+  it.each([
+    ["no place is given", "PUT file", uploaded],
+    [
+      "the store says yes and Core counts nothing",
+      "PUT part",
+      () => new Response(null, { status: 200 }),
+    ],
+  ])("gives up when %s", async (_, address, reply) => {
     await open();
-    always("PUT file", uploaded);
+    always(address, reply);
     await give();
     await pass(120_000);
 
-    expect(requests("PUT file")).toHaveLength(7);
+    expect(requests(address)).toHaveLength(7);
     expect(
       screen.getAllByText(/^We couldn't send your file for a while\./),
     ).not.toEqual([]);
   });
 
+  it.each([400, 403, 409, 413, 500])(
+    "asks Core what arrived after the store said %i, and sends nothing twice",
+    async (status) => {
+      await open();
+      once("PUT part", () => {
+        arrived = PART_BYTES;
+
+        return new Response(null, { status });
+      });
+      await give();
+
+      expect(requests("PUT part").map(({ from }) => from)).toEqual([
+        0,
+        PART_BYTES,
+        PART_BYTES * 2,
+        PART_BYTES * 3,
+      ]);
+      expect(says("We can't send right now")).toEqual([]);
+      expect(heading("Your file")).not.toBeNull();
+    },
+  );
+
+  it.each([
+    ["another host", "https://elsewhere.example/storage/v1/object/upload/sign"],
+    ["another path", "http://127.0.0.1:54321/storage/v1/object/public"],
+  ])("sends no byte to an address on %s", async (_, start) => {
+    await open();
+    once("PUT file", () =>
+      answerAt({
+        address: `${start}/staff-import-files/tenant/file/part-0?token=signed`,
+        byteLength: PART_BYTES,
+      }),
+    );
+    await give();
+
+    expect(asked.filter(({ bytes }) => bytes > 0)).toEqual([]);
+    expect(screen.getByText("We couldn't do this.")).toBeDefined();
+    expect(requests("PUT file")).toHaveLength(1);
+    await press("Continue sending");
+    expect(heading("Your file")).not.toBeNull();
+  });
+
+  it("lets a slow part run for a quarter of an hour, and then asks again", async () => {
+    vi.spyOn(AbortSignal, "timeout").mockImplementation((milliseconds) => {
+      const late = new AbortController();
+      setTimeout(() => {
+        late.abort();
+      }, milliseconds);
+
+      return late.signal;
+    });
+    const fetched = vi.mocked(globalThis.fetch);
+    const reply = fetched.getMockImplementation();
+    let slow = 1;
+    fetched.mockImplementation(async (input, init) => {
+      const url = input instanceof Request ? input.url : input.toString();
+
+      if (!url.startsWith(STORE) || slow === 0) {
+        return (await reply?.(input, init)) ?? broken();
+      }
+
+      slow -= 1;
+
+      return await new Promise<Response>((_resolve, reject) => {
+        init?.signal?.addEventListener("abort", () => {
+          reject(new DOMException("late", "TimeoutError"));
+        });
+      });
+    });
+    await open();
+    await give();
+    await pass(890_000);
+    expect(requests("PUT file")).toHaveLength(1);
+
+    await pass(20_000);
+    expect(requests("PUT part")).toHaveLength(4);
+    expect(heading("Your file")).not.toBeNull();
+  });
+
+  it("gives up when Core's count goes back and forth", async () => {
+    let asks = 0;
+    await open();
+    always("PUT file", () => {
+      asks += 1;
+      received = asks % 2 === 0 ? PART_BYTES : 0;
+
+      return answerAt(placeAt(received));
+    });
+    await give();
+    await pass(120_000);
+
+    expect(requests("PUT part").length).toBeLessThan(10);
+    expect(
+      screen.getAllByText(/^We couldn't send your file for a while\./),
+    ).not.toEqual([]);
+  });
+
+  it("begins a new upload for another file of the same name and size", async () => {
+    once("PUT part", async () => await new Promise<Response>(() => {}));
+    await open();
+    await give();
+    await give();
+
+    expect(requests("DELETE file")).toHaveLength(1);
+    expect(new Set(operations()).size).toBe(2);
+  });
+
+  it("sends nothing for an answer that comes after Cancel", async () => {
+    const late = Promise.withResolvers<Response>();
+    once("PUT file", async () => await late.promise);
+    await open();
+    await give();
+    await press("Cancel");
+    late.resolve(takeArrived());
+    await pass(5000);
+
+    expect(requests("PUT part")).toEqual([]);
+    expect(requests("PUT file")).toHaveLength(1);
+    expect(screen.queryByRole("progressbar")).toBeNull();
+  });
+
   it("goes on when the store is back after two failures", async () => {
     await open();
-    once("PUT file", broken, broken);
+    once("PUT part", broken, broken);
     await give();
     await pass(10_000);
 
@@ -519,7 +695,7 @@ describe("#2558 sending a file", () => {
     expect(
       screen.getAllByText("We can't read this file any more. Choose it again."),
     ).not.toEqual([]);
-    expect(requests("PUT file")).toHaveLength(1);
+    expect(requests("PUT part")).toHaveLength(1);
     expect(requests("DELETE file")).toHaveLength(1);
     expect(says("We can't send right now")).toEqual([]);
     expect(
@@ -558,7 +734,7 @@ describe("#2558 sending a file", () => {
   });
 
   it("shows the file that arrived before Cancel, and says so", async () => {
-    once("PUT file", async () => await new Promise<Response>(() => {}));
+    once("PUT part", async () => await new Promise<Response>(() => {}));
     once("DELETE file", () => {
       view = withFile({ ...WAITING, name: "families.csv" });
 
@@ -615,7 +791,7 @@ describe("#2558 sending a file", () => {
   });
 
   it("stops on Cancel, tells the server and keeps the focus", async () => {
-    once("PUT file", async () => await new Promise<Response>(() => {}));
+    once("PUT part", async () => await new Promise<Response>(() => {}));
     await open();
     await give();
     await press("Cancel");
@@ -627,11 +803,11 @@ describe("#2558 sending a file", () => {
     );
     await pass(3000);
     expect(spoken).toContain("We stopped sending your file.");
-    expect(requests("PUT file")).toHaveLength(1);
+    expect(requests("PUT part")).toHaveLength(1);
   });
 
   it("gives the first file up when another one is chosen meanwhile", async () => {
-    once("PUT file", async () => await new Promise<Response>(() => {}));
+    once("PUT part", async () => await new Promise<Response>(() => {}));
     await open();
     await give();
     await give(SIZE, "others.csv");
@@ -658,22 +834,11 @@ describe("#2558 sending a file", () => {
 
   it("doesn't offer the same step again when the import can't be loaded after it", async () => {
     await open();
-    once(
-      "PUT file",
-      ...Array.from({ length: 4 }, (_value, index) => () => {
-        if (index === 3) {
-          once("GET", offline, offline, offline);
-        }
+    once("PUT file", takeArrived, takeArrived, takeArrived, takeArrived, () => {
+      once("GET", offline, offline, offline);
 
-        received = Math.min(SIZE, PART_BYTES * (index + 1));
-
-        if (received === SIZE) {
-          view = withFile(WAITING);
-        }
-
-        return uploaded();
-      }),
-    );
+      return takeArrived();
+    });
     await give();
     await pass(10_000);
 
@@ -688,10 +853,10 @@ describe("#2558 sending a file", () => {
     const elsewhere = document.createElement("input");
     document.body.append(elsewhere);
     const last = Promise.withResolvers<Response>();
-    once("PUT file", async () => {
+    once("PUT part", async () => {
       await last.promise;
 
-      return takePart(new Uint8Array(PART_BYTES));
+      return storePart(new Uint8Array(PART_BYTES));
     });
     await open();
     await give();

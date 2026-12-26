@@ -789,16 +789,21 @@ test("sends a large file in parts, over a lost connection, and gives it up on Ca
   page,
 }) => {
   test.setTimeout(900_000);
-  const people = manyPeople(80_000);
+
+  const people = manyPeople(80_000)
+    .split("\n")
+    .map((row, index) => `${row},${index === 0 ? "Notes" : "n".repeat(80)}`)
+    .join("\n");
+
   await startImport(page);
   await picture(page, "choose");
 
-  const passOn = imports().holdNext("PUT file", 1);
+  const passOn = imports().holdNext("PUT part", 1);
   await input(page).setInputFiles(csv("people.csv", people));
-  await expect(page.getByText(/^1 MB of 2\.9 MB sent\./)).toBeVisible();
+  await expect(page.getByText(/^4\.2 MB of 9\.3 MB sent\./)).toBeVisible();
   await expect(
     page.getByRole("progressbar", { name: "Sending your file" }),
-  ).toHaveAttribute("aria-valuenow", "34");
+  ).toHaveAttribute("aria-valuenow", "44");
   await picture(page, "sending");
   await press(page, button(page, "Cancel"));
   await expect(button(page, "Choose a file")).toBeFocused();
@@ -808,14 +813,31 @@ test("sends a large file in parts, over a lost connection, and gives it up on Ca
 
   imports().asked.length = 0;
   imports().calls.length = 0;
-  imports().loseAnswerTo("PUT file");
+  imports().parts.length = 0;
+  imports().loseAnswerTo("PUT part");
   imports().loseAnswerTo("PUT file");
   await input(page).setInputFiles(csv("people.csv", people));
   await expect(heading(page, "Which row names your columns?")).toBeFocused();
-  expect(imports().calls.filter((name) => name === "store")).toHaveLength(3);
   expect(
-    imports().asked.filter((name) => name === "POST file").length,
-  ).toBeGreaterThan(1);
+    imports().parts.map(({ byteLength, status }) => [byteLength, status]),
+  ).toEqual([
+    [4_194_304, 200],
+    [4_194_304, 200],
+    [949_212, 200],
+  ]);
+
+  for (const { headers } of imports().parts) {
+    expect(headers).toMatchObject({
+      "content-type": "application/octet-stream",
+    });
+    expect(headers).not.toHaveProperty("cookie");
+    expect(headers).not.toHaveProperty("referer");
+    expect(headers).not.toHaveProperty("authorization");
+  }
+
+  expect(imports().asked.filter((name) => name === "POST file")).toHaveLength(
+    1,
+  );
   await expect(
     page.getByRole("region", { name: "What we found in your file" }),
   ).toContainText("80,001");

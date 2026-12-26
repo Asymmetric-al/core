@@ -2,6 +2,7 @@
 
 import { cleanup, fireEvent, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 
 import { hasUnsavedWork } from "../../../../packages/database/unsaved-work";
 import { PART_BYTES } from "../../../../packages/api/src/admin/imports-migration/import-answers";
@@ -59,6 +60,14 @@ const uploadOf = (receivedBytes: number, uploadId = UPLOAD) =>
     uploadId,
     receivedBytes,
     finished: receivedBytes === SIZE,
+    nextPart:
+      receivedBytes === SIZE
+        ? null
+        : {
+            address:
+              "http://127.0.0.1:54321/storage/v1/object/upload/sign/staff-import-files/tenant/file/part?token=signed",
+            byteLength: PART_BYTES,
+          },
   });
 
 const startWith = (...rows: FileStartAnswer["rows"]) =>
@@ -119,7 +128,10 @@ beforeEach(() => {
   });
   server = reviewServer();
   server.on("POST file", () => uploadOf(0));
-  server.on("PUT file", never);
+  server.on("PUT file", ({ sent }) =>
+    uploadOf(0, z.string().parse(sent.uploadId)),
+  );
+  server.on("PUT part", never);
   server.on("DELETE file", () => answer(saved(7)));
   server.on("GET file", () =>
     startWith(
@@ -332,7 +344,7 @@ describe("#2558 the import changes while a file is being sent", () => {
     await replaceFile();
     server.on("PUT file", () => refuse("upload_out_of_date"));
     await give(csv());
-    server.on("PUT file", never);
+    server.on("PUT file", () => uploadOf(0));
     await press(button("Send it again from the start"));
     server.shows(importWith({ new: 4 }, { revision: 8 }));
     await pass(6000);
@@ -545,8 +557,9 @@ describe("#2558 the server can't take the file for a while", () => {
     expect(server.askedFor("PUT file")).toHaveLength(0);
     await pass(2000);
 
-    expect(server.askedFor("POST file")).toHaveLength(2);
+    expect(server.askedFor("POST file")).toHaveLength(1);
     expect(server.askedFor("PUT file")).toHaveLength(1);
+    expect(server.askedFor("PUT part")).toHaveLength(1);
   });
 });
 

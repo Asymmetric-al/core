@@ -48,6 +48,11 @@ const CARE_RECORD_ADDRESS_PATTERN = new RegExp(
   "gi",
 );
 
+const SIGNED_UPLOAD_PATTERN = new RegExp(
+  `(${plainOrPercentEncoded("storage/v1/object/upload/sign/")})[^\\s"'<>]*`,
+  "gi",
+);
+
 const ACCOUNTING_RETURN = `((?:${[
   "accounting/connection/quickbooks/callback",
   "accounting/connection/xero/callback",
@@ -160,6 +165,10 @@ function scrubCareRecordFromUrl(value: string): string {
   return value.replaceAll(CARE_RECORD_ADDRESS_PATTERN, "$1[Filtered]");
 }
 
+function scrubSignedUploads(value: string): string {
+  return value.replaceAll(SIGNED_UPLOAD_PATTERN, "$1[Filtered]");
+}
+
 function scrubAccountingAddresses(value: string): string {
   return value
     .replaceAll(ACCOUNTING_ADDRESS_PATTERN, "$1$2")
@@ -168,8 +177,10 @@ function scrubAccountingAddresses(value: string): string {
 
 function scrubText(value: string): string {
   return scrubAccountingAddresses(
-    scrubCareRecordFromUrl(
-      scrubClientSecrets(scrubInviteFragmentFromUrl(value)),
+    scrubSignedUploads(
+      scrubCareRecordFromUrl(
+        scrubClientSecrets(scrubInviteFragmentFromUrl(value)),
+      ),
     ),
   );
 }

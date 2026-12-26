@@ -1,6 +1,7 @@
 import {
   decidedAnswer,
   ENDS_THE_UPLOAD,
+  FILE_BUCKET,
   fileStartAnswer,
   importAnswer,
   kindsAnswer,
@@ -22,6 +23,7 @@ import {
   SIGNED_OUT,
 } from "@asym/api/admin/imports-migration/import-words";
 import { ownApiFetch } from "@asym/database/own-api";
+import { putToSignedAddress } from "@asym/database/signed-upload";
 import { z } from "zod";
 
 import {
@@ -252,21 +254,30 @@ export const startUpload = async (
     }),
   );
 
-export const sendPart = async (
+export const nextPart = async (
   importId: string,
   uploadId: string,
-  from: number,
-  part: BufferSource,
   signal: AbortSignal,
 ) =>
   await upload(() =>
-    ownApiFetch(fileRoute(importId, { uploadId, from: `${from}` }), {
+    ownApiFetch(`${importRoute(importId)}/file`, {
+      ...jsonOf({ uploadId }),
       method: "PUT",
-      headers: { "content-type": "application/octet-stream" },
-      body: part,
       signal,
     }),
   );
+
+export const sendPart = async (
+  address: string,
+  part: ArrayBuffer,
+  signal: AbortSignal,
+) =>
+  await putToSignedAddress(address, {
+    bucket: FILE_BUCKET,
+    contentType: "application/octet-stream",
+    body: part,
+    signal,
+  });
 
 export const cancelUpload = async (importId: string, uploadId: string) =>
   await writeRoute(
