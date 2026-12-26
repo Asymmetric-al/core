@@ -1159,6 +1159,7 @@ describe("a queued receipt that settles while the gift is open (ISM-17)", () => 
       giftHistoryTruncated: false,
       timeline: [],
       timelineActivityTruncated: false,
+      timelineCommunicationTruncated: false,
       duplicateWarnings: [],
       support: {
         lifetimeGivingCents: status ? shared.amountCents : 0,

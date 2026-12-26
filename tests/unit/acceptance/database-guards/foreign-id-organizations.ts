@@ -624,7 +624,7 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
     }),
     "public.communication_events": ({ rows }) => ({
       recipient_kind: "party",
-      recipient_party_id: rows.get("public.parties")?.id,
+      recipient_party_id: rows.get("public.donors")?.party_id,
       direction: "outbound",
       channel: "email",
       kind: "receipt",

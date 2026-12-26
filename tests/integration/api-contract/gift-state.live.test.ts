@@ -23,6 +23,7 @@ import {
   summarizeAdminContributions,
 } from "../../../packages/api/src/admin/contributions/service";
 import { getAdminCrmDonorDetail } from "../../../packages/api/src/admin/crm/detail/service";
+import { staffAssignment } from "../../../packages/api/tests/fixtures/staff-person-communications";
 import { listContributionNeedsAttention } from "../../../packages/api/src/admin/mission-control-tasks/store";
 import { runWithOperationResources } from "../../../packages/api/src/shared/with-operation";
 import { postingKit } from "../../unit/acceptance/issue-2681/donor-giving-posting-harness";
@@ -212,6 +213,7 @@ describeLive(
       return await getAdminCrmDonorDetail({
         sessionClient: reader.client,
         tenantId: reader.tenant,
+        assignment: staffAssignment(reader.tenant),
         donorId: giver.id,
         isTenantAdministrator: false,
         viewerCapabilities: [],
