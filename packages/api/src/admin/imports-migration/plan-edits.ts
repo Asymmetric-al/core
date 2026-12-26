@@ -113,7 +113,7 @@ function substitute(
     length += replacement.length - part.length;
 
     if (length > 32_767 && replacement.length > part.length) {
-      return;
+      return null;
     }
 
     parts.push(seen.slice(after, match.index), replacement);
@@ -187,7 +187,7 @@ async function replacements(
 
       const value = substitute(seen, pattern, request);
 
-      if (value === undefined) {
+      if (value === null) {
         return refuse("file_over_limits");
       }
 
