@@ -329,18 +329,23 @@ describe.skipIf(!ADMIN_URL)(
       return readCommand(compared.rows[0]);
     }
 
-    async function adopt(
-      side: Side,
-      admin: Staff,
-      paidAt: number | null = null,
-    ): Promise<AdoptedGift> {
-      const pi = paymentIntent();
-
+    async function sourceIntake(side: Side, pi = paymentIntent()) {
       const intake = await giftIntake(db, side, {
         lines: [{ amount: AMOUNT, fund: side.fund }],
       });
 
       await recordReference(db, intake.donationId, pi);
+
+      return { pi, donation: intake.donationId };
+    }
+
+    async function adopt(
+      side: Side,
+      admin: Staff,
+      paidAt: number | null = null,
+      existingPi?: string,
+    ): Promise<AdoptedGift> {
+      const pi = existingPi ?? (await sourceIntake(side)).pi;
       await comparePayments(side, listing(pi, { paid_at: paidAt }));
       await role(db, null);
 
@@ -645,7 +650,7 @@ describe.skipIf(!ADMIN_URL)(
 
     async function contradict(
       side: Side,
-      gift: AdoptedGift,
+      gift: Pick<AdoptedGift, "pi" | "donation">,
       over: PaymentEvent = CANCELED,
     ) {
       const event = await storeSuccess(db, side, gift.pi, over);
@@ -1290,6 +1295,55 @@ describe.skipIf(!ADMIN_URL)(
           datedBy(success.stripeEventId),
         );
         await expect(auditOf(A.tenant)).resolves.toHaveLength(1);
+      }));
+
+    it("waits for the last contradiction on the original intake and ignores the same payment id on another account", () =>
+      inTx(async () => {
+        const { A } = await seedTwoTenants(db);
+        const admin = await staff(db, A, "admin");
+        const source = await sourceIntake(A);
+
+        const wrongAmount = {
+          type: "payment_intent.processing",
+          amount: AMOUNT + 1,
+        };
+
+        const first = await contradict(A, source, wrongAmount);
+
+        const last = await contradict(A, source, {
+          ...wrongAmount,
+          type: "payment_intent.payment_failed",
+        });
+
+        const gift = await adopt(A, admin, null, source.pi);
+        expect(gift.donation).not.toBe(source.donation);
+
+        const other = {
+          ...A,
+          ...(await secondEntityBinding(db, A)),
+          entity: A.otherEntity,
+        };
+
+        const unrelated = await sourceIntake(other, gift.pi);
+        await contradict(other, unrelated, wrongAmount);
+        const success = await pays(A, gift);
+
+        await expect(datingOf(gift.donation)).resolves.toEqual(UNDATED);
+        await closeCase(admin, first);
+        await expect(datingOf(gift.donation)).resolves.toEqual(UNDATED);
+        await expect(closeCase(admin, last)).resolves.toMatchObject({
+          outcome: "abandoned",
+          donationId: source.donation,
+        });
+        await expect(datingOf(gift.donation)).resolves.toEqual(
+          datedBy(success.stripeEventId),
+        );
+        await expect(auditOf(A.tenant)).resolves.toEqual([
+          expect.objectContaining({
+            resource_id: gift.staged,
+            user_id: admin.user,
+          }),
+        ]);
       }));
 
     it("closing a contradiction without an accepted success of the gift dates nothing", () =>

@@ -67,8 +67,14 @@ BEGIN
 $old$   INSERT INTO public.parked_provider_resolutions(tenant_id,item_kind,item_id,attempt_generation,outcome,reason,actor_user_id,assignment_id,
     source_donation_id,donation_id,evidence_event_id,provider_account_ref,livemode,payment_object_id)
    VALUES(p_tenant_id,p_kind,p_id,p_generation,'abandoned',reason,$old$,
-$new$   IF ec.kind='payment_contradiction' AND private.lock_undated_adopted_gift_entity(p_tenant_id,v_source) THEN
-     PERFORM d.id FROM public.donations d WHERE d.tenant_id=p_tenant_id AND d.id=v_source FOR NO KEY UPDATE;
+$new$   IF ec.kind='payment_contradiction' THEN
+     SELECT r.donation_id INTO v_target FROM public.parked_provider_resolutions r
+      WHERE r.tenant_id=p_tenant_id AND r.provider_account_ref=v_account AND r.livemode=v_mode
+        AND r.payment_object_id=ec.payment_object_id AND r.outcome='adopted'
+        AND r.item_kind='event_case' AND r.evidence_event_id IS NULL;
+     IF FOUND AND private.lock_undated_adopted_gift_entity(p_tenant_id,v_target) THEN
+       PERFORM d.id FROM public.donations d WHERE d.tenant_id=p_tenant_id AND d.id=v_target FOR NO KEY UPDATE;
+     END IF;
    END IF;
    INSERT INTO public.parked_provider_resolutions(tenant_id,item_kind,item_id,attempt_generation,outcome,reason,actor_user_id,assignment_id,
     source_donation_id,donation_id,evidence_event_id,provider_account_ref,livemode,payment_object_id)
@@ -76,8 +82,8 @@ $new$   IF ec.kind='payment_contradiction' AND private.lock_undated_adopted_gift
     ('tenant_guard.resolve_parked_provider_work(uuid,text,uuid,integer,text,text,boolean,uuid,jsonb)'::regprocedure,
 $old$   RETURN jsonb_build_object('outcome','abandoned','donationId',v_source,'replayed',false);
 $old$,
-$new$   IF ec.kind='payment_contradiction' THEN
-     PERFORM private.date_adopted_gift_from_success(v_source,ctx.actor_id);
+$new$   IF v_target IS NOT NULL THEN
+     PERFORM private.date_adopted_gift_from_success(v_target,ctx.actor_id);
    END IF;
    RETURN jsonb_build_object('outcome','abandoned','donationId',v_source,'replayed',false);
 $new$)

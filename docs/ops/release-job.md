@@ -3719,12 +3719,17 @@ once the issuer has a tax time zone. Look for one
 `adopted_gift_payment_time_recorded` entry in `audit_logs`. All holds keep
 their existing state. Finance must still approve posting.
 
-If a payment contradiction is open when the success arrives, the gift stays
-undated while the case is open. When finance closes the last open
-contradiction about that payment, the same decision applies the stored
-success. The audit entry then names the person who closed the case. A gift
+An open contradiction blocks the date even if the case still names the
+original intake. Match the organization, connected account, mode and
+PaymentIntent across both intakes. When finance closes the last contradiction
+about that payment, the same decision applies the stored success.
+The audit entry then names the person who closed the case. A gift
 that a refund or a lost dispute already closed also takes its date. It stays
 closed, and it has the date if the refund fails or the dispute is won.
+
+Keep the staff RPC at the default `READ COMMITTED`. At `REPEATABLE READ`,
+two concurrent dismissals can each see the other case as open and leave the
+gift undated.
 
 The migration does not apply a success processed before it. Redelivery returns
 `no_change`. A new time zone, a repeated decision, a failed refund or a won
@@ -3742,10 +3747,15 @@ cases.
 SELECT g.tenant_id, g.id AS staged_gift_id, g.status, o.event_id,
        (SELECT count(*)
           FROM public.payment_event_cases AS c
-         WHERE c.tenant_id = g.tenant_id AND c.donation_id = g.donation_id
-           AND c.payment_object_id = o.payment_object_id
+         WHERE c.tenant_id = g.tenant_id
+           AND c.payment_object_id = g.stripe_payment_intent_id
            AND c.kind = 'payment_contradiction'
-           AND c.resolved_at IS NULL) AS open_contradictions
+           AND c.resolved_at IS NULL
+           AND (o.provider_account_ref, o.livemode) = (
+             SELECT disputed.provider_account_id, disputed.livemode
+               FROM public.stripe_connect_events AS disputed
+              WHERE disputed.tenant_id = c.tenant_id AND disputed.id = c.event_id
+           )) AS open_contradictions
   FROM public.staged_gifts AS g
   JOIN public.payment_observations AS o
     ON o.tenant_id = g.tenant_id AND o.donation_id = g.donation_id

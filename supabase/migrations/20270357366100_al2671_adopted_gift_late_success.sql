@@ -142,11 +142,15 @@ RETURNS void LANGUAGE sql VOLATILE PARALLEL UNSAFE SECURITY DEFINER SET search_p
        AND NOT EXISTS (
          SELECT 1
            FROM public.payment_event_cases AS c
-          WHERE c.tenant_id = o.tenant_id
-            AND c.donation_id = o.donation_id
-            AND c.payment_object_id = o.payment_object_id
+          WHERE c.tenant_id = s.tenant_id
+            AND c.payment_object_id = s.stripe_payment_intent_id
             AND c.kind = 'payment_contradiction'
             AND c.resolved_at IS NULL
+            AND (o.provider_account_ref, o.livemode) = (
+              SELECT disputed.provider_account_id, disputed.livemode
+                FROM public.stripe_connect_events AS disputed
+               WHERE disputed.tenant_id = c.tenant_id AND disputed.id = c.event_id
+            )
        )
     RETURNING s.tenant_id, s.id, s.donation_id, s.stripe_event_id, s.paid_at, s.gift_date,
               s.gift_date_time_zone, r.item_id AS case_id, e.id AS event_id
@@ -216,9 +220,9 @@ END $patch$;
 GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
 SET LOCAL ROLE tenant_guard;
 
--- Finance's decision that closes a contradiction takes the legal entity and the
--- intake first, as the reducer does, and applies the success that waited for it
--- once the case is closed.
+-- A contradiction can predate the transfer. Keep v_source for the case and
+-- its answer. The adoption identifies the intake to lock and date, even when
+-- the case still names the original intake. Take the legal entity first.
 DO $patch$
 DECLARE
   edit record;
@@ -229,8 +233,14 @@ BEGIN
 $old$   INSERT INTO public.parked_provider_resolutions(tenant_id,item_kind,item_id,attempt_generation,outcome,reason,actor_user_id,assignment_id,
     source_donation_id,donation_id,evidence_event_id,provider_account_ref,livemode,payment_object_id)
    VALUES(p_tenant_id,p_kind,p_id,p_generation,'abandoned',reason,$old$,
-$new$   IF ec.kind='payment_contradiction' AND private.lock_undated_adopted_gift_entity(p_tenant_id,v_source) THEN
-     PERFORM d.id FROM public.donations d WHERE d.tenant_id=p_tenant_id AND d.id=v_source FOR NO KEY UPDATE;
+$new$   IF ec.kind='payment_contradiction' THEN
+     SELECT r.donation_id INTO v_target FROM public.parked_provider_resolutions r
+      WHERE r.tenant_id=p_tenant_id AND r.provider_account_ref=v_account AND r.livemode=v_mode
+        AND r.payment_object_id=ec.payment_object_id AND r.outcome='adopted'
+        AND r.item_kind='event_case' AND r.evidence_event_id IS NULL;
+     IF FOUND AND private.lock_undated_adopted_gift_entity(p_tenant_id,v_target) THEN
+       PERFORM d.id FROM public.donations d WHERE d.tenant_id=p_tenant_id AND d.id=v_target FOR NO KEY UPDATE;
+     END IF;
    END IF;
    INSERT INTO public.parked_provider_resolutions(tenant_id,item_kind,item_id,attempt_generation,outcome,reason,actor_user_id,assignment_id,
     source_donation_id,donation_id,evidence_event_id,provider_account_ref,livemode,payment_object_id)
@@ -238,8 +248,8 @@ $new$   IF ec.kind='payment_contradiction' AND private.lock_undated_adopted_gift
     ('tenant_guard.resolve_parked_provider_work(uuid,text,uuid,integer,text,text,boolean,uuid,jsonb)'::regprocedure,
 $old$   RETURN jsonb_build_object('outcome','abandoned','donationId',v_source,'replayed',false);
 $old$,
-$new$   IF ec.kind='payment_contradiction' THEN
-     PERFORM private.date_adopted_gift_from_success(v_source,ctx.actor_id);
+$new$   IF v_target IS NOT NULL THEN
+     PERFORM private.date_adopted_gift_from_success(v_target,ctx.actor_id);
    END IF;
    RETURN jsonb_build_object('outcome','abandoned','donationId',v_source,'replayed',false);
 $new$)
