@@ -1,0 +1,331 @@
+"use client";
+
+import type { Agent, ConnectionRequest } from "@asym/api/admin/agents/answers";
+import { TenantLink as Link } from "@asym/auth/tenant-navigation";
+import { useMC } from "@asym/lib/mission-control/context";
+import { Button, ButtonLink } from "@asym/ui/components/shadcn/button";
+import {
+  Field,
+  FieldContent,
+  FieldDescription,
+  FieldLabel,
+  FieldLegend,
+  FieldSet,
+} from "@asym/ui/components/shadcn/field";
+import {
+  RadioGroup,
+  RadioGroupItem,
+} from "@asym/ui/components/shadcn/radio-group";
+import { useMutation } from "@tanstack/react-query";
+import { useId, useState } from "react";
+import type { ReactNode } from "react";
+
+import { ProgramName } from "../agent-connections";
+import { Problem } from "../agent-parts";
+import { AgentRightsDialog } from "../agent-rights-dialog";
+import { inDays, rightWords, usableRights } from "../agent-text";
+import { allowConnection, refuseConnection } from "../agents-api";
+import { useAgentDates } from "../use-agent-dates";
+import type { Decided } from "./page-client";
+
+const CONNECTION_DAYS = 90;
+
+interface Choice {
+  readonly id: string;
+  readonly label: string;
+  readonly hint?: string;
+}
+
+function Choices({
+  legend,
+  choices,
+  value,
+  disabled,
+  onChange,
+}: {
+  legend: string;
+  choices: readonly Choice[];
+  value: string | undefined;
+  disabled: boolean;
+  onChange: (id: string) => void;
+}) {
+  const id = useId();
+
+  return (
+    <FieldSet disabled={disabled}>
+      <FieldLegend variant="label">{legend}</FieldLegend>
+      <RadioGroup
+        value={value ?? ""}
+        disabled={disabled}
+        onValueChange={(next) => {
+          const chosen = choices.find((choice) => choice.id === next);
+
+          if (chosen) {
+            onChange(chosen.id);
+          }
+        }}
+      >
+        {choices.map((choice) => (
+          <Field key={choice.id} orientation="horizontal">
+            <RadioGroupItem
+              id={`${id}-${choice.id}`}
+              value={choice.id}
+              aria-describedby={
+                choice.hint ? `${id}-${choice.id}-hint` : undefined
+              }
+            />
+            <FieldContent>
+              <FieldLabel
+                htmlFor={`${id}-${choice.id}`}
+                className="wrap-anywhere"
+              >
+                {choice.label}
+              </FieldLabel>
+              {choice.hint ? (
+                <FieldDescription id={`${id}-${choice.id}-hint`}>
+                  {choice.hint}
+                </FieldDescription>
+              ) : null}
+            </FieldContent>
+          </Field>
+        ))}
+      </RadioGroup>
+    </FieldSet>
+  );
+}
+
+function Fact({ term, children }: { term: string; children: ReactNode }) {
+  return (
+    <div className="flex flex-col gap-0.5">
+      <dt className="text-sm font-medium">{term}</dt>
+      <dd className="text-sm text-muted-foreground wrap-anywhere">
+        {children}
+      </dd>
+    </div>
+  );
+}
+
+function Program({ request }: { request: ConnectionRequest }) {
+  const { tenant } = useMC();
+  const { program, goesTo, address } = request;
+  const organization = tenant?.name.trim();
+
+  return (
+    <section className="flex flex-col gap-4" aria-label="The program">
+      <div className="flex flex-col gap-1">
+        <p className="text-2xl font-semibold wrap-anywhere">{program.host}</p>
+        <p className="text-sm text-muted-foreground">
+          {program.name === null ? (
+            "wants to connect."
+          ) : (
+            <>
+              <ProgramName name={program.name} /> and wants to connect. Core
+              can’t check that name.
+            </>
+          )}
+        </p>
+      </div>
+      <dl className="flex flex-col gap-3">
+        <Fact term="Its full address">{program.clientId}</Fact>
+        <Fact term="Where the key goes">
+          {goesTo.kind === "this_computer"
+            ? "To a program on this computer. Only continue if you just started it."
+            : `To ${goesTo.host}.`}
+        </Fact>
+        <Fact term="Your organization">
+          {organization ? `${organization}, ${address}` : address}
+        </Fact>
+      </dl>
+    </section>
+  );
+}
+
+type Asking = "new" | "rights" | null;
+
+export function Consent({
+  request,
+  agents,
+  onReadAgain,
+  onDecided,
+}: {
+  request: ConnectionRequest;
+  agents: readonly Agent[];
+  onReadAgain: () => Promise<void>;
+  onDecided: (decided: Decided) => void;
+}) {
+  const { capabilities: held } = useMC();
+  const dates = useAgentDates();
+  const [agentId, setAgentId] = useState<string>();
+  const [entityId, setEntityId] = useState<string>();
+  const [dialog, setDialog] = useState<Asking>(null);
+  const [latest] = useState(() => inDays(CONNECTION_DAYS + 1));
+  const { legalEntities, capabilitiesAsked: asked } = request;
+
+  const agent =
+    agents.find(({ id }) => id === agentId) ??
+    (agents.length === 1 ? agents[0] : undefined);
+
+  const entity =
+    legalEntities.find(({ id }) => id === entityId) ??
+    (legalEntities.length === 1 ? legalEntities[0] : undefined);
+
+  const rights = agent
+    ? usableRights(agent).filter(
+        (capability) => asked === null || asked.includes(capability),
+      )
+    : [];
+
+  const agentEnd =
+    agent?.expiresAt && Date.parse(agent.expiresAt) < latest.getTime()
+      ? agent.expiresAt
+      : latest.toISOString();
+
+  const allow = useMutation({
+    mutationFn: allowConnection,
+    onSuccess: ({ location }) => {
+      if (location !== null) {
+        onDecided({ kind: "allowed", location });
+      }
+    },
+    onError: onReadAgain,
+  });
+
+  const refuse = useMutation({
+    mutationFn: refuseConnection,
+    onSuccess: ({ location }) => onDecided({ kind: "refused", location }),
+  });
+
+  const isBusy = allow.isPending || refuse.isPending;
+  const failed = allow.error ?? refuse.error;
+
+  return (
+    <div className="flex flex-col gap-8">
+      <Program request={request} />
+      {agents.length === 0 ? (
+        <section className="flex flex-col items-start gap-3">
+          <p className="text-sm">
+            A program works here as one of your agents, and you have none yet.
+          </p>
+          <Button type="button" onClick={() => setDialog("new")}>
+            New agent
+          </Button>
+        </section>
+      ) : (
+        <Choices
+          legend="Which of your agents it works as"
+          choices={agents.map(({ id, name }) => ({ id, label: name }))}
+          value={agent?.id}
+          disabled={isBusy}
+          onChange={setAgentId}
+        />
+      )}
+      {legalEntities.length === 0 ? (
+        <Problem
+          title="You don’t work in a Legal Entity"
+          message="A program reads the books of one Legal Entity. Ask an administrator to give you one."
+        />
+      ) : (
+        <Choices
+          legend="Whose books it can read"
+          choices={legalEntities.map(({ id, name }) => ({ id, label: name }))}
+          value={entity?.id}
+          disabled={isBusy}
+          onChange={setEntityId}
+        />
+      )}
+      {agent ? (
+        <section className="flex flex-col gap-3" aria-label="What it can do">
+          <h2 className="text-sm font-medium">What it can do</h2>
+          {rights.length > 0 ? (
+            <>
+              <ul className="flex flex-col gap-2 text-sm">
+                {rights.map((capability) => {
+                  const words = rightWords(capability);
+
+                  return (
+                    <li key={capability}>
+                      <p>{words.label}</p>
+                      <p className="text-muted-foreground">{words.detail}</p>
+                    </li>
+                  );
+                })}
+              </ul>
+              <p className="text-sm text-muted-foreground">
+                Until {dates.lastDay(agentEnd)} at the latest, or until you
+                disconnect it under Agents.
+              </p>
+            </>
+          ) : (
+            <div className="flex flex-col items-start gap-3">
+              <p className="text-sm">
+                {agent.name} can’t use any right this program asks for.
+              </p>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setDialog("rights")}
+              >
+                Change its rights
+              </Button>
+            </div>
+          )}
+        </section>
+      ) : null}
+      {failed ? (
+        <Problem
+          title={
+            allow.error ? "The program wasn’t allowed" : "This didn’t work"
+          }
+          message={failed.message}
+        />
+      ) : null}
+      <div className="flex flex-wrap gap-2">
+        <Button
+          type="button"
+          disabled={isBusy || !agent || !entity || rights.length === 0}
+          onClick={() => {
+            if (agent && entity) {
+              refuse.reset();
+              allow.mutate({
+                requestId: request.requestId,
+                agentId: agent.id,
+                legalEntityId: entity.id,
+                capabilities: rights,
+              });
+            }
+          }}
+        >
+          {allow.isPending ? "Allowing…" : "Allow"}
+        </Button>
+        <Button
+          type="button"
+          variant="outline"
+          disabled={isBusy}
+          onClick={() => {
+            allow.reset();
+            refuse.mutate(request.requestId);
+          }}
+        >
+          {refuse.isPending ? "Refusing…" : "Refuse"}
+        </Button>
+        <ButtonLink
+          variant="ghost"
+          render={<Link href="/settings/agents" target="_blank" />}
+        >
+          See your agents
+        </ButtonLink>
+      </div>
+      {dialog ? (
+        <AgentRightsDialog
+          agent={dialog === "rights" ? (agent ?? null) : null}
+          held={held}
+          onClose={() => setDialog(null)}
+          onSaved={async (saved) => {
+            setAgentId(saved);
+            await onReadAgain();
+          }}
+        />
+      ) : null}
+    </div>
+  );
+}

@@ -94,6 +94,10 @@ export const nextConfig: NextConfig & {
       { source: "/invite", headers: protectedActionHeaders },
       { source: "/invite/:path*", headers: protectedActionHeaders },
       { source: "/auth/link/:path*", headers: protectedActionHeaders },
+      {
+        source: "/:address*/settings/agents/connect",
+        headers: protectedActionHeaders,
+      },
     ];
   },
   async rewrites() {
