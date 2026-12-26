@@ -90,6 +90,9 @@
 - [ ] 8.4 After the pull request runs: confirm the three `test-unit` shard
       timings, that `ci-gate` reads the matrix result, and the CI Integration
       and `instant-nav` timings and logs on GitHub.
+- [x] 8.5 Use sparse checkouts for the compilation plan and final gate. Keep
+      the plan's full commit history and verify both policy commands with only
+      the selected directories available (AL-3450).
 
 ## 9. Not in this change (reported for others)
 
