@@ -76,13 +76,18 @@ function fixture(before: Files, after: Files) {
   return { cwd, git, write, base, head: git("rev-parse", "HEAD") };
 }
 
-function classify(repo: ReturnType<typeof fixture>, base = repo.base) {
+function classify(
+  repo: ReturnType<typeof fixture>,
+  base = repo.base,
+  env: NodeJS.ProcessEnv = {},
+) {
   const result = spawnSync(
     process.execPath,
     [path.resolve(classifier), "--base", base, "--head", "HEAD"],
     {
       cwd: repo.cwd,
       encoding: "utf-8",
+      env: { ...process.env, ...env },
     },
   );
 
@@ -167,6 +172,120 @@ test("reads workflow dependencies through nested workspace scripts at the base e
     expect(result.find((line) => line.includes(file))).toMatch(
       /workflow dependency/,
     );
+  }
+});
+
+test("batches base sources once and keeps nested scripts bound to their exact paths", () => {
+  const directory = "packages/café\tline\nbreak";
+  const nested = `${directory}/bin/check.mjs`;
+
+  const manifest = JSON.stringify({
+    name: "café",
+    scripts: { inner: "node ./bin/check.mjs" },
+  });
+
+  const repo = fixture(
+    {
+      ".github/workflows/empty.yml": "",
+      ".github/workflows/proof\nsuite.yaml":
+        "name: Résumé\nrun: bun run outer\n",
+      "package.json": `\uFEFF${" ".repeat(256 * 1024)}{"scripts":{"outer":"bun run inner"}}`,
+      [`${directory}/package.json`]: manifest,
+      "packages/other/package.json": manifest,
+      ...Object.fromEntries(
+        Array.from({ length: 35 }, (_, i) => [
+          `workspace/${i}/package.json`,
+          "{}",
+        ]),
+      ),
+    },
+    { [nested]: "changed", "packages/other/bin/check.mjs": "changed" },
+  );
+
+  const trace = path.join(repo.cwd, "git-trace");
+
+  expect(classify(repo, repo.base, { GIT_TRACE2_EVENT: trace })).toEqual([
+    "HIGH",
+    `${JSON.stringify(nested)} — base workflow dependency`,
+    '"packages/other/bin/check.mjs" — base workflow dependency',
+  ]);
+
+  const record = z.object({
+    event: z.string(),
+    argv: z.array(z.string()).optional(),
+  });
+
+  const calls = readFileSync(trace, "utf-8")
+    .trim()
+    .split("\n")
+    .map((line) => record.parse(JSON.parse(line)))
+    .filter(({ event }) => event === "start")
+    .map(({ argv }) => argv?.slice(1))
+    .filter((args) => args?.[0] === "show" || args?.[0] === "cat-file");
+
+  expect(calls).toEqual([
+    ["show", `${repo.base}:${policy}`],
+    ["cat-file", "--batch"],
+  ]);
+});
+
+test.each([
+  { file: ".github/workflows/proof.yml", content: Buffer.from([0xff]) },
+  { file: "package.json", content: Buffer.from('{"name":"\u00FF"}', "latin1") },
+  { file: "package.json", content: "{" },
+])("fails high on unreadable base $file (%#)", ({ file, content }) => {
+  expect(
+    classify(fixture({ [file]: content }, { "docs/guide.md": "Plain prose." })),
+  ).toEqual(["HIGH"]);
+});
+
+test("rejects missing or malformed batch frames instead of approving prose", () => {
+  const workflowPath = ".github/workflows/proof.yml";
+
+  const repo = fixture(
+    { [workflowPath]: "ok" },
+    { "docs/guide.md": "Plain prose." },
+  );
+
+  const id = repo.git("rev-parse", `${repo.base}:${workflowPath}`);
+
+  repo.write({
+    git: `#!/bin/sh
+if [ "$1" = cat-file ] && [ "$2" = --batch ]; then
+  read -r oid
+  printf '%s' "$BATCH"
+  exit "$STATUS"
+else
+  PATH="$ORIGINAL_PATH" exec git "$@"
+fi
+`,
+  });
+
+  chmodSync(path.join(repo.cwd, "git"), 0o755);
+
+  const run = (batch: string, status = 0) =>
+    classify(repo, repo.base, {
+      PATH: `${repo.cwd}${path.delimiter}${process.env.PATH}`,
+      ORIGINAL_PATH: process.env.PATH,
+      BATCH: batch,
+      STATUS: String(status),
+    });
+
+  const valid = `${id} blob 2\nok\n`;
+  expect(run(valid)[0]).toBe("LIGHT");
+  expect(run(valid, 1)).toEqual(["HIGH"]);
+
+  for (const frame of [
+    `${id} missing\n`,
+    `${repo.base} blob 2\nok\n`,
+    `${id} tree 2\nok\n`,
+    `${id} blob 2x\nok\n`,
+    `${id} blob 33554433\nok\n`,
+    `${id} blob 2\nok`,
+    `${id} blob 2\nok!`,
+    `${valid}extra`,
+  ]) {
+    expect(run(frame), frame).toEqual(["HIGH"]);
   }
 });
 
