@@ -10,6 +10,7 @@ import {
 import {
   readCommand,
   readRowId,
+  readRows,
   readText,
 } from "../issue-2681/postgres-result";
 import {
@@ -20,7 +21,8 @@ import {
 } from "../issue-2681/wp8a-rest2a-harness";
 import type { Staff } from "../issue-2681/wp8a-rest2a-harness";
 import { runWorker } from "../issue-2681/wp8a-p2r2a-worker";
-import { readPrinted, receiptWorker } from "./receipt-worker";
+import { donorScreen } from "./donor-screen";
+import { readPrinted, readPrintedLines, receiptWorker } from "./receipt-worker";
 import type { SampleOrganization } from "./sample-organization";
 import { tellStory } from "./story";
 
@@ -42,8 +44,9 @@ const offered = z.object({
 
 async function run(db: Client, sample: SampleOrganization) {
   const { kit, ours, finance, secondFinance } = sample;
-  const receipts = receiptWorker(db);
+  const receipts = receiptWorker(db, sample);
   const stripe = createStripeProviderFake();
+  let madeAtStripe = "";
 
   const purpose = async (name: string) =>
     readRowId(
@@ -72,25 +75,16 @@ async function run(db: Client, sample: SampleOrganization) {
   const donor = await kit.login(ours, given.giver.id);
 
   async function everybodySees() {
-    const { staff, portal, portalLedger, receipt } = await kit.everywhere(
-      ours,
-      gift,
-      given.donation,
-      given.giver.id,
-      donor.user,
-    );
+    await role(db, "service_role");
 
-    const purposes = await kit.rows(
-      "select fund_name as name from public.line_based_gift_lines($1,array[$2::uuid]) order by line_number",
+    const staff = await db.query(
+      "select fund_name, amount::int from public.line_based_gift_lines($1,array[$2::uuid]) order by line_number",
       [ours.tenant, given.donation],
     );
 
     return {
-      purposes: purposes.map(({ name }) => name),
-      staff,
-      donor: portal,
-      donorHistory: portalLedger,
-      receipt,
+      staff: readRows(staff.rows).map((row) => [row.fund_name, row.amount]),
+      donor: await donorScreen(db, donor, given.giver.id),
     };
   }
 
@@ -133,7 +127,33 @@ async function run(db: Client, sample: SampleOrganization) {
   }
 
   const print = async () =>
-    (await receipts.work()).map((page) => readPrinted(page)["Gift amount"]);
+    (await receipts.work()).map((page) => ({
+      gift: readPrinted(page)["Gift amount"],
+      lines: readPrintedLines(page),
+    }));
+
+  const refundsReadAt = async () => ({
+    ...(await everybodySees()),
+    staffAreTold: await staffRead(),
+    free: await freeToRefund(7000),
+    aCentMore: await freeToRefund(7001),
+    refundOfACentMore: (await refund(secondFinance, 7001)).message,
+    printed: await print(),
+  });
+
+  const noticeOfIt = async () =>
+    (await kit.event(given, "refund", "succeeded", 3000, madeAtStripe)).reduced
+      .outcome;
+
+  async function onlyTried<T>(what: () => Promise<T>) {
+    await role(db, null);
+    await db.query("savepoint tried");
+    const answer = await what();
+    await role(db, null);
+    await db.query("rollback to savepoint tried");
+
+    return answer;
+  }
 
   await kit.correct(finance, gift, "fund_correction", {
     lineId: await kit.lineId(gift, 1),
@@ -144,8 +164,6 @@ async function run(db: Client, sample: SampleOrganization) {
   const asked = await refund(finance, 3000);
   const operation = readText(readCommand(asked.rows[0]).id);
   const reply = loseAfterActing();
-  let madeAtStripe = "";
-
   stripe.script({
     run: async (call) =>
       await reply.run({
@@ -159,20 +177,25 @@ async function run(db: Client, sample: SampleOrganization) {
       }),
   });
   await runWorker(db, operation, stripe);
+  const straightAfter = await refundsReadAt();
+
+  const theRestIsRefunded = await onlyTried(
+    async () => (await refund(secondFinance, 7000)).ok,
+  );
+
+  const askedAgainTheSameDayAndTold = await onlyTried(async () => {
+    await makeDue(db, operation);
+    await runWorker(db, operation, stripe);
+    await noticeOfIt();
+
+    return await everybodySees();
+  });
+
   stripe.advanceMs(2 * DAY_MS);
   await windowEndsIn(db, operation, -1);
   await makeDue(db, operation);
   await runWorker(db, operation, stripe);
-
-  const untilStripeAnswers = {
-    ...(await everybodySees()),
-    staffRead: await staffRead(),
-    free: await freeToRefund(7000),
-    aCentMore: await freeToRefund(7001),
-    aCentMoreIsTaken: (await refund(secondFinance, 7001)).ok,
-    printed: await print(),
-  };
-
+  const twoDaysLater = await refundsReadAt();
   await runWorker(db, operation, stripe);
 
   const onceStripeAnswered = {
@@ -180,57 +203,96 @@ async function run(db: Client, sample: SampleOrganization) {
     printed: await print(),
   };
 
-  await kit.event(given, "refund", "succeeded", 3000, madeAtStripe);
-  await kit.event(given, "refund", "succeeded", 3000, madeAtStripe);
+  const notices = [await noticeOfIt(), await noticeOfIt()];
 
   return {
     printedFirst,
-    untilStripeAnswers,
+    straightAfter,
+    theRestIsRefunded,
+    askedAgainTheSameDayAndTold,
+    twoDaysLater,
     onceStripeAnswered,
-    afterTwoNoticesOfIt: {
+    notices,
+    afterBothNotices: {
       ...(await everybodySees()),
       printed: await print(),
       free: await freeToRefund(7000),
     },
-    refundsAtStripe: stripe
+    askedOfStripe: stripe
       .requests()
-      .filter(({ method, path }) => method === "POST" && path === "/v1/refunds")
-      .map(({ body }) => body.amount),
+      .map(
+        ({ method, replayed }) => `${method}${replayed ? " (the same)" : ""}`,
+      ),
   };
 }
 
 const HUNDRED = {
-  purposes: ["Spring banquet", "School"],
-  staff: [6000, 4000],
-  donor: [6000, 4000],
-  donorHistory: [6000, 4000],
-  receipt: [6000, 4000],
+  staff: [
+    ["Spring banquet", 6000],
+    ["School", 4000],
+  ],
+  donor: [
+    {
+      given: 10_000,
+      refunded: 0,
+      kept: [
+        ["Spring banquet", 6000],
+        ["School", 4000],
+      ],
+    },
+  ],
 };
 
 const SEVENTY = {
-  purposes: ["Spring banquet", "School"],
-  staff: [4200, 2800],
-  donor: [4200, 2800],
-  donorHistory: [4200, 2800],
-  receipt: [4200, 2800],
+  staff: [
+    ["Spring banquet", 4200],
+    ["School", 2800],
+  ],
+  donor: [
+    {
+      given: 10_000,
+      refunded: 3000,
+      kept: [
+        ["Spring banquet", 4200],
+        ["School", 2800],
+      ],
+    },
+  ],
+};
+
+const UNTIL_STRIPE_ANSWERS = {
+  ...HUNDRED,
+  free: [4200, 2800],
+  aCentMore: "Refund exceeds available balance",
+  refundOfACentMore: "Refund exceeds available balance",
+  printed: [],
 };
 
 tellStory({
   title:
     "a refund of 30.00 succeeds and the reply is lost, after the 60.00 of a 60.00 and 40.00 gift moved to another purpose",
   expected: {
-    printedFirst: ["$100.00"],
-    untilStripeAnswers: {
-      ...HUNDRED,
-      staffRead: [{ amount: 3000, state: "parked", refundCheck: "scheduled" }],
-      free: [4200, 2800],
-      aCentMore: "Refund exceeds available balance",
-      aCentMoreIsTaken: false,
-      printed: [],
+    printedFirst: [
+      { gift: "$100.00", lines: ["Spring banquet $60.00", "School $40.00"] },
+    ],
+    straightAfter: { ...UNTIL_STRIPE_ANSWERS, staffAreTold: [] },
+    theRestIsRefunded: true,
+    askedAgainTheSameDayAndTold: SEVENTY,
+    twoDaysLater: {
+      ...UNTIL_STRIPE_ANSWERS,
+      staffAreTold: [
+        { amount: 3000, state: "parked", refundCheck: "scheduled" },
+      ],
     },
-    onceStripeAnswered: { ...SEVENTY, printed: ["$70.00"] },
-    afterTwoNoticesOfIt: { ...SEVENTY, printed: [], free: [4200, 2800] },
-    refundsAtStripe: ["3000"],
+    onceStripeAnswered: {
+      ...SEVENTY,
+      printed: [
+        { gift: "$70.00", lines: ["Spring banquet $42.00", "School $28.00"] },
+      ],
+    },
+    notices: ["applied", "applied"],
+    afterBothNotices: { ...SEVENTY, printed: [], free: [4200, 2800] },
+    askedOfStripe: ["POST", "POST (the same)", "GET"],
   },
   run,
   fault: "a lost reply lets go of the money the refund holds",
@@ -248,6 +310,7 @@ tellStory({
         execute function private.planted_release()`);
   },
   expectedWithFault: {
-    untilStripeAnswers: { free: [6000, 4000], aCentMoreIsTaken: true },
+    straightAfter: { free: [4200, 2800] },
+    twoDaysLater: { free: [6000, 4000], refundOfACentMore: undefined },
   },
 });

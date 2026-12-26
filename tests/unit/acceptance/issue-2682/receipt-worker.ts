@@ -125,3 +125,13 @@ export function readPrinted(html: string) {
     ),
   );
 }
+
+export function readPrintedLines(html: string) {
+  const [, table = ""] = /<tbody>(.*?)<\/tbody>/su.exec(html) ?? [];
+
+  return [...table.matchAll(/<tr>(.*?)<\/tr>/gsu)].map(([, row = ""]) =>
+    [...row.matchAll(/<td[^>]*>(.*?)<\/td>/gsu)]
+      .map(([, cell = ""]) => plain(cell))
+      .join(" "),
+  );
+}
