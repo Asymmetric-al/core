@@ -19142,6 +19142,10 @@ export type Database = {
         };
         Returns: boolean;
       };
+      check_posted_gifts_contract: {
+        Args: { p_legal_entity_id: string | null };
+        Returns: Json;
+      };
       check_staff_session: {
         Args: { p_tenant_id: string | null; p_touch?: boolean | null };
         Returns: Json;
@@ -22758,6 +22762,12 @@ export type Database = {
               tenant_id: string;
             }[];
           };
+      posted_gifts_contract_due: {
+        Args: { p_limit: number | null };
+        Returns: {
+          legal_entity_id: string;
+        }[];
+      };
       prepare_eve_replay_artifact: {
         Args: {
           p_artifact_kind: string | null;
