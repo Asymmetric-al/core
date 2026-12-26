@@ -1,13 +1,16 @@
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
+import { once } from "node:events";
 import path from "node:path/posix";
+import { pipeline } from "node:stream/promises";
 import { parseArgs, TextDecoder } from "node:util";
 
 const policyFile = "docs/ai/rules/review-risk.json";
 const utf8 = new TextDecoder("utf-8", { fatal: true });
+const maxBuffer = 32 * 1024 * 1024;
 
 const git = (...args) =>
   execFileSync("git", args, {
-    maxBuffer: 32 * 1024 * 1024,
+    maxBuffer,
     stdio: ["ignore", "pipe", "pipe"],
   });
 
@@ -18,8 +21,130 @@ const revision = (ref) =>
 
 const words = (source) => source.match(/[\w@.:/-]+/g) ?? [];
 
-function workflowDependencies(base) {
-  const files = text("ls-tree", "-rz", "--name-only", base).split("\0");
+function workflowSources(base) {
+  const entries = text("ls-tree", "-rz", base).split("\0");
+  const sources = [];
+
+  if (entries.pop() !== "" || !entries.length) {
+    throw new Error("incomplete base tree");
+  }
+
+  for (const entry of entries) {
+    const match =
+      /^[0-7]{6} (blob|commit) ([0-9a-f]{40}(?:[0-9a-f]{24})?)\t(.+)$/s.exec(
+        entry,
+      );
+
+    if (!match) {
+      throw new Error("invalid base tree entry");
+    }
+
+    const [, type, id, file] = match;
+    const workflow = /^\.github\/workflows\/[^/]+\.ya?ml$/.test(file);
+
+    if (workflow || path.basename(file) === "package.json") {
+      if (type !== "blob") {
+        throw new Error("expected a source blob");
+      }
+
+      sources.push({ id, file, workflow });
+    }
+  }
+
+  return sources;
+}
+
+async function readFrames(output, sources, consume) {
+  const chunks = output[Symbol.asyncIterator]();
+  let pending = Buffer.alloc(0);
+
+  async function fill(length) {
+    if (pending.length >= length) {
+      return;
+    }
+
+    const parts = [pending];
+    let bytes = pending.length;
+
+    while (bytes < length) {
+      const { done, value } = await chunks.next();
+
+      if (done) {
+        throw new Error("incomplete blob batch");
+      }
+
+      parts.push(value);
+      bytes += value.length;
+    }
+
+    pending = Buffer.concat(parts, bytes);
+  }
+
+  for (const source of sources) {
+    const maxHeader = `${source.id} blob ${maxBuffer}`.length;
+
+    while (!pending.includes("\n")) {
+      if (pending.length > maxHeader) {
+        throw new Error("unterminated blob header");
+      }
+
+      await fill(pending.length + 1);
+    }
+
+    const newline = pending.indexOf("\n");
+    const header = pending.toString("latin1", 0, newline);
+    const match = /^([0-9a-f]+) blob (0|[1-9]\d*)$/.exec(header);
+
+    if (match?.[1] !== source.id || Number(match[2]) > maxBuffer) {
+      throw new Error("invalid blob header");
+    }
+
+    const start = newline + 1;
+    const end = start + Number(match[2]);
+    await fill(end + 1);
+
+    if (pending[end] !== 10) {
+      throw new Error("invalid blob terminator");
+    }
+
+    consume(source, utf8.decode(pending.subarray(start, end)));
+    pending = pending.subarray(end + 1);
+  }
+
+  if (pending.length || !(await chunks.next()).done) {
+    throw new Error("unexpected batch data");
+  }
+}
+
+async function readSources(sources, consume) {
+  if (!sources.length) {
+    return;
+  }
+
+  const child = spawn("git", ["cat-file", "--batch"], {
+    stdio: ["pipe", "pipe", "ignore"],
+  });
+
+  try {
+    const [[status]] = await Promise.all([
+      once(child, "close"),
+      pipeline(
+        sources.map(({ id }) => `${id}\n`),
+        child.stdin,
+      ),
+      readFrames(child.stdout, sources, consume),
+    ]);
+
+    if (status !== 0) {
+      throw new Error("could not read base sources");
+    }
+  } catch (error) {
+    child.kill();
+    throw error;
+  }
+}
+
+async function workflowDependencies(base) {
   const scripts = new Map();
   const tokens = new Set();
 
@@ -33,11 +158,11 @@ function workflowDependencies(base) {
     }
   }
 
-  for (const file of files) {
-    if (/^\.github\/workflows\/[^/]+\.ya?ml$/.test(file)) {
-      add(text("show", `${base}:${file}`), "");
-    } else if (path.basename(file) === "package.json") {
-      const manifest = JSON.parse(text("show", `${base}:${file}`));
+  await readSources(workflowSources(base), ({ file, workflow }, source) => {
+    if (workflow) {
+      add(source, "");
+    } else {
+      const manifest = JSON.parse(source);
 
       for (const [name, body] of Object.entries(manifest.scripts ?? {})) {
         if (!scripts.has(name)) {
@@ -47,7 +172,7 @@ function workflowDependencies(base) {
         scripts.get(name).push({ body, directory: path.dirname(file) });
       }
     }
-  }
+  });
 
   for (const name of tokens) {
     if (!scripts.has(name)) {
@@ -123,7 +248,7 @@ function classify(file, modes, blobs, policy, dependency) {
   return ["HIGH", "unclassified path or content"];
 }
 
-function decide(base, head) {
+async function decide(base, head) {
   const ancestor = text("merge-base", base, head).trim();
 
   const changes = text(
@@ -149,7 +274,7 @@ function decide(base, head) {
     }
   }
 
-  const dependency = workflowDependencies(base);
+  const dependency = await workflowDependencies(base);
   const levels = { HIGH: [], STANDARD: [], LIGHT: [] };
 
   for (let i = 0; i < changes.length - 1; i += 2) {
@@ -186,7 +311,7 @@ try {
     },
   });
 
-  const { level, reasons } = decide(
+  const { level, reasons } = await decide(
     revision(values.base),
     revision(values.head),
   );
