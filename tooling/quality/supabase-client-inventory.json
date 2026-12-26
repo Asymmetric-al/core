@@ -1375,7 +1375,7 @@
   {
     "file": "packages/api/src/cms/public/site.ts",
     "scope": "production",
-    "line": 94,
+    "line": 131,
     "column": 18,
     "kind": "call",
     "name": "createAnonymousClient",
@@ -1384,7 +1384,7 @@
   {
     "file": "packages/api/src/cms/public/site.ts",
     "scope": "production",
-    "line": 151,
+    "line": 188,
     "column": 26,
     "kind": "call",
     "name": "createRequestSessionClient",
