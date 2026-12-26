@@ -886,6 +886,7 @@ export function EveApprovalBudgetPanel() {
             title="Policy change not confirmed"
             write={reread.write}
             readFailed={reread.readFailed}
+            readLabel="Reload policy and budget"
             onReadAgain={query.isError ? undefined : reread.readAgain}
           />
         }

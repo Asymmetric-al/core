@@ -685,7 +685,11 @@ describe("Launch manifest selection", () => {
       .mockRejectedValueOnce(new Error("Review response lost"))
       .mockRejectedValueOnce(new Error("Reread failed"));
     fireEvent.click(view.getByRole("button", { name: "Approve as release" }));
-    const retry = await view.findByRole("button", { name: "Read again" });
+
+    const retry = await view.findByRole("button", {
+      name: "Reload launch readiness",
+    });
+
     expect(view.queryByRole("combobox", picker)).toBeNull();
     expect(view.queryByText(`SHA-256: ${original.contentHash}`)).toBeNull();
     fireEvent.click(retry);
