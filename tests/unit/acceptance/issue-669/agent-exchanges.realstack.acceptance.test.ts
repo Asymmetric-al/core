@@ -10,8 +10,11 @@ import {
   attempt,
   enterAs,
   inTx,
+  outcomeOf,
   role,
 } from "../issue-2681/wp8a-rest1-harness";
+import { endAssignment } from "../issue-3581/assignment-legal-entities-harness";
+import { stopAgent } from "./agent-commands-harness";
 import {
   CLIENT,
   CODE,
@@ -42,6 +45,17 @@ import { exchangesForward, exchangesBackward, one } from "./nhi-harness";
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
   expect(ADMIN_URL).not.toBe(""),
 );
+
+const PROOF_ALWAYS_REFUSES = `
+  CREATE OR REPLACE FUNCTION tenant_guard.lock_live_agent(
+    p_tenant_id UUID, p_agent_id UUID, p_owner_assignment_id UUID, p_credential_epoch BIGINT, p_capability TEXT
+  ) RETURNS tenant_guard.command_context LANGUAGE plpgsql VOLATILE SECURITY INVOKER SET search_path = '' AS $f$
+  BEGIN
+    RAISE EXCEPTION 'tenant_guard: the caller does not hold the authority this command requires' USING ERRCODE = '42501';
+  END $f$`;
+
+const TRIED_TWENTY_TIMES =
+  "UPDATE authz.agent_tokens SET tries=20 WHERE tenant_id=$1";
 
 describe.skipIf(!ADMIN_URL)("AL-2898 credential exchanges", () => {
   const db = new Client({ connectionString: ADMIN_URL });
@@ -215,7 +229,7 @@ describe.skipIf(!ADMIN_URL)("AL-2898 credential exchanges", () => {
             "UPDATE authz.agent_authorization_requests SET tries=25, code_expires_at=now() WHERE tenant_id=$1",
             {},
           ],
-          ["", { client: "other" }],
+          ...(step === "refresh" ? [["", { client: "other" }] as const] : []),
           ["", { address: "elsewhere.example" }],
           ["", { judge: true }],
         ] as const) {
@@ -261,6 +275,72 @@ describe.skipIf(!ADMIN_URL)("AL-2898 credential exchanges", () => {
         ).resolves.toEqual(credential);
       }),
   );
+
+  it.each([
+    ["client", { client: "asym" }],
+    ["redirect", { redirect: "https://client.example/other" }],
+    ["challenge", { challenge: "B".repeat(43) }],
+  ] as const)(
+    "keeps a live connection when somebody shows its used code with another %s",
+    (_name, ask) =>
+      run(async (w) => {
+        await exchange(db, w);
+        await expect(exchange(db, w, ask)).resolves.toEqual(credential);
+        await expect(audit(w)).resolves.toMatchObject([
+          { action: "agent_connected" },
+          {
+            action: "agent_request_refused",
+            token_id: w.id,
+            details: { step: "code", cause: "reuse" },
+          },
+        ]);
+        await expect(
+          request(db, w, { digest: w.first.access }),
+        ).resolves.toMatchObject({ rows: [{ refusal: null }] });
+        await expect(rotate(db, w)).resolves.toMatchObject(issued);
+      }),
+  );
+
+  it("answers at another address as it answers an unknown credential, whatever else is wrong", () =>
+    run(async (w) => {
+      const elsewhere = { address: "elsewhere.example" };
+
+      const suspend =
+        "UPDATE public.tenants SET status='suspended' WHERE id=$1";
+
+      const lose =
+        "UPDATE public.sites SET primary_domain=NULL WHERE tenant_id=$1";
+
+      await db.query("SAVEPOINT fresh");
+      await db.query(suspend, [w.tenant]);
+      await expect(exchange(db, w)).resolves.toEqual(paused);
+      await expect(exchange(db, w, elsewhere)).resolves.toEqual(credential);
+      await db.query("ROLLBACK TO SAVEPOINT fresh");
+      await exchange(db, w);
+
+      for (const [changes, ask] of [
+        [[suspend], elsewhere],
+        [[suspend, lose], {}],
+        [[TRIED_TWENTY_TIMES], elsewhere],
+        [[TRIED_TWENTY_TIMES, lose], {}],
+      ] as const) {
+        await db.query("SAVEPOINT moved");
+
+        for (const change of changes) {
+          await db.query(change, [w.tenant]);
+        }
+
+        await expect(rotate(db, w, ask)).resolves.toEqual(credential);
+        expect((await audit(w)).at(-1)).toMatchObject(
+          changes.some((change) => change === TRIED_TWENTY_TIMES)
+            ? { action: "agent_refresh_limit_reached" }
+            : { details: { cause: "address" } },
+        );
+        await db.query("ROLLBACK TO SAVEPOINT moved");
+      }
+
+      await expect(rotate(db, w)).resolves.toMatchObject(issued);
+    }));
 
   it("carries the count across rotation, skips tries above twenty, then refreshes in the next hour", () =>
     run(async (w) => {
@@ -395,6 +475,103 @@ describe.skipIf(!ADMIN_URL)("AL-2898 credential exchanges", () => {
         [w.id],
       );
       await expect(rotate(db, w)).resolves.toMatchObject(issued);
+    }));
+
+  it.each(["code", "refresh"] as const)(
+    "holds a %s to the epoch it was allowed at, and says why in the audit log alone",
+    (step) =>
+      run(async (w) => {
+        if (step === "refresh") {
+          await exchange(db, w);
+        }
+
+        for (const [cause, change] of [
+          [
+            "epoch_mismatch",
+            async () => {
+              await db.query(
+                "UPDATE authz.service_accounts SET credential_epoch=1 WHERE id=$1",
+                [w.agent.id],
+              );
+            },
+          ],
+          [
+            "inactive",
+            async () => {
+              outcomeOf(await stopAgent(db, w.ben, w.agent.id));
+            },
+          ],
+          [
+            "owner_revoked",
+            async () => {
+              await endAssignment(db, w.ben, w.anna.assignment);
+            },
+          ],
+        ] as const) {
+          await db.query("SAVEPOINT over");
+          await change();
+          await role(db, null);
+          await expect(
+            (step === "code" ? exchange : rotate)(db, w),
+          ).resolves.toEqual(credential);
+          expect((await audit(w)).at(-1)).toMatchObject({
+            action: "agent_request_refused",
+            details: { step, cause, reason: "credential" },
+          });
+          await db.query("ROLLBACK TO SAVEPOINT over");
+        }
+      }),
+  );
+
+  it.each(["code", "refresh"] as const)(
+    "issues nothing for a %s whose proof failed, although every right is there again",
+    (step) =>
+      run(async (w) => {
+        if (step === "refresh") {
+          await exchange(db, w);
+        }
+
+        const redeem = step === "code" ? exchange : rotate;
+        await db.query("SAVEPOINT unproved");
+        await db.query(PROOF_ALWAYS_REFUSES);
+        await expect(redeem(db, w)).resolves.toEqual({
+          ...paused,
+          retry_after_seconds: 5,
+        });
+        expect((await audit(w)).at(-1)).toMatchObject({
+          action: "agent_request_refused",
+          details: { step, cause: "changed_meanwhile", reason: "wait" },
+        });
+        await db.query("ROLLBACK TO SAVEPOINT unproved");
+        await expect(redeem(db, w)).resolves.toMatchObject(issued);
+      }),
+  );
+
+  it("ends a connection whose refresh token was left unused past its end", () =>
+    run(async (w) => {
+      await exchange(db, w);
+      await db.query(
+        "UPDATE authz.agent_tokens SET refresh_expires_at=clock_timestamp() WHERE connection_id=$1",
+        [w.id],
+      );
+      await enterAs(db, "tenant_guard", w.tenant);
+      await expect(
+        one(
+          db,
+          `SELECT s.cause, s.ended_at = t.refresh_expires_at AS dated
+             FROM authz.agent_connections AS c
+             JOIN authz.agent_tokens AS t ON t.connection_id = c.id
+            CROSS JOIN LATERAL private.agent_connection_state(c) AS s
+            WHERE c.id = $1`,
+          [w.id],
+        ),
+      ).resolves.toEqual({ cause: "idle", dated: true });
+      await expect(request(db, w, { digest: w.first.access })).resolves.toEqual(
+        refusedWith("credential"),
+      );
+      expect((await audit(w)).at(-1)).toMatchObject({
+        details: { cause: "credential_expired" },
+      });
     }));
 
   it("requires only one live right and returns the whole scope, with both ends capped", () =>
@@ -550,6 +727,17 @@ describe.skipIf(!ADMIN_URL)("AL-2898 credential exchanges", () => {
         await db.query("ROLLBACK TO SAVEPOINT invalid");
       }
     }));
+
+  it.each([null, 0, -1, 10_001])(
+    "cleans up in batches of 1 to 10000 rows, not %s",
+    (limit) =>
+      run(async (w) => {
+        await enterAs(db, "service_role", w.tenant);
+        await expect(
+          attempt(db, "SELECT public.trim_agent_credentials($1)", [limit]),
+        ).resolves.toMatchObject({ ok: false, code: "22023" });
+      }),
+  );
 
   it("keeps the evidence through the replay period and limits a batch across both tables", () =>
     run(async (w) => {

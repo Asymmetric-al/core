@@ -254,6 +254,17 @@ const REFUSALS: readonly Refusal[] = [
     "grant",
     (db) => offerToAgents(db, ["accounting.release"]),
   ],
+  [
+    "Anna may no longer act in the connection's Legal Entity",
+    "right",
+    "entity",
+    async (db, { anna, ben }) => {
+      await db.query(
+        "UPDATE authz.assignment_legal_entity_grants SET withdrawn_at = clock_timestamp(), withdrawn_by = $2 WHERE assignment_id = $1",
+        [anna.assignment, ben.user],
+      );
+    },
+  ],
 ];
 
 const NOT_NULL = {
@@ -473,10 +484,10 @@ describe.skipIf(!ADMIN_URL)(
         const connected = await connect(db, world, { legal_entity_id: null });
 
         await expect(request(db, world, connected)).resolves.toEqual(
-          refusedWith("credential"),
+          refusedWith("right"),
         );
         await expect(refusals(db, world.tenant)).resolves.toMatchObject([
-          { details: { reason: "credential", cause: "changed_meanwhile" } },
+          { details: { reason: "right", cause: "entity" } },
         ]);
       }));
 
@@ -1135,11 +1146,34 @@ describe.skipIf(!ADMIN_URL)(
                 ARRAY(SELECT format('%s %s %s', p.polname, p.polcmd, p.polroles::regrole[]) FROM pg_policy AS p
                        WHERE p.polrelid = c.oid) AS policies
            FROM pg_class AS c
-          WHERE c.oid IN ('authz.agent_connections'::regclass, 'authz.agent_tokens'::regclass)
+          WHERE c.oid IN ('authz.agent_authorization_requests'::regclass, 'authz.agent_connections'::regclass,
+                          'authz.agent_tokens'::regclass)
           ORDER BY 1`,
       );
 
       expect(readRows(rows)).toEqual([
+        {
+          name: "authz.agent_authorization_requests",
+          forced: true,
+          whole: ["tenant_guard INSERT", "tenant_guard SELECT"],
+          columns: [
+            "service_role SELECT code_digest",
+            "service_role SELECT id",
+            "service_role SELECT tenant_id",
+            "tenant_guard UPDATE capabilities",
+            "tenant_guard UPDATE client_name",
+            "tenant_guard UPDATE client_read_at",
+            "tenant_guard UPDATE code_digest",
+            "tenant_guard UPDATE code_expires_at",
+            "tenant_guard UPDATE credential_epoch",
+            "tenant_guard UPDATE decided_at",
+            "tenant_guard UPDATE decision",
+            "tenant_guard UPDATE legal_entity_id",
+            "tenant_guard UPDATE service_account_id",
+            "tenant_guard UPDATE tries",
+          ],
+          policies: ["tenant_guard_isolation * {tenant_guard}"],
+        },
         {
           name: "authz.agent_connections",
           forced: true,

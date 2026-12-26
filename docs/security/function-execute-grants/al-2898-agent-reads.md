@@ -11,6 +11,6 @@
 
 Migration `20270357366440_al2898_agent_reads.sql` opens the accounting report and what a report may be missing to agents outside the app. An agent is not signed in, so Core's server calls with the service key, from `packages/api/src/agents/database.ts` alone. The service key proves nothing about the agent: each entry in `tenant_guard` opens with `tenant_guard.begin_agent_command`, which proves the access token by its digest and everything behind it. No signed-in person and no visitor runs any of the six.
 
-A wrapper reads the organization of a token from `authz.agent_tokens`, whose three columns `id`, `access_digest` and `tenant_id` `service_role` may read since `20270357366430`. The three wrappers stand in `AGENT_TOKEN_READERS` with their limits, 5 seconds for each call and 2 seconds for one lock.
+A wrapper reads the organization of a token from `authz.agent_tokens`, whose columns `id`, `access_digest` and `tenant_id` `service_role` may read since `20270357366430`. The three wrappers stand in `AGENT_TOKEN_READERS` with their limits, 5 seconds for each call and 2 seconds for one lock.
 
 `private.agent_request_counts` belongs to `postgres`. `tenant_guard` reads, inserts and updates it; nobody else reaches it.

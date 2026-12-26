@@ -62,15 +62,17 @@ type Change = {
   name: string;
   prepare: (db: Client, w: World) => Promise<Work<{ ok: boolean }>>;
   refusal: typeof credential | typeof paused;
+  cause: string;
 };
 
 const changes: Change[] = [
-  { ...STOP, refusal: credential },
-  { ...REVOKE, refusal: credential },
-  { ...CHANGE_ROLE, refusal: credential },
+  { ...STOP, refusal: credential, cause: "inactive" },
+  { ...REVOKE, refusal: credential, cause: "owner_revoked" },
+  { ...CHANGE_ROLE, refusal: credential, cause: "owner_revoked" },
   {
     name: "withdrawal of the last legal entity",
     refusal: right,
+    cause: "entity",
     prepare: async (db, { anna, ben, north }) => {
       await expect(
         changed(db, ben, {
@@ -91,6 +93,7 @@ const changes: Change[] = [
   {
     name: "suspend",
     refusal: paused,
+    cause: "tenant_inactive",
     prepare: async (_db, w) => async (db) => {
       await setStatusAsOperator(db, w, w.tenant, "suspended");
 
@@ -100,6 +103,7 @@ const changes: Change[] = [
   {
     name: "revoke by access digest",
     refusal: credential,
+    cause: "credential_ended",
     prepare: async (_db, w) => async (db) => {
       const answer = await end(db, w.first.access);
 
@@ -252,6 +256,47 @@ describe.skipIf(!ADMIN_URL)(
             [world.id],
           ),
         ).resolves.toEqual({ refresh_used_at: null });
+        await expect(
+          one(
+            admin,
+            "SELECT details->>'cause' AS cause FROM public.audit_logs WHERE tenant_id=$1 AND action='agent_request_refused'",
+            [world.tenant],
+          ),
+        ).resolves.toEqual({ cause: change.cause });
+      },
+    );
+
+    it.each(["reuse", "revoke"] as const)(
+      "issues nothing on the newest refresh token when it waited behind a %s with the older one",
+      async (action) => {
+        await firstIssue();
+        await expect(
+          committed((db) => rotate(db, world)),
+        ).resolves.toMatchObject(issued);
+        await start(left);
+        await expect(
+          action === "reuse"
+            ? rotate(left, world)
+            : end(left, world.first.refresh),
+        ).resolves.toEqual(
+          action === "reuse" ? credential : { outcome: "done" },
+        );
+        await expect(
+          released(left, rightSide, (db) =>
+            rotate(
+              db,
+              { ...world, next: pair() },
+              { digest: world.next.refresh },
+            ),
+          ),
+        ).resolves.toEqual(credential);
+        await expect(
+          one(
+            admin,
+            "SELECT count(*)::int AS issued FROM authz.agent_tokens WHERE connection_id=$1",
+            [world.id],
+          ),
+        ).resolves.toEqual({ issued: 2 });
       },
     );
 

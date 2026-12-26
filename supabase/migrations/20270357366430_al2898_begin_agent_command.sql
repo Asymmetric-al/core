@@ -17,9 +17,9 @@
 --    which web address agents use, private.agent_request_host how a request's address is read.
 -- 4. tenant_guard.begin_agent_command proves, in the transaction that does the work: the digest,
 --    the agent, its owner, the organization and the right (tenant_guard.lock_live_agent), the
---    connection, its scope and its address. It then takes one of the places for requests at the
---    same moment (private.take_agent_slot): 2 for each agent, 5 for each organization. A token
---    that is over is refused before any lock.
+--    connection, its scope, that the owner may still act in its Legal Entity, and its address. It
+--    then takes one of the places for requests at the same moment (private.take_agent_slot): 2 for
+--    each agent, 5 for each organization. A token that is over is refused before any lock.
 -- 5. A refusal is an answer, not an error: an error would roll back its audit row. The answer has
 --    one of three words: credential, right or busy. private.agent_refusal finds the exact cause,
 --    which only the audit row gets. An error that is not lock_live_agent's own refusal, such as a
@@ -179,7 +179,7 @@ COMMENT ON COLUMN authz.agent_connections.host_generation IS
 COMMENT ON COLUMN authz.agent_connections.client_name IS
   'What the program calls itself. A claim, not a proven fact.';
 COMMENT ON COLUMN authz.agent_connections.end_cause IS
-  'person: somebody ended it. client: the program did. reuse: a refresh token was used twice. address_lost: the organization''s address changed.';
+  'person: somebody ended it. client: the program did. reuse: a code or a refresh token was used twice. address_lost: the organization''s address changed.';
 COMMENT ON TABLE authz.agent_tokens IS
   'Access tokens of agents, one row for each, as SHA-256 digests (ADR-0240, AL-2898). The id is audit_logs.token_id. service_role reads the id, the digest and the organization, to find the organization of a request; tenant_guard reads the rest. No writer yet.';
 
@@ -202,7 +202,7 @@ CREATE TYPE tenant_guard.agent_command AS (
 );
 
 COMMENT ON TYPE tenant_guard.agent_command IS
-  'The answer of tenant_guard.begin_agent_command (AL-2898). Either refusal is credential, right or busy and every other field is NULL, or refusal is NULL. person is the owner''s command context: only the right that was asked for is proved for the agent. legal_entity_id is the connection''s. Whether the owner may still read or change that entity is not proved here: the inner function asks each time.';
+  'The answer of tenant_guard.begin_agent_command (AL-2898). Either refusal is credential, right or busy and every other field is NULL, or refusal is NULL. person is the owner''s command context: only the right that was asked for is proved for the agent. legal_entity_id is the connection''s, and the owner may still act in it.';
 
 CREATE FUNCTION private.agent_connection_state(
   p_connection authz.agent_connections,
@@ -336,12 +336,12 @@ BEGIN
     INTO v_ended
     FROM private.agent_connection_state(v_connection) AS state;
 
-  IF v_ended NOT LIKE 'agent\_%' AND v_ended <> 'expired' THEN
+  IF v_connection.end_cause IS NOT NULL THEN
     cause := 'credential_ended';
     RETURN;
   END IF;
 
-  IF v_ended = 'expired'
+  IF v_ended NOT LIKE 'agent\_%'
      OR (v_access_expires_at > pg_catalog.clock_timestamp()) IS NOT TRUE THEN
     cause := 'credential_expired';
     RETURN;
@@ -422,13 +422,20 @@ BEGIN
     RETURN;
   END IF;
 
+  IF (
+    v_connection.legal_entity_id = ANY (authz.assignment_legal_entities(v_agent.owner_membership_id))
+  ) IS NOT TRUE THEN
+    cause := 'entity';
+    RETURN;
+  END IF;
+
   reason := 'credential';
   cause := 'changed_meanwhile';
 END;
 $$;
 
 COMMENT ON FUNCTION private.agent_refusal(UUID, UUID, TEXT, TEXT) IS
-  'Why tenant_guard.begin_agent_command refused, asked after it did (AL-2898). reason is what the caller learns: credential, or right when everything but a right was seen live. cause is for the audit log alone: credential_ended, credential_expired, tenant_inactive, owner_revoked, owner_inactive, inactive, epoch_mismatch, address, scope, grant, right, or changed_meanwhile when nothing is wrong any more. The first in that order wins. It decides nothing: the proof has refused already. EXECUTE for tenant_guard only.';
+  'Why tenant_guard.begin_agent_command refused, asked after it did (AL-2898). reason is what the caller learns: credential, or right when everything but a right was seen live. cause is for the audit log alone: credential_ended, credential_expired, tenant_inactive, owner_revoked, owner_inactive, inactive, epoch_mismatch, address, scope, grant, right, entity, or changed_meanwhile when nothing is wrong any more. The first in that order wins. It decides nothing: the proof has refused already. EXECUTE for tenant_guard only.';
 
 CREATE FUNCTION private.take_agent_slot(p_tenant_id UUID, p_agent_id UUID)
 RETURNS BOOLEAN
@@ -558,7 +565,7 @@ BEGIN
       v_connection.id IS NOT NULL
       AND (SELECT state.cause IS NULL FROM private.agent_connection_state(v_connection) AS state)
       AND v_shown.access_expires_at > pg_catalog.clock_timestamp()
-      AND v_connection.legal_entity_id IS NOT NULL
+      AND v_connection.legal_entity_id = ANY (authz.assignment_legal_entities(v_person.assignment_id))
       AND p_capability = ANY (v_connection.capabilities)
       AND private.agent_request_host(p_address) = v_connection.issued_for_host
       AND v_home.host = v_connection.issued_for_host
@@ -605,7 +612,7 @@ END;
 $$;
 
 COMMENT ON FUNCTION tenant_guard.begin_agent_command(UUID, BYTEA, TEXT, TEXT) IS
-  'The opening of every agent''s entry (ADR-0224, amendment of 25 December 2026, AL-2898). The entry calls it once in a transaction, right after tenant_guard.enter, with one literal right, and returns when refusal is not NULL. It proves the credential, the organization, the agent, its owner, the right, the scope and the address, and holds the queues, the organization, the owner''s membership, the agent and the connection until the transaction ends. The server passes what it received: the SHA-256 digest of the access token and the address the request came to. It refuses with an answer: credential, right or busy. A refused attempt with a known token leaves one audit row with the cause; busy leaves none. A token that has ended or expired is refused before any of those locks. It raises 42501 in a request that carries a signed-in person or an assignment and, for a token that is not over, 25001 outside READ COMMITTED and 22023 for a blank right. EXECUTE for tenant_guard only.';
+  'The opening of every agent''s entry (ADR-0224, amendment of 25 December 2026, AL-2898). The entry calls it once in a transaction, right after tenant_guard.enter, with one literal right, and returns when refusal is not NULL. It proves the credential, the organization, the agent, its owner, the right, the scope, the owner''s place in the connection''s Legal Entity and the address, and holds the queues, the organization, the owner''s membership, the agent and the connection until the transaction ends. The server passes what it received: the SHA-256 digest of the access token and the address the request came to. It refuses with an answer: credential, right or busy. A refused attempt with a known token leaves one audit row with the cause; busy leaves none. A token that has ended or expired is refused before any of those locks. It raises 42501 in a request that carries a signed-in person or an assignment and, for a token that is not over, 25001 outside READ COMMITTED and 22023 for a blank right. EXECUTE for tenant_guard only.';
 
 ALTER FUNCTION private.agent_connection_state(authz.agent_connections) OWNER TO postgres;
 ALTER FUNCTION private.agent_request_host(TEXT) OWNER TO postgres;

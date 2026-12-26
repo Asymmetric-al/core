@@ -299,17 +299,18 @@ BEGIN
       ELSE 'credential_ended' END;
     RETURN;
   END IF;
+  -- Before any answer that differs from the one an unknown credential gets.
+  SELECT home.* INTO v_home FROM private.agent_home_address(v_current.tenant_id) AS home;
+  IF (private.agent_request_host(p_address) = v_current.issued_for_host
+      AND v_home.host = v_current.issued_for_host AND v_home.generation = v_current.host_generation) IS NOT TRUE THEN
+    cause := 'address';
+    RETURN;
+  END IF;
   IF v_status IS DISTINCT FROM 'active' THEN
     IF v_status = 'suspended' THEN
       outcome := 'wait';
     END IF;
     cause := 'tenant_inactive';
-    RETURN;
-  END IF;
-  SELECT home.* INTO v_home FROM private.agent_home_address(v_current.tenant_id) AS home;
-  IF (private.agent_request_host(p_address) = v_current.issued_for_host
-      AND v_home.host = v_current.issued_for_host AND v_home.generation = v_current.host_generation) IS NOT TRUE THEN
-    cause := 'address';
     RETURN;
   END IF;
   IF (v_current.legal_entity_id = ANY (authz.assignment_legal_entities(p_owner_assignment_id))) IS NOT TRUE THEN
@@ -407,7 +408,12 @@ BEGIN
 
   v_outcome := 'credential';
   IF v_used THEN
-    PERFORM private.end_live_agent_connection(v_connection, 'reuse', v_owner);
+    -- A code can leak through a browser's history or a log. Alone, without the program's own
+    -- verifier, it must not end what the person allowed (OAuth 2.1, section 7.5.2).
+    IF p_client_id = v_request.client_id AND p_redirect_uri = v_request.redirect_uri
+       AND p_challenge = v_request.code_challenge THEN
+      PERFORM private.end_live_agent_connection(v_connection, 'reuse', v_owner);
+    END IF;
     v_cause := 'reuse';
   ELSE
     v_connection.id := v_request.id;
@@ -499,8 +505,15 @@ BEGIN
   ELSIF v_shown.refresh_expires_at <= pg_catalog.clock_timestamp() THEN
     v_cause := 'credential_expired';
   ELSIF v_shown.tries > 20 THEN
-    v_outcome := 'wait';
     v_cause := 'limit';
+    -- Only the connection's own address learns more than an unknown token would.
+    IF EXISTS (
+      SELECT 1 FROM private.agent_home_address(p_tenant_id) AS home
+       WHERE home.host = v_connection.issued_for_host AND home.generation = v_connection.host_generation
+         AND home.host = private.agent_request_host(p_address)
+    ) THEN
+      v_outcome := 'wait';
+    END IF;
   ELSE
     SELECT refusal.outcome, refusal.cause INTO v_outcome, v_cause
       FROM private.agent_exchange_refusal(v_connection, v_connection.allowed_by_assignment_id, p_address) AS refusal;

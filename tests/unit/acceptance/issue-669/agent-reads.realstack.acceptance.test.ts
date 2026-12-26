@@ -27,6 +27,7 @@ import {
 } from "../issue-2681/wp8a-rest1-harness";
 import type { Attempt } from "../issue-2681/wp8a-rest1-harness";
 import { blockedBy, pidOf } from "../issue-2681/wp8a-rest2a-harness";
+import { setScope } from "../issue-3581/assignment-legal-entities-harness";
 import { month } from "../issue-3702/accounting-periods-harness";
 import {
   FIRST_YEAR_END,
@@ -320,11 +321,16 @@ describe.skipIf(!ADMIN_URL)(
           "UPDATE authz.assignment_legal_entity_grants SET withdrawn_at = clock_timestamp(), withdrawn_by = $3 WHERE assignment_id = $1 AND legal_entity_id = $2",
           [world.anna.assignment, world.north, world.ben.user],
         );
-        const unknown = { outcome: "not_found" };
-        await expect(everyRead(world)).resolves.toEqual(both(unknown));
-        await expect(annasReport(db, world, [null, null])).resolves.toEqual(
-          unknown,
+        await expect(everyRead(world)).resolves.toEqual(
+          both(refusedFor("right")),
         );
+        const refusal = { details: { reason: "right", cause: "entity" } };
+        await expect(
+          auditOf(db, world.tenant, "agent_request_refused"),
+        ).resolves.toMatchObject([refusal, refusal]);
+        await expect(annasReport(db, world, [null, null])).resolves.toEqual({
+          outcome: "not_found",
+        });
       });
     }, 60_000);
 
@@ -578,6 +584,40 @@ describe.skipIf(!ADMIN_URL)(
       },
       60_000,
     );
+
+    it("refuses a report that waited while its owner lost the Legal Entity, and records why", async () => {
+      const world = theWorld();
+      const { tenant, anna, ben, north, connected, website } = world;
+      await person.query("BEGIN");
+      await expect(
+        setScope(person, ben, {
+          membership: anna.assignment,
+          entity: north,
+          granted: false,
+        }),
+      ).resolves.toMatchObject({ ok: true });
+      await server.query("BEGIN");
+      const pid = await pidOf(server);
+
+      const report = asServer(server, REPORT, [
+        connected.digest,
+        website.host,
+        null,
+        null,
+      ]);
+
+      await expect(blockedBy(admin, pid)).resolves.toBe(true);
+      await person.query("COMMIT");
+      expect(answerOf(await report)).toEqual(refusedFor("right"));
+      await server.query("COMMIT");
+      await admin.query("BEGIN");
+      await expect(
+        auditOf(admin, tenant, "agent_request_refused"),
+      ).resolves.toMatchObject([
+        { details: { reason: "right", cause: "entity" } },
+      ]);
+      await admin.query("COMMIT");
+    }, 60_000);
 
     it("gives up a read after two seconds, says so, and leaves no audit row", async () => {
       const world = theWorld();

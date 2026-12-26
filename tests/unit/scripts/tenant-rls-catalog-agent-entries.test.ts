@@ -153,7 +153,7 @@ describe("AL-2898: only an agent's entry opens with tenant_guard.begin_agent_com
       "one check left its body",
       {
         body: OPENING_BODY.replace(
-          "AND v_connection.legal_entity_id IS NOT NULL",
+          "AND v_connection.legal_entity_id = ANY (authz.assignment_legal_entities(v_person.assignment_id))",
           "",
         ),
       },

@@ -1,8 +1,8 @@
 {
   "reasons": [
-    "AL-2898 (20270357366430): tenant_guard.begin_agent_command is the opening of every agent's entry. It is a postgres-owned SECURITY INVOKER function with an empty search path, so it reads as the guard, behind the guard's policies, in the organization the entry entered. It proves an access token by its SHA-256 digest and everything behind it, and refuses with an answer. The gate in scripts/verify/command-entry-boundaries.mjs pins its text and lets only an agent's entry call it. No entry exists yet.",
+    "AL-2898 (20270357366430): tenant_guard.begin_agent_command is the opening of every agent's entry. It is a postgres-owned SECURITY INVOKER function with an empty search path, so it reads as the guard, behind the guard's policies, in the organization the entry entered. It proves an access token by its SHA-256 digest and everything behind it, and refuses with an answer. The gate in scripts/verify/command-entry-boundaries.mjs pins its text and lets only an agent's entry call it.",
     "AL-2898 (20270357366430): the six helpers in private are postgres-owned SECURITY INVOKER functions with an empty search path that only the guard may execute. agent_connection_state, agent_home_address and agent_refusal read tables the guard may read already, and the two new ones. agent_request_host and agent_scope_ok read nothing. take_agent_slot tries transaction advisory locks and never waits.",
-    "AL-2898 (20270357366430): the guard gains SELECT on authz.agent_connections and authz.agent_tokens and UPDATE of ended_at on the first, which FOR SHARE needs, each behind a tenant_guard_isolation policy. It may insert into neither."
+    "AL-2898 (20270357366430): the guard gains SELECT on authz.agent_connections and authz.agent_tokens and UPDATE of ended_at on the first, which FOR SHARE needs, each behind a tenant_guard_isolation policy. This migration lets it insert into neither."
   ],
   "entries": [
     "private.agent_connection_state(authz.agent_connections) EXECUTE",

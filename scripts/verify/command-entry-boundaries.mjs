@@ -317,8 +317,8 @@ const agentOpening =
 export const reviewedAgentOpening = Object.freeze({
   [agentOpening]: Object.freeze({
     reason:
-      "AL-2898 under ADR-0224 (amendment of 2026-12-25) and ADR-0240, section 5: the opening of every agent's entry. It refuses (42501) a request that carries a signed-in person or an assignment, reads the token by its digest in the organization that was entered, names the agent for the audit log, refuses a token that has ended or expired before any lock, and proves agent, owner, organization and right with tenant_guard.lock_live_agent, then, with the connection locked FOR SHARE, that connection and token are live, the entity is there, the right is in the scope and the address is the one the connection was made for and still the organization's own. Its nested block catches one error, the refusal of lock_live_agent by its text; every other one is raised again. A refusal is an answer (credential, right or busy), so that its audit row stays. It takes one of the places for requests at the same moment last",
-    digest: "8781cf40b5046d9a5061b3b623f70d0578c77fd7bd8418889639f89f114f6cc6",
+      "AL-2898 under ADR-0224 (amendment of 2026-12-25) and ADR-0240, section 5: the opening of every agent's entry. It refuses (42501) a request that carries a signed-in person or an assignment, reads the token by its digest in the organization that was entered, names the agent for the audit log, refuses a token that has ended or expired before any lock, and proves agent, owner, organization and right with tenant_guard.lock_live_agent, then, with the connection locked FOR SHARE, that connection and token are live, the owner may still act in the connection's Legal Entity, the right is in the scope and the address is the one the connection was made for and still the organization's own. Its nested block catches one error, the refusal of lock_live_agent by its text; every other one is raised again. A refusal is an answer (credential, right or busy), so that its audit row stays. It takes one of the places for requests at the same moment last",
+    digest: "505cece665bd5e071b85f58fb36cabc8cc7daf9038b17d11a9b70806a36dac12",
   }),
 });
 
