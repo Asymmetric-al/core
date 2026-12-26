@@ -21380,6 +21380,15 @@ export type Database = {
           worker_public_name: string;
         }[];
       };
+      list_agents: {
+        Args: {
+          p_after_agent_id?: string | null;
+          p_after_is_active?: boolean | null;
+          p_after_made_at?: string | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
       list_due_eve_engineering_monitors: {
         Args: { p_limit: number | null; p_now: string | null };
         Returns: Json;
@@ -21553,6 +21562,16 @@ export type Database = {
         Returns: boolean;
       };
       mail_suppression_key: { Args: { raw: string | null }; Returns: string };
+      make_agent: {
+        Args: {
+          p_agent_id: string | null;
+          p_capabilities: string[] | null;
+          p_expires_at: string | null;
+          p_name: string | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
       mark_tenant_email_settings_inbound_proven: {
         Args: {
           p_connection_verified_at: string | null;
@@ -24528,6 +24547,16 @@ export type Database = {
         Args: { p_display_name: string | null; p_tenant_id: string };
         Returns: Json;
       };
+      set_agent_rights: {
+        Args: {
+          p_agent_id: string | null;
+          p_capabilities: string[] | null;
+          p_expected_updated_at: string | null;
+          p_expires_at: string | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
       set_assignment_legal_entity: {
         Args: {
           p_is_granted: boolean | null;
@@ -25626,6 +25655,14 @@ export type Database = {
           p_sealed_session: string | null;
           p_selector: string | null;
           p_surface: string | null;
+        };
+        Returns: Json;
+      };
+      stop_agent: {
+        Args: {
+          p_agent_id: string | null;
+          p_reason: string | null;
+          p_tenant_id: string;
         };
         Returns: Json;
       };
