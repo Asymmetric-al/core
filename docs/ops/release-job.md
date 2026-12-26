@@ -4054,6 +4054,20 @@ and that Stripe no longer knows, with the class `missing`. That is no failure of
 the run. Core asks again after an
 hour, two, four and so on up to 30 days, or sooner when an event names it.
 
+After the payouts, a pass reads what each one is made of (AL-1081), at most 50
+lists, the newest payouts first. Stripe lists the movements only of an automatic,
+standard payout whose `reconciliation_status` is `completed`. A list that can't be
+read ends alone: the pass goes on, the run counts as failed, and
+`private.settlement_member_lists` names the payout, the reason in `class`,
+since when, and when Core asks again (after an hour, two, four and
+so on up to a day). `arithmetic` means that a movement of that page doesn't add up,
+and nothing of the page was kept. `changed` means that a movement came twice, so
+the list changed while it was read; the next pass reads it again and the run does
+not fail for it. A list that was read to its end is kept in
+`private.settlement_snapshots` even when it doesn't explain the payout. Then
+`problems` says why, finance staff see the difference, and Core asks again in the
+same rhythm. Never edit a snapshot: every role is refused.
+
 An account whose access is lost or whose binding is disconnected is no failure
 of the run. Its reading stops with the next page. A page that was read before the
 disconnection and is being saved at that moment is still kept. `complete_until` in
