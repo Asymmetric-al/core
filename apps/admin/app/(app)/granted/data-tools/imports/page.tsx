@@ -1,11 +1,12 @@
 import { DATA_TOOLS_WORDS } from "@asym/api/admin/imports-migration/data-tools-words";
+import { LIST_WORDS } from "@asym/api/admin/imports-migration/import-list-words";
 import { NEW_IMPORT_WORDS } from "@asym/api/admin/imports-migration/import-words";
 import { TenantLink as Link } from "@asym/auth/tenant-navigation";
 import { ButtonLink } from "@asym/ui/components/shadcn/button";
 
-import { EmptySection } from "@/features/data-tools/components/empty-section";
 import { DataToolsPage } from "@/features/data-tools/components/data-tools-page";
 import { dataToolsTitle } from "@/features/data-tools/gate";
+import { ImportsList } from "@/features/data-tools/imports-list/imports-list";
 import { NEW_IMPORT_ADDRESS } from "@/features/data-tools/tabs";
 
 export const generateMetadata = async () =>
@@ -15,7 +16,8 @@ export default function Page() {
   return (
     <DataToolsPage>
       {async ({ area, decision, subject }) => (
-        <>
+        <section className="flex min-w-0 flex-col gap-4">
+          <h2 className="text-xl font-semibold">{DATA_TOOLS_WORDS.imports}</h2>
           {decision.held.includes("imports.prepare") &&
           (await area.showsEntry(subject, decision)) ? (
             <ButtonLink
@@ -25,10 +27,14 @@ export default function Page() {
               {NEW_IMPORT_WORDS.title}
             </ButtonLink>
           ) : null}
-          <EmptySection title={DATA_TOOLS_WORDS.imports}>
-            {DATA_TOOLS_WORDS.importsEmpty}
-          </EmptySection>
-        </>
+          {decision.held.includes("imports.view") ? (
+            <ImportsList />
+          ) : (
+            <p className="text-sm text-muted-foreground">
+              {LIST_WORDS.noListAccess}
+            </p>
+          )}
+        </section>
       )}
     </DataToolsPage>
   );

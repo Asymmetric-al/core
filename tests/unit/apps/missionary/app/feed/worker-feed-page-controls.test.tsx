@@ -43,7 +43,7 @@ async function renderFeed() {
   render(<WorkerFeed />);
   await screen.findByRole(
     "textbox",
-    { name: "Ministry post content" },
+    { name: "Update content" },
     { timeout: 5000 },
   );
 }
@@ -156,7 +156,7 @@ test("the page's real draft controls update the selected post type", async () =>
   );
   await screen.findByRole(
     "textbox",
-    { name: "Ministry post content" },
+    { name: "Update content" },
     { timeout: 5000 },
   );
   const story = screen.getByRole("button", { name: "Story" });

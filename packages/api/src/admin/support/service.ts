@@ -282,10 +282,36 @@ export async function getSupportMetadata(
   };
 }
 
-function ticketListQuery(
+type TicketPage = { afterId: string | null; pageSize: number };
+
+function searchedTicketPage(
   supabase: SupportSupabaseClient,
   tenantId: string,
+  term: string,
   params: SupportTicketListParams,
+  { afterId, pageSize }: TicketPage,
+) {
+  return supabase
+    .rpc("search_support_tickets", {
+      p_tenant_id: tenantId,
+      p_term: term,
+      p_tags: supportTagSearchVariants(term),
+      p_queue_id: params.queueId ?? null,
+      p_status: params.status ?? null,
+      p_after_id: afterId,
+      p_limit: pageSize,
+    })
+    .select("*")
+    .eq("tenant_id", tenantId)
+    .order("id", { ascending: true });
+}
+
+function ticketPage(
+  supabase: SupportSupabaseClient,
+  tenantId: string,
+  term: string,
+  params: SupportTicketListParams,
+  { afterId, pageSize }: TicketPage,
 ) {
   let query = supabase
     .from("support_tickets")
@@ -300,29 +326,27 @@ function ticketListQuery(
     query = query.eq("status", params.status);
   }
 
-  if (params.search) {
-    const term = params.search.trim();
+  if (term) {
+    const pattern = postgrestQuoted(likeContainsPattern(term));
 
-    if (term) {
-      const pattern = postgrestQuoted(likeContainsPattern(term));
-
-      const tagClauses = supportTagSearchVariants(term).map(
-        (variant) => `tags.cs.${postgrestTextArray([variant])}`,
-      );
-
-      query = query.or(
-        [
-          `subject.ilike.${pattern}`,
-          `summary.ilike.${pattern}`,
-          `contact_name_snapshot.ilike.${pattern}`,
-          `contact_email_snapshot.ilike.${pattern}`,
-          ...tagClauses,
-        ].join(","),
-      );
-    }
+    query = query.or(
+      [
+        `subject.ilike.${pattern}`,
+        `summary.ilike.${pattern}`,
+        `contact_name_snapshot.ilike.${pattern}`,
+        `contact_email_snapshot.ilike.${pattern}`,
+        ...supportTagSearchVariants(term).map(
+          (tag) => `tags.cs.${postgrestTextArray([tag])}`,
+        ),
+      ].join(","),
+    );
   }
 
-  return query;
+  if (afterId !== null) {
+    query = query.gt("id", afterId);
+  }
+
+  return query.order("id", { ascending: true }).limit(pageSize);
 }
 
 export async function listSupportTickets(
@@ -330,12 +354,29 @@ export async function listSupportTickets(
   tenantId: string,
   params: SupportTicketListParams = {},
 ): Promise<SupportTicket[]> {
-  const rows = await readSupportRows((afterId, pageSize) => {
-    const query = ticketListQuery(supabase, tenantId, params)
-      .order("id", { ascending: true })
-      .limit(pageSize);
+  const term = params.search?.trim() ?? "";
+  let searchedByDatabase = term !== "";
 
-    return afterId === null ? query : query.gt("id", afterId);
+  const rows = await readSupportRows(async (afterId, pageSize) => {
+    const page = { afterId, pageSize };
+
+    if (searchedByDatabase) {
+      const answer = await searchedTicketPage(
+        supabase,
+        tenantId,
+        term,
+        params,
+        page,
+      );
+
+      if (answer.error?.code !== "PGRST202") {
+        return answer;
+      }
+
+      searchedByDatabase = false;
+    }
+
+    return await ticketPage(supabase, tenantId, term, params, page);
   }, "Support tickets are temporarily unavailable. Try again.");
 
   return rows.sort(byNewest((row) => row.updated_at)).map(mapTicketRow);

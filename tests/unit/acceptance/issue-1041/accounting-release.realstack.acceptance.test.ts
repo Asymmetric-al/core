@@ -265,7 +265,7 @@ describe.skipIf(!ADMIN_URL)(
           listOf(review.gifts).map(({ state, reason }) => [state, reason]),
         ).toStrictEqual([
           ["in", null],
-          ["waits", "gift_toward_missionary"],
+          ["waits", "fund_not_settled"],
           ["waits", "gift_correction"],
         ]);
         expect(review.totals).toStrictEqual([

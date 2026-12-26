@@ -66,6 +66,27 @@ export type EveRetentionClearAnswer = z.infer<
   typeof eveRetentionClearAnswerSchema
 >;
 
+export const eveRetentionHoldAnswerSchema = z.object({
+  result: z.object({ holdId: z.string() }),
+  requestId: z.string(),
+});
+
+export type EveRetentionHoldAnswer = z.infer<
+  typeof eveRetentionHoldAnswerSchema
+>;
+
+export const eveRetentionDownloadAnswerSchema = z.object({
+  result: z.object({
+    downloadUrl: z.url({ protocol: /^https?$/ }),
+    expiresInSeconds: z.number().int().positive(),
+  }),
+  requestId: z.string(),
+});
+
+export type EveRetentionDownloadAnswer = z.infer<
+  typeof eveRetentionDownloadAnswerSchema
+>;
+
 const RUN_STEPS = [
   "artifacts",
   "records",

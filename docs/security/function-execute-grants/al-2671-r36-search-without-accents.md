@@ -1,0 +1,16 @@
+## AL-2671 R36: staff searches by name ignore accents (foundation review FR-76)
+
+| Function                                                                                                                | Security | EXECUTE grantees (exact)                                            |
+| ----------------------------------------------------------------------------------------------------------------------- | -------- | ------------------------------------------------------------------- |
+| `authz.search_term(text)`                                                                                               | INVOKER  | `postgres` (owner), `authenticated`, `service_role`, `tenant_guard` |
+| `authz.search_matches(text, text, text)`                                                                                | INVOKER  | `postgres` (owner), `authenticated`, `service_role`, `tenant_guard` |
+| `public.search_donor_ids(uuid, text, integer)`                                                                          | INVOKER  | `postgres` (owner), `authenticated`                                 |
+| `public.search_support_tickets(uuid, text, text[], text, text, uuid, integer)`                                          | INVOKER  | `postgres` (owner), `authenticated`                                 |
+| `public.crm_donor_rows(uuid, text)`                                                                                     | INVOKER  | `postgres` (owner), `authenticated`                                 |
+| `public.search_crm_donors(uuid, text)`                                                                                  | INVOKER  | `postgres` (owner), `authenticated`                                 |
+| `public.crm_relationships_page(uuid, text, text[], text, boolean, integer, integer, timestamptz)`                       | INVOKER  | `postgres` (owner), `authenticated`                                 |
+| `public.crm_notes_page(uuid, text, text, boolean, integer, integer)`                                                    | INVOKER  | `postgres` (owner), `authenticated`                                 |
+| `public.staff_giving_report_snapshot(text, date, date, jsonb, integer)`                                                 | DEFINER  | `postgres` (owner), `authenticated`                                 |
+| `tenant_guard.read_import_review_rows(uuid, uuid, uuid, uuid, integer, text, text, text, text, text, integer, integer)` | DEFINER  | `tenant_guard` (owner), `service_role`                              |
+
+Migration `20270357366401_al2671_search_without_accents.sql` adds the first four functions and changes the other six in place, only in how they compare a value with the search term. Their signatures, owners, security modes, search paths and grants do not change. `authz.search_term` and `authz.search_matches` are pure functions of the values they are given and read no table. They are in `authz` because all three roles that run the searches may use that schema and the Data API does not expose it. `public.search_donor_ids` answers ids of donors to staff of the organization, and `public.search_support_tickets` answers one page of tickets, with the queue, the status and the last id read as arguments; both read under the caller's own row security. The rollback file restores the six bodies and drops the four functions.

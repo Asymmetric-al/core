@@ -19,6 +19,7 @@ import { useId, useRef, useState } from "react";
 import type { ReactNode, RefObject } from "react";
 
 import { runDetached } from "../_lib/route-guards";
+import { tellApart } from "../_lib/tell-apart";
 import { isNotAllowed } from "./accounting-api";
 import { TERMS_QUERY_KEY, loadDonorTerms } from "./donor-terms-api";
 import { DonorTermsForm } from "./donor-terms-form";
@@ -27,11 +28,12 @@ import {
   canBeDecided,
   fateOf,
   keyOf,
+  nameInWords,
+  scopeInWords,
   otherGiftsInWords,
   stateInWords,
   versionOf,
 } from "./donor-terms-words";
-import { tellApart } from "./fund-mapping-words";
 import { Day } from "./moment";
 import { useDecideTerms } from "./use-donor-terms";
 
@@ -111,8 +113,9 @@ function OtherGifts({ terms }: { terms: DonorTerms }) {
     <div className="flex flex-col gap-1 text-sm">
       <p>{otherGiftsInWords(terms.otherWaiting)}</p>
       <p className="text-muted-foreground">
-        Your staff changed how these gifts are split, or Asym can’t tell which
-        terms they were given under. They keep waiting.
+        Your staff changed how these gifts are split, the fund became a
+        missionary’s after the gift, or Asym can’t tell which terms they were
+        given under. They keep waiting.
       </p>
     </div>
   ) : null;
@@ -210,7 +213,8 @@ function TermsContent({
       <DonorTermsItem
         key={key}
         set={set}
-        name={names.get(set.fundId) ?? ""}
+        name={nameInWords(set, names.get(set.fundId) ?? "")}
+        scope={scopeInWords(set, names.get(set.fundId) ?? "")}
         titleId={titleId}
         canDecide={canDecide && !decide.isPending && !waitsForReload && !isOpen}
         onOpen={() => {
@@ -223,6 +227,7 @@ function TermsContent({
           <DonorTermsForm
             key={open.version}
             set={set}
+            fund={names.get(set.fundId) ?? ""}
             pending={decide.isPending}
             onDecide={(choices, reason) =>
               decide.mutate({
@@ -310,7 +315,13 @@ function StateBadge({ terms }: { terms: DonorTerms }) {
   );
 }
 
-export function DonorTermsSection({ canDecide }: { canDecide: boolean }) {
+export function DonorTermsSection({
+  canDecide,
+  keptInAsym,
+}: {
+  canDecide: boolean;
+  keptInAsym: boolean;
+}) {
   const headingId = useId();
   const heading = useRef<HTMLHeadingElement>(null);
 
@@ -347,7 +358,11 @@ export function DonorTermsSection({ canDecide }: { canDecide: boolean }) {
         <p className="text-sm text-muted-foreground">
           A gift goes into your books by the terms the donor accepted. Read what
           donors were shown for each fund, and decide with your accountant how
-          those gifts are treated. Gifts under terms you haven’t decided wait.
+          those gifts are treated.{" "}
+          {keptInAsym
+            ? "Gifts toward your missionaries are decided apart, once for each fund they go into. "
+            : null}
+          Gifts under terms you haven’t decided wait.
         </p>
       </div>
       {answer.isError ? (

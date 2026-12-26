@@ -16,6 +16,7 @@ export function TextField({
   value,
   onChange,
   problem,
+  problemAt,
   description,
   multiline = false,
   autoFocus = false,
@@ -26,6 +27,7 @@ export function TextField({
   value: string;
   onChange: (value: string) => void;
   problem: string | undefined;
+  problemAt?: string | undefined;
   description?: string;
   multiline?: boolean;
   autoFocus?: boolean;
@@ -33,20 +35,23 @@ export function TextField({
   const describedBy = [
     description ? `${id}-description` : null,
     problem ? `${id}-problem` : null,
+    problemAt ? `${problemAt}-problem` : null,
   ]
     .filter((part) => part !== null)
     .join(" ");
+
+  const wrong = problem !== undefined || problemAt !== undefined;
 
   const shared = {
     id,
     value,
     autoFocus,
-    "aria-invalid": problem !== undefined,
+    "aria-invalid": wrong,
     "aria-describedby": describedBy || undefined,
   };
 
   return (
-    <Field data-invalid={problem !== undefined}>
+    <Field data-invalid={wrong}>
       <FieldLabel htmlFor={id}>{label}</FieldLabel>
       {multiline ? (
         <Textarea

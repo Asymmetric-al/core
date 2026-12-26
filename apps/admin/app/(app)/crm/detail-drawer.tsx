@@ -47,6 +47,10 @@ import {
   TabsTrigger,
 } from "@asym/ui/components/shadcn/tabs";
 import { Textarea } from "@asym/ui/components/shadcn/textarea";
+import {
+  ToggleGroup,
+  ToggleGroupItem,
+} from "@asym/ui/components/shadcn/toggle-group";
 import { SharedNamedViewTransition } from "@asym/ui/components/view-transitions";
 import {
   AlertCircle,
@@ -63,6 +67,7 @@ import {
   CRM_LOAD_ERROR_NEXT_STEP,
   CrmEmptyValue,
   CrmStatusBadge,
+  crmDateOrder,
   crmInitials,
   crmLoadErrorMessage,
   crmRecordOwner,
@@ -82,6 +87,8 @@ import type { ReactNode, RefObject, SubmitEvent } from "react";
 
 /** Where the record's detail read stands; the grid row covers the header. */
 type DetailState = "loading" | "error" | "ready";
+
+type TimelineFilter = "all" | "communication";
 
 type DrawerTimelineEntry = {
   kind: string;
@@ -510,15 +517,21 @@ function DetailDrawerNoteComposer({
 }
 
 function DetailDrawerTimeline({
-  activityTruncated = false,
+  detail,
   state,
   timeline,
 }: {
-  activityTruncated?: boolean;
+  detail: CrmDonorDetailResponse | undefined;
   state: Exclude<DetailState, "error">;
   timeline: DrawerTimelineEntry[];
 }) {
   const headingId = useId();
+  const [filter, setFilter] = useState<TimelineFilter>("all");
+  const messagesOnly = detail !== undefined && filter === "communication";
+
+  const entries = messagesOnly
+    ? timeline.filter((entry) => entry.kind === "communication")
+    : timeline;
 
   let content: ReactNode;
 
@@ -532,16 +545,18 @@ function DetailDrawerTimeline({
         <Skeleton className="h-10 w-3/4" />
       </div>
     );
-  } else if (timeline.length === 0) {
+  } else if (entries.length === 0) {
     content = (
       <p className="rounded-lg border border-dashed p-4 text-sm text-muted-foreground">
-        No activity recorded yet.
+        {messagesOnly
+          ? "No messages to show. This list has receipts, corrections and some account email sent since Core began recording them."
+          : "No activity recorded yet."}
       </p>
     );
   } else {
     content = (
       <ol className="flex flex-col">
-        {timeline.map((entry) => (
+        {entries.map((entry) => (
           <li key={entry.id} className="group flex gap-3">
             <div aria-hidden="true" className="flex flex-col items-center">
               <span className="mt-1.5 size-2 shrink-0 rounded-full bg-muted-foreground/60" />
@@ -592,12 +607,37 @@ function DetailDrawerTimeline({
 
   return (
     <section aria-labelledby={headingId} className="flex flex-col gap-3">
-      <h3 id={headingId} className="text-sm font-semibold text-foreground">
-        Timeline
-      </h3>
-      {activityTruncated && state === "ready" ? (
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 id={headingId} className="text-sm font-semibold text-foreground">
+          Timeline
+        </h3>
+        {detail ? (
+          <ToggleGroup
+            aria-label="Filter timeline"
+            variant="outline"
+            size="sm"
+            value={[filter]}
+            onValueChange={([next]) => {
+              if (next === "all" || next === "communication") {
+                setFilter(next);
+              }
+            }}
+          >
+            <ToggleGroupItem value="all">All</ToggleGroupItem>
+            <ToggleGroupItem value="communication">
+              Communication
+            </ToggleGroupItem>
+          </ToggleGroup>
+        ) : null}
+      </div>
+      {detail?.timelineActivityTruncated && !messagesOnly ? (
         <p className="text-xs text-muted-foreground">
           Shows the 50 most recent activities; older ones aren&apos;t listed.
+        </p>
+      ) : null}
+      {detail?.timelineCommunicationTruncated ? (
+        <p className="text-xs text-muted-foreground">
+          Shows the 50 most recent messages; older ones aren&apos;t listed.
         </p>
       ) : null}
       {content}
@@ -844,15 +884,15 @@ function DetailDrawerActivityTab({
 
   if (timeline.length > 0) {
     timelineSection = (
-      <DetailDrawerTimeline
-        activityTruncated={detail?.timelineActivityTruncated}
-        state="ready"
-        timeline={timeline}
-      />
+      <DetailDrawerTimeline detail={detail} state="ready" timeline={timeline} />
     );
   } else if (detailState !== "error") {
     timelineSection = (
-      <DetailDrawerTimeline state={detailState} timeline={timeline} />
+      <DetailDrawerTimeline
+        detail={detail}
+        state={detailState}
+        timeline={timeline}
+      />
     );
   }
 
@@ -970,7 +1010,7 @@ export function RecordDrawer({
 
   // The timeline is the record's full chronology, gifts included (each
   // with its exact amount); Gift history above is the list staff act on.
-  const timeline: DrawerTimelineEntry[] =
+  const entries: DrawerTimelineEntry[] =
     detail?.timeline ??
     contact.activities.map((activity) => ({
       kind: activity.type,
@@ -982,6 +1022,11 @@ export function RecordDrawer({
       occurredAt: activity.date,
       title: activity.title,
     }));
+
+  const timeline = [...entries].sort(
+    (left, right) =>
+      crmDateOrder(right.occurredAt) - crmDateOrder(left.occurredAt),
+  );
 
   const saveNote = async () => {
     const trimmed = noteBody.trim();

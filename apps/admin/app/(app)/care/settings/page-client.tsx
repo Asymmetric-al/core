@@ -41,12 +41,7 @@ export default function CareSettingsPage() {
   const { capabilities } = useMC();
 
   if (!capabilities.includes("care.access")) {
-    return (
-      <CareNoAccessState
-        title="Care rules"
-        description="How contact schedules and care status decide who needs follow-up."
-      />
-    );
+    return <CareNoAccessState title="Care rules" />;
   }
 
   return (
