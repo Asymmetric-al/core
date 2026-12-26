@@ -331,6 +331,7 @@ function CrmResultsSection({
           isFetchingMore={gridState.isFetchingMore}
           onLoadMore={gridState.loadMore}
           isLoading={gridState.isLoading}
+          isUpdating={gridState.isUpdating}
           error={gridState.tableError}
           refreshError={crmRefreshNotice(gridState.refreshError, {
             resource: "CRM records",

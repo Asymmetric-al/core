@@ -477,7 +477,7 @@ describe("AL-2686 the import screen", () => {
     ).toBeNull();
   });
 
-  it("shows a failed refresh and retries it instead of presenting a stale ready action", async () => {
+  it("keeps the loaded batch and ready action on a transient refresh failure (ISM-04)", async () => {
     const key = importBatchQueryKey(BATCH_ID);
     getQueryClient().setQueryData(key, status());
 
@@ -494,11 +494,13 @@ describe("AL-2686 the import screen", () => {
         <BatchView batchId={BATCH_ID} onReset={vi.fn<() => void>()} />
       </QueryProvider>,
     );
-    await expect(screen.findByText("Refresh failed.")).resolves.toBeTruthy();
-    expect(screen.queryByLabelText("Reason for importing")).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await expect(
+      screen.findByText(/may be out of date/i),
+    ).resolves.toBeTruthy();
+    expect(screen.getByLabelText("Reason for importing")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
     await expect(screen.findByText("Imported")).resolves.toBeTruthy();
-    expect(screen.queryByText("Refresh failed.")).toBeNull();
+    expect(screen.queryByText(/may be out of date/i)).toBeNull();
   });
 
   it("does not keep a cached batch visible when access is refused on refresh", async () => {
@@ -661,6 +663,27 @@ describe("AL-2686 the import screen", () => {
       message.closest('[hidden], [aria-hidden="true"], .sr-only'),
     ).toBeNull();
     expect(window.getComputedStyle(message).display).not.toBe("none");
+  });
+
+  it("keeps the open-import notice and link on a transient refresh failure (ISM-04)", async () => {
+    const read = vi
+      .fn()
+      .mockResolvedValueOnce(answer({ batch_id: BATCH_ID }))
+      .mockResolvedValueOnce(answer({ error: "Transient" }, 503));
+
+    vi.stubGlobal("fetch", read);
+    render(
+      <QueryProvider>
+        <ActiveImportNotice />
+      </QueryProvider>,
+    );
+    const name = "Open current import";
+    await screen.findByRole("link", { name });
+    await act(async () => {
+      await getQueryClient().invalidateQueries();
+    });
+    await screen.findByText(/may be out of date/i);
+    expect(screen.getByRole("link", { name })).toBeTruthy();
   });
 
   it("withdraws the recovery link when a refresh is refused and retries without a stale ID", async () => {

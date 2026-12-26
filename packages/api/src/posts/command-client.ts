@@ -24,14 +24,19 @@ export function commandClient(
 export const UPDATE_NOT_SAVED =
   "Couldn’t save that update. Nothing was changed.";
 
+export const UPDATE_CHANGED =
+  "This update changed while you were editing. Reload it before saving again.";
+
 export interface SavedUpdate {
   id: string;
   revision: string | null;
+  changed: boolean;
 }
 
 const savedUpdateRecordSchema = z.object({
   id: z.string().min(1),
   revision: z.json().optional(),
+  changed: z.boolean().optional(),
 });
 
 function isNonEmptyString(value: Json | undefined): value is string {
@@ -40,7 +45,7 @@ function isNonEmptyString(value: Json | undefined): value is string {
 
 export function savedUpdate(data: Json): SavedUpdate | null {
   if (isNonEmptyString(data)) {
-    return { id: data, revision: null };
+    return { id: data, revision: null, changed: false };
   }
 
   const parsed = savedUpdateRecordSchema.safeParse(data);
@@ -49,11 +54,12 @@ export function savedUpdate(data: Json): SavedUpdate | null {
     return null;
   }
 
-  const { id, revision } = parsed.data;
+  const { id, revision, changed } = parsed.data;
 
   return {
     id,
     revision: isNonEmptyString(revision) ? revision : null,
+    changed: changed === true,
   };
 }
 

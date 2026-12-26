@@ -803,6 +803,10 @@ const NOT_CALLED = {
     "lists the funds a correction can move a gift to, by stored name, for staff who request or apply corrections",
   "tenant_guard.reveal_worker_identity(uuid,uuid,text)":
     "returns a legal name on purpose, to staff holding safety.restrict_publication who give a reason, and records it",
+  "private.withheld_worker_names(uuid)":
+    "the withheld names themselves; only its owner may run it, and issue-2671/fund-names.realstack covers what its two callers answer",
+  "public.fund_names_to_review()":
+    "lists organization funds whose typed name or note holds a withheld name, on purpose, to staff holding safety.restrict_publication; issue-2671/fund-names.realstack covers it",
   "authz.post_comment_author_names(uuid)":
     "reached through post_comments_for_reader, swept here",
 } satisfies Record<string, string>;
@@ -877,6 +881,8 @@ const SERVES_NO_WORKER_NAME = {
   "tenant_guard.pin_organization_fund(uuid,uuid)": "fund ids",
   "tenant_guard.list_payment_legal_entities(uuid)": "legal entities' names",
   "tenant_guard.deductibility_defaults(uuid)": "legal entities' names",
+  "tenant_guard.read_data_imports(uuid,boolean,text,text,uuid,date,date,integer,integer)":
+    "imports by name, status and counts, and the login name of the staff member who started each, never of one whose own record is restricted or high risk; ministry administrators only (AL-2562)",
   "tenant_guard.read_accounting_books(uuid,uuid)":
     "the preparations of a legal entity's books and the login names of the staff members who prepared and decided each (AL-3702, to be decided with FR-124)",
   "tenant_guard.approve_native_books(uuid,uuid,bigint,text,boolean,text,uuid,uuid)":

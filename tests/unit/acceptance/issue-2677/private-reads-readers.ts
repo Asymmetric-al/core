@@ -515,6 +515,8 @@ export const NO_MONEY_OR_MEDIA_ANSWER = {
   donor_own_feed_context: "the caller's own donor record id",
   donor_own_news_opt_out: "whether the caller opted out of news",
   feed_post_authors: "public names of the authors of updates",
+  fund_names_to_review:
+    "the names, codes and visibility of the caller's funds that show a worker's withheld name, never an amount or a gift",
   missionary_own_tasks: "a worker's own to-do list",
   missionary_task_counts: "how many of a worker's own tasks are open or late",
   missionary_task_page: "one page of a worker's own to-do list",
@@ -643,6 +645,7 @@ export const CHANGES_SOMETHING = {
   create_field_support_assignment:
     "creates a support assignment and its field account",
   create_giving_source_code: "adds a source code",
+  create_ministry_update: "saves a new update",
   create_organization_fund: FUND,
   create_worker: "adds a worker",
   decide_accounting_donor_terms:
