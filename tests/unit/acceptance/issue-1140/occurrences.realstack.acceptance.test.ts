@@ -1282,18 +1282,21 @@ describe.skipIf(!ADMIN_URL)(
       });
     });
 
-    it("says not started, not zero, whatever has been appended", async () => {
+    it("leaves the start instant and business time zone unset even after an append", async () => {
       await inTx(db, async () => {
         const org = await supportOrg(db);
         const gift = await giftWithLines(db, org, [100]);
         await append(db, org, received(org.x, gift, 100));
 
         const { rows } = await db.query(
-          "SELECT private.field_accounts_started_at($1, $2, 'usd') AS since",
+          `SELECT boundary, (boundary).started_at, (boundary).cutover_zone
+             FROM (SELECT private.field_accounts_started_at($1, $2, 'usd') AS boundary) AS cutover`,
           [org.tenant, org.entity],
         );
 
-        expect(rows).toEqual([{ since: null }]);
+        expect(rows).toEqual([
+          { boundary: null, started_at: null, cutover_zone: null },
+        ]);
         const { service } = fieldAccountsFor(db, org.finance);
         await expect(service.getDoorway({})).resolves.toMatchObject({
           outcome: "found",

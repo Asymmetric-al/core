@@ -34,9 +34,9 @@
 --    from 20270357270000, writes it with the first confirmed currency, and this
 --    file adds it for the entities that have one. A missing policy, or a method
 --    that nothing here can calculate, stops the append. It never counts as zero.
--- 8. private.field_accounts_started_at(...): since when the Field Accounts of an
---    entity and currency count. It answers NULL, not started. The Operational
---    Cutover (D17, #1221) replaces it, and nothing else decides this.
+-- 8. private.field_accounts_started_at(...): the cutover instant and frozen
+--    business zone for an entity and currency. It answers NULL until the
+--    Operational Cutover (D17, #1221) replaces it. Nothing else decides this.
 -- 9. private.accounting_earlier_activity(...), replaced whole from 20270357365550,
 --    also finds occurrences (field_accounts). So an entity with Field Account
 --    activity can't open its books from nothing, and the words 'field_accounts',
@@ -589,15 +589,17 @@ COMMENT ON FUNCTION private.append_field_account_occurrence(UUID, UUID, TEXT, TE
 CREATE FUNCTION private.field_accounts_started_at(
   p_tenant_id UUID,
   p_legal_entity_id UUID,
-  p_currency TEXT
+  p_currency TEXT,
+  OUT started_at TIMESTAMPTZ,
+  OUT cutover_zone TEXT
 )
-RETURNS TIMESTAMPTZ
+RETURNS RECORD
 LANGUAGE sql
 STABLE
 SECURITY INVOKER
 SET search_path = ''
 AS $$
-  SELECT NULL::TIMESTAMPTZ;
+  SELECT NULL::TIMESTAMPTZ, NULL::TEXT WHERE FALSE;
 $$;
 
 ALTER FUNCTION private.field_accounts_started_at(UUID, UUID, TEXT) OWNER TO postgres;
@@ -605,7 +607,7 @@ REVOKE ALL ON FUNCTION private.field_accounts_started_at(UUID, UUID, TEXT)
   FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
 
 COMMENT ON FUNCTION private.field_accounts_started_at(UUID, UUID, TEXT) IS
-  'Since when the Field Accounts of a Legal Entity count in a currency. NULL: not started, which is not a balance of zero. The Operational Cutover (#1221) replaces this function, and nothing else decides it (AL-1140).';
+  'The immutable cutover instant and issuer time zone for a Legal Entity and currency. NULL means not started. Only Operational Cutover (#1221) replaces this function (AL-1140).';
 
 GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
 SET LOCAL ROLE tenant_guard;

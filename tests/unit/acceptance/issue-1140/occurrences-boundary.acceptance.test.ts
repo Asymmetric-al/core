@@ -53,7 +53,7 @@ describe("AL-1140 and AL-1143: one way to write under a field account", () => {
 
   it("answers not started for every entity, from no table", () => {
     expect(functionText("private.field_accounts_started_at")).toMatch(
-      /AS \$\$\s+SELECT NULL::TIMESTAMPTZ;$/u,
+      /AS \$\$\s+SELECT NULL::TIMESTAMPTZ, NULL::TEXT WHERE FALSE;$/u,
     );
   });
 
