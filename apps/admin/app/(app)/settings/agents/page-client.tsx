@@ -218,7 +218,10 @@ function AgentsScreen() {
     setEnding(next);
   };
 
-  if (!query.data) {
+  const pages = query.data?.pages ?? [];
+  const [first] = pages;
+
+  if (!first) {
     return (
       <Shell>
         {query.isError ? (
@@ -242,8 +245,8 @@ function AgentsScreen() {
     );
   }
 
-  const [{ canConnect, rightsToGive }] = query.data.pages;
-  const agents = query.data.pages.flatMap((page) => page.agents);
+  const { canConnect, rightsToGive } = first;
+  const agents = pages.flatMap((page) => page.agents);
   const working = agents.filter(({ isActive }) => isActive);
   const stopped = agents.filter(({ isActive }) => !isActive);
   const isFull = working.length >= MOST_LIVE_AGENTS;
