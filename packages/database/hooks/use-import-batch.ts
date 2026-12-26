@@ -3,6 +3,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { z } from "zod";
 
+import { useListLoadOptions } from "../load-failure";
 import { ownApiFetch } from "../own-api";
 
 import type {
@@ -37,8 +38,8 @@ const ACTIVE_STATES: ReadonlySet<ImportBatchState> = new Set([
 export class ImportRequestError extends Error {
   readonly status: number;
 
-  constructor(status: number, message: string) {
-    super(message);
+  constructor(status: number, message: string, options?: { cause?: unknown }) {
+    super(message, options);
     this.name = "ImportRequestError";
     this.status = status;
   }
@@ -147,6 +148,7 @@ async function readAnswer<T>(
     throw new ImportRequestError(
       response.status,
       "The import's answer could not be read.",
+      { cause: parsed.error },
     );
   }
 
@@ -248,14 +250,16 @@ export function importBatchQueryKey(batchId: string | null) {
   return [...IMPORT_BATCH_QUERY_KEY, batchId] as const;
 }
 
+const ACTIVE_IMPORT_QUERY_KEY = [...IMPORT_BATCH_QUERY_KEY, "active"] as const;
+
 export function useActiveImport() {
   return useQuery<ActiveImport, ImportRequestError>({
-    queryKey: [...IMPORT_BATCH_QUERY_KEY, "active"],
+    queryKey: ACTIVE_IMPORT_QUERY_KEY,
     queryFn: importApi.read_active_import,
-    retry: false,
     staleTime: 0,
     gcTime: 0,
     refetchOnWindowFocus: true,
+    ...useListLoadOptions(ACTIVE_IMPORT_QUERY_KEY, 0),
   });
 }
 
@@ -264,18 +268,19 @@ export function useImportBatch(
   options: { pollMs?: number } = {},
 ) {
   const pollMs = options.pollMs ?? DEFAULT_POLL_MS;
+  const queryKey = importBatchQueryKey(batchId);
 
   return useQuery<Status, ImportRequestError>({
-    queryKey: importBatchQueryKey(batchId),
+    queryKey,
     queryFn: () =>
       importApi.read_import_batch({ p_batch_id: batchId ?? "", p_after: 0 }),
     enabled: batchId !== null,
-    retry: false,
     staleTime: 0,
     refetchOnWindowFocus: true,
     refetchInterval: (query) =>
       query.state.data && importBatchIsActive(query.state.data)
         ? pollMs
         : false,
+    ...useListLoadOptions(queryKey, 0),
   });
 }

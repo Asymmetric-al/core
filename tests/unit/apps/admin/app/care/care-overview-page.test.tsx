@@ -91,6 +91,114 @@ test("keeps the chart loading while the overview has no data", () => {
   }
 });
 
+function showDashboardWithClient(fetchDashboard: () => Promise<Response>) {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+
+  vi.stubGlobal("fetch", (url: string) => {
+    if (url === "/api/auth/session") {
+      return Promise.resolve(Response.json({ user: null }));
+    }
+
+    if (url === "/api/admin/member-care/emergency-access/reviews") {
+      return Promise.resolve(Response.json({ reviews: [] }));
+    }
+
+    if (url !== "/api/admin/member-care/dashboard") {
+      throw new Error("Unexpected dashboard request");
+    }
+
+    return fetchDashboard();
+  });
+  render(
+    <QueryClientProvider client={client}>
+      <MCProvider
+        initialState={{
+          user: null,
+          tenant: null,
+          role: "staff",
+          capabilities: ["care.access"],
+        }}
+      >
+        <MemberCareDashboardPage />
+      </MCProvider>
+    </QueryClientProvider>,
+  );
+
+  return client;
+}
+
+const SAMPLE_PERSON = {
+  nameMissing: false,
+  id: "p-1",
+  name: "Grace Mwangi",
+  initials: "GM",
+  location: "Nairobi",
+  timezone: "Africa/Nairobi",
+  status: "Healthy",
+  lastCheckIn: null,
+  role: "Field nurse",
+  region: "Africa",
+  healthSignals: {
+    emotional: null,
+    spiritual: null,
+    physical: null,
+    financial: null,
+  },
+  careGaps: [],
+};
+
+const SAMPLE_DASHBOARD = {
+  personnel: [SAMPLE_PERSON],
+  personnelTotal: 1,
+  goals: [],
+  activities: [],
+  requirements: [],
+  lastContacts: {},
+};
+
+test("keeps the loaded overview on a transient refresh failure with a retry (ISM-04)", async () => {
+  let calls = 0;
+
+  const fetchDashboard = vi.fn(async () => {
+    calls++;
+
+    if (calls === 1) {
+      return Response.json(SAMPLE_DASHBOARD);
+    }
+
+    return Response.json({ error: "Unavailable" }, { status: 503 });
+  });
+
+  const client = showDashboardWithClient(fetchDashboard);
+  await screen.findByText("Grace Mwangi");
+  await client.refetchQueries();
+  await screen.findByText(/may be out of date/i);
+  expect(screen.getByText("Grace Mwangi")).toBeTruthy();
+});
+
+test("withdraws the loaded overview on a later 403 refusal (ISM-04)", async () => {
+  let calls = 0;
+
+  const fetchDashboard = vi.fn(async () => {
+    calls++;
+
+    if (calls === 1) {
+      return Response.json(SAMPLE_DASHBOARD);
+    }
+
+    return Response.json({ error: "Denied" }, { status: 403 });
+  });
+
+  const client = showDashboardWithClient(fetchDashboard);
+  await screen.findByText("Grace Mwangi");
+  await client.refetchQueries();
+  await waitFor(() => {
+    expect(screen.queryByText("Grace Mwangi")).toBeNull();
+  });
+});
+
 test("groups the weekly chart below follow-ups with a consistent card gap", async () => {
   showDashboard(async () =>
     Response.json({
