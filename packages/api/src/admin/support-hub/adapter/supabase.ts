@@ -28,7 +28,7 @@ import {
 } from "../request-context";
 import { macroActionSchema } from "../schemas";
 import { SUPPORT_CONVERSATION_WINDOW_LIMIT } from "./types";
-import { readWindowAssignments, windowLabelsById } from "./window-labels";
+import { readWindowAssignments } from "./window-labels";
 
 import type {
   AddPrivateNoteInput,
@@ -54,6 +54,7 @@ import type {
   ToggleConversationLabelInput,
   UnsnoozeConversationInput,
 } from "./types";
+import type { AssignmentPage, LabelAssignment } from "./window-labels";
 import type { RequestSessionClient } from "../../../shared/request-session-client";
 import type {
   SupportAssignee,
@@ -598,7 +599,7 @@ function readConversationLabelJoins(conversationId?: string) {
 }
 
 function groupConversationLabels(
-  joins: readonly Tables<"support_conversation_labels">[],
+  joins: readonly LabelAssignment[],
   labelMap: ReadonlyMap<string, SupportLabel>,
 ) {
   const byConversation = new Map<string, SupportLabel[]>();
@@ -868,30 +869,57 @@ async function updateConversationById(
 async function truncatedWindowData(rows: readonly { id: string }[]) {
   const { scope, supabase } = tenantScope();
 
+  const read = async (page: AssignmentPage) => {
+    const { from, to, ids, count, probe, since } = page;
+    const table = supabase.from("support_conversation_labels");
+
+    const selection =
+      ids || count || probe
+        ? table.select(
+            "conversation_id,label_id",
+            count ? { count: "exact" } : undefined,
+          )
+        : table.select("created_at,conversation_id,label_id");
+
+    let query = selection.eq("tenant_id", scope);
+
+    if (ids) {
+      query = query.in("conversation_id", ids);
+    }
+
+    if (since) {
+      query = query.gte("created_at", since);
+    }
+
+    if (!probe) {
+      query = query.order("created_at");
+    }
+
+    const result = await query
+      .order("conversation_id")
+      .order("label_id")
+      .range(from, to);
+
+    assertDb(result.error, "support_conversation_labels.select");
+
+    return { data: result.data ?? [], count: result.count };
+  };
+
+  const pendingSnapshot = tenantSnapshot();
+
   const [snapshot, assignments] = await Promise.all([
-    tenantSnapshot(),
-    readWindowAssignments(rows, ({ from, to, ids, probe }) => {
-      let query = supabase
-        .from("support_conversation_labels")
-        .select("conversation_id,label_id")
-        .eq("tenant_id", scope);
-
-      if (ids) {
-        query = query.in("conversation_id", ids);
-      }
-
-      if (!probe) {
-        query = query.order("created_at");
-      }
-
-      return readList(
-        query.order("conversation_id").order("label_id").range(from, to),
-        "support_conversation_labels.select",
-      );
-    }),
+    pendingSnapshot,
+    readWindowAssignments(
+      rows,
+      read,
+      async () => (await pendingSnapshot).labels.size,
+    ),
   ]);
 
-  return [snapshot, windowLabelsById(assignments, snapshot.labels)] as const;
+  return [
+    snapshot,
+    groupConversationLabels(assignments, snapshot.labels),
+  ] as const;
 }
 
 export const supabaseSupportHubAdapter: SupportHubAdapter = {
