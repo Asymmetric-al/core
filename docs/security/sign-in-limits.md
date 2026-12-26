@@ -62,12 +62,15 @@ addresses themselves, for as long as a row lives.
 
 ## How long a row lives
 
-A row lives for its window. Every half-hourly tick of the dispatch recovery
+A row lives for its window and the window after it. An attempt takes its window
+from the start of its database call and may count a moment after that window
+has ended, so the trim and the attempts remove only rows whose window ended at
+least fifteen minutes ago. Every half-hourly tick of the dispatch recovery
 scan (`packages/api/src/workflows/functions/dispatch-recovery-scan.ts`) attempts
 `public.trim_sign_in_windows()` in its existing step, whatever the scan itself
-did, and every sign-in attempt removes up to 200 ended rows as it passes. So a
-row outlives its window by at most about thirty minutes **when the next tick's
-trim runs**, whether or not anyone signs in again.
+did, and every sign-in attempt removes up to 200 such rows as it passes. So a
+row outlives its window by at most about forty-five minutes **when the next
+tick's trim runs**, whether or not anyone signs in again.
 
 That bound holds only for a tick whose trim ran. A trim that fails is logged as
 `sign_in_windows_trim_failed` and does not fail the scan; a trim also skips a row
@@ -80,7 +83,9 @@ row stays until one does.
 account and 10 per client address in a fifteen-minute window
 (`public.take_link_issuance`, `private.link_issuance_windows`, keys stored as
 SHA-256 digests). An issuance over the limit is dropped silently: the answer to
-the person is the same for every address. The sign-in limits never block
+the person is the same for every address. Its rows are kept the same way: an
+issuance removes up to 200 rows whose window ended at least fifteen minutes ago.
+The sign-in limits never block
 recovery. One issuance at a time holds a login's lease
 (`public.take_link_issuance_lease`, `private.link_issuance_leases`, at most
 two minutes), because the provider keeps one recovery token per login: a
