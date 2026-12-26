@@ -21,11 +21,11 @@
 --    sides, with entries that do not add up to zero, without coverage, or that
 --    changes a line whose own amount was never counted. Coverage is conserving too:
 --    the entries for a line equal the facts named for it, so no fact is used up
---    without its money. The append asks it before it returns, so that a caller can
---    catch a refusal, and private.field_account_occurrence_complete() asks it again
---    at commit. private.field_account_occurrence_closed() refuses an entry or coverage
---    after the entries have been written, even in the same transaction after
---    an early constraint check.
+--    without its money. Check each affected occurrence once at the end of the
+--    statement writing entries and when its header constraint comes due. An early
+--    constraint check inside a writable CTE cannot miss a later addition in that
+--    statement. The append's caller can catch a refusal before returning to Giving.
+--    private.field_account_occurrence_closed() refuses any later statement.
 -- 6. private.append_field_account_occurrence(...) is the one way in. Nobody but its
 --    owner may call it, and no role may read or write the three tables.
 -- 7. private.field_account_assessment_policies: the administrative assessment of a
@@ -386,7 +386,18 @@ SECURITY DEFINER
 SET search_path = ''
 AS $$
 BEGIN
-  PERFORM private.check_field_account_occurrence(NEW.tenant_id, NEW.id);
+  IF TG_LEVEL = 'ROW' THEN
+    PERFORM private.check_field_account_occurrence(NEW.tenant_id, NEW.id);
+  ELSE
+    -- Coverage normally comes first. Once there are entries, check the whole
+    -- statement, even if it forced the deferred header check partway through.
+    PERFORM private.check_field_account_occurrence(changed.tenant_id, changed.occurrence_id)
+      FROM (SELECT DISTINCT tenant_id, occurrence_id FROM inserted_rows) AS changed
+     WHERE EXISTS (
+       SELECT 1 FROM private.field_account_entries AS e
+        WHERE e.tenant_id = changed.tenant_id AND e.occurrence_id = changed.occurrence_id
+     );
+  END IF;
 
   RETURN NULL;
 END;
@@ -397,7 +408,7 @@ REVOKE ALL ON FUNCTION private.field_account_occurrence_complete()
   FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
 
 COMMENT ON FUNCTION private.field_account_occurrence_complete() IS
-  'Checks completeness at commit or when constraints are made immediate, including for a direct insert (AL-1140).';
+  'Checks each occurrence with entries at statement end, and each header when the constraint comes due (AL-1140).';
 
 CREATE TRIGGER field_account_assessment_policies_no_mutate
   BEFORE UPDATE OR DELETE ON private.field_account_assessment_policies
@@ -433,9 +444,14 @@ CREATE TRIGGER field_account_entries_no_truncate
 CREATE TRIGGER field_account_entries_closed
   BEFORE INSERT ON private.field_account_entries
   FOR EACH ROW EXECUTE FUNCTION private.field_account_occurrence_closed();
+CREATE TRIGGER field_account_entries_complete
+  AFTER INSERT ON private.field_account_entries
+  REFERENCING NEW TABLE AS inserted_rows
+  FOR EACH STATEMENT EXECUTE FUNCTION private.field_account_occurrence_complete();
 ALTER TABLE private.field_account_entries
   ENABLE ALWAYS TRIGGER field_account_entries_no_mutate,
   ENABLE ALWAYS TRIGGER field_account_entries_no_truncate,
+  ENABLE ALWAYS TRIGGER field_account_entries_complete,
   ENABLE ALWAYS TRIGGER field_account_entries_closed;
 
 CREATE TRIGGER field_account_coverage_no_mutate
@@ -447,9 +463,14 @@ CREATE TRIGGER field_account_coverage_no_truncate
 CREATE TRIGGER field_account_coverage_closed
   BEFORE INSERT ON private.field_account_coverage
   FOR EACH ROW EXECUTE FUNCTION private.field_account_occurrence_closed();
+CREATE TRIGGER field_account_coverage_complete
+  AFTER INSERT ON private.field_account_coverage
+  REFERENCING NEW TABLE AS inserted_rows
+  FOR EACH STATEMENT EXECUTE FUNCTION private.field_account_occurrence_complete();
 ALTER TABLE private.field_account_coverage
   ENABLE ALWAYS TRIGGER field_account_coverage_no_mutate,
   ENABLE ALWAYS TRIGGER field_account_coverage_no_truncate,
+  ENABLE ALWAYS TRIGGER field_account_coverage_complete,
   ENABLE ALWAYS TRIGGER field_account_coverage_closed;
 
 CREATE FUNCTION private.append_field_account_occurrence(
@@ -548,8 +569,10 @@ BEGIN
     FROM pg_catalog.jsonb_to_recordset(p_entries) AS e(
       side TEXT, field_account_id UUID, posted_gift_line_id UUID, amount_minor BIGINT);
 
-  -- Here and not only at commit, so that a caller can catch a refusal and keep the gift.
-  PERFORM private.check_field_account_occurrence(p_tenant_id, v_id);
+  -- An empty insert has no transition rows for the statement trigger to check.
+  IF NOT FOUND THEN
+    PERFORM private.check_field_account_occurrence(p_tenant_id, v_id);
+  END IF;
 
   RETURN v_id;
 END;

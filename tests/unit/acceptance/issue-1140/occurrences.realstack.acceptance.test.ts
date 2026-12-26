@@ -80,6 +80,20 @@ const insideOneTransaction = (file: string) =>
 
 const firstLine = ({ lines }: Gift) => readText(lines[0]);
 
+async function insertHeader(db: Client, org: Scope, gift: Gift) {
+  const id = randomUUID();
+  await db.query(
+    `INSERT INTO ${OCCURRENCES}
+       (id, tenant_id, legal_entity_id, currency, kind, posted_gift_id,
+        occurred_on, recorded_at, assessment_policy_id)
+     SELECT $1, tenant_id, legal_entity_id, 'usd', 'gift', $2, CURRENT_DATE, now(), id
+       FROM ${POLICIES} WHERE tenant_id = $3 AND legal_entity_id = $4 AND version = 1`,
+    [id, gift.id, org.tenant, org.entity],
+  );
+
+  return id;
+}
+
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "the migrate job sets TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
   () => expect(ADMIN_URL).not.toBe(""),
@@ -722,21 +736,92 @@ describe.skipIf(!ADMIN_URL)(
       },
     );
 
+    it.each(["entry", "coverage"] as const)(
+      "refuses extra %s after a balance check within one statement",
+      async (extra) => {
+        await inTx(db, async () => {
+          const org = await supportOrg(db);
+          const gift = await giftWithLines(db, org, [100, 100]);
+          await role(db, null);
+          await db.query(`
+            CREATE FUNCTION pg_temp.check_balance_now(id uuid) RETURNS uuid
+            LANGUAGE plpgsql VOLATILE AS $$
+            BEGIN
+              SET CONSTRAINTS ALL IMMEDIATE;
+              RETURN id;
+            END;
+            $$`);
+
+          const result = await atCommit(db, async () => {
+            const id = await insertHeader(db, org, gift);
+
+            const values = [
+              org.tenant,
+              org.entity,
+              id,
+              gift.id,
+              firstLine(gift),
+            ];
+
+            await db.query(
+              `INSERT INTO ${COVERAGE}
+                 (tenant_id, legal_entity_id, currency, occurrence_id, posted_gift_id,
+                  posted_gift_line_id, source_kind, source_id)
+               VALUES ($1, $2, 'usd', $3, $4, $5, 'line', $5)`,
+              values,
+            );
+
+            const checked = `WITH pair AS (
+              INSERT INTO ${ENTRIES}
+                (tenant_id, legal_entity_id, currency, occurrence_id, posted_gift_id,
+                 posted_gift_line_id, side, field_account_id, amount_minor)
+              VALUES ($1, $2, 'usd', $3, $4, $5, 'account', $6, 100),
+                     ($1, $2, 'usd', $3, $4, $5, 'control', NULL, -100)
+              RETURNING occurrence_id
+            ), checked AS MATERIALIZED (
+              SELECT pg_temp.check_balance_now(occurrence_id) AS id
+                FROM pair GROUP BY occurrence_id
+            )`;
+
+            const late =
+              extra === "entry"
+                ? {
+                    text: `${checked} INSERT INTO ${ENTRIES}
+                      (tenant_id, legal_entity_id, currency, occurrence_id, posted_gift_id,
+                       posted_gift_line_id, side, field_account_id, amount_minor)
+                      SELECT $1, $2, 'usd', id, $4, $5, 'account', $6, 5 FROM checked`,
+                    values: [...values, org.x],
+                  }
+                : {
+                    text: `${checked} INSERT INTO ${COVERAGE}
+                      (tenant_id, legal_entity_id, currency, occurrence_id, posted_gift_id,
+                       posted_gift_line_id, source_kind, source_id)
+                      SELECT $1, $2, 'usd', id, $4, $7, 'line', $7 FROM checked`,
+                    values: [...values, org.x, readText(gift.lines[1])],
+                  };
+
+            await db.query(late);
+
+            return id;
+          });
+
+          expect(result).toBe(
+            extra === "entry"
+              ? "field_account_occurrence_unbalanced"
+              : "field_account_coverage_amount",
+          );
+          await expect(countsOf(db, [org.tenant])).resolves.toEqual(NONE);
+        });
+      },
+    );
+
     it("refuses an incomplete direct insert at commit", async () => {
       await inTx(db, async () => {
         const org = await supportOrg(db);
         const gift = await giftWithLines(db, org, [100]);
         await expect(
           atCommit(db, async () => {
-            const id = randomUUID();
-            await db.query(
-              `INSERT INTO ${OCCURRENCES}
-                 (id, tenant_id, legal_entity_id, currency, kind, posted_gift_id,
-                  occurred_on, recorded_at, assessment_policy_id)
-               SELECT $1, tenant_id, legal_entity_id, 'usd', 'gift', $2, CURRENT_DATE, now(), id
-                 FROM ${POLICIES} WHERE tenant_id = $3 AND legal_entity_id = $4 AND version = 1`,
-              [id, gift.id, org.tenant, org.entity],
-            );
+            const id = await insertHeader(db, org, gift);
             await expect(countsOf(db, [org.tenant])).resolves.toEqual({
               ...NONE,
               occurrences: 1,
@@ -1244,6 +1329,7 @@ describe.skipIf(!ADMIN_URL)(
         "private.append_field_account_occurrence",
         "private.check_field_account_occurrence",
         "private.field_account_occurrence_closed",
+        "private.field_account_occurrence_complete",
       ]);
       await expect(naming("check_field_account_occurrence")).resolves.toEqual([
         "private.append_field_account_occurrence",
