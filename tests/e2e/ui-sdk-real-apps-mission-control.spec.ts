@@ -643,6 +643,43 @@ class SupportApiStub {
       throw new Error("Missing conversation fixture");
     }
 
+    const entry = {
+      conversationId: moved.id,
+      source: source.name,
+      destination: destination.name,
+      postedAt: new Date().toISOString(),
+      reason: "Request for a receipt",
+    };
+
+    await page.route(
+      `**/api/admin/support/conversations/${moved.id}`,
+      (route) =>
+        route.fulfill({
+          json: {
+            conversation: {
+              ...moved,
+              moves:
+                moved.inboxId === destination.id
+                  ? [{ ...entry, id: "arrival" }]
+                  : [],
+            },
+          },
+        }),
+    );
+    await page.route(
+      `**/api/admin/support/inboxes/${source.id}/moves`,
+      (route) =>
+        route.fulfill({
+          json: {
+            inboxId: source.id,
+            moves:
+              moved.inboxId === destination.id
+                ? [{ ...entry, id: "departure" }]
+                : [],
+          },
+        }),
+    );
+
     const requests: SentRequest[] = [];
     await page.route(
       "**/api/admin/support-hub/conversations/move",
@@ -1806,8 +1843,42 @@ test.describe("UI SDK flows in the real Mission Control", () => {
       await expect(
         page.getByText("Moved to Receipts.", { exact: true }),
       ).toBeVisible();
+      const detail = composerDetailLocator(page, viewport);
+
+      const arrival = detail.getByText("Moved from Donor care to Receipts", {
+        exact: true,
+      });
+
+      await expect(arrival).toHaveCount(1);
+      await expect(arrival).toBeVisible();
+      await expect(
+        detail.getByText("Request for a receipt", { exact: true }),
+      ).toBeVisible();
       await open.click();
       await expect(dialog).toContainText("Current inbox: Receipts");
+      await page.keyboard.press("Escape");
+      await expect(dialog).toBeHidden();
+
+      await detail
+        .getByRole("button", { name: "Close conversation detail" })
+        .click();
+      await expect(detail).toBeHidden();
+
+      await page.getByRole("button", { name: "Move history" }).click();
+      const history = page.getByRole("dialog", { name: "Move history" });
+
+      await expect(
+        history.getByText("Moved to Receipts", { exact: true }),
+      ).toBeVisible();
+      await expect(
+        history.getByText("Request for a receipt", { exact: true }),
+      ).toBeVisible();
+      await expect(history.getByRole("listitem")).toHaveCount(1);
+      await expect(history.getByRole("textbox")).toHaveCount(0);
+      await expect(history.getByRole("button", { name: "Reply" })).toHaveCount(
+        0,
+      );
+
       expect(requests).toEqual(
         [false, true].map((confirmResolved) => ({
           path: "/api/admin/support-hub/conversations/move",
