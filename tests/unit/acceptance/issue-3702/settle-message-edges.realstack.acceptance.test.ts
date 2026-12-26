@@ -427,6 +427,40 @@ describe.skipIf(!ADMIN_URL)("the edges of settling a stopped message", () => {
       expect(hidden.core).not.toHaveProperty("amount");
     }));
 
+  it("reads only the messages of its own gift to list a dispute beside many of other payments", () =>
+    inTx(db, async () => {
+      const f = await kit.gift();
+      const { id } = await kit.dispute(f, { currency: "eur" });
+      const others = 20_000;
+      await db.query(
+        `insert into public.stripe_connect_events(id,tenant_id,stripe_event_id,event_type,livemode,provider_account_id,event_created_at,payload_sha256,raw_payload,received_at,processing_status,processed_at)
+         select gen_random_uuid(),$1,'evt_other'||n,'payment_intent.succeeded',false,$2,clock_timestamp(),repeat('0',64),
+           jsonb_build_object('account',$2::text,'livemode',false,'data',jsonb_build_object('object',jsonb_build_object('object','payment_intent','id','pi_other'||n))),
+           clock_timestamp(),'processed',clock_timestamp()
+         from generate_series(1,$3::int) n`,
+        [f.A.tenant, f.A.account, others],
+      );
+      await db.query("analyze public.stripe_connect_events");
+      await db.query("set local enable_seqscan=off");
+
+      const read = async () =>
+        readInteger(
+          readRow(
+            (
+              await db.query(
+                `select sum(pg_stat_get_xact_tuples_returned(id)+pg_stat_get_xact_tuples_fetched(id))::int n
+                   from (select 'public.stripe_connect_events'::regclass::oid id
+                     union all select indexrelid from pg_index where indrelid='public.stripe_connect_events'::regclass) asked`,
+              )
+            ).rows[0],
+          ).n,
+        );
+
+      const before = await read();
+      await expect(kit.row(f.finance, id)).resolves.toBeDefined();
+      expect((await read()) - before).toBeLessThan(others / 4);
+    }));
+
   it("gives nobody a value by which a hidden amount can be found by trying", () =>
     inTx(db, async () => {
       const f = await kit.gift();

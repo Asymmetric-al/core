@@ -62,6 +62,9 @@ $new$),
   IF OLD.resolved_at IS NOT NULL AND (NEW IS NOT DISTINCT FROM OLD) IS NOT TRUE THEN$old$,
    $new$  IF OLD.resolved_at IS NOT NULL AND (NEW IS NOT DISTINCT FROM OLD) IS NOT TRUE THEN$new$),
   ('private.parked_work_page(uuid,timestamp with time zone,uuid,integer)',
+   $old$   'canDismiss',CASE WHEN p.kind='event_case' AND c.kind='unmatched_payment' AND $old$,
+   $new$   'canDismiss',CASE WHEN c.kind='unmatched_payment' AND $new$),
+  ('private.parked_work_page(uuid,timestamp with time zone,uuid,integer)',
    $old$   'message',CASE WHEN stopped.message IS NOT NULL THEN jsonb_strip_nulls(
       (stopped.message-ARRAY['donation','payment','identifies','core','amount','currency','giftAmount','giftCurrency'])||jsonb_build_object(
       'core',CASE WHEN stopped.message?'core' THEN jsonb_build_object('state',stopped.message#>'{core,state}','sameGift',stopped.message#>'{core,sameGift}',
