@@ -758,6 +758,12 @@ export function describeReview(
           await s.commands.decideRow(s.caller(), oneRow(id, 2, "leave_out")),
         );
         const [left] = await allRows(s, id, { group: "left_out" });
+        expect(left?.reason?.code).toBe("shared_mailbox");
+        expect(left?.notice).toBeUndefined();
+        expect(left?.choices).toContainEqual({
+          choice: "add_as_new",
+          label: "Add as a new person",
+        });
 
         saved(
           await s.commands.decideRow(

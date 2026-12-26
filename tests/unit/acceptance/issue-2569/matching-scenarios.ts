@@ -39,6 +39,12 @@ import {
 const CHUNK_ROWS = 100;
 const SOURCE = { name: "SiteStacker" };
 
+const IF_ADDED =
+  "If you add this person as new, the email address stays with the person who has it now.";
+
+const ADDING =
+  "The email address stays with the person who has it now. This person is added without it.";
+
 const NAMESPACE = z.object({ namespace: z.object({ id: z.string() }) });
 
 const REVIEW_ROWS = z.looseObject({
@@ -260,13 +266,14 @@ export function describeMatching(
       importId: string,
       row: number,
       choice: string,
+      seenDecision: number | null = null,
     ) => {
       const decided = await s.commands.decideRow(s.caller(), {
         operationId: randomUUID(),
         importId,
         planRevision: 1,
         row,
-        seenDecision: null,
+        seenDecision,
         choice,
       });
 
@@ -1359,6 +1366,48 @@ export function describeMatching(
         expect(peopleCount(s)).toBe(3);
       });
 
+      it.each([
+        ["leave_out", "left_out"],
+        ["use_match", "no_change"],
+      ])(
+        "explains what happens to the email before changing %s to Add",
+        async (choice, group) => {
+          const { s, known } = opened();
+          known.add("Mary", "home@example.org");
+
+          const { id } = await review(
+            s,
+            fileOf("John,Reyes,home@example.org,"),
+          );
+
+          await decide(s, id, 2, choice);
+          await s.handToColleague();
+
+          const [row] = await rowsIn(s, id, { group });
+          expect(row?.decision?.choice).toBe(choice);
+          expect(row?.choices).toContainEqual({
+            choice: "add_as_new",
+            label: "Add as a new person",
+            noticeIfChosen: ADDING,
+          });
+          expect(row?.notice).toBe(IF_ADDED);
+
+          await decide(s, id, 2, "add_as_new", row?.decision?.id);
+          await expect(rowsIn(s, id, { group: "new" })).resolves.toMatchObject([
+            {
+              row: 2,
+              decision: { choice: "add_as_new" },
+              choices: [
+                { choice: "add_as_new" },
+                { choice: "use_match", noticeIfChosen: IF_ADDED },
+                { choice: "leave_out", noticeIfChosen: IF_ADDED },
+              ],
+              notice: ADDING,
+            },
+          ]);
+        },
+      );
+
       it("leaves the address with the person who has it, and says so before Confirm and in the results", async () => {
         const found = opened();
         const { s, known } = found;
@@ -1381,13 +1430,7 @@ export function describeMatching(
         ]);
         await expect(
           rowsIn(s, id, { group: "needs_decision" }),
-        ).resolves.toMatchObject([
-          {
-            row: 3,
-            notice:
-              "If you add this person as new, the email address stays with the person who has it now.",
-          },
-        ]);
+        ).resolves.toMatchObject([{ row: 3, notice: IF_ADDED }]);
         await expect(
           s.queries.readRows(s.caller(), {
             importId: id,
@@ -1404,20 +1447,13 @@ export function describeMatching(
         });
 
         await decide(s, id, 3, "leave_out");
-        await expect(
-          rowsIn(s, id, { group: "left_out" }),
-        ).resolves.toMatchObject([{ row: 3, notice: undefined }]);
 
         const other = await review(s, content);
         await decide(s, other.id, 3, "add_as_new");
         await expect(
           rowsIn(s, other.id, { group: "new" }),
         ).resolves.toMatchObject([
-          {
-            row: 3,
-            notice:
-              "The email address stays with the person who has it now. This person is added without it.",
-          },
+          { row: 3, notice: ADDING },
           { row: 4, notice: undefined },
         ]);
 
@@ -1441,6 +1477,13 @@ export function describeMatching(
           status: { code: "done" },
           outcomes: { written: 2, notWritten: 0 },
         });
+
+        s.take("imports.prepare");
+        await expect(
+          rowsIn(s, id, { group: "left_out" }),
+        ).resolves.toMatchObject([
+          { row: 3, notice: undefined, choices: undefined },
+        ]);
       });
 
       it("finds a person who shares an address again, and asks a member", async () => {

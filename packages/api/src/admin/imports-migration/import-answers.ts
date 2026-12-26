@@ -253,7 +253,9 @@ export const rowsAnswer = z.object({
         )
         .nullable(),
       decision: decisionSchema.nullable(),
-      choices: z.array(offeredSchema).nullable(),
+      choices: z
+        .array(offeredSchema.extend({ noticeIfChosen: z.string().optional() }))
+        .nullable(),
       notPossible: z.array(offeredSchema.extend(adviceSchema.shape)).nullable(),
     }),
   ),

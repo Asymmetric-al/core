@@ -267,7 +267,9 @@ export interface RowView {
       }[]
     | undefined;
   readonly decision: MadeDecision | undefined;
-  readonly choices: readonly Offered[] | undefined;
+  readonly choices:
+    | readonly (Offered & { readonly noticeIfChosen?: string })[]
+    | undefined;
   readonly notPossible:
     | readonly (Offered & {
         readonly happened: string;
@@ -612,6 +614,7 @@ function rowView(
   const { decision, decision_id: decisionId } = row;
   const reason = seesMatch(row, sights) ? row.reason_code : null;
   const offers = reason !== null && mayDecide;
+  const choices = offers ? choicesOf(row) : undefined;
   const people = reason === null ? 0 : (row.fitted_record_ids?.length ?? 0);
 
   const labelOf = (field: string | null, column: number) =>
@@ -623,18 +626,23 @@ function rowView(
     ...(COUNTED_IN_HOUSEHOLD.has(row.group) && isAlone(row, fields)
       ? [ADDITION_WORDS.householdAlone]
       : []),
-    ...(offers &&
-    decision === null &&
-    leavesEmailOut(row) &&
-    choicesOf(row).includes("add_as_new")
-      ? [EMAIL_LEFT_OUT_WORDS.beforeChoice]
-      : []),
-    ...(reason !== null && decision === "add_as_new" && leavesEmailOut(row)
-      ? [EMAIL_LEFT_OUT_WORDS.beforeConfirm]
-      : []),
   ];
 
-  const notice = notices.length === 0 ? undefined : notices.join(" ");
+  const noticeFor = (choice: RowChoice | null) => {
+    if (reason !== null && leavesEmailOut(row)) {
+      if (choice === "add_as_new") {
+        return [...notices, EMAIL_LEFT_OUT_WORDS.beforeConfirm].join(" ");
+      }
+
+      if (choices?.includes("add_as_new")) {
+        return [...notices, EMAIL_LEFT_OUT_WORDS.beforeChoice].join(" ");
+      }
+    }
+
+    return notices.length === 0 ? undefined : notices.join(" ");
+  };
+
+  const notice = noticeFor(decision);
 
   return {
     row: row.row,
@@ -667,7 +675,13 @@ function rowView(
       reason !== null && decision !== null && decisionId !== null
         ? { id: decisionId, ...offered(decision) }
         : undefined,
-    choices: offers ? choicesOf(row).map(offered) : undefined,
+    choices: choices?.map((choice) => {
+      const noticeIfChosen = noticeFor(choice);
+
+      return noticeIfChosen === undefined || noticeIfChosen === notice
+        ? offered(choice)
+        : { ...offered(choice), noticeIfChosen };
+    }),
     notPossible: offers ? notPossibleIn(row, fields) : undefined,
   };
 }

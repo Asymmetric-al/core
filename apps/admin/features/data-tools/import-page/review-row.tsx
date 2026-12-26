@@ -6,7 +6,7 @@ import {
   rowName,
 } from "@asym/api/admin/imports-migration/import-words";
 import { Button } from "@asym/ui/components/shadcn/button";
-import { useEffect, useRef } from "react";
+import { useEffect, useId, useRef } from "react";
 import type { ReactNode } from "react";
 
 import type { ReviewRow } from "./import-api";
@@ -67,6 +67,11 @@ function DecideRow({
   decisions: Decisions;
 }) {
   const { decision, choices, notPossible } = row;
+  const noticeId = useId();
+
+  const notice =
+    choices?.find(({ choice }) => choice === decision?.choice)
+      ?.noticeIfChosen ?? row.notice;
 
   const idle = current && !decisions.busy;
 
@@ -79,6 +84,9 @@ function DecideRow({
       {decision === null ? null : (
         <p className="font-medium">{decisionMade(decision.label)}</p>
       )}
+      {choices !== null && notice !== undefined ? (
+        <p id={noticeId}>{notice}</p>
+      ) : null}
       {others.length === 0 ? null : (
         <div
           role="group"
@@ -105,6 +113,11 @@ function DecideRow({
               type="button"
               variant="outline"
               size="sm"
+              aria-describedby={
+                offered.choice === "add_as_new" && notice !== undefined
+                  ? noticeId
+                  : undefined
+              }
               aria-disabled={idle ? undefined : true}
               onClick={() => {
                 if (idle) {
@@ -170,7 +183,7 @@ export function ReviewRowDetail({
           <span className="text-muted-foreground">{nextStep}</span>
         </p>
       ))}
-      {notice === undefined ? null : <p>{notice}</p>}
+      {row.choices === null && notice !== undefined ? <p>{notice}</p> : null}
       {[reason, address].map((why) =>
         why === null || why === undefined ? null : (
           <p key={why.happened}>
