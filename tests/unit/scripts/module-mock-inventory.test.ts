@@ -439,6 +439,49 @@ describe("MK-1 module mock inventory", () => {
     ]);
   });
 
+  it("finds each method in isolation and ignores unrelated files and mentions", () => {
+    const report = scan({
+      "tests/a.ts": `export const value = 1;`,
+      "tests/b.ts": `vi.mock("next/headers");`,
+      "tests/c.ts": `new (vitest.doMock)("./local");`,
+      "tests/d.ts": `jest.unstable_mockModule(target);`,
+      "tests/e.ts": `import * as fs from "node:fs"; vi?.spyOn(fs, "stat");`,
+      "tests/f.ts": `const example = 'vi.mock("./local")';`,
+    });
+
+    expect(report.entries).toMatchObject([
+      { file: "tests/b.ts", method: "vi.mock", specifier: "next/headers" },
+      { file: "tests/c.ts", method: "vitest.doMock", specifier: "./local" },
+      {
+        file: "tests/d.ts",
+        method: "jest.unstable_mockModule",
+        specifier: "<dynamic>",
+      },
+      { file: "tests/e.ts", method: "vi.spyOn", specifier: "node:fs" },
+    ]);
+  });
+
+  it("reports escaped receivers and methods without a literal method spelling", () => {
+    const report = scan({
+      "tests/a.ts": String.raw`v\u{69}.do\u{4d}ock("./local");`,
+      "tests/b.ts": String.raw`j\u0065st.unstable_m\u{6f}ckModule(target);`,
+    });
+
+    expect(moduleMockPolicyOffenders(report)).toMatchObject([
+      { method: "vi.doMock", category: "core-internal" },
+      { method: "jest.unstable_mockModule", category: "dynamic" },
+    ]);
+  });
+
+  it("propagates a read failure after a file with no candidate methods", () => {
+    expect(() =>
+      scan({ "tests/a.ts": `export {};` }, (files) => [
+        ...files,
+        "tests/missing.ts",
+      ]),
+    ).toThrow(/ENOENT/);
+  });
+
   it("rejects drift between collected inventory and recorded JSON", () => {
     const report = scan({
       "tests/unit/a.test.ts": `import { vi } from "vitest"; vi.mock("sonner");`,
