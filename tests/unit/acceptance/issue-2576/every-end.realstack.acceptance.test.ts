@@ -493,10 +493,12 @@ describe.skipIf(!ADMIN_URL)("#2576 every end on a real database", () => {
     await db.query("begin");
     await db.query(
       `insert into ${ROWS}
-       select (jsonb_populate_record(s, jsonb_build_object(
+       select copied.*
+         from ${ROWS} s
+        cross join generate_series(1, 100000) n
+        cross join lateral jsonb_populate_record(s, jsonb_build_object(
                 'row_number', 10 + n, 'position', 10 + n,
-                'content', s.content || jsonb_build_object('ordinal', 10 + n)))).*
-         from ${ROWS} s, generate_series(1, 100000) n
+                'content', s.content || jsonb_build_object('ordinal', 10 + n))) as copied
         where s.import_id = $1 and s.row_number = $2`,
       [one, FILE_ROWS[0]],
     );
@@ -537,7 +539,7 @@ describe.skipIf(!ADMIN_URL)("#2576 every end on a real database", () => {
       [one],
     );
     await db.query(
-      `update ${LEASES} set lease_expires_at = clock_timestamp() where subject_id = $1`,
+      `update ${LEASES} set lease_expires_at = clock_timestamp() where subject_id = $1 and status = 'leased'`,
       [one],
     );
 
