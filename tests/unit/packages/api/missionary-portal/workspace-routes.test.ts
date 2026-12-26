@@ -604,10 +604,13 @@ const metricsFor = (id: string) =>
 
 const POST_BODY = { content: "<p>News</p>", visibility: "public" };
 
+const TASK_PICKER = "/api/missionary/donors?view=task-picker";
+
 const ROUTES: [string, () => Promise<Response>][] = [
   ["dashboard figures", () => portal.GET(request("GET"))],
   ["gift history", () => metricsFor(WORKER)],
   ["partner list", () => donors.GET(request("GET"))],
+  ["task picker", () => donors.GET(request("GET", TASK_PICKER))],
   [
     "partner add",
     () =>
@@ -793,6 +796,189 @@ describe("AL-2678 WP5 rest part C: the workspace routes", () => {
     expect(monthlyReads()).toEqual([{ p_donor_ids: [ID] }]);
     expect(by("donors")).not.toContainEqual(["missionary_id", PROFILE]);
   });
+
+  function servePartners(rows: donors.MissionaryDonorSourceRow[]) {
+    const baseRpc = fake.rpcReply.getMockImplementation();
+    assert.isDefined(baseRpc);
+
+    fake.rpcReply.mockImplementation((fn, args) =>
+      fn === "missionary_own_partners" ? query(rows) : baseRpc(fn, args),
+    );
+  }
+
+  const namedPartner = {
+    named_to_worker: true,
+    donor_is_restricted_party: false,
+  };
+
+  it("the task picker reads only the worker, partners and field policy and returns only permitted picker fields", async () => {
+    const partner = {
+      id: ID,
+      name: "Pat Doe",
+      email: "pat@example.test",
+      avatar_url: "https://images.example.test/pat.png",
+    };
+
+    servePartners([
+      {
+        ...partner,
+        ...namedPartner,
+        phone: "555-0117",
+        notes: "Private notes",
+      },
+    ]);
+
+    const response = await donors.GET(request("GET", TASK_PICKER));
+
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toEqual({
+      donors: [partner],
+      hasMore: false,
+      nextOffset: null,
+    });
+    expect(dispatched).toEqual([
+      "/rest/v1/rpc/missionary_own_workspace_record",
+      "/rest/v1/rpc/missionary_own_partners",
+      "/rest/v1/field_policies",
+    ]);
+  });
+
+  it("the picker keeps the roster's visible order, anonymous labels, fallbacks, hidden photos and lookahead", async () => {
+    const hidden = {
+      name: "Zoe",
+      email: "zoe@example.test",
+      avatar_url: "https://images.example.test/zoe.png",
+    };
+
+    servePartners([
+      { ...namedPartner, id: "unnamed" },
+      { ...namedPartner, ...hidden, id: "anonymous", named_to_worker: false },
+      {
+        ...namedPartner,
+        ...hidden,
+        id: "restricted",
+        donor_is_restricted_party: true,
+      },
+      { ...hidden, id: "unknown" },
+      { ...namedPartner, id: "email", email: "lee@example.test" },
+      {
+        ...namedPartner,
+        id: "custody",
+        name: "Beth",
+        avatar_url: `/api/media/${ID}`,
+      },
+      { ...namedPartner, id: "next", name: "Aaron" },
+    ]);
+
+    const expected = {
+      donors: [
+        { id: "anonymous", name: "Anonymous partner", email: "" },
+        { id: "restricted", name: "Anonymous partner", email: "" },
+        { id: "unknown", name: "Anonymous partner", email: "" },
+        { id: "custody", name: "Beth", email: "" },
+        { id: "email", name: "lee@example.test", email: "lee@example.test" },
+        { id: "unnamed", name: "Unnamed donor", email: "" },
+      ],
+      hasMore: true,
+      nextOffset: 12,
+    };
+
+    const path = "/api/missionary/donors?limit=6&offset=6";
+    const roster = await donors.GET(request("GET", path));
+    const picker = await donors.GET(request("GET", `${path}&view=task-picker`));
+
+    await expect(roster.json()).resolves.toMatchObject(expected);
+    await expect(picker.json()).resolves.toEqual(expected);
+    expect(fake.rpcReply).toHaveBeenLastCalledWith("missionary_own_partners", {
+      p_limit: 7,
+      p_offset: 6,
+    });
+  });
+
+  it.each([
+    ["none", "Unnamed donor", ""],
+    ["name", "Pat", ""],
+    ["email", "pat@example.test", "pat@example.test"],
+  ])(
+    "the roster and picker agree when the only visible contact field is %s",
+    async (visibleField, name, email) => {
+      servePartners([
+        {
+          ...namedPartner,
+          id: ID,
+          name: "Pat",
+          email: "pat@example.test",
+          avatar_url: "https://images.example.test/private.png",
+        },
+      ]);
+      fake.tableReply.mockImplementation((_table, filters) =>
+        query(
+          fieldPolicyQuery(filters).data.map((policy) => ({
+            ...policy,
+            visible: policy.field_key === visibleField,
+          })),
+        ),
+      );
+
+      const expected = [{ id: ID, name, email }];
+      const roster = await donors.GET(request("GET", "/api/missionary/donors"));
+      const picker = await donors.GET(request("GET", TASK_PICKER));
+
+      await expect(roster.json()).resolves.toMatchObject({ donors: expected });
+      await expect(picker.json()).resolves.toEqual({
+        donors: expected,
+        hasMore: false,
+        nextOffset: null,
+      });
+    },
+  );
+
+  it("an empty picker needs no policy or enrichment reads", async () => {
+    const response = await donors.GET(request("GET", TASK_PICKER));
+    await expect(response.json()).resolves.toEqual({
+      donors: [],
+      hasMore: false,
+      nextOffset: null,
+    });
+    expect(dispatched).toEqual([
+      "/rest/v1/rpc/missionary_own_workspace_record",
+      "/rest/v1/rpc/missionary_own_partners",
+    ]);
+  });
+
+  it.each(["authorization", "x-asym-tenant", "x-asym-assignment"])(
+    "refuses the picker before reading partners with missing or wrong %s",
+    async (header) => {
+      const req = request("GET", TASK_PICKER);
+
+      if (header === "authorization") {
+        req.headers.delete(header);
+      } else {
+        req.headers.set(header, OTHER);
+      }
+
+      const response = await donors.GET(req);
+      expect(response.status).toBe(401);
+      expect(dispatched).toEqual([]);
+    },
+  );
+
+  it.each(["other", "task-picker&view=list"])(
+    "keeps the full roster for a non-picker or ambiguous view %s",
+    async (view) => {
+      servePartners([{ ...namedPartner, id: ID, name: "Pat", phone: "555" }]);
+
+      const response = await donors.GET(
+        request("GET", `/api/missionary/donors?view=${view}`),
+      );
+
+      await expect(response.json()).resolves.toMatchObject({
+        donors: [
+          { id: ID, phone: "555", activities: [], recurring_donations: [] },
+        ],
+      });
+    },
+  );
 
   const PARTNER_FIELDS = {
     name: " Pat Doe ",

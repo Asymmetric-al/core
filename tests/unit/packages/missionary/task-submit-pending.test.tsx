@@ -55,7 +55,7 @@ async function saveTask(path: string, init: RequestInit) {
 beforeEach(() => {
   serveWorkspace("missionary-1", (path, init) => {
     if (
-      path === "/api/missionary/donors?limit=100&offset=0" &&
+      path === "/api/missionary/donors?limit=100&offset=0&view=task-picker" &&
       (init.method ?? "GET") === "GET"
     ) {
       return Response.json({
