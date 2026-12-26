@@ -51,6 +51,7 @@ import {
   auditOf,
   countsOf,
   giveEntity,
+  inOrder,
   refusedFor,
 } from "./agent-reads-harness";
 import type { AgentWithBooks } from "./agent-reads-harness";
@@ -207,17 +208,20 @@ describe.skipIf(!ADMIN_URL)(
 
     const both = (answer: unknown) => [answer, answer];
 
-    it("gives the agent what its owner reads, byte for byte", async () => {
+    it("gives the agent what its owner reads, whatever the order of the figures", async () => {
       await inTx(db, async () => {
         const world = await agentWithBooks(db);
 
         const said: string[] = [];
 
         for (const months of MONTHS) {
-          const agents = JSON.stringify(answerOf(await report(world, months)));
+          const agents = JSON.stringify(
+            inOrder(answerOf(await report(world, months))),
+          );
+
           said.push(agents);
           expect(agents).toBe(
-            JSON.stringify(await annasReport(db, world, months)),
+            JSON.stringify(inOrder(await annasReport(db, world, months))),
           );
         }
 

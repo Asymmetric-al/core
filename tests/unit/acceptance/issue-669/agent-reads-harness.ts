@@ -83,6 +83,14 @@ export const answerOf = (answer: Attempt) => {
   return readRow(answer.rows[0]).r;
 };
 
+export function inOrder(answer: unknown) {
+  const { figures, ...rest } = readRow(answer);
+
+  return Array.isArray(figures)
+    ? { ...rest, figures: figures.map((one) => JSON.stringify(one)).toSorted() }
+    : rest;
+}
+
 export const annasReport = async (
   db: pg.Client,
   { anna, tenant, north }: Pick<AgentWithBooks, "anna" | "tenant" | "north">,

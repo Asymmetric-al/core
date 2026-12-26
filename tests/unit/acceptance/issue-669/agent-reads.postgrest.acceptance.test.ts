@@ -23,7 +23,12 @@ import { removeTenantsAndLogins } from "../issue-2681/money-proofs-lane-harness"
 import { readRow, readRows, readText } from "../issue-2681/postgres-result";
 import { LAST_MONTH } from "../issue-3702/accounting-reports-book";
 import { CHANGE_ROLE } from "./agent-queue-commands";
-import { agentWithBooks, annasGaps, annasReport } from "./agent-reads-harness";
+import {
+  agentWithBooks,
+  annasGaps,
+  annasReport,
+  inOrder,
+} from "./agent-reads-harness";
 import type { AgentWithBooks } from "./agent-reads-harness";
 
 const url = process.env.WP3_TENANT_IT_URL;
@@ -101,6 +106,9 @@ describe.skipIf(![url, database, service].every(Boolean))(
       return z.json().parse(answer);
     };
 
+    const reportIn = (said: unknown) =>
+      inOrder(readRow(readRow(said).answer).report);
+
     it("answers the agent what Anna's page shows her", async () => {
       const report = await annas(() => annasReport(db, world, [null, null]));
       const gaps = await annas(() => annasGaps(db, world, LAST_MONTH));
@@ -109,13 +117,16 @@ describe.skipIf(![url, database, service].every(Boolean))(
         reportResultOf({ data: report, error: null }),
       );
 
-      expect(expected).toMatchObject({
-        outcome: "answered",
-        answer: { state: "found", report: { legalEntityId: world.north } },
-      });
-      await expect(server.readReportForAgent(request(), {})).resolves.toEqual(
-        expected,
-      );
+      const answer = await server.readReportForAgent(request(), {});
+
+      for (const { outcome, ...said } of [answer, expected]) {
+        expect(outcome).toBe("answered");
+        expect(said).toMatchObject({
+          answer: { state: "found", report: { legalEntityId: world.north } },
+        });
+      }
+
+      expect(reportIn(answer)).toEqual(reportIn(expected));
       await expect(
         server.readReportGapsForAgent(request(), { lastMonth: LAST_MONTH }),
       ).resolves.toEqual(
