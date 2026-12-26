@@ -7,6 +7,7 @@ import type { FoundWrite, ImportOwners } from "./import-owners";
 import { createProgress, matchedOutcome } from "./row-writer";
 import type { MatchedRow } from "./row-writer";
 import {
+  needsFillIn,
   ownPortWrites,
   partIdentity,
   personAdditions,
@@ -94,7 +95,7 @@ function partsOf(
       answers: 1,
       isNeeded: true,
     })),
-    ...(additions.length > 0
+    ...(needsFillIn(additions, writes, row.has_source_id)
       ? [{ identity, answers: additions.length, isNeeded: true }]
       : []),
     ...evidenceAndHousehold(identity, writes),
@@ -198,6 +199,7 @@ export async function lookUpRows(
 
     if (known.some(({ found }) => found.outcome === "unknown")) {
       isSure = false;
+      wrotePart ||= known.some(({ found }) => isWritten(found));
     } else {
       const outcome =
         row.planned === "new" ? foundNew(row, known) : foundMatched(row, known);

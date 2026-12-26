@@ -125,6 +125,11 @@ export function describePersonContract(
     }: Asked = {}) =>
       await world.owner.addPerson({
         actingPerson: subject,
+        fence: {
+          dispatchRequestId: randomUUID(),
+          fencingToken: 1,
+          planRevision: 1,
+        },
         identity: `import/${from}/row/${row}`,
         origin: { kind: "import", importId: from, row },
         values: [
@@ -518,6 +523,11 @@ export function describePersonContract(
       ) => ({
         chosen,
         actingPerson: world.subject,
+        fence: {
+          dispatchRequestId: randomUUID(),
+          fencingToken: 1,
+          planRevision: 1,
+        },
         origin: { kind: "import", importId, row } as const,
         binding:
           sourceId === undefined

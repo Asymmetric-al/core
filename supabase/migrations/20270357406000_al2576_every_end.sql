@@ -8,7 +8,8 @@
 -- 2. handed_out_to is the last place of the plan whose rows a worker received for writing.
 --    read_import_chunk stores it under the lock of the import before it gives rows out, so 0
 --    means that nobody can have written anything. Rows at or before it without an outcome are
---    not known.
+--    not known. Only the lease that received this batch can still write. A stopping read
+--    closes that permission before the first receipt is read, under the same locks as the owner.
 -- 3. tenant_guard.end_import alone decides how an import ends early. ask_import_to_stop stores
 --    the wish to stop, or ends the import at once when no worker holds it and nothing is left to
 --    look up. give_up_running_import gives an import one look-up after its request was given up,
@@ -19,7 +20,8 @@
 --    paused_import_still_writes is gone.
 -- 5. The human command end_data_import: cancel before any row was handed out, stop afterwards.
 --    It works while the kind is switched off. It answers with the request that is to be sent now.
--- 6. Two worker entries. settle_import_stop ends an import that is stopping after its look-up.
+-- 6. Three worker entries. stop_claimed_import checks the worker token before storing a stop.
+--    settle_import_stop ends an import that is stopping after its look-up.
 --    give_up_import is called when a delivery has no retry left, with the fencing token it held.
 --    It closes the request and decides about the import in one transaction, or changes nothing.
 -- 7. The net below: public.list_given_up_import_starts names a request that was given up at any
@@ -52,6 +54,9 @@ SET LOCAL search_path = '';
 
 ALTER TABLE public.imports_migration_imports
   ADD COLUMN handed_out_to integer NOT NULL DEFAULT 0,
+  ADD COLUMN writing_token bigint,
+  ADD CONSTRAINT imports_migration_imports_writing_check
+    CHECK (writing_token IS NULL OR (writing_token > 0 AND handed_out_to > 0 AND status IN ('importing', 'stopping'))),
   ADD COLUMN look_up_requested boolean NOT NULL DEFAULT false,
   ADD COLUMN part_saved boolean NOT NULL DEFAULT false,
   ADD CONSTRAINT imports_migration_imports_part_saved_check
@@ -128,7 +133,7 @@ INSERT INTO public.field_policies
   (record_type, field_key, surface, visible, editable, exportable, sensitivity_category)
 SELECT 'imports_migration_imports', fields.field_key, surfaces.surface, false, false, false,
        'internal'::public.field_sensitivity_category
-  FROM pg_catalog.unnest(ARRAY['handed_out_to', 'look_up_requested', 'part_saved']) AS fields (field_key)
+  FROM pg_catalog.unnest(ARRAY['handed_out_to', 'writing_token', 'look_up_requested', 'part_saved']) AS fields (field_key)
  CROSS JOIN pg_catalog.unnest(ARRAY['mission_control', 'donor', 'missionary', 'public', 'export']) AS surfaces (surface)
 ON CONFLICT ON CONSTRAINT field_policies_lookup_key DO NOTHING;
 
@@ -192,7 +197,7 @@ DECLARE
   v_after_confirm text[] := ARRAY['status', 'revision', 'updated_at', 'written_count',
     'not_written_count', 'filled_in_count', 'not_filled_in_count', 'kept_outcome_count',
     'moved_to_kept_count', 'incomplete_count', 'acting_profile_id', 'acting_needs', 'importing_stopped',
-    'started_at', 'finished_at', 'handed_out_to', 'look_up_requested', 'part_saved', 'name', 'file_name'];
+    'started_at', 'finished_at', 'handed_out_to', 'writing_token', 'look_up_requested', 'part_saved', 'name', 'file_name'];
   v_when_finished text[] := ARRAY['name', 'file_name'];
   v_new jsonb;
   v_old jsonb;
@@ -237,6 +242,8 @@ BEGIN
      OR (NEW.handed_out_to > OLD.handed_out_to AND OLD.status <> 'importing')
      OR (NEW.handed_out_to < OLD.handed_out_to
          AND (OLD.status = 'stopping' AND NEW.status <> 'stopping') IS NOT TRUE)
+     OR (NEW.writing_token IS NOT NULL AND NEW.writing_token IS DISTINCT FROM OLD.writing_token
+         AND (OLD.status <> 'importing' OR NEW.status <> 'importing'))
      OR (OLD.look_up_requested AND NOT NEW.look_up_requested)
      OR (NEW.checking_revision = OLD.checking_revision
          AND NEW.checking_assignment_id IS DISTINCT FROM OLD.checking_assignment_id)
@@ -546,7 +553,7 @@ BEGIN
   RETURNING id INTO v_request_id;
 
   UPDATE public.imports_migration_imports AS i
-     SET look_up_requested = true
+     SET look_up_requested = true, writing_token = NULL
    WHERE i.tenant_id = p_import.tenant_id
      AND i.environment = p_import.environment
      AND i.id = p_import.id;
@@ -598,6 +605,7 @@ BEGIN
            ELSE 'needs_attention' END,
          importing_stopped = v_code,
          handed_out_to = p_handed_out_to,
+         writing_token = NULL,
          part_saved = v_part,
          finished_at = pg_catalog.clock_timestamp(),
          revision = i.revision + 1,
@@ -645,6 +653,7 @@ BEGIN
   UPDATE public.imports_migration_imports AS i
      SET status = 'stopping',
          importing_stopped = p_code,
+         writing_token = CASE WHEN p_code = 'stopped_by_person' AND v_is_written THEN i.writing_token END,
          revision = i.revision + 1,
          updated_at = pg_catalog.clock_timestamp()
    WHERE i.tenant_id = p_import.tenant_id
@@ -929,6 +938,72 @@ $$;
 GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
 SET LOCAL ROLE tenant_guard;
 
+-- The People command calls this inside its own transaction after entering the organization.
+-- Only held permits a write. The request, lease and import stay locked through the receipt.
+CREATE FUNCTION tenant_guard.hold_import_write(
+  p_tenant_id uuid,
+  p_dispatch_request_id uuid,
+  p_fencing_token bigint,
+  p_import_id uuid,
+  p_plan_revision integer,
+  p_acting_profile_id uuid,
+  p_row_number integer
+)
+RETURNS text
+LANGUAGE plpgsql
+VOLATILE
+SECURITY INVOKER
+SET search_path = ''
+AS $$
+DECLARE
+  v_held record;
+  v_import public.imports_migration_imports%ROWTYPE;
+  v_lease public.workflow_chunk_leases%ROWTYPE;
+  v_end bigint;
+BEGIN
+  v_held := tenant_guard.hold_import(p_tenant_id, p_dispatch_request_id, p_fencing_token, true);
+  IF v_held.outcome IS DISTINCT FROM 'held' THEN
+    RETURN v_held.outcome;
+  END IF;
+
+  v_import := v_held.import;
+  v_lease := v_held.lease;
+  v_end := v_lease.chunk_key::bigint * v_lease.chunk_size;
+  IF (v_import.id = p_import_id
+      AND v_import.plan_revision = p_plan_revision
+      AND v_import.acting_profile_id = p_acting_profile_id
+      AND v_import.writing_token = p_fencing_token
+      AND v_import.handed_out_to = v_end
+      AND (v_import.status = 'importing' OR
+           (v_import.status = 'stopping' AND v_import.importing_stopped = 'stopped_by_person'))
+      AND v_lease.lease_expires_at > pg_catalog.clock_timestamp()
+      AND EXISTS (
+        SELECT FROM public.imports_migration_staged_rows AS s
+         WHERE s.tenant_id = v_import.tenant_id
+           AND s.environment = v_import.environment
+           AND s.import_id = v_import.id
+           AND s.plan_revision = v_import.plan_revision
+           AND s.row_number = p_row_number
+           AND s.position > v_end - v_lease.chunk_size
+           AND s.position <= v_end
+           AND (s.planned IN ('new', 'fill_in')
+                OR (s.planned = 'kept' AND s.changes @> '[{"kept": false}]'::jsonb))
+           AND NOT EXISTS (
+             SELECT FROM public.imports_migration_row_outcomes AS o
+              WHERE o.tenant_id = s.tenant_id
+                AND o.environment = s.environment
+                AND o.import_id = s.import_id
+                AND o.row_number = s.row_number))) IS NOT TRUE THEN
+    RETURN 'refused';
+  END IF;
+
+  RETURN 'held';
+END;
+$$;
+REVOKE ALL ON FUNCTION tenant_guard.hold_import_write(uuid, uuid, bigint, uuid, integer, uuid, integer)
+  FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION tenant_guard.hold_import_write(uuid, uuid, bigint, uuid, integer, uuid, integer) TO tenant_guard;
+
 CREATE FUNCTION tenant_guard.end_data_import(
   p_tenant_id uuid,
   p_operation_id uuid,
@@ -992,7 +1067,7 @@ BEGIN
      OR (v_import.importing_stopped = v_code AND v_import.status IN ('needs_attention', 'stopped'))
      OR (p_wish = 'stop' AND v_import.status = 'stopping') THEN
     RETURN pg_catalog.jsonb_build_object(
-      'outcome', 'existing', 'import', pg_catalog.to_jsonb(v_import), 'request', NULL);
+      'outcome', 'existing', 'import', pg_catalog.to_jsonb(v_import) - 'writing_token', 'request', NULL);
   END IF;
 
   IF v_import.status IN ('done', 'needs_attention', 'stopped', 'failed') THEN
@@ -1029,7 +1104,7 @@ BEGIN
 
   RETURN pg_catalog.jsonb_build_object(
     'outcome', 'recorded',
-    'import', pg_catalog.to_jsonb(v_import),
+    'import', pg_catalog.to_jsonb(v_import) - 'writing_token',
     'request', (
       SELECT pg_catalog.jsonb_build_object('id', r.id, 'import_id', r.subject_id, 'context', r.context)
         FROM public.workflow_dispatch_requests AS r
@@ -1099,7 +1174,7 @@ BEGIN
        AND r.status = 'pending';
 
     RETURN pg_catalog.jsonb_build_object(
-      'outcome', 'existing', 'import', pg_catalog.to_jsonb(v_import), 'request_id', v_request_id);
+      'outcome', 'existing', 'import', pg_catalog.to_jsonb(v_import) - 'writing_token', 'request_id', v_request_id);
   END IF;
 
   SELECT s.is_on
@@ -1231,7 +1306,7 @@ BEGIN
   END IF;
 
   RETURN pg_catalog.jsonb_build_object(
-    'outcome', 'recorded', 'import', pg_catalog.to_jsonb(v_import), 'request_id', v_request_id);
+    'outcome', 'recorded', 'import', pg_catalog.to_jsonb(v_import) - 'writing_token', 'request_id', v_request_id);
 END;
 $$;
 
@@ -1264,7 +1339,7 @@ BEGIN
 
   RETURN pg_catalog.jsonb_build_object(
     'outcome', 'found',
-    'import', pg_catalog.to_jsonb(v_import),
+    'import', pg_catalog.to_jsonb(v_import) - 'writing_token',
     'time_zone', private.imports_ministry_time_zone(v_import.tenant_id),
     'stopped_for', CASE WHEN v_import.importing_stopped = 'authority_lost'
                         THEN tenant_guard.import_person_name(v_import.tenant_id, v_import.confirmed_by) END,
@@ -1371,6 +1446,7 @@ DECLARE
   v_import public.imports_migration_imports%ROWTYPE;
   v_from bigint;
   v_is_stopping boolean;
+  v_replay boolean;
 BEGIN
   PERFORM tenant_guard.enter(p_tenant_id);
 
@@ -1388,10 +1464,18 @@ BEGIN
 
   -- From here on nobody can say that nothing of these rows was written, so this is stored
   -- before the rows are given out. While the import is stopping no more rows are given out.
-  IF v_import.status = 'importing' AND v_from < v_import.row_count
-     AND v_import.handed_out_to < v_from + v_lease.chunk_size THEN
+  v_replay := v_import.handed_out_to >= v_from + v_lease.chunk_size;
+  IF v_is_stopping AND v_import.writing_token IS NOT NULL THEN
+    UPDATE public.imports_migration_imports AS i
+       SET writing_token = NULL
+     WHERE i.tenant_id = v_import.tenant_id
+       AND i.environment = v_import.environment
+       AND i.id = v_import.id;
+  ELSIF v_import.status = 'importing' AND v_from < v_import.row_count
+     AND v_import.handed_out_to <= v_from + v_lease.chunk_size THEN
     UPDATE public.imports_migration_imports AS i
        SET handed_out_to = v_from + v_lease.chunk_size,
+           writing_token = p_fencing_token,
            updated_at = pg_catalog.clock_timestamp()
      WHERE i.tenant_id = v_import.tenant_id
        AND i.environment = v_import.environment
@@ -1404,6 +1488,7 @@ BEGIN
     'tenant_id', v_import.tenant_id,
     'row_count', v_import.row_count,
     'is_stopping', v_is_stopping,
+    'is_replay', v_replay,
     'plan_revision', v_import.plan_revision,
     'confirmed_on', (v_import.confirmed_at AT TIME ZONE 'UTC')::date,
     'use', (
@@ -1417,6 +1502,7 @@ BEGIN
       SELECT coalesce(pg_catalog.jsonb_agg(
                s.content || pg_catalog.jsonb_build_object(
                  'planned', s.planned,
+                 'has_source_id', s.file_source_id IS NOT NULL,
                  'household_rows', CASE WHEN s.household_key IS NULL THEN 0 ELSE (
                                      SELECT pg_catalog.count(DISTINCT coalesce(
                                               CASE WHEN h.planned <> 'new' THEN h.record_id::text END, h.row_number::text))
@@ -1576,6 +1662,7 @@ BEGIN
                          ELSE 'needs_attention' END,
            finished_at = CASE WHEN v_open > 0 THEN NULL ELSE pg_catalog.clock_timestamp() END,
            importing_stopped = CASE WHEN v_open > 0 THEN i.importing_stopped END,
+           writing_token = CASE WHEN v_open > 0 THEN i.writing_token END,
            revision = i.revision + 1,
            updated_at = pg_catalog.clock_timestamp()
      WHERE i.tenant_id = v_import.tenant_id
@@ -1805,6 +1892,52 @@ BEGIN
 END;
 $$;
 
+CREATE FUNCTION tenant_guard.stop_claimed_import(
+  p_tenant_id uuid,
+  p_dispatch_request_id uuid,
+  p_fencing_token bigint,
+  p_code text
+)
+RETURNS jsonb
+LANGUAGE plpgsql
+VOLATILE
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_held record;
+  v_import public.imports_migration_imports%ROWTYPE;
+BEGIN
+  PERFORM tenant_guard.enter(p_tenant_id);
+
+  IF (p_code IN ('authority_lost', 'write_not_confirmed')) IS NOT TRUE THEN
+    RAISE EXCEPTION 'imports: invalid stop reason' USING ERRCODE = '22023';
+  END IF;
+
+  v_held := tenant_guard.hold_import(p_tenant_id, p_dispatch_request_id, p_fencing_token, true);
+
+  IF v_held.outcome NOT IN ('held', 'authority_lost') THEN
+    RETURN pg_catalog.jsonb_build_object('outcome', v_held.outcome);
+  END IF;
+
+  v_import := v_held.import;
+  PERFORM tenant_guard.ask_import_to_stop(v_import, p_code);
+
+  UPDATE public.imports_migration_imports AS i
+     SET writing_token = NULL
+   WHERE i.tenant_id = v_import.tenant_id
+     AND i.environment = v_import.environment
+     AND i.id = v_import.id
+     AND i.status = 'stopping';
+
+  RETURN pg_catalog.jsonb_build_object(
+    'outcome', CASE WHEN FOUND THEN 'stopping' ELSE 'stopped' END, 'tenant_id', p_tenant_id);
+END;
+$$;
+REVOKE ALL ON FUNCTION tenant_guard.stop_claimed_import(uuid, uuid, bigint, text)
+  FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION tenant_guard.stop_claimed_import(uuid, uuid, bigint, text) TO service_role;
+
 CREATE FUNCTION tenant_guard.settle_import_stop(
   p_tenant_id uuid,
   p_dispatch_request_id uuid,
@@ -1837,6 +1970,10 @@ BEGIN
   IF v_import.status = 'stopping' THEN
     v_from := ((v_held.lease).chunk_key::bigint - 1) * (v_held.lease).chunk_size;
     v_unknown := tenant_guard.import_has_unknown_rows(v_import);
+
+    IF v_import.writing_token IS NOT NULL THEN
+      RAISE EXCEPTION 'imports: close the batch before looking up writes' USING ERRCODE = '22023';
+    END IF;
 
     IF p_is_sure IS TRUE AND v_unknown AND v_import.handed_out_to <> v_from + (v_held.lease).chunk_size THEN
       RAISE EXCEPTION 'imports: the rows to look up are in another chunk' USING ERRCODE = '22023';
@@ -1994,6 +2131,37 @@ ALTER FUNCTION public.end_data_import(uuid, uuid, uuid, text) OWNER TO postgres;
 REVOKE ALL ON FUNCTION public.end_data_import(uuid, uuid, uuid, text)
   FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public.end_data_import(uuid, uuid, uuid, text) TO authenticated;
+
+CREATE FUNCTION public.stop_claimed_import(
+  p_dispatch_request_id uuid,
+  p_fencing_token bigint,
+  p_code text
+)
+RETURNS jsonb
+LANGUAGE plpgsql
+VOLATILE
+SECURITY INVOKER
+SET search_path = ''
+AS $$
+DECLARE
+  v_tenant uuid;
+BEGIN
+  SELECT r.tenant_id INTO v_tenant
+    FROM public.workflow_dispatch_requests AS r
+   WHERE r.id = p_dispatch_request_id;
+
+  IF v_tenant IS NULL THEN
+    RETURN pg_catalog.jsonb_build_object('outcome', 'unknown_anchor');
+  END IF;
+
+  RETURN tenant_guard.stop_claimed_import(v_tenant, p_dispatch_request_id, p_fencing_token, p_code);
+END;
+$$;
+
+ALTER FUNCTION public.stop_claimed_import(uuid, bigint, text) OWNER TO postgres;
+REVOKE ALL ON FUNCTION public.stop_claimed_import(uuid, bigint, text)
+  FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.stop_claimed_import(uuid, bigint, text) TO service_role;
 
 CREATE FUNCTION public.settle_import_stop(
   p_dispatch_request_id uuid,

@@ -16,7 +16,12 @@ import type {
   PersonRefusal,
   RowReason,
 } from "./import-owners";
-import { ownPortWrites, partIdentity, personAdditions } from "./row-writes";
+import {
+  needsFillIn,
+  ownPortWrites,
+  partIdentity,
+  personAdditions,
+} from "./row-writes";
 import type { RowWrites } from "./row-writes";
 
 type AdditionOwners = Pick<
@@ -290,12 +295,12 @@ export async function fillInRow(
     };
   }
 
-  const bindsAlone =
-    bound.binding !== undefined && writes.restrictions.length === 0;
-
   let isRefused = false;
 
-  if ((additions.length > 0 || bindsAlone) && !stops.isLost) {
+  if (
+    !stops.isLost &&
+    needsFillIn(additions, writes, bound.binding !== undefined)
+  ) {
     const answer = fillInAnswer.parse(
       await owners.fillInPerson({
         ...bound,

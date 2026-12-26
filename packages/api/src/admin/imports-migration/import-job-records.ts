@@ -101,12 +101,14 @@ const contentSchema = z.object({
   ordinal: row,
   effects: z.array(valueSchema),
   household_rows: count,
+  has_source_id: z.boolean(),
 });
 
 const rowsSchema = z.object({
   outcome: z.literal("found"),
   tenant_id: z.guid(),
   row_count: count,
+  is_replay: z.boolean(),
   is_stopping: z.boolean(),
   plan_revision: row,
   confirmed_on: z.iso.date(),
@@ -487,8 +489,15 @@ export function openImportChunk(client: RpcClient, anchor: HeldAnchor) {
   };
 
   return {
-    stop: async (code: OutcomeCode) =>
-      await stopImport(client, { tenantId, dispatchRequestId }, code),
+    stop: async (code: "authority_lost" | "write_not_confirmed") =>
+      answeredOrEnded(
+        stoppedSchema,
+        await client.rpc(
+          "stop_claimed_import",
+          rpcArgs("stop_claimed_import", { ...held, p_code: code }),
+        ),
+        tenantId,
+      ),
 
     settle: async (isSure: boolean, wrotePart: boolean) =>
       answeredOrEnded(

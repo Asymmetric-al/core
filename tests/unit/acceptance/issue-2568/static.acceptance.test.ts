@@ -108,7 +108,7 @@ describe("#2568 what an import can say to the owner of People", () => {
   });
 
   it("has no word in a request for anything but an addition", () => {
-    type Write = "actingPerson" | "identity" | "origin";
+    type Write = "actingPerson" | "fence" | "identity" | "origin";
 
     expectTypeOf<keyof PersonFilledIn>().toEqualTypeOf<
       Write | "additions" | "binding" | "chosen" | "record"

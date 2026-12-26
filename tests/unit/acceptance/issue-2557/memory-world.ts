@@ -85,6 +85,7 @@ const JOB_COMMANDS = new Set([
   "read_import_job",
   "read_import_chunk",
   "record_import_outcomes",
+  "stop_claimed_import",
   "settle_import_stop",
   "give_up_import",
 ]);
@@ -1292,6 +1293,7 @@ export function memoryWorld(
     const isLooked = [
       "read_import_chunk",
       "record_import_outcomes",
+      "stop_claimed_import",
       "settle_import_stop",
     ].includes(name);
 
@@ -1317,6 +1319,17 @@ export function memoryWorld(
         staged.position <= from + size &&
         isToWrite(staged),
     );
+
+    if (name === "stop_claimed_import") {
+      await askToStop(stored, text.parse(args.p_code));
+
+      return {
+        data: {
+          outcome: stored.row.status === "stopping" ? "stopping" : "stopped",
+          tenant_id: tenant,
+        },
+      };
+    }
 
     if (name === "settle_import_stop") {
       if (isStopping) {
@@ -1424,6 +1437,7 @@ export function memoryWorld(
           tenant_id: tenant,
           row_count: row.row_count,
           is_stopping: isStopping,
+          is_replay: row.handed_out_to >= from + size,
           plan_revision: row.plan_revision,
           confirmed_on: row.confirmed_at?.slice(0, 10) ?? null,
           use: columnUse(plan),
@@ -1438,6 +1452,7 @@ export function memoryWorld(
 
               const handed = {
                 ...staged.content,
+                has_source_id: staged.source_id !== null,
                 planned: staged.planned,
                 household_rows: householdRows(plan, staged),
               };

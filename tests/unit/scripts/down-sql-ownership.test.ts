@@ -430,6 +430,49 @@ describe("AL-2671 lane A3: migration gate hardening (Down ownership)", () => {
     ]);
   });
 
+  it("restores both the guard role and its line when a rollback undoes SET or RESET", () => {
+    const fn = "tenant_guard.end_data_import(uuid,uuid,uuid,text)";
+    const revoke = `REVOKE EXECUTE ON FUNCTION ${fn} FROM authenticated;`;
+    const guard = "SET LOCAL ROLE tenant_guard;";
+    const reset = "RESET ROLE;";
+
+    const afterRollback = (...body: string[]) =>
+      findDownOwnershipViolations(["BEGIN;", ...body, "COMMIT;"].join("\n"), {
+        isRollbackFile: true,
+        owners: new Map([[fn, "tenant_guard"]]),
+      });
+
+    expect(
+      afterRollback(
+        "SAVEPOINT s;",
+        guard,
+        "ROLLBACK TO SAVEPOINT s;",
+        revoke,
+        reset,
+      ),
+    ).toMatchObject([{ kind: "REVOKE ON FUNCTION", fn, line: 5 }]);
+    expect(
+      afterRollback(
+        guard,
+        "SAVEPOINT s;",
+        reset,
+        "ROLLBACK TO s;",
+        revoke,
+        reset,
+      ),
+    ).toEqual([]);
+    expect(
+      afterRollback(
+        guard,
+        "SAVEPOINT s;",
+        reset,
+        guard,
+        "ROLLBACK TO s;",
+        revoke,
+      ),
+    ).toMatchObject([{ kind: "UNBALANCED_ROLE", line: 2 }]);
+  });
+
   describe("a rollback file is judged by what its own statements did so far", () => {
     const HELPER =
       "CREATE FUNCTION tenant_guard.h(p UUID) RETURNS void LANGUAGE sql AS $$ SELECT 1 $$;";

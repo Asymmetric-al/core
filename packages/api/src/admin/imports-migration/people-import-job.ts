@@ -209,6 +209,7 @@ export function createPeopleImportJob({
   };
 
   const addRow = async (
+    work: ActingWork,
     facts: ReturnType<typeof factsOf>,
     actingPerson: AccessSubject,
     chunk: ImportChunkRows,
@@ -231,6 +232,11 @@ export function createPeopleImportJob({
         const origin = { kind: "import", importId, row: ordinal } as const;
 
         const write = {
+          fence: {
+            dispatchRequestId: work.dispatchRequestId,
+            fencingToken: work.fencingToken,
+            planRevision: work.planRevision,
+          },
           actingPerson,
           identity: planIdentity(importId, chunk.plan_revision, ordinal),
           origin,
@@ -264,9 +270,8 @@ export function createPeopleImportJob({
 
         const answer = personAnswer.parse(
           await owners.addPerson({
-            actingPerson,
+            ...write,
             identity: personIdentity(importId, ordinal),
-            origin,
             values: personValues(chunk.use, effects),
             restrictions: ownPortWrites(chunk.use, {
               effects,
@@ -310,25 +315,55 @@ export function createPeopleImportJob({
         }
 
         const { outcome, isLost } = await addRow(
+          work,
           facts,
           actingPerson,
           chunk,
           row,
         );
 
-        if (outcome !== undefined) {
-          outcomes.push(outcome);
+        if (isLost) {
+          return { outcomes, stop: "authority_lost" as const };
         }
 
-        if (isLost) {
-          return { outcomes, isLost, failure: undefined };
+        if (outcome === undefined) {
+          throw new Error("unexpected_failure");
+        }
+
+        if (
+          chunk.is_replay &&
+          !("addedRecordId" in outcome) &&
+          (!("matched" in outcome) || outcome.matched === "not_filled_in")
+        ) {
+          const prior = await runImportsStep(
+            facts,
+            async () => {
+              if (owners === undefined) {
+                throw new Error("people_import_not_ready");
+              }
+
+              return await lookUpRows(owners, actingPerson, facts.importId, {
+                ...chunk,
+                rows: [row.row],
+              });
+            },
+            telemetry,
+          );
+
+          if (!prior.isSure || prior.wrotePart) {
+            return { outcomes, stop: "write_not_confirmed" as const };
+          }
+
+          outcomes.push(prior.outcomes[0] ?? outcome);
+        } else {
+          outcomes.push(outcome);
         }
       }
     } catch (error) {
-      return { outcomes, isLost: false, failure: { error } };
+      return { outcomes, failure: { error } };
     }
 
-    return { outcomes, isLost: false, failure: undefined };
+    return { outcomes };
   };
 
   const step = async <Answer>(
@@ -448,7 +483,7 @@ export function createPeopleImportJob({
     const asked = rows.map((row) => {
       const its = known.get(row.ordinal);
 
-      if (its === undefined) {
+      if (its === undefined || row.has_source_id !== (its.source_id !== null)) {
         throw new Error("unexpected_failure");
       }
 
@@ -484,6 +519,10 @@ export function createPeopleImportJob({
       )
     ) {
       return "authority_lost";
+    }
+
+    if (asked.some(({ people }) => people.length > 0)) {
+      await work.renew();
     }
 
     return asked.map(({ people, ...writing }) => ({
@@ -664,15 +703,18 @@ export function createPeopleImportJob({
     work: ActingWork,
     actingPerson: AccessSubject,
     records: ImportChunkRecords,
-    code: OutcomeCode,
+    code: "authority_lost" | "write_not_confirmed",
   ): Promise<Part> => {
-    const answer = await runImportsStep(
-      factsOf(work, actingPerson),
-      async () => await records.stop(code),
-      telemetry,
+    const answer = await usable(
+      work,
+      await runImportsStep(
+        factsOf(work, actingPerson),
+        async () => await records.stop(code),
+        telemetry,
+      ),
     );
 
-    return answer === "stopping"
+    return !isClosed(answer) && answer.outcome === "stopping"
       ? await finishStop(work, actingPerson, records)
       : { stopped: code, actorId: actingPerson.personId };
   };
@@ -792,12 +834,16 @@ export function createPeopleImportJob({
         return await stopNow(...acting, rows);
       }
 
-      const { outcomes, isLost, failure } = await addRows(
+      const { outcomes, stop, failure } = await addRows(
         work,
         actingPerson,
         chunk,
         rows,
       );
+
+      if (stop !== undefined) {
+        return await stopNow(...acting, stop);
+      }
 
       const status =
         outcomes.length > 0
@@ -810,10 +856,6 @@ export function createPeopleImportJob({
 
       if (status === "authority_lost" || status === "ended") {
         return { stopped: closedReason(status), actorId };
-      }
-
-      if (status === "importing" && isLost) {
-        return await stopNow(...acting, "authority_lost");
       }
 
       if (status === "stopping") {

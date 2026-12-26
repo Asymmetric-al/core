@@ -81,6 +81,11 @@ export const ROW_REASONS = [
 export type RowReason = (typeof ROW_REASONS)[number];
 
 export interface ImportWrite {
+  readonly fence: {
+    readonly dispatchRequestId: string;
+    readonly fencingToken: number;
+    readonly planRevision: number;
+  };
   readonly actingPerson: AccessSubject;
   readonly identity: string;
   readonly origin: {

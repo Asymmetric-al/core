@@ -278,6 +278,8 @@ export function describeImportJob(
         personId: world.personOf(world.A),
       };
 
+      const dispatchRequestId = await requestOf(s.id);
+
       expect(s.asked).toEqual(
         [
           [
@@ -305,6 +307,7 @@ export function describeImportJob(
           ],
         ].map(([row, values]) => ({
           actingPerson,
+          fence: { dispatchRequestId, fencingToken: 1, planRevision: 1 },
           identity: `import/${s.id}/row/${String(row)}`,
           origin: { kind: "import", importId: s.id, row },
           values: z

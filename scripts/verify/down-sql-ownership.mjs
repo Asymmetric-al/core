@@ -462,28 +462,28 @@ function postgresOwnedSet(ownerByFn) {
 function snapshotOwnership(ledger) {
   return {
     owners: new Map(ledger.owners),
-    inTenantGuardRole: ledger.inTenantGuardRole,
-    sessionGuardRole: ledger.sessionGuardRole,
+    roleStartLine: ledger.roleStartLine,
+    sessionRoleStartLine: ledger.sessionRoleStartLine,
   };
 }
 
 function restoreOwnership(ledger, state) {
   ledger.owners = new Map(state.owners);
-  ledger.inTenantGuardRole = state.inTenantGuardRole;
-  ledger.sessionGuardRole = state.sessionGuardRole;
+  ledger.roleStartLine = state.roleStartLine;
+  ledger.sessionRoleStartLine = state.sessionRoleStartLine;
 }
 
 function walkOwnership(owners) {
   const ledger = {
     owners: new Map(owners),
-    inTenantGuardRole: false,
-    sessionGuardRole: false,
+    roleStartLine: null,
+    sessionRoleStartLine: null,
   };
 
   const savepoints = [];
   let transactionStart = null;
 
-  const apply = (trimmed) => {
+  const apply = (trimmed, line = 1) => {
     if (/^(?:BEGIN|START\s+TRANSACTION)\b/i.test(trimmed)) {
       transactionStart ??= snapshotOwnership(ledger);
 
@@ -520,7 +520,7 @@ function walkOwnership(owners) {
         restoreOwnership(ledger, transactionStart);
       }
 
-      ledger.inTenantGuardRole = ledger.sessionGuardRole;
+      ledger.roleStartLine = ledger.sessionRoleStartLine;
       transactionStart = /\bAND\s+CHAIN$/i.test(trimmed)
         ? snapshotOwnership(ledger)
         : null;
@@ -532,17 +532,23 @@ function walkOwnership(owners) {
     const setRole = /^SET\s+(?:(LOCAL|SESSION)\s+)?ROLE\s+(.+)$/i.exec(trimmed);
 
     if (setRole || /^RESET\s+ROLE$/i.test(trimmed)) {
-      ledger.inTenantGuardRole =
-        !!setRole && normalizeQualifiedName(setRole[2]) === "tenant_guard";
+      ledger.roleStartLine =
+        setRole && normalizeQualifiedName(setRole[2]) === "tenant_guard"
+          ? line
+          : null;
 
       if (setRole?.[1]?.toUpperCase() !== "LOCAL") {
-        ledger.sessionGuardRole = ledger.inTenantGuardRole;
+        ledger.sessionRoleStartLine = ledger.roleStartLine;
       }
 
       return;
     }
 
-    applyForwardStatement(ledger.owners, trimmed, ledger.inTenantGuardRole);
+    applyForwardStatement(
+      ledger.owners,
+      trimmed,
+      ledger.roleStartLine !== null,
+    );
   };
 
   return { ledger, apply };
@@ -594,13 +600,11 @@ export function findDownOwnershipViolations(
 
     const statements = splitStatementsWithLines(cleaned, segment.startLine);
 
-    let inTenantGuardRole = false;
-    let roleStartLine = segment.startLine;
     let judged;
 
     for (const stmt of statements) {
       if (judged !== undefined) {
-        apply(judged);
+        apply(judged.sql, judged.line);
       }
 
       const trimmed = stmt.text.trim();
@@ -610,43 +614,20 @@ export function findDownOwnershipViolations(
         .replace(/^(?:then|and)\s+/i, "")
         .trim();
 
-      judged = withoutProsePrefix;
+      judged = { sql: withoutProsePrefix, line: stmt.line };
 
-      if (
-        /^SET\s+(?:LOCAL\s+)?ROLE\s+"?tenant_guard"?$/i.test(withoutProsePrefix)
-      ) {
-        inTenantGuardRole = true;
-        roleStartLine = stmt.line;
-        continue;
-      }
-
-      if (
-        /^RESET\s+ROLE$/i.test(withoutProsePrefix) ||
-        /^SET\s+(?:LOCAL\s+)?ROLE\s+(?!"?tenant_guard"?\b)\S+$/i.test(
-          withoutProsePrefix,
-        )
-      ) {
-        inTenantGuardRole = false;
-        continue;
-      }
-
-      if (/^COMMIT$/i.test(withoutProsePrefix)) {
-        if (inTenantGuardRole) {
+      if (ledger.roleStartLine !== null) {
+        if (/^COMMIT$/i.test(withoutProsePrefix)) {
           violations.push({
             file,
-            line: roleStartLine,
+            line: ledger.roleStartLine,
             kind: "UNBALANCED_ROLE",
             fn: "tenant_guard",
             detail:
               "SET LOCAL ROLE tenant_guard was not closed with RESET ROLE before COMMIT",
           });
-          inTenantGuardRole = false;
         }
 
-        continue;
-      }
-
-      if (inTenantGuardRole) {
         continue;
       }
 
@@ -742,10 +723,14 @@ export function findDownOwnershipViolations(
       }
     }
 
-    if (inTenantGuardRole) {
+    if (judged !== undefined) {
+      apply(judged.sql, judged.line);
+    }
+
+    if (ledger.roleStartLine !== null) {
       violations.push({
         file,
-        line: roleStartLine,
+        line: ledger.roleStartLine,
         kind: "UNBALANCED_ROLE",
         fn: "tenant_guard",
         detail:

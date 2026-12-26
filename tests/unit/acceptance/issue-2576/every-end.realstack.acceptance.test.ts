@@ -225,6 +225,130 @@ describe.skipIf(!ADMIN_URL)("#2576 every end on a real database", () => {
     };
   };
 
+  const ownerWrite =
+    (
+      world: RealWorld,
+      id: string,
+      held: { p_dispatch_request_id: string; p_fencing_token: number },
+      row = 3,
+      person = world.personOf(world.A),
+    ): Step =>
+    async (client) => {
+      await client.query("set local role tenant_guard");
+      await client.query("select tenant_guard.enter($1)", [world.A]);
+
+      const { rows } = await client.query(
+        "select tenant_guard.hold_import_write($1, $2, $3, $4, $5, $6, $7) as outcome",
+        [
+          world.A,
+          held.p_dispatch_request_id,
+          held.p_fencing_token,
+          id,
+          1,
+          person,
+          row,
+        ],
+      );
+
+      await client.query("reset role");
+
+      return { data: z.object({ outcome: z.string() }).parse(rows[0]) };
+    };
+
+  it.each([true, false])(
+    "serializes an owner transaction with closing the batch for look-up (owner first: %s)",
+    async (ownerFirst) => {
+      const { world, member, one } = await running();
+      const { read, held } = await claimed(world, one);
+      const write = ownerWrite(world, one, held);
+      await expect(committed(write)).resolves.toEqual(answered("refused"));
+      await committed(read);
+      await expect(committed(ownerWrite(world, one, held, 1))).resolves.toEqual(
+        answered("refused"),
+      );
+      await expect(
+        committed(ownerWrite(world, one, held, 3, randomUUID())),
+      ).resolves.toEqual(answered("refused"));
+      await expect(
+        committed(ownerWrite(world, randomUUID(), held)),
+      ).resolves.toEqual(answered("refused"));
+      await committed(press(member, one, "stop"));
+      const owner = ownerFirst ? first : second;
+      await owner.query(
+        "create temp table owner_receipt (saved boolean) on commit preserve rows",
+      );
+
+      const writeAndRecord: Step = async (client) => {
+        const answer = await write(client);
+
+        if (isDeepStrictEqual(answer, answered("held"))) {
+          await client.query("insert into pg_temp.owner_receipt values (true)");
+        }
+
+        return answer;
+      };
+
+      await expect(
+        inTurn(ownerFirst, writeAndRecord, read),
+      ).resolves.toMatchObject([
+        answered(ownerFirst ? "held" : "refused"),
+        { data: { is_stopping: true } },
+      ]);
+      await expect(committed(write)).resolves.toEqual(answered("refused"));
+
+      const receipts = await owner.query(
+        "select saved from pg_temp.owner_receipt",
+      );
+
+      await owner.query("drop table pg_temp.owner_receipt");
+      expect(receipts.rows).toEqual(ownerFirst ? [{ saved: true }] : []);
+      await committed(
+        service("settle_import_stop", {
+          ...held,
+          p_is_sure: true,
+          p_wrote_part: receipts.rows.length > 0,
+        }),
+      );
+      await expect(committed(write)).resolves.toEqual(answered("ended"));
+      await expect(storedImport(one)).resolves.toMatchObject({
+        status: ownerFirst ? "needs_attention" : "stopped",
+      });
+    },
+  );
+
+  it("rejects the previous owner and its stop under the replacement lease", async () => {
+    const { world, one } = await running();
+    const { read, held } = await claimed(world, one);
+    await committed(read);
+    await world.work.expireLeases();
+    const next = await claimed(world, one);
+    await committed(next.read);
+    await expect(committed(ownerWrite(world, one, held))).rejects.toMatchObject(
+      { code: "55000" },
+    );
+    await db.query("rollback");
+    await expect(
+      asService(db, "stop_claimed_import", {
+        ...held,
+        p_code: "authority_lost",
+      }),
+    ).resolves.toMatchObject({ code: "55000" });
+    await expect(committed(ownerWrite(world, one, next.held))).resolves.toEqual(
+      answered("held"),
+    );
+    await expect(
+      committed(
+        service("stop_claimed_import", {
+          ...next.held,
+          p_code: "authority_lost",
+        }),
+      ),
+    ).resolves.toMatchObject(answered("stopping"));
+    await expect(committed(ownerWrite(world, one, next.held))).resolves.toEqual(
+      answered("refused"),
+    );
+  });
+
   describe("two at the same moment", () => {
     it.each([true, false])(
       "Cancel and the first rows for a worker: either nothing was handed out, or it isn't canceled (Cancel first: %s)",
@@ -711,6 +835,8 @@ describe.skipIf(!ADMIN_URL)("#2576 every end on a real database", () => {
             "request_import_look_up",
             "settle_import_stop",
             "stop_import",
+            "stop_claimed_import",
+            "hold_import_write",
           ],
         ],
       );
@@ -719,14 +845,17 @@ describe.skipIf(!ADMIN_URL)("#2576 every end on a real database", () => {
         { name: "public.end_data_import", ...PERSON },
         { name: "public.give_up_import", ...SERVER },
         { name: "public.settle_import_stop", ...SERVER },
+        { name: "public.stop_claimed_import", ...SERVER },
         { name: "tenant_guard.ask_import_to_stop", ...NOBODY },
         { name: "tenant_guard.end_data_import", ...PERSON },
         { name: "tenant_guard.end_import", ...NOBODY },
         { name: "tenant_guard.give_up_import", ...SERVER },
         { name: "tenant_guard.give_up_running_import", ...NOBODY },
+        { name: "tenant_guard.hold_import_write", ...NOBODY },
         { name: "tenant_guard.import_person_name", ...NOBODY },
         { name: "tenant_guard.request_import_look_up", ...NOBODY },
         { name: "tenant_guard.settle_import_stop", ...SERVER },
+        { name: "tenant_guard.stop_claimed_import", ...SERVER },
       ]);
     });
 

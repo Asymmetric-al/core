@@ -11,7 +11,7 @@ import type {
 import type { RowOutcome } from "../../../../packages/api/src/admin/imports-migration/import-records";
 import { createPeopleImportJob } from "../../../../packages/api/src/admin/imports-migration/people-import-job";
 import { sendJob } from "../../../../packages/api/src/admin/imports-migration/telemetry";
-import { drain } from "../issue-2547/harness";
+import { deliver, drain } from "../issue-2547/harness";
 import { REGISTRY } from "../issue-2552/harness";
 import {
   checkRows,
@@ -24,6 +24,7 @@ import {
   pressConfirm,
 } from "../issue-2557/harness";
 import type { Stage, World } from "../issue-2557/harness";
+import { recoverImport } from "../issue-2557/job-scenarios";
 import { boundSources } from "../issue-2569/people";
 import { csv, idOf, knownPeople } from "./known-people";
 
@@ -326,6 +327,101 @@ export function describeBound(
         await expect(stored(id)).resolves.toEqual([[2, "filled_in", null]]);
         expect(boundIds()).toEqual({ "D-1": idOf("Ana") });
       });
+
+      it("keeps the binding receipt when saving the only evidence fails", async () => {
+        people.know("Ana");
+
+        const { id } = await plan([
+          { first_name: "Ana", donor: "D-1", opted_in: "2021-04-01" },
+        ]);
+
+        const confirmed = await pressConfirm(s, id);
+
+        if (confirmed.outcome === "refused" || confirmed.job === undefined) {
+          throw new Error("Confirm gave no job");
+        }
+
+        await sendJob(confirmed.job, s.planBox.dispatcher);
+        const event = s.planBox.events.shift();
+
+        if (event === undefined) {
+          throw new Error("No event was sent");
+        }
+
+        s.crm.hooks.before = ({ port }) => {
+          if (port === "keepOptInEvidence") {
+            throw new Error("Interrupted before evidence");
+          }
+        };
+
+        const job = importJob();
+        await expect(
+          deliver(world.work, job, s.planBox, event, 4),
+        ).rejects.toThrow();
+        await drain(world.work, job, s.planBox);
+        expect(boundIds()).toEqual({ "D-1": idOf("Ana") });
+        await expect(stored(id)).resolves.toEqual([]);
+        await expect(readImport(s, id)).resolves.toMatchObject({
+          status: "needs_attention",
+          partSaved: true,
+          stopped: "repeated_failure",
+        });
+      });
+
+      it.each([false, true])(
+        "reconciles a saved restriction before a protected retry (unknown: %s)",
+        async (unknown) => {
+          people.know("Ana");
+
+          const { id } = await plan([
+            { first_name: "Ana", donor: "D-1", no_mail: "yes" },
+          ]);
+
+          const confirmed = await pressConfirm(s, id);
+
+          if (confirmed.outcome === "refused" || confirmed.job === undefined) {
+            throw new Error("Confirm gave no job");
+          }
+
+          await sendJob(confirmed.job, s.planBox.dispatcher);
+          const job = importJob();
+          await expect(
+            drain(
+              {
+                ...world.work,
+                rpc: async (name, args) => {
+                  if (name === "record_import_outcomes") {
+                    throw new Error("No outcome");
+                  }
+
+                  return await world.work.rpc(name, args);
+                },
+              },
+              job,
+              s.planBox,
+            ),
+          ).rejects.toThrow();
+          expect(s.crm.personOf(idOf("Ana")).restrictions).toContain("no_mail");
+          s.answers.staff = () => true;
+
+          if (unknown) {
+            s.answers.wrote = () => ({ outcome: "unknown" });
+          }
+
+          await recoverImport(world, s.planBox);
+          expect(s.planBox.events).toHaveLength(1);
+          await drain(world.work, job, s.planBox);
+          expect(s.crm.asked).toHaveLength(1);
+          await expect(stored(id)).resolves.toEqual(
+            unknown ? [] : [[2, "filled_in", null]],
+          );
+          await expect(readImport(s, id)).resolves.toMatchObject(
+            unknown
+              ? { status: "needs_attention", stopped: "write_not_confirmed" }
+              : { status: "done" },
+          );
+        },
+      );
 
       it("binds the person when everything of the row turned out to be kept", async () => {
         people.know("Ana");

@@ -26,6 +26,7 @@ BEGIN
 END;
 $unused$;
 
+DROP FUNCTION public.stop_claimed_import(uuid, bigint, text);
 DROP FUNCTION public.give_up_import(uuid, bigint);
 DROP FUNCTION public.settle_import_stop(uuid, bigint, boolean, boolean);
 DROP FUNCTION public.end_data_import(uuid, uuid, uuid, text);
@@ -65,6 +66,8 @@ $$;
 GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
 SET LOCAL ROLE tenant_guard;
 
+DROP FUNCTION tenant_guard.hold_import_write(uuid, uuid, bigint, uuid, integer, uuid, integer);
+DROP FUNCTION tenant_guard.stop_claimed_import(uuid, uuid, bigint, text);
 DROP FUNCTION tenant_guard.give_up_import(uuid, uuid, bigint);
 DROP FUNCTION tenant_guard.settle_import_stop(uuid, uuid, bigint, boolean, boolean);
 DROP FUNCTION tenant_guard.end_data_import(uuid, uuid, uuid, text);
@@ -1350,6 +1353,8 @@ ALTER TABLE public.imports_migration_imports
            END),
   DROP CONSTRAINT imports_migration_imports_handed_out_check,
   DROP CONSTRAINT imports_migration_imports_part_saved_check,
+  DROP CONSTRAINT imports_migration_imports_writing_check,
+  DROP COLUMN writing_token,
   DROP COLUMN handed_out_to,
   DROP COLUMN look_up_requested,
   DROP COLUMN part_saved;
@@ -1362,7 +1367,7 @@ ALTER TABLE public.imports_migration_import_steps
 DELETE FROM public.field_policies
  WHERE tenant_id IS NULL
    AND record_type = 'imports_migration_imports'
-   AND field_key IN ('handed_out_to', 'look_up_requested', 'part_saved');
+   AND field_key IN ('handed_out_to', 'writing_token', 'look_up_requested', 'part_saved');
 
 NOTIFY pgrst, 'reload schema';
 

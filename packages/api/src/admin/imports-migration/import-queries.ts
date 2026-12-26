@@ -273,7 +273,7 @@ function endedNotice(
   person: string | null,
   timeZone: string,
 ): string {
-  const { status, written, filledIn, partSaved } = record;
+  const { status, written, filledIn, keptOutcomes, partSaved } = record;
   const why = whyEnded(record, stopped, person, timeZone);
 
   if (ENDED_BEFORE_SAVING.has(status)) {
@@ -296,7 +296,7 @@ function endedNotice(
   const part = partSaved ? [ENDED_WORDS.partSaved] : [];
 
   const stays =
-    written + filledIn > 0 || mayHaveSavedMore(record)
+    written + filledIn + keptOutcomes > 0 || mayHaveSavedMore(record)
       ? [ENDED_WORDS.savedStay]
       : [];
 

@@ -1989,7 +1989,21 @@ export function describeAddOnly(
         await drain(world.work, jobOf(), s.planBox);
 
         expect(s.crm.personOf(ana)).toEqual(written);
-        expect(s.crm.asked.slice(calls)).toEqual(s.crm.asked.slice(0, calls));
+        const repeated = s.crm.asked.slice(calls);
+        const current = repeated[0]?.request.fence.fencingToken ?? 0;
+
+        expect(current).toBeGreaterThan(
+          s.crm.asked[0]?.request.fence.fencingToken ?? 0,
+        );
+        expect(repeated).toEqual(
+          s.crm.asked.slice(0, calls).map(({ port, request }) => ({
+            port,
+            request: {
+              ...request,
+              fence: { ...request.fence, fencingToken: current },
+            },
+          })),
+        );
         await expect(stored(id)).resolves.toEqual([
           [2, "filled_in", null],
           [3, "added", null],

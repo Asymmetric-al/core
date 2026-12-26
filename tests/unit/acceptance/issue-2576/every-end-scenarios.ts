@@ -1412,21 +1412,29 @@ export function describeEveryEnd(
         });
       });
 
-      it("leaves a row open that got only a part of its writes, and says that something was saved", async () => {
+      it("explains reversal after the only recorded row kept an employer and saved evidence", async () => {
         const all = setting();
+        const { s } = all;
         const ana = all.people.know("Ana");
 
         const { file, columns } = csv([
-          { first_name: "Ana", employer: "Northside", no_mail: "yes" },
+          {
+            first_name: "Ana",
+            employer: "Northside",
+            opted_in: "2021-04-01",
+            household: "H1",
+            second: "Bo",
+          },
+          { first_name: "Bo", employer: "West" },
         ]);
 
-        const mapped = await toColumns(all.s, file, 1);
+        const mapped = await toColumns(s, file, 1);
 
         const { id } = await checkRows(
-          all.s,
+          s,
           target(
             saved(
-              await all.s.commands.confirmColumns(all.s.caller(), {
+              await s.commands.confirmColumns(s.caller(), {
                 ...target(mapped),
                 columns,
               }),
@@ -1434,39 +1442,92 @@ export function describeEveryEnd(
           ),
         );
 
-        const answer = await pressConfirm(all.s, id);
+        const answer = await pressConfirm(s, id);
 
         if (answer.outcome !== "refused" && answer.job !== undefined) {
           await sendJob(answer.job, all.box.dispatcher);
         }
 
-        all.s.crm.hooks.answer = ({ port }) => {
-          if (port === "fillInPerson") {
-            throw new Error("The owner can't write");
-          }
-        };
-
-        await expect(
-          run(all, firstEvent(all), world.work, LAST_ATTEMPT),
-        ).rejects.toThrow();
+        s.crm.edit(ana, "employer", "Staff entry");
+        s.answers.next = () => ({ outcome: "authority_lost" });
         await drainAll(all);
-
-        expect(all.s.crm.personOf(ana).restrictions).toContain("no_mail");
-        await expect(endOf(all, id)).resolves.toEqual({
-          status: "needs_attention",
-          reason: "repeated_failure",
-          written: 0,
-          refused: 0,
-          recorded: 0,
-        });
+        expect(s.crm.personOf(ana).evidence).toHaveLength(1);
+        await expect(world.outcomes(id)).resolves.toMatchObject([
+          { outcome: "kept" },
+        ]);
         await expect(
-          all.s.queries.readImport(all.s.caller(), id),
+          s.queries.readImport(s.caller(), id),
         ).resolves.toMatchObject({
-          notice:
-            "This import stopped because of a problem on our side. A part of at least one row was saved. Rows that are already saved stay. Prepare reversal is the way to take them back.",
-          rowsUnsure: true,
+          notice: expect.stringContaining(
+            "Rows that are already saved stay. Prepare reversal is the way to take them back.",
+          ),
         });
       });
+
+      it.each([false, true])(
+        "keeps proof of a saved restriction with an open employer (unknown: %s)",
+        async (unknown) => {
+          const all = setting();
+          const ana = all.people.know("Ana");
+
+          const { file, columns } = csv([
+            { first_name: "Ana", employer: "Northside", no_mail: "yes" },
+          ]);
+
+          const mapped = await toColumns(all.s, file, 1);
+
+          const { id } = await checkRows(
+            all.s,
+            target(
+              saved(
+                await all.s.commands.confirmColumns(all.s.caller(), {
+                  ...target(mapped),
+                  columns,
+                }),
+              ),
+            ),
+          );
+
+          const answer = await pressConfirm(all.s, id);
+
+          if (answer.outcome !== "refused" && answer.job !== undefined) {
+            await sendJob(answer.job, all.box.dispatcher);
+          }
+
+          if (unknown) {
+            all.s.answers.wrote = (identity) =>
+              identity.endsWith("/row/2") ? { outcome: "unknown" } : undefined;
+          }
+
+          all.s.crm.hooks.answer = ({ port }) => {
+            if (port === "fillInPerson") {
+              throw new Error("The owner can't write");
+            }
+          };
+
+          await expect(
+            run(all, firstEvent(all), world.work, LAST_ATTEMPT),
+          ).rejects.toThrow();
+          await drainAll(all);
+
+          expect(all.s.crm.personOf(ana).restrictions).toContain("no_mail");
+          await expect(endOf(all, id)).resolves.toEqual({
+            status: "needs_attention",
+            reason: unknown ? "write_not_confirmed" : "repeated_failure",
+            written: 0,
+            refused: 0,
+            recorded: 0,
+          });
+          await expect(
+            all.s.queries.readImport(all.s.caller(), id),
+          ).resolves.toMatchObject({
+            notice: expect.stringContaining(
+              "A part of at least one row was saved. Rows that are already saved stay. Prepare reversal is the way to take them back.",
+            ),
+            rowsUnsure: true,
+          });
+        },
+      );
 
       it("records what is sure, and leaves open what the owner can't say", async () => {
         const { all, id } = await wroteThenRightGone(({ s }) => {
@@ -1482,6 +1543,122 @@ export function describeEveryEnd(
           recorded: 3,
         });
       });
+    });
+
+    it.each([false, true])(
+      "losing the lease during the sight check prevents a stale mutation or stop (hidden: %s)",
+      async (hidden) => {
+        const all = setting();
+        const id = await confirmFile(all, SMALL);
+        const { s } = all;
+
+        const job = createPeopleImportJob({
+          owners: {
+            ...s.owners,
+            sightOf: async (viewer, ids) => {
+              if (!hidden) {
+                await press(all, id, "stop");
+              }
+
+              await takeUpAgain(all);
+
+              if (hidden) {
+                return ids.map(() => ({ sight: "hidden" as const }));
+              }
+
+              await drainAll(all);
+
+              return await s.owners.sightOf(viewer, ids);
+            },
+          },
+          access: s.ports.access,
+          registry: REGISTRY,
+        });
+
+        const answer = await deliver(world.work, job, all.box, firstEvent(all));
+        expect(s.people.size).toBe(0);
+        expect(s.crm.asked).toEqual([]);
+        await expect(endOf(all, id)).resolves.toMatchObject({
+          status: hidden ? "importing" : "stopped",
+          recorded: 0,
+        });
+        expect(answer).toEqual({ outcome: "lease_lost" });
+
+        if (hidden) {
+          await drainAll(all);
+          await expect(endOf(all, id)).resolves.toMatchObject({
+            status: "done",
+          });
+        }
+      },
+    );
+
+    it.each([false, true])(
+      "stores owner-only authority loss before any refusal (last attempt: %s)",
+      async (last) => {
+        const all = setting();
+        const id = await confirmFile(all, SMALL);
+        all.s.answers.next = ({ origin }) =>
+          origin.row === 2
+            ? { outcome: "refused", code: "owner_refused" }
+            : { outcome: "authority_lost" };
+
+        await expect(
+          run(
+            all,
+            firstEvent(all),
+            last ? failingAt("record_import_outcomes") : world.work,
+            last ? LAST_ATTEMPT : 0,
+          ),
+        ).resolves.toMatchObject({
+          outcome: "stopped",
+          reason: "authority_lost",
+        });
+        await drainAll(all);
+        await expect(endOf(all, id)).resolves.toEqual({
+          status: "needs_attention",
+          reason: "authority_lost",
+          written: 0,
+          refused: 0,
+          recorded: 0,
+        });
+      },
+    );
+
+    it("keeps the owner stop reason through failure to record a proved write on the last attempt", async () => {
+      const all = setting();
+      const id = await confirmFile(all, SMALL);
+
+      all.s.answers.next = ({ origin }) => {
+        if (origin.row === 3) {
+          return { outcome: "refused", code: "owner_refused" };
+        }
+
+        return origin.row === 4 ? { outcome: "authority_lost" } : undefined;
+      };
+
+      await expect(
+        run(
+          all,
+          firstEvent(all),
+          failingAt("record_import_outcomes"),
+          LAST_ATTEMPT,
+        ),
+      ).rejects.toThrow();
+      await expect(endOf(all, id)).resolves.toMatchObject({
+        status: "stopping",
+        reason: "authority_lost",
+        recorded: 0,
+      });
+      await drainAll(all);
+      await expect(endOf(all, id)).resolves.toEqual({
+        status: "needs_attention",
+        reason: "authority_lost",
+        written: 1,
+        refused: 0,
+        recorded: 1,
+      });
+      expect(all.s.people.size).toBe(1);
     });
 
     describe("clearance", () => {

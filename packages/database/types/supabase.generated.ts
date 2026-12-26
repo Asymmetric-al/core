@@ -8398,6 +8398,7 @@ export type Database = {
           tenant_id: string;
           update_count: number | null;
           updated_at: string;
+          writing_token: number | null;
           written_count: number;
         };
         ComputedFields: never;
@@ -8464,6 +8465,7 @@ export type Database = {
           tenant_id: string;
           update_count?: number | null;
           updated_at?: string;
+          writing_token?: number | null;
           written_count?: number;
         };
         Update: {
@@ -8529,6 +8531,7 @@ export type Database = {
           tenant_id?: string;
           update_count?: number | null;
           updated_at?: string;
+          writing_token?: number | null;
           written_count?: number;
         };
         Relationships: [
@@ -25944,6 +25947,14 @@ export type Database = {
           p_sealed_session: string | null;
           p_selector: string | null;
           p_surface: string | null;
+        };
+        Returns: Json;
+      };
+      stop_claimed_import: {
+        Args: {
+          p_code: string | null;
+          p_dispatch_request_id: string | null;
+          p_fencing_token: number | null;
         };
         Returns: Json;
       };
