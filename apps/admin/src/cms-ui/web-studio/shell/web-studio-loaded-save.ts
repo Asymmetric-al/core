@@ -1,5 +1,6 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 
+import { runDetached } from "../../../../lib/detached";
 import { readInstant } from "../../../cms/stale-document";
 import { resetSaveStatus } from "./web-studio-save-status";
 
@@ -166,7 +167,16 @@ export function afterPendingSave<Result>(
     return await save();
   })();
 
-  pendingSaves.set(key, Promise.allSettled([answer]));
+  const pending = Promise.allSettled([answer]);
+  pendingSaves.set(key, pending);
+
+  runDetached(
+    pending.finally(() => {
+      if (pendingSaves.get(key) === pending) {
+        pendingSaves.delete(key);
+      }
+    }),
+  );
 
   return answer;
 }
