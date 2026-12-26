@@ -119,6 +119,7 @@ async function* completeRows(
 
       if (bytes >= groupBytes) {
         await nextTurn();
+        await member.checkpoint?.();
 
         yield rows;
 

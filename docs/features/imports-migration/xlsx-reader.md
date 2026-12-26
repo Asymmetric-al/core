@@ -23,7 +23,9 @@ never loads it. No request opens an Excel file.
 | `readWorkbookInParts(source, options, profile)`     | The rows below `headerRow` of `sheet` in groups, then the columns and the counts |
 
 `source` has `bytes`, or `parts` of any size. `sheet` is the number of the sheet,
-from 1, in the order of the workbook.
+from 1, in the order of the workbook. An optional `source.checkpoint` can stop the read
+by rejecting between input parts, archive chunks, XML blocks or row groups. This also
+applies when the reader checks the sheets outside the selection.
 
 A sheet has `ordinal`, `name`, `visibility` (`visible`, `hidden` or `very_hidden`)
 and `selectable`. A chart sheet is not selectable. A sheet name is a value from the
@@ -107,6 +109,12 @@ same number: its last digits are already uncertain in the file.
 Excel shows the stored `2134` as `02134` when the cell has the format `00000`. The value
 stays `2134`, as the file has it. The cell gets the mark `digits`, so that the page can
 say that the person saw something else. A formula cell gets it for its saved value.
+
+The row also lists `paddedColumns` when the applicable positive or zero section
+requires more integer zeros than the stored number has digits. This narrower check
+uses nonnegative whole numbers and skips conditional formats, percentages,
+fractions, scaling and scientific formats. It excludes formulas and text cells.
+The shared cell rules refuse such an ID and warn about such a postal code.
 
 A cell is marked when its number format has one of these:
 

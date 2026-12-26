@@ -41,8 +41,13 @@ that ministry.
   [XLSX reader](xlsx-reader.md). What the reader holds beside the file is limited by
   `workbook.maxHeldBytes`, 268 MB. The read job as a whole took at most 280 MB
   in our [measurement](parser-qualification.md#the-read-job-of-a-people-import).
-- It renews its lease about every second while it reads, also when no row comes out for
-  a while.
+- While it reads a workbook it checks whether renewal is due after each group and
+  about once a second while waiting for the next group or the sheet list. The keeper
+  renews after half the 120-second lease. If renewal fails the reader stops at the
+  next block and closes the iterator. The job cannot publish a finished read.
+- The page asks for the first rows with the displayed upload ID and sheet number.
+  A mismatch refreshes the import. The database also checks the read revision when
+  returning those rows.
 
 ## Not here yet
 

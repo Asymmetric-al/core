@@ -284,6 +284,7 @@ export async function* parseXml(
   const decode = createDecoder(undefined);
 
   for await (const block of blocksInParts(contentOf(member))) {
+    await member.checkpoint?.();
     const decoded = decode(block);
 
     if (decoded === null) {

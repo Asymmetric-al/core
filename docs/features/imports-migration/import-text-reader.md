@@ -208,7 +208,9 @@ exactly midnight. At any other time the day depends on the place, so it is
 list, is an ID column. `scientific_id` is an ID that a spreadsheet program wrote as
 `1.23E+05`: it has a sign in its exponent or a decimal part, so `12E4` stays an ID.
 `lost_zeros` is an ID shorter than the others of its column when the column proves
-that its IDs have leading zeros and one length. Without that proof nothing is said.
+that its IDs have leading zeros and one length. An Excel number format that adds
+leading zeros is evidence for that cell alone. The ID is refused even without
+another example. A postal code keeps its stored value and gets a warning.
 `decimal_id` is every ID of a column in which each one ends in `.0`; one other ID is
 enough to leave them alone, because `1001.0` and `1001.1` can be household numbers.
 `unusable_id` is an ID with more than 200 characters or with a control character. A
@@ -284,7 +286,11 @@ as a dot. Three digits are enough with a refused name or a bank word in one of t
 rows, or with `CID`, `CVD`, `Card code` or `Verification code` beside the name of a card.
 Beside the name of a passport a passport number is hidden whole, and beside a bank word
 an IBAN is. Nothing else is withheld. A heading with that many digits is not kept: `keptHeadings` gives `null`,
-and the column is called by its number.
+and the column is called by its number. For Excel the read job keeps a digest of
+the normalized heading scoped to this upload when the displayed heading could be
+a placeholder. Confirmation compares it only to the current allowed field labels.
+The digest stays out of the mapping. Worksheet previews keep at most 200 UTF-16
+units before an ellipsis and stop before a character that would be split.
 
 These cases stay open:
 

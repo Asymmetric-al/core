@@ -9,7 +9,15 @@ import {
   readFacts,
 } from "../../../../packages/api/src/admin/imports-migration/import-files";
 import type { CustodyVerdict } from "../../../../packages/api/src/admin/imports-migration/import-owners";
-import { importProfiles } from "../../../../packages/lib/import/profiles";
+import { leaseKeeper } from "../../../../packages/api/src/admin/imports-migration/import-plan-job";
+import {
+  listSheets,
+  readSheet,
+} from "../../../../packages/api/src/admin/imports-migration/import-workbook";
+import {
+  checkImportFile,
+  importProfiles,
+} from "../../../../packages/lib/import/profiles";
 import type * as Reader from "../../../../packages/lib/import/xlsx";
 import { recordedTelemetry } from "../issue-2545/harness";
 import { membersOf, workbook } from "../issue-2087/harness";
@@ -30,6 +38,7 @@ const opened = vi.hoisted(() => ({
   calls: [] as { name: string; target: unknown }[],
   wait: 0,
   isGivingRows: false,
+  closed: false,
   limits: {},
 }));
 
@@ -65,9 +74,13 @@ vi.mock("@asym/lib/import/xlsx", async (importOriginal) => {
     ) {
       opened.calls.push({ name: "rows", target: given[2] });
 
-      for await (const group of reader.readWorkbookInParts(...given)) {
-        opened.isGivingRows = group.ok && group.value.kind === "rows";
-        yield group;
+      try {
+        for await (const group of reader.readWorkbookInParts(...given)) {
+          opened.isGivingRows = group.ok && group.value.kind === "rows";
+          yield group;
+        }
+      } finally {
+        opened.closed = true;
       }
     },
   };
@@ -150,6 +163,7 @@ beforeEach(() => {
   opened.calls = [];
   opened.wait = 0;
   opened.isGivingRows = false;
+  opened.closed = false;
   opened.limits = {};
   reads.mockReset();
 });
@@ -268,7 +282,7 @@ describe("#2564 the limits inside an Excel file", () => {
 });
 
 describe("#2564 the lease of a long read", () => {
-  it("is renewed while the reader works, not only between two rows", async () => {
+  it("is checked while the reader works between groups", async () => {
     opened.wait = 3500;
     let kept = 0;
     let keptWhileListed = 0;
@@ -287,7 +301,7 @@ describe("#2564 the lease of a long read", () => {
     expect(kept).toBeGreaterThan(keptWhileListed);
   });
 
-  it("is renewed with every group of rows, however quick each one is", async () => {
+  it("is checked with every group of rows, however quick each one is", async () => {
     let keptWhileRowsCame = 0;
 
     const bytes = workbook({
@@ -313,6 +327,44 @@ describe("#2564 the lease of a long read", () => {
     expect(keptWhileRowsCame).toBeGreaterThanOrEqual(3);
   });
 
+  it("renews after each half lease and propagates a failed renewal", async () => {
+    const clock = vi.spyOn(Date, "now").mockReturnValue(0);
+    const renew = vi.fn<() => Promise<string>>().mockResolvedValue("extended");
+
+    try {
+      const { leaseSeconds } = importProfiles.current("staff-import");
+
+      const keep = leaseKeeper({
+        tenantId: "tenant",
+        subject: { type: "file", id: "upload" },
+        dispatchRequestId: "request",
+        planRevision: 0,
+        chunk: 1,
+        chunkSize: 100,
+        offset: 0,
+        fencingToken: 1,
+        leaseSeconds,
+        renew,
+      });
+
+      for (let period = 1; period <= 4; period += 1) {
+        clock.mockReturnValue(period * 60_000 - 1);
+        await keep();
+        expect(renew).toHaveBeenCalledTimes(period - 1);
+        clock.mockReturnValue(period * 60_000);
+        await keep();
+        expect(renew).toHaveBeenCalledTimes(period);
+      }
+
+      clock.mockReturnValue(300_000);
+      renew.mockRejectedValueOnce(new Error("The lease is lost"));
+      await expect(keep()).rejects.toThrow("The lease is lost");
+      expect(renew).toHaveBeenCalledTimes(5);
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
   it("ends the read when it is lost", async () => {
     opened.wait = 2500;
 
@@ -328,6 +380,107 @@ describe("#2564 the lease of a long read", () => {
       }),
     ).rejects.toThrow("The lease is lost");
     expect(opened.calls.map(({ name }) => name)).toEqual(["sheets"]);
+  });
+});
+
+describe("#2564 stopping an open workbook", () => {
+  const bytes = workbook({
+    sheets: [
+      { rows: rowsOf([NAMES, ...people(1)]) },
+      { rows: rowsOf([NAMES, ...people(1200)]) },
+    ],
+  });
+
+  const source = {
+    bytes,
+    sourceRef: "file",
+    sourceDigest: createHash("sha256").update(bytes).digest("hex"),
+  };
+
+  const accepted = checkImportFile(
+    importProfiles.current("staff-import"),
+    { type: "xlsx", sizeBytes: bytes.length },
+    [],
+  );
+
+  if (!accepted.ok) {
+    throw new Error(accepted.code);
+  }
+
+  const pause = (duringListing: boolean) => {
+    const resume = Promise.withResolvers<undefined>();
+    let blocks = 0;
+    let pausedAt = 0;
+    let ready = duringListing;
+
+    const checkpoint = async () => {
+      blocks += 1;
+
+      if (ready && blocks > 2 && pausedAt === 0) {
+        pausedAt = blocks;
+        await resume.promise;
+      }
+    };
+
+    const keep = async () => {
+      await Promise.resolve();
+
+      if (pausedAt > 0) {
+        setImmediate(() => resume.resolve(undefined));
+        throw new Error("The lease is lost");
+      }
+    };
+
+    const file = { ...source, checkpoint };
+
+    return {
+      file,
+      keep,
+      arm() {
+        ready = true;
+      },
+      async expectStopped() {
+        await resume.promise;
+        expect(pausedAt).toBeGreaterThan(2);
+        expect(blocks).toBe(pausedAt);
+      },
+    };
+  };
+
+  it("stops at the next archive block if the lease is lost during listing", async () => {
+    const held = pause(true);
+
+    await expect(listSheets(accepted, held.file, held.keep)).rejects.toThrow(
+      "The lease is lost",
+    );
+    await held.expectStopped();
+  });
+
+  it("stops during the final iterator step while checking the other sheet", async () => {
+    const held = pause(false);
+
+    const rows = readSheet(
+      accepted,
+      held.file,
+      { sheet: 1, headerRow: 1 },
+      held.keep,
+    );
+
+    await expect(rows.next()).resolves.toMatchObject({
+      value: { ok: true, value: { kind: "rows" } },
+    });
+    held.arm();
+    await expect(rows.next()).rejects.toThrow("The lease is lost");
+    expect(opened.closed).toBe(true);
+    await held.expectStopped();
+  });
+
+  it("closes the real iterator when the consumer stops after a group", async () => {
+    const rows = readSheet(accepted, source, { sheet: 1, headerRow: 1 });
+
+    await expect(rows.next()).resolves.toMatchObject({ done: false });
+    await rows.return();
+    expect(opened.closed).toBe(true);
   });
 });
 

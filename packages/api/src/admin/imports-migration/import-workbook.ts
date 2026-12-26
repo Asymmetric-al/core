@@ -22,52 +22,45 @@ const KEEP_EVERY_MS = 1000;
 
 const openReader = async () => await import("@asym/lib/import/xlsx");
 
-async function keptWhile<Value>(
-  work: Promise<Value>,
-  keep: Keep,
-): Promise<Value> {
-  if (keep === undefined) {
-    return await work;
-  }
+function controlledRead(source: ImportWorkbookSource, keep: Keep) {
+  const reading = new AbortController();
 
-  const waiting = new AbortController();
-
-  const finished = async () => {
-    await work;
-
-    return true;
+  const checkpoint = async () => {
+    reading.signal.throwIfAborted();
+    await source.checkpoint?.();
+    reading.signal.throwIfAborted();
   };
 
-  try {
-    const done = finished();
-
-    while (
-      !(await Promise.race([
-        done,
-        sleep(KEEP_EVERY_MS, false, { signal: waiting.signal }),
-      ]))
-    ) {
-      await keep();
+  async function keptWhile<Value>(work: Promise<Value>): Promise<Value> {
+    if (keep === undefined) {
+      return await work;
     }
 
-    return await work;
-  } finally {
-    waiting.abort();
+    const waiting = new AbortController();
+    const done = work.then(() => true);
+
+    try {
+      while (
+        !(await Promise.race([
+          done,
+          sleep(KEEP_EVERY_MS, false, { signal: waiting.signal }),
+        ]))
+      ) {
+        await keep();
+      }
+
+      return await work;
+    } catch (error) {
+      reading.abort(error);
+      await Promise.allSettled([work]);
+
+      throw error;
+    } finally {
+      waiting.abort();
+    }
   }
-}
 
-async function* keptGroups<Group>(
-  groups: AsyncGenerator<Group, void>,
-  keep: Keep,
-): AsyncGenerator<Group, void> {
-  let next = await keptWhile(groups.next(), keep);
-
-  while (next.done !== true) {
-    yield next.value;
-    await keep?.();
-
-    next = await keptWhile(groups.next(), keep);
-  }
+  return { file: { ...source, checkpoint }, keptWhile };
 }
 
 export async function listSheets(
@@ -77,10 +70,8 @@ export async function listSheets(
 ): Promise<Read<readonly FileSheet[], WorkbookCode>> {
   const { readWorkbookSheets } = await openReader();
 
-  const listed = await keptWhile(
-    readWorkbookSheets(source, accepted.target),
-    keep,
-  );
+  const { file, keptWhile } = controlledRead(source, keep);
+  const listed = await keptWhile(readWorkbookSheets(file, accepted.target));
 
   return listed.ok
     ? {
@@ -103,10 +94,20 @@ export async function* readSheet(
 ): AsyncGenerator<Read<ImportWorkbookGroup, WorkbookCode>, void> {
   const { readWorkbookInParts } = await openReader();
 
-  yield* keptGroups(
-    readWorkbookInParts(source, options, accepted.target),
-    keep,
-  );
+  const { file, keptWhile } = controlledRead(source, keep);
+  const groups = readWorkbookInParts(file, options, accepted.target);
+
+  try {
+    let next = await keptWhile(groups.next());
+
+    while (next.done !== true) {
+      yield next.value;
+      await keep?.();
+      next = await keptWhile(groups.next());
+    }
+  } finally {
+    await groups.return();
+  }
 }
 
 export async function readSheetFacts(

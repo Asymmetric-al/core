@@ -386,7 +386,7 @@ export async function openWorkbook(
     throw new WorkbookStopError("not_a_workbook");
   }
 
-  const archive = await openArchive(bytes, bounds.workbook);
+  const archive = await openArchive(bytes, bounds.workbook, source.checkpoint);
   const budget = createBudget(bounds.workbook.maxHeldBytes, "tables_exceeded");
   const typeOf = await readTypes(archive, bounds, budget);
 

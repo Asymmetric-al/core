@@ -27,11 +27,15 @@ export type ImportWorkbookErrorCode =
   | "workbook_strict"
   | "xml_unsafe";
 
-export type ImportWorkbookSource = ImportTextSource | ImportTextPartsSource;
+export interface WorkbookControl {
+  readonly checkpoint?: (() => Promise<void>) | undefined;
+}
 
-export type ImportWorkbookBytes =
-  | Pick<ImportTextSource, "bytes">
-  | Pick<ImportTextPartsSource, "parts">;
+export type ImportWorkbookSource = WorkbookControl &
+  (ImportTextSource | ImportTextPartsSource);
+
+export type ImportWorkbookBytes = WorkbookControl &
+  (Pick<ImportTextSource, "bytes"> | Pick<ImportTextPartsSource, "parts">);
 
 export interface ImportWorkbookFailure {
   readonly ok: false;

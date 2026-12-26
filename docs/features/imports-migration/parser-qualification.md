@@ -97,13 +97,14 @@ parser. Only `packages/lib/import/xlsx/xml.ts` imports it.
 about 200 on 22 threads). It covers the digest, the list of sheets and all rows. The check
 of the rows reads the file twice more.
 
-| Workbook                  | File    | Unpacked | Clock       | Processor time | Peak of the process | Longest time without renewing the lease |
-| ------------------------- | ------- | -------- | ----------- | -------------- | ------------------- | --------------------------------------- |
-| 100,000 rows × 20 columns | 9.6 MB  | 192 MB   | 84 seconds  | 40 seconds     | 275 MB              | 1.6 seconds                             |
-| 233,893 rows × 20 columns | 13.8 MB | 995 MB   | 211 seconds | 102 seconds    | 277 MB              | 1.5 seconds                             |
+| Workbook                  | File    | Unpacked | Clock       | Processor time | Peak of the process | Longest gap between lease checks |
+| ------------------------- | ------- | -------- | ----------- | -------------- | ------------------- | -------------------------------- |
+| 100,000 rows × 20 columns | 9.6 MB  | 192 MB   | 84 seconds  | 40 seconds     | 275 MB              | 1.6 seconds                      |
+| 233,893 rows × 20 columns | 13.8 MB | 995 MB   | 211 seconds | 102 seconds    | 277 MB              | 1.5 seconds                      |
 
-The lease lasts 120 seconds. The first measurement showed 136 seconds without a renewal
-for the larger file, so the job now renews with every group of rows too. Nothing blocked
+The callback measures how often the job checks whether renewal is due. The production
+keeper renews after 60 seconds of the 120-second lease. The first measurement showed a
+136-second gap for the larger file, so the job now checks after each group of rows too. Nothing blocked
 other work in the process for longer than 1.2 seconds. The reader stays in the thread of
 the job and has no worker thread.
 
