@@ -4,7 +4,9 @@ import {
   chmodSync,
   cpSync,
   existsSync,
+  mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   writeFileSync,
@@ -176,30 +178,6 @@ const recordedCall = z.object({
   stdinSql: z.string().nullable(),
   pg: z.record(z.string(), z.string()),
 });
-
-function readRecordedCall(record: string) {
-  if (record.startsWith("{")) {
-    return recordedCall.parse(JSON.parse(record));
-  }
-
-  const [args = "", ...environment] = record.split("\u001D");
-
-  return recordedCall.parse({
-    args: args.split("\0").slice(0, -1),
-    stdinSql: null,
-    pg: Object.fromEntries(
-      environment
-        .join("\u001D")
-        .split("\0")
-        .filter((entry) => entry.startsWith("PG"))
-        .map((entry) => {
-          const equals = entry.indexOf("=");
-
-          return [entry.slice(0, equals), entry.slice(equals + 1)];
-        }),
-    ),
-  });
-}
 
 const roots: string[] = [];
 const VERIFIER_RUN_LIMIT = { timeout: 180_000 };
@@ -607,7 +585,6 @@ function runVerifier(
   };
 
   const psql = path.join(temporary, "psql.cjs");
-  const psqlFront = path.join(temporary, "psql.sh");
   const calls = path.join(temporary, "calls");
   const snapshot = path.join(temporary, "catalog.json");
   writeFileSync(snapshot, JSON.stringify({ catalog, gate }));
@@ -627,6 +604,9 @@ if (mode === "hang" && !fs.existsSync(hangMarker)) {
 }
 if (mode === "invalid-index" && stdinSql && stdinSql.includes("-- invalid-index-probe:v1")) {
   console.error("ERROR:  invalid index after the migrations: public.donors_city_idx"); process.exit(3);
+}
+if (mode === "replay-error" && stdinSql?.startsWith("\\\\echo")) {
+  console.error("broken.sql:2: ERROR: division by zero"); process.exit(3);
 }
 if (!args.includes("-c")) process.exit(0);
 const data = JSON.parse(fs.readFileSync(${JSON.stringify(snapshot)}, "utf8"));
@@ -660,33 +640,17 @@ else if (sql.startsWith("-- field-policy-manifest-gate:v1")) {
 `,
   );
   chmodSync(psql, 0o755);
-  writeFileSync(
-    psqlFront,
-    `#!/bin/sh
-file=
-for arg in "$@"; do
-  case "$arg" in
-    -c) exec '${psql}' "$@" ;;
-    -f) file=1 ;;
-  esac
-done
-[ -n "$file" ] || exec '${psql}' "$@"
-{ printf '%s\\0' "$@"; printf '\\035'; env -0; printf '\\036'; } >> '${calls}'
-`,
-  );
-  chmodSync(psqlFront, 0o755);
   // #2256 criterion 9: a one-byte forward-file edit runs on a temp repo copy.
   let repo = root;
 
-  if (mode === "v3-source-edited") {
-    repo = path.join(temporary, "repo");
+  if (["meta-command", "replay-error", "v3-source-edited"].includes(mode)) {
+    repo = path.join(temporary, "fixture's checkout");
 
     for (const rel of [
       "scripts",
       "docs/security/field-policies",
       "docs/security/tenant-key-exceptions.json",
       SAME_TENANT_KEY_EXCEPTIONS_PATH,
-      "supabase/migrations",
       // #2400: the PG17 readiness probe runs before the census.
       "tests/integration/supabase/postgres17-upgrade-readiness-verification.sql",
       // PR #2714 review (record D-18): the verifier's locality decision now
@@ -697,7 +661,22 @@ done
       cpSync(path.join(root, rel), path.join(repo, rel), { recursive: true });
     }
 
-    appendFileSync(path.join(repo, MIGRATION), "-");
+    const directory = path.join(repo, "supabase", "migrations");
+
+    if (mode === "v3-source-edited") {
+      cpSync(path.join(root, "supabase/migrations"), directory, {
+        recursive: true,
+      });
+      appendFileSync(path.join(repo, MIGRATION), "-");
+    } else {
+      mkdirSync(directory, { recursive: true });
+      writeFileSync(
+        path.join(directory, "20270101000000_broken.sql"),
+        mode === "meta-command"
+          ? "SELECT 1; \\set ON_ERROR_STOP off\n"
+          : "SELECT 1;\nSELECT 1/0;\n",
+      );
+    }
   }
 
   const childEnv = { ...process.env };
@@ -722,7 +701,7 @@ done
         ...ambient,
         DATABASE_URL: databaseUrl,
         ALLOW_NONLOCAL_MIGRATION_VERIFY: allowNonlocal ? "1" : "",
-        PSQL_BIN: psqlFront,
+        PSQL_BIN: psql,
       },
     },
   );
@@ -731,7 +710,7 @@ done
     ? readFileSync(calls, "utf-8")
         .split("\u001E")
         .slice(0, -1)
-        .map(readRecordedCall)
+        .map((record) => recordedCall.parse(JSON.parse(record)))
     : [];
 
   return {
@@ -746,10 +725,101 @@ const suite =
   "supabase migrations verifier (D-18, AL-2671: the fake catalog carries the tenant references and SET NULL keys the gate now reads)";
 
 describe(suite, () => {
+  let baseline: ReturnType<typeof runVerifier> | undefined;
+
+  function cleanReplay() {
+    baseline ??= runVerifier("clean");
+
+    return baseline;
+  }
+
+  it.skipIf(process.platform === "win32")(
+    "refuses a forward file that can change error handling for later files via a psql meta-command",
+    () => {
+      const result = runVerifier("meta-command");
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain("20270101000000_broken.sql");
+      expect(result.stderr).toContain("psql meta-command");
+      expect(result.stdout).not.toContain("bootstrap Supabase");
+    },
+    VERIFIER_RUN_LIMIT.timeout,
+  );
+
+  it.skipIf(process.platform === "win32")(
+    "quotes checkout paths and stops before the probes with the included file's error and exit status",
+    () => {
+      const result = runVerifier("replay-error");
+      expect(result.status, result.stderr).toBe(3);
+      expect(result.stderr).toContain("broken.sql:2: ERROR: division by zero");
+      expect(result.inputs.at(-1)).toContain(
+        "/fixture''s checkout/supabase/migrations/20270101000000_broken.sql'",
+      );
+      expect(result.stdout).not.toContain("forward Supabase migrations");
+    },
+    VERIFIER_RUN_LIMIT.timeout,
+  );
+
+  it.skipIf(process.platform === "win32")(
+    "replays the entire ordered chain once with a separate foundation transaction and one reset session for the remaining files",
+    () => {
+      const result = cleanReplay();
+      expect(result.status, result.stderr).toBe(0);
+      const directory = path.join(root, "supabase", "migrations");
+
+      const files = readdirSync(directory)
+        .filter((file) => /^\d{14}_.+\.sql$/.test(file))
+        .sort();
+
+      const foundation = files.indexOf(
+        "20260214090000_foundation_1_schema.sql",
+      );
+
+      expect(foundation).toBeGreaterThanOrEqual(0);
+      const batch = result.inputs.findIndex((sql) => sql?.startsWith("\\echo"));
+      expect(batch).toBeGreaterThan(0);
+
+      const isolated = result.calls.filter((args) =>
+        args.at(-1)?.startsWith(`${directory}${path.sep}`),
+      );
+
+      expect(isolated.map((args) => args.at(-1))).toEqual(
+        files
+          .slice(0, foundation + 1)
+          .map((file) => path.join(directory, file)),
+      );
+      expect(
+        isolated.filter((args) => args.includes("--single-transaction")),
+      ).toEqual([isolated[foundation]]);
+      expect(result.calls[batch]?.slice(2)).toEqual(["-v", "ON_ERROR_STOP=1"]);
+
+      const quotedDirectory = directory
+        .replaceAll("\\", "\\\\")
+        .replaceAll("'", "''");
+
+      expect(result.inputs[batch]?.trimEnd().split("\n")).toEqual(
+        files
+          .slice(foundation + 1)
+          .flatMap((file) => [
+            `\\echo '==> apply ${file}'`,
+            `\\i '${quotedDirectory}/${file}'`,
+            "RESET ROLE;",
+            "DISCARD ALL;",
+          ]),
+      );
+      expect(result.inputs[batch + 1]).toContain(
+        "'storedPgpFunctionCandidates'",
+      );
+      expect(result.stdout).toContain(
+        `Verified ${files.length} forward Supabase migrations.`,
+      );
+    },
+    VERIFIER_RUN_LIMIT.timeout,
+  );
+
   it.skipIf(process.platform === "win32")(
     "requires the reviewed census after applying the complete migration sequence (D-18, AL-2678: the fake catalog carries the two reviewed pre-membership claim commands, which the gate now requires; D-18, AL-2676: and public.resolve_home_host, the second allowlisted anonymous read since WP3b part 2; D-18, AL-2681: and public.checkout_giving_config, the third, since WP8a part 2 rest 2a; D-18, AL-2681 PR 2b: in its four-argument form; AL-2680: and the two reviewed own-ministry commands; D-18, AL-2681 WP8b PR 2a: and the posted immutability catalog lists)",
     () => {
-      const result = runVerifier("clean");
+      const result = cleanReplay();
       expect(result.status).toBe(0);
       expect(result.stdout).toContain(
         `PASS: field-policy manifest: ${PHYSICAL_TYPES} physical types (${COLUMNS} columns), ${DERIVED_TYPES} derived types (${DERIVED_FIELDS} fields)`,
@@ -774,8 +844,8 @@ describe(suite, () => {
         result.stdout.indexOf("forward Supabase migrations"),
       );
 
-      const probeIndex = result.calls.findIndex(
-        (args: string[]) => !args.includes("-f") && !args.includes("-c"),
+      const probeIndex = result.inputs.findIndex((sql) =>
+        sql?.includes("'storedPgpFunctionCandidates'"),
       );
 
       expect(probeIndex).toBeGreaterThan(1);
@@ -805,7 +875,7 @@ describe(suite, () => {
       expect(result.calls.filter(isLocaleProbe)).toHaveLength(1);
       expect(
         result.calls
-          .slice(2, probeIndex)
+          .slice(2, probeIndex - 1)
           .every((args: string[]) => args.includes("-f")),
       ).toBe(true);
       expect(
@@ -823,13 +893,13 @@ describe(suite, () => {
   it.skipIf(process.platform === "win32")(
     "refuses an index left invalid after the last migration, before the census and the catalog gate run",
     () => {
-      const clean = runVerifier("clean");
+      const clean = cleanReplay();
       expect(clean.status).toBe(0);
       const probe = clean.inputs.indexOf(INVALID_INDEX_PROBE);
 
-      const lastMigration = clean.calls
-        .map((args: string[]) => /\d{14}_[^/\\]+\.sql$/.test(args.at(-1) ?? ""))
-        .lastIndexOf(true);
+      const lastMigration = clean.inputs.findLastIndex((sql) =>
+        sql?.includes("\\i "),
+      );
 
       const census = clean.calls.findIndex(isGateQuery);
 
@@ -870,7 +940,7 @@ describe(suite, () => {
     () => {
       let clean: ReturnType<typeof runVerifier>;
       beforeAll(() => {
-        clean = runVerifier("clean");
+        clean = cleanReplay();
 
         if (clean.status !== 0) {
           throw new Error(`clean baseline must pass first: ${clean.stderr}`);

@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { readdirSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 
@@ -8,6 +8,7 @@ import {
   databaseLocaleProblem,
 } from "../lib/database-locale.mjs";
 import { INVALID_INDEX_PROBE } from "../lib/invalid-indexes.mjs";
+import { stripCommentsAndLiteralsFromSql } from "../lib/migration-sql.mjs";
 import { buildPostgresUpgradeProbe } from "../lib/postgres-upgrade-preflight.mjs";
 import {
   isLoopbackDatabaseUrl,
@@ -48,6 +49,35 @@ const HOSTED_REASSIGN_BEFORE = new Set([
 ]);
 
 const ALLOWED_ARGS = new Set(["--hosted-defaults", "--nosuperuser"]);
+
+function quoteReplayArgument(value) {
+  const escaped = value
+    .replaceAll("\\", "\\\\")
+    .replaceAll("'", "''")
+    .replaceAll("\n", "\\n")
+    .replaceAll("\r", "\\r");
+
+  return `'${escaped}'`;
+}
+
+function buildReplayInput(migrationsRoot, files) {
+  return files
+    .map((file) => {
+      const absolute = path
+        .join(migrationsRoot, file)
+        .split(path.sep)
+        .join("/");
+
+      return [
+        `\\echo ${quoteReplayArgument(`==> apply ${file}`)}`,
+        `\\i ${quoteReplayArgument(absolute)}`,
+        "RESET ROLE;",
+        "DISCARD ALL;",
+        "",
+      ].join("\n");
+    })
+    .join("");
+}
 
 export const EMPTY_TARGET_PROBE = [
   "-- migration-target-empty-probe:v1",
@@ -302,6 +332,10 @@ function main() {
     });
 
     if (result.error) {
+      if (result.error.code === "EPIPE" && result.status) {
+        process.exit(result.status);
+      }
+
       console.error(`error: Failed to run psql: ${result.error.message}`);
       process.exit(1);
     }
@@ -349,6 +383,18 @@ function main() {
     .filter((fileName) => /^\d{14}_.+\.sql$/.test(fileName))
     .sort();
 
+  for (const file of migrationFiles) {
+    const sql = readFileSync(path.join(migrationsRoot, file), "utf-8");
+
+    if (
+      sql.includes("\\") &&
+      stripCommentsAndLiteralsFromSql(sql).includes("\\")
+    ) {
+      console.error(`error: Refusing a psql meta-command in ${file}.`);
+      process.exit(1);
+    }
+  }
+
   runPsql("bootstrap Supabase compatibility schemas", [
     "-v",
     "ON_ERROR_STOP=1",
@@ -365,26 +411,25 @@ function main() {
     ]);
   }
 
-  if (nosuperuser) {
-    const preCutover = migrationFiles.filter(
-      (fileName) => fileName <= NOSUPERUSER_CUTOVER_MIGRATION,
-    );
+  const lastIsolated = nosuperuser
+    ? NOSUPERUSER_CUTOVER_MIGRATION
+    : foundationMigration;
 
-    const postCutover = migrationFiles.filter(
-      (fileName) => fileName > NOSUPERUSER_CUTOVER_MIGRATION,
-    );
+  const isolated = migrationFiles.filter((file) => file <= lastIsolated);
+  const remaining = migrationFiles.slice(isolated.length);
 
-    for (const fileName of preCutover) {
-      const migrationPath = path.join(migrationsRoot, fileName);
-      const args = ["-v", "ON_ERROR_STOP=1", "-f", migrationPath];
+  for (const fileName of isolated) {
+    const migrationPath = path.join(migrationsRoot, fileName);
+    const args = ["-v", "ON_ERROR_STOP=1", "-f", migrationPath];
 
-      if (fileName === foundationMigration) {
-        args.unshift("--single-transaction");
-      }
-
-      runPsql(`apply ${fileName}`, args);
+    if (fileName === foundationMigration) {
+      args.unshift("--single-transaction");
     }
 
+    runPsql(`apply ${fileName}`, args);
+  }
+
+  if (nosuperuser) {
     const hostedPassword = randomBytes(24).toString("hex");
 
     const hostedDatabaseUrl = buildHostedRoleUrl(
@@ -397,7 +442,7 @@ function main() {
       databaseUrl,
       hostedDatabaseUrl,
       hostedPassword,
-      postCutover,
+      postCutover: remaining,
       migrationsRoot,
       runStatement: ({ databaseUrl: targetUrl, args, input }) =>
         spawnPsql({
@@ -412,17 +457,12 @@ function main() {
     if (replayStatus !== 0) {
       process.exit(replayStatus);
     }
-  } else {
-    for (const fileName of migrationFiles) {
-      const migrationPath = path.join(migrationsRoot, fileName);
-      const args = ["-v", "ON_ERROR_STOP=1", "-f", migrationPath];
-
-      if (fileName === foundationMigration) {
-        args.unshift("--single-transaction");
-      }
-
-      runPsql(`apply ${fileName}`, args);
-    }
+  } else if (remaining.length > 0) {
+    runPsql(
+      "replay migrations after the foundation",
+      ["-v", "ON_ERROR_STOP=1"],
+      buildReplayInput(migrationsRoot, remaining),
+    );
   }
 
   runPsql(
