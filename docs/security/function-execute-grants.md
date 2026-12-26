@@ -739,9 +739,11 @@ reservation back to that window and no other when the provider accepted the
 password (clearing the account's count there) or failed itself; a refused
 password keeps its reservation. Both take the account's row before the
 address's. `public.clear_sign_in_account` clears an account's count after a
-recovery save; `public.trim_sign_in_windows` removes the rows of ended windows
-that no call holds, without waiting, for the half-hourly dispatch scan
-([sign-in-limits.md](sign-in-limits.md)). All keep SHA-256 digests only in
+recovery save; `public.trim_sign_in_windows` removes the rows of windows that
+ended at least fifteen minutes ago and that no call holds, without waiting,
+for the half-hourly dispatch scan ([sign-in-limits.md](sign-in-limits.md));
+[AL-2671's window clean-up](function-execute-grants/al-2671-sign-in-window-cleanup.md)
+added the fifteen minutes. All keep SHA-256 digests only in
 `private.sign_in_windows`, take no organization and name nothing in `auth`.
 The file revokes `PUBLIC`, `anon`, `authenticated` and `service_role` by name
 before granting.
