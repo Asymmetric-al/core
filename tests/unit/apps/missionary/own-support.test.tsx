@@ -138,6 +138,41 @@ describe("AL-1137: a missionary's own support account", () => {
     expect(document.title).toBe("Partners");
   });
 
+  it("gives way to a title written in the same step in which the person leaves", async () => {
+    const view = show();
+    await view.findByText(NOT_STARTED);
+    document.title = "Partners";
+    view.unmount();
+    expect(document.title).toBe("Partners");
+  });
+
+  it("makes no title of its own when the page has none yet, and takes over the one that comes", async () => {
+    document.querySelector("title")?.remove();
+    const view = show();
+    await view.findByText(NOT_STARTED);
+    expect(document.querySelectorAll("title")).toHaveLength(0);
+    const late = document.createElement("title");
+    late.textContent = TITLE;
+    document.head.append(late);
+    await waitFor(() =>
+      expect(document.title).toBe("Support account | Missionary Dashboard"),
+    );
+    expect(document.querySelectorAll("title")).toHaveLength(1);
+    view.unmount();
+    expect(late.textContent).toBe(TITLE);
+  });
+
+  it("leaves the tab title alone while the answer is still open", async () => {
+    const answer = Promise.withResolvers<Response>();
+    own = () => answer.promise;
+    const view = show();
+    await view.findByText("Loading this page");
+    expect(document.title).toBe(TITLE);
+    answer.resolve(none());
+    await view.findByText("Page not found");
+    expect(document.title).toBe(TITLE);
+  });
+
   it("asks again on return to the tab, for the page and for the menu entry", async () => {
     own = none;
     const view = show();
@@ -201,6 +236,7 @@ describe("AL-1137: a missionary's own support account", () => {
     ).resolves.toBeTruthy();
     expect(view.queryByText("Page not found")).toBeNull();
     expect(view.queryByRole("link", entry)).toBeNull();
+    expect(document.title).toBe(TITLE);
     own = () => Response.json(FOUND);
     fireEvent.click(view.getByRole("button", { name: "Try again" }));
     await expect(view.findByText(NOT_STARTED)).resolves.toBeTruthy();

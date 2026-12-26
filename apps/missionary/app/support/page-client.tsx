@@ -37,7 +37,7 @@ function TabTitle() {
     let given = document.title;
 
     const keep = () => {
-      if (document.title !== TAB_TITLE) {
+      if (document.title && document.title !== TAB_TITLE) {
         given = document.title;
         document.title = TAB_TITLE;
       }
