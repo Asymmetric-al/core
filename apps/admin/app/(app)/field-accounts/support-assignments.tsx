@@ -26,7 +26,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import type { RefObject } from "react";
 
 import { runDetached } from "../_lib/route-guards";
-import { Moment } from "../accounting/moment";
+import { Moment } from "../_lib/moment";
 import { CreateSupportAssignmentForm } from "./create-support-assignment-form";
 import {
   SUPPORT_ASSIGNMENTS_QUERY_KEY,

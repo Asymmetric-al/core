@@ -1280,7 +1280,7 @@ describe.skipIf(!ADMIN_URL)(
         const lock = body.indexOf("private.share_lock_tenant(");
 
         const target = body.search(
-          /FOR UPDATE|INSERT INTO|UPDATE public\.|UPDATE private\./,
+          /FOR UPDATE|INSERT INTO|UPDATE public\.|UPDATE private\.|private\.write_worker_identity\(/,
         );
 
         expect(lock, name).toBeGreaterThan(-1);
@@ -1310,7 +1310,7 @@ describe.skipIf(!ADMIN_URL)(
           "'safety.restrict_publication' = ANY (authz.assignment_capabilities(v_ctx.assignment_id))",
         );
         expect(recheck, name).toBeLessThan(
-          body.indexOf("A reason is required"),
+          body.search(/A reason is required|private\.write_worker_identity\(/),
         );
         expect(recheck, name).toBeLessThan(target);
       }
