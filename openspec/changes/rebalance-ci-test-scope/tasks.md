@@ -57,6 +57,12 @@
 - [x] 4.3 Run the required-checks guard and every test that reads
       `ci-integration.yml`.
 
+### Run the client inventory alongside integrity checks (AL-3934)
+
+- [x] 4.4 Reuse the format runner for the full Supabase client inventory,
+      keeping both jobs mandatory and the fast pre-push profile unchanged.
+      Check that the inventory runs exactly once and blocks on failure.
+
 ## 5. `verify:shadcn-config` in CI
 
 - [x] 5.1 Red first: a workflow test expects the step in the `lint` job.
