@@ -399,12 +399,17 @@ export async function updateEmailTemplate(input: {
   tenantId: string;
   templateId: string;
   patch: EmailTemplatePatchInput;
+  validateEffectiveTemplate?: (
+    current: Readonly<EmailTemplateRow>,
+  ) => undefined;
 }): Promise<{ template: EmailTemplateRow; version: EmailTemplateVersionRow }> {
   const current = await requireEmailTemplate(
     input.client,
     input.tenantId,
     input.templateId,
   );
+
+  input.validateEffectiveTemplate?.(current);
 
   const binding = bindingOf(
     input.patch.editorMetadata ?? current.editor_metadata,

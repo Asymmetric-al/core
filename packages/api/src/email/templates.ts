@@ -216,27 +216,18 @@ export const PATCH_TEMPLATE = withOperation<TemplateContext>(
 
     validateTemplateMergeTags(body);
 
-    if (patchNeedsEffectiveValidation(body)) {
-      const current = await readEmailTemplate(
-        sessionClient,
-        auth.tenantId,
-        templateId,
-      );
-
-      if (!current) {
-        throw new ApiHttpError(404, "Email template not found");
-      }
-
-      validateTemplateMergeTags(
-        buildEffectiveTemplateValidationInput(body, current),
-      );
-    }
-
     const result = await updateEmailTemplate({
       client: sessionClient,
       tenantId: auth.tenantId,
       templateId,
       patch: body,
+      validateEffectiveTemplate(current) {
+        if (patchNeedsEffectiveValidation(body)) {
+          validateTemplateMergeTags(
+            buildEffectiveTemplateValidationInput(body, current),
+          );
+        }
+      },
     });
 
     return NextResponse.json(
