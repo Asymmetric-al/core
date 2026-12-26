@@ -523,6 +523,7 @@ jobs:
           tests/e2e/auth-add-partner.spec.ts
           tests/e2e/auth-operator-area.spec.ts
           tests/e2e/auth-password-recovery.spec.ts
+          tests/e2e/auth-private-check-in.spec.ts
           tests/e2e/auth-request-scope-reads.spec.ts
           tests/e2e/auth-sites-settings.spec.ts
       - *auth-logs
