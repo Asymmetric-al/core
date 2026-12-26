@@ -15,6 +15,7 @@ import {
 import { z } from "zod";
 
 import {
+  containMediaFile,
   deleteMediaFile,
   mediaAddress,
   registerUploadedMedia,
@@ -55,7 +56,8 @@ beforeEach(() => {
     if (
       input === "/api/cms/media/start" ||
       input === "/api/cms/media/finalize" ||
-      input === "/api/cms/media/delete"
+      input === "/api/cms/media/delete" ||
+      input === "/api/cms/media/contain"
     ) {
       if (!init) {
         throw new Error("Missing media request options");
@@ -310,6 +312,17 @@ describe("the media library's upload adapter (WP6 rest, pull request 2, invarian
 });
 
 describe("the media library's delete (WP6 rest, pull request 2, invariant 4)", () => {
+  it("does not report containment without confirmation for this asset", async () => {
+    mediaRequests.mockResolvedValueOnce(
+      json(200, { assetId: scope.tenantId, status: "contained" }),
+    );
+    await expect(containMediaFile(ASSET, "Wrong photo")).resolves.toMatchObject(
+      {
+        ok: false,
+      },
+    );
+  });
+
   it("deletes the stored file on the caller's token, then removes the record through the document's fetch", async () => {
     mediaRequests.mockResolvedValueOnce(
       json(200, { assetId: ASSET, status: "deleted" }),
@@ -332,6 +345,23 @@ describe("the media library's delete (WP6 rest, pull request 2, invariant 4)", (
     );
     documentFetch.mockResolvedValueOnce(json(200, { id: ASSET }));
     await expect(deleteMediaFile(ASSET)).resolves.toEqual({ ok: true });
+  });
+
+  it("requires confirmation for this library entry and can finish an already deleted image", async () => {
+    mediaRequests.mockImplementation(async () =>
+      json(200, { assetId: ASSET, status: "deleted", alreadyDeleted: true }),
+    );
+    documentFetch
+      .mockResolvedValueOnce(json(200, { id: scope.tenantId }))
+      .mockResolvedValueOnce(json(200, { id: ASSET }));
+
+    const outcome = await deleteMediaFile(ASSET);
+
+    assert.isFalse(outcome.ok);
+    expect(outcome.message).toContain("library");
+    expect(outcome.fileDeleted).toBe(true);
+    await expect(deleteMediaFile(ASSET)).resolves.toEqual({ ok: true });
+    expect(documentFetch).toHaveBeenCalledTimes(2);
   });
 
   it("stops, removing nothing, when the file's delete is refused, and says so when the record's removal fails", async () => {

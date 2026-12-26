@@ -377,3 +377,31 @@ export async function hasLiveSiteHead(
     docId,
   });
 }
+
+export async function readMediaEditorStatus(
+  req: PayloadRequest,
+  assetId: string,
+): Promise<"contained" | "deleted" | null> {
+  try {
+    const session = await openCoreSession(req);
+
+    if (!session) {
+      return null;
+    }
+
+    const custody = await readMediaCustody(session, assetId);
+
+    if (
+      custody.kind !== "found" ||
+      custody.asset.id !== assetId.toLowerCase()
+    ) {
+      return null;
+    }
+
+    const { status } = custody.asset;
+
+    return status === "contained" || status === "deleted" ? status : null;
+  } catch {
+    return null;
+  }
+}

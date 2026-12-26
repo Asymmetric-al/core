@@ -18,6 +18,7 @@ import {
   isTaskCountsRead,
   taskCountsAnswer,
 } from "../../apps/missionary/task-server";
+import { metricsPath } from "../../../fixtures/missionary-metrics";
 
 const unexpected: string[] = [];
 
@@ -98,9 +99,7 @@ function serve(state: { failing: boolean }) {
   vi.stubGlobal("fetch", async (path: string, init?: RequestInit) => {
     const request = `${init?.method ?? "GET"} ${path}`;
 
-    if (
-      request === "GET /api/missionaries/explicit-fixture/metrics?months=25"
-    ) {
+    if (request === `GET ${metricsPath("explicit-fixture")}`) {
       return Response.json({ currency: "USD", donations: [] });
     }
 

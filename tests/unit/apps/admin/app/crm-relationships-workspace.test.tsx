@@ -1428,6 +1428,70 @@ describe("CRM relationships workspace", () => {
     );
   });
 
+  describe("while new filters load over the previous rows (ISM-05)", () => {
+    let held: ReturnType<typeof Promise.withResolvers<Response>>;
+
+    beforeEach(() => {
+      held = Promise.withResolvers<Response>();
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async () => (await held.promise).clone()),
+      );
+    });
+
+    afterEach(() => {
+      held.resolve(response.clone());
+    });
+
+    it("does not count the previous rows against the new type filter", async () => {
+      seed(relationshipsState({ hasMore: true, totalCount: 72 }));
+      render(<RelationshipsPage />, { wrapper: QueryProvider });
+      expect(screen.getByText("50 of 72 relationships loaded")).toBeTruthy();
+
+      fireEvent.click(screen.getByRole("button", { name: "Pledges" }));
+
+      await screen.findByText("Updating relationships…");
+      expect(screen.queryByText("50 of 72 relationships loaded")).toBeNull();
+      expect(
+        screen.getAllByRole("link", { name: /^Relationship person \d+/ }),
+      ).toHaveLength(50);
+      expect(
+        screen
+          .getByRole("button", { name: /Refresh$/ })
+          .hasAttribute("disabled"),
+      ).toBe(true);
+    });
+
+    it("does not say there are no relationships while clearing a search that found none", async () => {
+      seed(relationshipsState({ relationships: [], search: "zzz" }));
+      render(<RelationshipsPage />, { wrapper: QueryProvider });
+
+      const searchBox = screen.getByRole("searchbox", {
+        name: "Search CRM relationships",
+      });
+
+      fireEvent.change(searchBox, { target: { value: "zzz" } });
+      await screen.findByText(
+        "No relationship records match this search or type.",
+      );
+
+      client.removeQueries({
+        queryKey: ["admin", "crm", "relationships", { search: "" }],
+      });
+      fireEvent.change(searchBox, { target: { value: "" } });
+
+      await waitFor(() =>
+        expect(screen.queryByText(/match this search or type/)).toBeNull(),
+      );
+      expect(
+        screen.queryByText(
+          "Relationships appear as donors, households and pledges are recorded.",
+        ),
+      ).toBeNull();
+      expect(screen.queryByText("No CRM relationships")).toBeNull();
+    });
+  });
+
   it("starts at the first relationship and can load more after a sort returns the same rows mid-load", async () => {
     vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(480);
     transport.mockReturnValueOnce(Promise.withResolvers<Response>().promise);

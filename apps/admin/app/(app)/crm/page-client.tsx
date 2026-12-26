@@ -48,6 +48,7 @@ import {
 import type { CrmUrlState, CrmView } from "./crm-url-state";
 import { DetailDrawer } from "./detail-drawer";
 import { KanbanView } from "./kanban-view";
+import { RecordDrawerHost } from "./record-drawer-host";
 import { gridOwnerRead, resolveCrmOwnerRead } from "./record-owner";
 import type { CrmOwnerRead } from "./record-owner";
 import {
@@ -330,6 +331,7 @@ function CrmResultsSection({
           isFetchingMore={gridState.isFetchingMore}
           onLoadMore={gridState.loadMore}
           isLoading={gridState.isLoading}
+          isUpdating={gridState.isUpdating}
           error={gridState.tableError}
           refreshError={crmRefreshNotice(gridState.refreshError, {
             resource: "CRM records",
@@ -785,6 +787,16 @@ export function CrmWorkspace({
             }}
           />
         ) : null}
+        <RecordDrawerHost
+          Drawer={Drawer}
+          record={drawerRecord}
+          refusedDonorId={recordRefused ? selectedDonorId : null}
+          open={selectedRecord !== null}
+          onClose={() => selectRecord(null)}
+          onClosed={() => setClosingRecord(null)}
+          onOpenGift={openGift}
+          onRowRefresh={markFreshness}
+        />
         <CrmResultsSection
           gridState={gridState}
           showFreshness={showFreshness}
@@ -792,19 +804,6 @@ export function CrmWorkspace({
           onOpenRecord={openRow}
         />
       </PageShell>
-
-      {drawerRecord && (
-        <Drawer
-          // A different record is a fresh drawer (no note draft carried over).
-          key={drawerRecord.id}
-          contact={drawerRecord}
-          open={selectedRecord !== null}
-          onClose={() => selectRecord(null)}
-          onClosed={() => setClosingRecord(null)}
-          onOpenGift={openGift}
-          onRowRefresh={markFreshness}
-        />
-      )}
 
       <Overlay
         donationId={openGiftId}
