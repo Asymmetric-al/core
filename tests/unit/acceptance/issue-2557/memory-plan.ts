@@ -1,3 +1,5 @@
+import { isDeepStrictEqual } from "node:util";
+
 import type { Json, JsonObject } from "@asym/database/types";
 import { z } from "zod";
 
@@ -11,6 +13,7 @@ const whole = z.number().int();
 const contentSchema = z.looseObject({
   ordinal: whole,
   disposition: text,
+  address_from_service: z.boolean().default(false),
   effects: z.array(z.looseObject({ value: text })).default([]),
   cells: z.array(z.looseObject({ value: text })).default([]),
   problems: z
@@ -24,10 +27,11 @@ const planContentSchema = z.looseObject({
   sourceRef: text,
   mapping: z.looseObject({ version: text }),
   revisions: z.object({ catalog: text, policy: text }),
+  use: z.json(),
 });
 
 const madeFrom = (content: string) => {
-  const { sourceRef, mapping, revisions } = planContentSchema.parse(
+  const { sourceRef, mapping, revisions, use } = planContentSchema.parse(
     JSON.parse(content),
   );
 
@@ -36,14 +40,19 @@ const madeFrom = (content: string) => {
     mapping_version: Number(mapping.version),
     catalog_revision: revisions.catalog,
     policy_revision: revisions.policy,
+    use,
   };
 };
+
+export const columnUse = ({ content }: Pick<Plan, "content">): Json =>
+  planContentSchema.parse(JSON.parse(content)).use;
 
 const stagedSchema = z.array(
   z.object({
     content: contentSchema,
     source_id: text.nullable(),
     content_key: text,
+    household_key: text.nullable(),
   }),
 );
 
@@ -54,6 +63,12 @@ const recordedSchema = z.array(
     reason_code: text.nullable(),
     record_id: text.nullable(),
     record_revision: text.nullable(),
+    fitted_record_ids: z
+      .array(text)
+      .nullish()
+      .transform((ids) =>
+        ids === null || ids === undefined ? null : [...new Set(ids)].toSorted(),
+      ),
     matched_by: text.nullable(),
     match_planned: text.nullable(),
     changes: z.array(z.json()).nullable(),
@@ -84,6 +99,7 @@ export interface StagedRow extends Match {
   content: z.output<typeof contentSchema>;
   readonly source_id: string | null;
   readonly content_key: string;
+  readonly household_key: string | null;
   decision: string | null;
 }
 
@@ -116,6 +132,7 @@ export const NO_PLAN = {
   kept_count: null,
   left_out_count: null,
   held_count: null,
+  update_count: null,
 };
 
 export const NOT_PLANNED = { plan_started_at: null, replaced_counts: null };
@@ -184,12 +201,58 @@ const NO_MATCH: Match = {
   reason_code: null,
   record_id: null,
   record_revision: null,
+  fitted_record_ids: null,
   matched_by: null,
   match_planned: null,
   changes: null,
   refused_choice: null,
   refused_fields: null,
 };
+
+const changeSchema = z.looseObject({ kept: z.boolean() });
+
+export const writesToMatch = ({ planned, changes }: StagedRow) =>
+  planned === "fill_in" ||
+  (planned === "kept" &&
+    (changes ?? []).some((change) => !changeSchema.parse(change).kept));
+
+const COUNTED = new Set([
+  "new",
+  "fill_in",
+  "no_change",
+  "kept",
+  "needs_decision",
+]);
+
+export const householdRows = (
+  { rows }: Pick<Plan, "rows">,
+  { household_key: key }: StagedRow,
+) =>
+  key === null
+    ? 0
+    : new Set(
+        [...rows.values()].flatMap((other) =>
+          other.household_key === key && COUNTED.has(other.planned)
+            ? [
+                other.planned === "new" || other.record_id === null
+                  ? other.content.ordinal
+                  : other.record_id,
+              ]
+            : [],
+        ),
+      ).size;
+
+const rowsInHousehold = (
+  plan: Pick<Plan, "rows"> | undefined,
+  { household_key: key }: StagedRow,
+) =>
+  key === null
+    ? 0
+    : [...(plan?.rows.values() ?? [])].filter(
+        (other) =>
+          other.household_key === key &&
+          !["held", "left_out", "needs_fixing"].includes(other.planned),
+      ).length;
 
 export function countsOf({ rows }: Plan) {
   const count = (group: string) =>
@@ -205,6 +268,42 @@ export function countsOf({ rows }: Plan) {
     kept_count: count("kept"),
     left_out_count: count("left_out"),
     held_count: count("held"),
+    update_count: [...rows.values()].filter(writesToMatch).length,
+  };
+}
+
+const emailFieldsSchema = z.object({
+  fields: z.array(z.looseObject({ key: text, kind: text })),
+});
+
+export function peopleIn(plan: Plan) {
+  const rows = [...plan.rows.values()];
+  const added = rows.filter(({ planned }) => planned === "new");
+
+  const emails = new Set(
+    emailFieldsSchema
+      .parse(columnUse(plan))
+      .fields.flatMap(({ key, kind }) => (kind === "email" ? [key] : [])),
+  );
+
+  const isKnownBy = ({ content }: StagedRow) =>
+    content.effects.some(({ field }) => emails.has(text.parse(field)));
+
+  return {
+    new: new Set(
+      added.map((staged) =>
+        JSON.stringify(
+          staged.source_id === null
+            ? [isKnownBy(staged) ? staged.content_key : staged.content.ordinal]
+            : ["source", staged.source_id],
+        ),
+      ),
+    ).size,
+    updates: new Set(
+      rows.flatMap((staged) =>
+        writesToMatch(staged) ? [staged.record_id] : [],
+      ),
+    ).size,
   };
 }
 
@@ -275,6 +374,25 @@ export function decide(
   return found.length;
 }
 
+const groupOf = (
+  { outcomes }: Pick<Reviewed, "outcomes">,
+  { planned, content }: StagedRow,
+) => (outcomes.get(content.ordinal)?.outcome === "kept" ? "kept" : planned);
+
+const endedAs = (
+  { outcomes }: Pick<Reviewed, "outcomes">,
+  staged: StagedRow,
+  { p_outcome: wanted }: Arguments,
+) => {
+  const ended = outcomes.get(staged.content.ordinal)?.outcome;
+
+  return (
+    wanted === null ||
+    ended === wanted ||
+    (wanted === "kept" && staged.planned === "kept" && !writesToMatch(staged))
+  );
+};
+
 const cellsOf = ({ planned, content }: StagedRow) =>
   planned === "needs_fixing" ? content.cells : content.effects;
 
@@ -298,18 +416,22 @@ export function rowsOf(
     .parse(args.p_search ?? null)
     ?.toLowerCase();
 
-  const wanted = [...(plans.get(row.plan_revision)?.rows.values() ?? [])]
+  const rows =
+    plans.get(row.plan_revision)?.rows ?? new Map<number, StagedRow>();
+
+  const wanted = [...rows.values()]
     .filter(
       (staged) =>
         staged.content.ordinal > whole.parse(args.p_after_row) &&
-        (args.p_group ?? staged.planned) === staged.planned &&
+        [null, groupOf(reviewed, staged)].includes(
+          text.nullable().parse(args.p_group ?? null),
+        ) &&
         (args.p_reason_code ?? staged.reason_code) === staged.reason_code &&
         (args.p_problem_code === null ||
           staged.content.problems.some(
             ({ code }) => code === args.p_problem_code,
           )) &&
-        (args.p_outcome === null ||
-          outcomes.get(staged.content.ordinal)?.outcome === args.p_outcome) &&
+        endedAs(reviewed, staged, args) &&
         (search === undefined ||
           cellsOf(staged).some(({ value }) =>
             value.toLowerCase().includes(search),
@@ -330,7 +452,7 @@ export function rowsOf(
 
       return {
         row: staged.content.ordinal,
-        group: staged.planned,
+        group: groupOf(reviewed, staged),
         cells: cellsOf(staged),
         problems: staged.content.problems,
         reason_code: staged.reason_code,
@@ -340,19 +462,20 @@ export function rowsOf(
         changes: staged.changes,
         refused_choice: staged.refused_choice,
         refused_fields: staged.refused_fields,
+        address_from_service: staged.content.address_from_service,
         decision: staged.decision,
         decision_id: last?.revision ?? null,
         decided_by_viewer: last === undefined ? null : last.actor_id === viewer,
         outcome_code: outcomes.get(staged.content.ordinal)?.reason_code ?? null,
+        household_rows: householdRows({ rows }, staged),
       };
     }),
   });
 }
 
-export function recordsOf(
-  { row, plans, outcomes }: Reviewed,
-  args: Arguments,
-): Json {
+export function recordsOf(reviewed: Reviewed, args: Arguments): Json {
+  const { row, plans } = reviewed;
+
   if (
     row.plan_revision === null ||
     row.plan_revision !== args.p_plan_revision
@@ -364,9 +487,10 @@ export function recordsOf(
 
   for (const [number, staged] of plans.get(row.plan_revision)?.rows ?? []) {
     if (
-      staged.planned === args.p_group &&
-      (args.p_outcome === null ||
-        outcomes.get(number)?.outcome === args.p_outcome)
+      [null, groupOf(reviewed, staged)].includes(
+        text.nullable().parse(args.p_group ?? null),
+      ) &&
+      endedAs(reviewed, staged, args)
     ) {
       const {
         record_id: id,
@@ -374,12 +498,14 @@ export function recordsOf(
         refused_choice: refusedChoice,
       } = staged;
 
-      const key = JSON.stringify([id, reason, refusedChoice]);
+      const { address_from_service: address } = staged.content;
+      const key = JSON.stringify([id, reason, refusedChoice, address]);
 
       records.set(key, {
         record_id: id,
         reason_code: reason,
         refused_choice: refusedChoice,
+        address_from_service: address,
         rows: (records.get(key)?.rows ?? 0) + 1,
         last_row: number,
       });
@@ -423,7 +549,8 @@ function carriedChoice(
       earlier.content_key === staged.content_key &&
       earlier.reason_code === given.reason_code &&
       earlier.record_id === given.record_id &&
-      earlier.record_revision === given.record_revision,
+      earlier.record_revision === given.record_revision &&
+      isDeepStrictEqual(earlier.fitted_record_ids, given.fitted_record_ids),
   );
 
   const [first] = before;
@@ -474,6 +601,11 @@ function recordRows(
         [id, revision].some(
           (value) => (value !== null) !== (planned === "held"),
         ),
+    ) ||
+    given.some(
+      ({ reason_code: reason, record_id: id, fitted_record_ids: fitted }) =>
+        (reason !== null) !== (fitted !== null) ||
+        (id !== null && fitted !== null && !fitted.includes(id)),
     )
   ) {
     return false;
@@ -581,6 +713,7 @@ export function planChunk(
                         {
                           row: staged.content.ordinal,
                           source_id: staged.source_id,
+                          household_rows: rowsInHousehold(plan, staged),
                           effects: staged.content.effects,
                         },
                       ]

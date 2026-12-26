@@ -37,7 +37,9 @@
 --    request_next_import, so it asks for nothing while an import runs or a request is open.
 -- 8. Replaced with the same signature, owner and grants: private.guard_imports_migration_import,
 --    private.guard_first_importer_start, tenant_guard.hold_import, read_import_job,
---    record_import_outcomes and read_data_import.
+--    record_import_outcomes, read_data_import and list_sweep_artifacts. read_import_job also
+--    gives the stored upload of an import that waits. For the Retention sweep a stopped import
+--    has ended: nothing of it was written, so its rows and its held rows wait for nobody.
 --
 -- Lock order: the dispatch request, its lease, the organization, the assignment, the own
 -- import, the advisory lock. Another import is read after that lock and never locked.
@@ -77,16 +79,18 @@ ALTER TABLE public.imports_migration_imports
                        ELSE importing_stopped IS NULL END),
   DROP CONSTRAINT imports_migration_imports_end_check,
   ADD CONSTRAINT imports_migration_imports_end_check
-    CHECK (CASE status
-             WHEN 'done' THEN finished_at IS NOT NULL AND written_count = new_count
-                              AND coalesce(left_out_count, 0) + coalesce(held_count, 0)
-                                  + coalesce(fill_in_count, 0) = 0
-             WHEN 'needs_attention' THEN finished_at IS NOT NULL
-                                         AND written_count + not_written_count = new_count
-                                         AND not_written_count + coalesce(left_out_count, 0)
-                                             + coalesce(held_count, 0) + coalesce(fill_in_count, 0) > 0
-             WHEN 'stopped' THEN finished_at IS NOT NULL AND written_count + not_written_count = 0
-             WHEN 'waiting_to_start' THEN finished_at IS NULL AND written_count + not_written_count = 0
+    CHECK (CASE
+             WHEN status IN ('done', 'needs_attention') THEN
+               finished_at IS NOT NULL
+               AND written_count + not_written_count = new_count
+               AND filled_in_count + not_filled_in_count + kept_outcome_count = coalesce(update_count, 0)
+               AND (status = 'done')
+                   = (not_written_count + not_filled_in_count + incomplete_count
+                      + coalesce(left_out_count, 0) + coalesce(held_count, 0) = 0)
+             WHEN status IN ('waiting_to_start', 'stopped') THEN
+               (finished_at IS NOT NULL) = (status = 'stopped')
+               AND written_count + not_written_count + filled_in_count + not_filled_in_count
+                   + kept_outcome_count = 0
              ELSE finished_at IS NULL
            END);
 
@@ -186,8 +190,9 @@ AS $$
 DECLARE
   v_identity text[] := ARRAY['tenant_id', 'environment', 'id', 'kind', 'created_by', 'created_at'];
   v_after_confirm text[] := ARRAY['status', 'revision', 'updated_at', 'written_count',
-    'not_written_count', 'acting_profile_id', 'acting_needs', 'importing_stopped', 'started_at', 'finished_at',
-    'name', 'file_name'];
+    'not_written_count', 'filled_in_count', 'not_filled_in_count', 'kept_outcome_count',
+    'moved_to_kept_count', 'incomplete_count', 'acting_profile_id', 'acting_needs', 'importing_stopped',
+    'started_at', 'finished_at', 'name', 'file_name'];
   v_when_finished text[] := ARRAY['name', 'file_name'];
   v_new jsonb;
   v_old jsonb;
@@ -242,10 +247,12 @@ BEGIN
 
   IF NEW.plan_revision IS NOT NULL AND NEW.plan_revision = OLD.plan_revision
      AND (NEW.mapping_version, NEW.row_count, NEW.new_count, NEW.needs_fixing_count, NEW.needs_decision_count,
-          NEW.fill_in_count, NEW.no_change_count, NEW.kept_count, NEW.left_out_count, NEW.held_count)
+          NEW.fill_in_count, NEW.no_change_count, NEW.kept_count, NEW.left_out_count, NEW.held_count,
+          NEW.update_count)
          IS DISTINCT FROM
          (OLD.mapping_version, OLD.row_count, OLD.new_count, OLD.needs_fixing_count, OLD.needs_decision_count,
-          OLD.fill_in_count, OLD.no_change_count, OLD.kept_count, OLD.left_out_count, OLD.held_count)
+          OLD.fill_in_count, OLD.no_change_count, OLD.kept_count, OLD.left_out_count, OLD.held_count,
+          OLD.update_count)
   THEN
     RAISE EXCEPTION 'imports_migration_import_is_fixed' USING ERRCODE = '23514';
   END IF;
@@ -267,6 +274,7 @@ BEGIN
     NEW.kept_count := NULL;
     NEW.left_out_count := NULL;
     NEW.held_count := NULL;
+    NEW.update_count := NULL;
   ELSIF NEW.plan_revision IS DISTINCT FROM OLD.plan_revision
      OR (OLD.confirmed_at IS NULL AND NEW.revision <> OLD.revision) THEN
     SELECT p.row_count, p.recorded_at
@@ -287,11 +295,13 @@ BEGIN
            pg_catalog.count(*) FILTER (WHERE r.planned = 'kept'),
            pg_catalog.count(*) FILTER (WHERE r.planned = 'left_out'),
            pg_catalog.count(*) FILTER (WHERE r.planned = 'held'),
+           pg_catalog.count(*) FILTER (WHERE r.planned = 'fill_in'
+                                          OR (r.planned = 'kept' AND r.changes @> '[{"kept": false}]'::jsonb)),
            pg_catalog.count(*) FILTER (WHERE r.planned = 'checking'),
            coalesce(pg_catalog.max(r.position), 0)
       INTO NEW.row_count, NEW.new_count, NEW.needs_fixing_count, NEW.needs_decision_count,
            NEW.fill_in_count, NEW.no_change_count, NEW.kept_count, NEW.left_out_count, NEW.held_count,
-           v_checking, v_last
+           NEW.update_count, v_checking, v_last
       FROM public.imports_migration_staged_rows AS r
      WHERE r.tenant_id = NEW.tenant_id
        AND r.environment = NEW.environment
@@ -323,10 +333,24 @@ BEGIN
   END IF;
 
   IF NEW.status IN ('done', 'needs_attention')
-     AND (NEW.written_count, NEW.not_written_count) <> (
+     AND OLD.status NOT IN ('done', 'needs_attention')
+     AND (NEW.written_count, NEW.not_written_count, NEW.filled_in_count, NEW.not_filled_in_count,
+          NEW.kept_outcome_count, NEW.moved_to_kept_count, NEW.incomplete_count) <> (
        SELECT pg_catalog.count(*) FILTER (WHERE o.outcome = 'added'),
-              pg_catalog.count(*) FILTER (WHERE o.outcome = 'not_added')
+              pg_catalog.count(*) FILTER (WHERE o.outcome = 'not_added'),
+              pg_catalog.count(*) FILTER (WHERE o.outcome = 'filled_in'),
+              pg_catalog.count(*) FILTER (WHERE o.outcome = 'not_filled_in'),
+              pg_catalog.count(*) FILTER (WHERE o.outcome = 'kept'),
+              pg_catalog.count(*) FILTER (WHERE o.outcome = 'kept' AND r.planned = 'fill_in'),
+              pg_catalog.count(*) FILTER (WHERE o.outcome NOT IN ('not_added', 'not_filled_in')
+                                             AND o.reason_code IS NOT NULL)
          FROM public.imports_migration_row_outcomes AS o
+         JOIN public.imports_migration_staged_rows AS r
+           ON r.tenant_id = o.tenant_id
+          AND r.environment = o.environment
+          AND r.import_id = o.import_id
+          AND r.plan_revision = NEW.plan_revision
+          AND r.row_number = o.row_number
         WHERE o.tenant_id = NEW.tenant_id
           AND o.environment = NEW.environment
           AND o.import_id = NEW.id)
@@ -464,6 +488,85 @@ ALTER FUNCTION tenant_guard.stop_import(public.imports_migration_imports, text) 
 REVOKE ALL ON FUNCTION tenant_guard.stop_import(public.imports_migration_imports, text)
   FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION tenant_guard.stop_import(public.imports_migration_imports, text) TO tenant_guard;
+
+CREATE OR REPLACE FUNCTION tenant_guard.list_sweep_artifacts(
+  p_tenant_id uuid,
+  p_source text,
+  p_after uuid,
+  p_limit integer,
+  p_only uuid
+)
+RETURNS TABLE (artifact_id uuid, artifact_class public.imports_migration_retention_class, needed_classes text[], due_at timestamptz, kept_because text)
+LANGUAGE plpgsql
+VOLATILE
+SECURITY INVOKER
+SET search_path = ''
+AS $$
+DECLARE
+  v_closed timestamptz := private.imports_tenant_closed_at(p_tenant_id);
+BEGIN
+  IF p_source <> 'imports' THEN
+    RAISE EXCEPTION 'imports: the source is not known' USING ERRCODE = '22023';
+  END IF;
+
+  RETURN QUERY
+  SELECT i.id,
+         k.artifact_class,
+         CASE WHEN k.artifact_class = 'import_draft' AND s.staged THEN ARRAY['import_draft', 'run_staging']
+              ELSE ARRAY[k.artifact_class::text] END,
+         CASE k.artifact_class
+           WHEN 'import_draft' THEN private.imports_deletion_date('import_draft', pg_catalog.jsonb_build_object(
+             'changed_at', GREATEST(i.created_at, i.checking_started_at, (
+               SELECT pg_catalog.max(h.recorded_at)
+                 FROM public.imports_migration_import_steps AS h
+                WHERE h.tenant_id = i.tenant_id
+                  AND h.environment = i.environment
+                  AND h.import_id = i.id))))
+           WHEN 'run_staging' THEN private.imports_deletion_date('run_staging', pg_catalog.jsonb_build_object(
+             'committed_at', i.finished_at, 'final_run', false, 'tenant_closed_at', v_closed))
+         END,
+         CASE
+           WHEN k.artifact_class = 'import_draft'
+                AND i.checking_revision IS NOT NULL AND i.checking_stopped IS NULL
+                AND EXISTS (
+                  SELECT FROM public.workflow_dispatch_requests AS r
+                   WHERE r.tenant_id = i.tenant_id
+                     AND r.subject_type = 'import_plan'
+                     AND r.subject_id = i.id::text
+                     AND r.context ->> 'planRevision' = i.checking_revision::text
+                     AND (r.status IN ('pending', 'processing', 'failed')
+                          OR (r.status = 'dispatched' AND r.lease_expires_at IS NOT NULL))) THEN 'in_use'
+           WHEN k.artifact_class = 'run_staging'
+                AND (i.status = 'stopped'
+                     OR (i.status IN ('done', 'needs_attention')
+                         AND i.written_count + i.not_written_count = i.new_count)) IS NOT TRUE THEN 'in_use'
+           WHEN k.artifact_class = 'run_staging' AND i.status <> 'stopped' AND EXISTS (
+             SELECT FROM public.imports_migration_held_rows AS h
+              WHERE h.tenant_id = i.tenant_id
+                AND h.environment = i.environment
+                AND h.import_id = i.id
+                AND h.plan_revision = i.plan_revision
+                AND h.state = 'held') THEN 'waiting_for_review'
+         END
+    FROM public.imports_migration_imports AS i
+   CROSS JOIN LATERAL (
+     SELECT EXISTS (
+       SELECT FROM public.imports_migration_mapping_versions AS m
+        WHERE m.tenant_id = i.tenant_id
+          AND m.environment = i.environment
+          AND m.import_id = i.id) AS staged) AS s
+   CROSS JOIN LATERAL (
+     SELECT (CASE WHEN i.confirmed_at IS NULL THEN 'import_draft'
+                  WHEN s.staged THEN 'run_staging'
+             END)::public.imports_migration_retention_class AS artifact_class) AS k
+   WHERE i.tenant_id = p_tenant_id
+     AND i.environment = private.imports_environment()
+     AND (p_only IS NULL OR i.id = p_only)
+     AND (p_after IS NULL OR i.id > p_after)
+   ORDER BY i.id
+   LIMIT p_limit;
+END;
+$$;
 
 CREATE OR REPLACE FUNCTION tenant_guard.hold_import(
   p_tenant_id uuid,
@@ -682,7 +785,7 @@ BEGIN
     RETURN pg_catalog.jsonb_build_object('outcome', 'needs_decision');
   END IF;
 
-  IF v_import.new_count = 0 THEN
+  IF v_import.new_count + coalesce(v_import.update_count, 0) = 0 THEN
     RETURN pg_catalog.jsonb_build_object('outcome', 'nothing_to_add');
   END IF;
 
@@ -810,6 +913,9 @@ BEGIN
     'outcome', 'found',
     'import', pg_catalog.to_jsonb(v_import),
     'time_zone', private.imports_ministry_time_zone(v_import.tenant_id),
+    'people', CASE WHEN v_import.confirmed_at IS NULL AND v_import.plan_revision IS NOT NULL
+                        AND v_import.needs_fixing_count + coalesce(v_import.needs_decision_count, 0) = 0
+                   THEN tenant_guard.count_import_people(v_import) END,
     'waits_for', CASE WHEN v_import.status = 'waiting_to_start' THEN coalesce(
       (SELECT pg_catalog.jsonb_build_object(
                 'job', CASE WHEN j.import_id IS NULL THEN 'first_importer' ELSE 'import' END,
@@ -879,7 +985,7 @@ BEGIN
     'profile_version', v_import.profile_version,
     'waiting', CASE WHEN v_import.status = 'waiting_to_start' THEN (
       SELECT pg_catalog.jsonb_build_object(
-               'file_id', v_import.file_id, 'file_type', v_import.file_type,
+               'upload', tenant_guard.describe_import_upload(v_import.tenant_id, v_import.file_id),
                'mapping_version', v_import.mapping_version, 'content', p.content,
                'is_out_of_date',
                (v_import.plan_started_at >= pg_catalog.clock_timestamp() - interval '24 hours') IS NOT TRUE)
@@ -909,9 +1015,9 @@ DECLARE
   v_import public.imports_migration_imports%ROWTYPE;
   v_from bigint;
   v_planned integer;
-  v_outcome text;
-  v_added integer;
-  v_not_added integer;
+  v_new record;
+  v_open bigint;
+  v_left bigint;
   v_lost boolean;
 BEGIN
   PERFORM tenant_guard.enter(p_tenant_id);
@@ -922,8 +1028,8 @@ BEGIN
     RETURN pg_catalog.jsonb_build_object('outcome', v_held.outcome);
   END IF;
 
-  -- A person who was added exists, so that is recorded also without the right. A refused
-  -- row then stays undecided: whoever resumes gets it decided again under their own right.
+  -- What was written exists, so that is recorded also without the right. A refused row
+  -- then stays undecided: whoever resumes gets it decided again under their own right.
   v_lost := v_held.outcome = 'authority_lost';
 
   v_import := v_held.import;
@@ -941,14 +1047,18 @@ BEGIN
 
   SELECT pg_catalog.count(*)
     INTO v_planned
-    FROM pg_catalog.jsonb_to_recordset(p_outcomes) AS g (row_number integer)
+    FROM pg_catalog.jsonb_to_recordset(p_outcomes) AS g (row_number integer, outcome text)
     JOIN public.imports_migration_staged_rows AS s
       ON s.tenant_id = v_import.tenant_id
      AND s.environment = v_import.environment
      AND s.import_id = v_import.id
      AND s.plan_revision = v_import.plan_revision
      AND s.row_number = g.row_number
-     AND s.planned = 'new'
+     AND CASE s.planned
+           WHEN 'new' THEN g.outcome IN ('added', 'not_added')
+           WHEN 'fill_in' THEN g.outcome IN ('filled_in', 'not_filled_in', 'kept')
+           WHEN 'kept' THEN g.outcome IN ('not_filled_in', 'kept') AND s.changes @> '[{"kept": false}]'::jsonb
+           ELSE false END
      AND s.position > v_from
      AND s.position <= v_from + v_lease.chunk_size;
 
@@ -956,10 +1066,7 @@ BEGIN
     RAISE EXCEPTION 'imports: a row is not in this chunk of the plan' USING ERRCODE = '22023';
   END IF;
 
-  v_added := 0;
-  v_not_added := 0;
-
-  FOR v_outcome IN
+  WITH recorded AS (
     INSERT INTO public.imports_migration_row_outcomes (
       tenant_id, environment, import_id, row_number, outcome, reason_code, added_record_id, retention_class
     )
@@ -967,32 +1074,49 @@ BEGIN
            g.row_number, g.outcome, g.reason_code, g.added_record_id, 'run_evidence'
       FROM pg_catalog.jsonb_to_recordset(p_outcomes)
              AS g (row_number integer, outcome text, reason_code text, added_record_id uuid)
-     WHERE NOT v_lost OR g.outcome = 'added'
+     WHERE NOT v_lost OR g.outcome NOT IN ('not_added', 'not_filled_in')
     ON CONFLICT (tenant_id, environment, import_id, row_number) DO NOTHING
-    RETURNING outcome
-  LOOP
-    IF v_outcome = 'added' THEN
-      v_added := v_added + 1;
-    ELSE
-      v_not_added := v_not_added + 1;
-    END IF;
-  END LOOP;
+    RETURNING row_number, outcome, reason_code
+  )
+  SELECT pg_catalog.count(*) AS found,
+         pg_catalog.count(*) FILTER (WHERE r.outcome = 'added') AS added,
+         pg_catalog.count(*) FILTER (WHERE r.outcome = 'not_added') AS not_added,
+         pg_catalog.count(*) FILTER (WHERE r.outcome = 'filled_in') AS filled_in,
+         pg_catalog.count(*) FILTER (WHERE r.outcome = 'not_filled_in') AS not_filled_in,
+         pg_catalog.count(*) FILTER (WHERE r.outcome = 'kept') AS kept,
+         pg_catalog.count(*) FILTER (WHERE r.outcome = 'kept' AND s.planned = 'fill_in') AS moved,
+         pg_catalog.count(*) FILTER (WHERE r.outcome NOT IN ('not_added', 'not_filled_in')
+                                        AND r.reason_code IS NOT NULL) AS incomplete
+    INTO v_new
+    FROM recorded AS r
+    JOIN public.imports_migration_staged_rows AS s
+      ON s.tenant_id = v_import.tenant_id
+     AND s.environment = v_import.environment
+     AND s.import_id = v_import.id
+     AND s.plan_revision = v_import.plan_revision
+     AND s.row_number = r.row_number;
 
-  IF v_added + v_not_added > 0 THEN
-    v_added := v_import.written_count + v_added;
-    v_not_added := v_import.not_written_count + v_not_added;
+  IF v_new.found > 0 THEN
+    v_open := v_import.new_count + coalesce(v_import.update_count, 0)
+              - v_import.written_count - v_import.not_written_count - v_import.filled_in_count
+              - v_import.not_filled_in_count - v_import.kept_outcome_count - v_new.found;
+    v_left := v_import.not_written_count + v_import.not_filled_in_count + v_import.incomplete_count
+              + v_new.not_added + v_new.not_filled_in + v_new.incomplete
+              + coalesce(v_import.left_out_count, 0) + coalesce(v_import.held_count, 0);
 
     UPDATE public.imports_migration_imports AS i
-       SET written_count = v_added,
-           not_written_count = v_not_added,
-           status = CASE WHEN v_added + v_not_added < i.new_count THEN 'importing'
-                         WHEN v_not_added = 0
-                              AND coalesce(i.left_out_count, 0) + coalesce(i.held_count, 0)
-                                  + coalesce(i.fill_in_count, 0) = 0 THEN 'done'
+       SET written_count = i.written_count + v_new.added,
+           not_written_count = i.not_written_count + v_new.not_added,
+           filled_in_count = i.filled_in_count + v_new.filled_in,
+           not_filled_in_count = i.not_filled_in_count + v_new.not_filled_in,
+           kept_outcome_count = i.kept_outcome_count + v_new.kept,
+           moved_to_kept_count = i.moved_to_kept_count + v_new.moved,
+           incomplete_count = i.incomplete_count + v_new.incomplete,
+           status = CASE WHEN v_open > 0 THEN 'importing'
+                         WHEN v_left = 0 THEN 'done'
                          ELSE 'needs_attention' END,
-           finished_at = CASE WHEN v_added + v_not_added < i.new_count THEN NULL
-                              ELSE pg_catalog.clock_timestamp() END,
-           importing_stopped = CASE WHEN v_added + v_not_added < i.new_count THEN i.importing_stopped END,
+           finished_at = CASE WHEN v_open > 0 THEN NULL ELSE pg_catalog.clock_timestamp() END,
+           importing_stopped = CASE WHEN v_open > 0 THEN i.importing_stopped END,
            revision = i.revision + 1,
            updated_at = pg_catalog.clock_timestamp()
      WHERE i.tenant_id = v_import.tenant_id

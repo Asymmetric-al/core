@@ -1,3 +1,5 @@
+import type { CellProblem, ColumnRules, RefusedColumn } from "../cells";
+
 export interface ImportTextSource {
   readonly sourceRef: string;
   readonly sourceDigest: string;
@@ -13,6 +15,7 @@ export interface ImportTextBounds {
   readonly maxSlots: number;
   readonly maxCellBytes: number;
   readonly maxColumns: number;
+  readonly maxRowBytes?: number;
 }
 
 export interface ImportTargetField {
@@ -49,6 +52,7 @@ export type ImportTextErrorCode =
   | "slots_exceeded"
   | "cell_exceeded"
   | "columns_exceeded"
+  | "row_exceeded"
   | "encoding_unknown"
   | "columns_unresolved"
   | "review_stale";
@@ -72,6 +76,7 @@ export interface ImportTextColumn {
   readonly ordinal: number;
   readonly header: string;
   readonly empty: boolean;
+  readonly refused?: RefusedColumn | undefined;
 }
 
 export interface ImportTextRow {
@@ -103,6 +108,7 @@ export type ImportTextGroup =
 export interface ImportColumnDecision {
   readonly column: number;
   readonly field: string | null;
+  readonly rules?: ColumnRules | undefined;
 }
 
 export interface ImportPlanMapping {
@@ -128,19 +134,25 @@ export interface ImportPlanEffect {
   readonly field: string;
   readonly column: number;
   readonly value: string;
+  readonly date?: string;
+  readonly country?: string;
 }
 
 export interface ImportPlanProblem {
   readonly code:
+    | CellProblem
     | "conflicting_value"
     | "extra_cell"
     | "malformed_quote"
     | "merged_cell"
     | "missing_value"
+    | "number_for_word"
+    | "shifted_row"
     | "totals_row";
   readonly column: number;
   readonly field: string | null;
   readonly value: string;
+  readonly cells?: { readonly found: number; readonly named: number };
 }
 
 export interface ImportPlanWarning {
@@ -188,6 +200,11 @@ export interface ImportStagedPlan extends ImportPlanInputs {
   readonly sourceRef: string;
   readonly requiredFields: readonly string[];
   readonly rowCount: number;
+}
+
+export interface ImportProtectedColumns extends ImportTextFailure {
+  readonly code: "columns_unresolved";
+  readonly isProtected: true;
 }
 
 export interface ImportPlanInParts {

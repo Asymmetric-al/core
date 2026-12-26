@@ -218,7 +218,9 @@ a 4,000,000-byte file and at most 65,536 more bytes for multipart framing.
 | admin      | `/api/admin/data-tools/import-kinds`                           | Node.js (no `runtime` segment export) | Caller-session offered import kinds (`withImportsOperation`)            |
 | admin      | `/api/admin/data-tools/imports`                                | Node.js (no `runtime` segment export) | Caller-session start of an import (`withImportsOperation`)              |
 | admin      | `/api/admin/data-tools/imports/[importId]`                     | Node.js (no `runtime` segment export) | Caller-session view of one import (`withImportsOperation`)              |
-| admin      | `/api/admin/data-tools/imports/[importId]/file`                | Node.js (no `runtime` segment export) | Caller-session file of an import, streamed (`withImportsOperation`)     |
+| admin      | `/api/admin/data-tools/imports/[importId]/file`                | Node.js (no `runtime` segment export) | Caller-session file of an import, in parts (`withImportsOperation`)     |
+| admin      | `/api/admin/data-tools/imports/[importId]/file/letters`        | Node.js (no `runtime` segment export) | Caller-session answer on a file's letters (`withImportsOperation`)      |
+| admin      | `/api/admin/data-tools/imports/[importId]/file/read`           | Node.js (no `runtime` segment export) | Caller-session new read of a file (`withImportsOperation`)              |
 | admin      | `/api/admin/data-tools/imports/[importId]/header-row`          | Node.js (no `runtime` segment export) | Caller-session header row of an import (`withImportsOperation`)         |
 | admin      | `/api/admin/data-tools/imports/[importId]/columns`             | Node.js (no `runtime` segment export) | Caller-session column choices (`withImportsOperation`)                  |
 | admin      | `/api/admin/data-tools/imports/[importId]/plan`                | Node.js (no `runtime` segment export) | Caller-session check of the rows (`withImportsOperation`)               |
@@ -428,6 +430,7 @@ a 4,000,000-byte file and at most 65,536 more bytes for multipart framing.
 | donor      | `/api/auth/sign-in`                                            | Node.js (no `runtime` segment export) | Core's sign-in, with its limits                                         |
 | donor      | `/api/auth/signout`                                            | Node.js (no `runtime` segment export) | Auth/session cleanup                                                    |
 | donor      | `/api/checkout/config`                                         | Node.js (no `runtime` segment export) | Anonymous giving config read (`W8-R18`), anon client                    |
+| donor      | `/api/checkout/restart`                                        | Node.js (no `runtime` segment export) | Own stopped monthly gift, what the checkout suggests, service client    |
 | donor      | `/api/csp-report`                                              | Node.js (no `runtime` segment export) | Content policy reports: one bounded log line, stores nothing            |
 | donor      | `/api/donate`                                                  | Node.js (no `runtime` segment export) | Stripe SDK, admin client                                                |
 | donor      | `/api/donate/recurring`                                        | Node.js (no `runtime` segment export) | Monthly gift intake, admin client, Stripe invoice                       |

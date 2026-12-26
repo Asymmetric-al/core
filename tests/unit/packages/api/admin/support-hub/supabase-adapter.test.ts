@@ -49,7 +49,9 @@ const sessionClient = createFakeSupabaseClient(async (input, init) => {
     });
   }
 
-  return Response.json(queryRows);
+  return Response.json(
+    queryRows.slice(Number(searchParams.get("offset") ?? 0)),
+  );
 });
 
 const runWithSupportHubTenant = <T>(tenantId: string, fn: () => Promise<T>) =>

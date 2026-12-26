@@ -1,6 +1,7 @@
 import type { ImportTargetField } from "@asym/lib/import/text";
 
 import type { AccessSubject } from "./data-tools-access";
+import type { UntargetedBinding } from "./source-binding-ports";
 import type { Identifier } from "./telemetry";
 
 export interface HeldFile {
@@ -8,25 +9,50 @@ export interface HeldFile {
   readonly fileId: string;
 }
 
-export interface FileUpload {
-  readonly tenantId: string;
+export interface FilePart extends HeldFile {
   readonly importId: string;
-  readonly operationId: string;
+  readonly from: number;
   readonly body: AsyncIterable<Uint8Array>;
+}
+
+export interface SealedFile {
+  readonly sizeBytes: number;
+  readonly digest: string;
+  readonly generation: string;
 }
 
 export type CustodyVerdict =
   | { readonly state: "checking" }
   | { readonly state: "refused" }
-  | {
-      readonly state: "clean";
-      readonly sizeBytes: number;
-      readonly digest: string;
-    };
+  | { readonly state: "infected" }
+  | ({ readonly state: "clean" } & SealedFile);
+
+export const PEOPLE_FIELD_KINDS = [
+  "text",
+  "date",
+  "yes_no",
+  "source_id",
+  "email",
+  "phone",
+  "address",
+  "postal_code",
+  "makes_primary",
+  "makes_current",
+  "tag",
+  "list",
+  "household_id",
+  "household_person",
+  "restriction",
+  "opt_in_date",
+] as const;
+
+export type PeopleFieldKind = (typeof PEOPLE_FIELD_KINDS)[number];
 
 export interface PeopleField extends ImportTargetField {
+  readonly kind: PeopleFieldKind;
   readonly label: string;
   readonly required: boolean;
+  readonly partOf?: string | undefined;
 }
 
 export interface PeopleFieldCatalog {
@@ -37,13 +63,24 @@ export interface PeopleFieldCatalog {
 
 export const PERSON_REFUSALS = [
   "value_not_accepted",
-  "person_exists",
+  "changed_since_check",
+  "email_taken",
+  "restriction_not_saved",
   "owner_refused",
 ] as const;
 
 export type PersonRefusal = (typeof PERSON_REFUSALS)[number];
 
-export interface ImportedPerson {
+export const ROW_REASONS = [
+  ...PERSON_REFUSALS,
+  "restriction_partly_saved",
+  "row_unfinished",
+  "nothing_written",
+] as const;
+
+export type RowReason = (typeof ROW_REASONS)[number];
+
+export interface ImportWrite {
   readonly actingPerson: AccessSubject;
   readonly identity: string;
   readonly origin: {
@@ -51,7 +88,13 @@ export interface ImportedPerson {
     readonly importId: string;
     readonly row: number;
   };
+}
+
+export interface ImportedPerson extends ImportWrite {
   readonly values: readonly PersonValue[];
+  readonly restrictions: readonly string[];
+  readonly binding: UntargetedBinding | undefined;
+  readonly separateFrom: readonly string[];
 }
 
 export type PersonAnswer =
@@ -62,11 +105,110 @@ export type PersonAnswer =
 export interface PersonValue {
   readonly field: string;
   readonly value: string;
+  readonly date?: string | undefined;
+  readonly country?: string | undefined;
 }
 
 export interface RecordVersion {
   readonly id: string;
   readonly revision: string;
+}
+
+export type PersonAddition =
+  | {
+      readonly add: "empty_field";
+      readonly field: string;
+      readonly value: PersonValue;
+    }
+  | {
+      readonly add: "contact";
+      readonly field: string;
+      readonly value: PersonValue;
+      readonly primary: boolean;
+    }
+  | {
+      readonly add: "address";
+      readonly field: string;
+      readonly parts: readonly PersonValue[];
+      readonly previousEndsOn?: string | undefined;
+    }
+  | {
+      readonly add: "tag" | "list";
+      readonly field: string;
+      readonly value: PersonValue;
+    };
+
+export interface BoundWrite extends ImportWrite {
+  readonly binding: UntargetedBinding | undefined;
+  readonly chosen: boolean;
+}
+
+export interface PersonFilledIn extends BoundWrite {
+  readonly record: RecordVersion;
+  readonly additions: readonly PersonAddition[];
+}
+
+export const ADDITION_RESULTS = [
+  "added",
+  "added_not_main",
+  "added_not_current",
+  "already_there",
+  "kept",
+] as const;
+
+export type AdditionResult = (typeof ADDITION_RESULTS)[number];
+
+export type FillInAnswer =
+  | {
+      readonly outcome: "answered";
+      readonly fields: readonly {
+        readonly field: string;
+        readonly did: AdditionResult | PersonRefusal;
+      }[];
+    }
+  | { readonly outcome: "refused"; readonly code: PersonRefusal }
+  | { readonly outcome: "authority_lost" };
+
+export interface AboutPerson extends ImportWrite {
+  readonly personId: string;
+}
+
+export interface PersonRestricted extends AboutPerson, BoundWrite {
+  readonly restriction: string;
+}
+
+export interface OptInEvidence extends AboutPerson {
+  readonly given: PersonValue;
+}
+
+export type HouseholdNamed =
+  | {
+      readonly sourceId: string;
+      readonly secondPerson?: string | undefined;
+    }
+  | { readonly secondPerson: string };
+
+export interface HouseholdMember extends AboutPerson {
+  readonly revision: string | undefined;
+  readonly household: HouseholdNamed;
+}
+
+export type AdditionAnswer =
+  | { readonly outcome: "added" }
+  | { readonly outcome: "refused"; readonly code: PersonRefusal }
+  | { readonly outcome: "authority_lost" };
+
+export type HouseholdAnswer =
+  | AdditionAnswer
+  | { readonly outcome: "already_there" }
+  | { readonly outcome: "kept" };
+
+export const FIRST_NAMES = ["agrees", "differs"] as const;
+
+type FirstName = (typeof FIRST_NAMES)[number];
+
+export interface FoundRecord extends RecordVersion {
+  readonly firstName: FirstName;
 }
 
 export interface PersonToMatch {
@@ -80,6 +222,7 @@ export const MATCH_REASONS = [
   "shared_mailbox",
   "email_in_use",
   "uncertain_match",
+  "address_from_service",
 ] as const;
 
 export type MatchReason = (typeof MATCH_REASONS)[number];
@@ -94,9 +237,24 @@ export type MatchAnswer =
   | {
       readonly match: "uncertain";
       readonly reason: MatchReason;
+      readonly by?: "source_id" | undefined;
       readonly record?: RecordVersion | undefined;
+      readonly fitted?: readonly string[] | undefined;
     }
   | { readonly match: "left_out" };
+
+export type PersonToFind = Omit<PersonToMatch, "sourceId">;
+
+export type PersonFound =
+  | { readonly found: "nobody" }
+  | {
+      readonly found: "one_person";
+      readonly record: FoundRecord;
+    }
+  | {
+      readonly found: "several_people" | "shared_mailbox";
+      readonly records: readonly FoundRecord[];
+    };
 
 export interface PersonToValidate {
   readonly row: number;
@@ -121,6 +279,7 @@ export type RecordSight =
       readonly sight: "seen";
       readonly label: string;
       readonly now: readonly PersonValue[];
+      readonly doNotContact?: boolean | undefined;
     }
   | { readonly sight: "alias"; readonly alias: string }
   | { readonly sight: "hidden" };
@@ -147,21 +306,62 @@ export interface RestrictedMatch {
   readonly recordId: Identifier;
 }
 
+export const DUPLICATE_KINDS = [
+  "possible_duplicate",
+  "likely_spouses",
+] as const;
+
+export type DuplicateKind = (typeof DUPLICATE_KINDS)[number];
+
+export interface AddedPerson {
+  readonly identity: string;
+  readonly row: number;
+  readonly personId: string;
+  readonly matchedId: string | undefined;
+  readonly reason: MatchReason;
+}
+
+export interface DuplicateQuestion {
+  readonly actingPerson: AccessSubject;
+  readonly importId: string;
+  readonly people: readonly AddedPerson[];
+}
+
+export type DuplicateAnswer =
+  | {
+      readonly outcome: "filed";
+      readonly duplicateId: string;
+      readonly kind: DuplicateKind;
+      readonly otherId: string;
+    }
+  | { readonly outcome: "nothing_to_file" };
+
+export type DuplicateLink =
+  | { readonly sight: "seen"; readonly path: string }
+  | { readonly sight: "hidden" };
+
 export interface ImportOwners {
   readonly custody: {
-    readonly store: (upload: FileUpload) => Promise<{
-      readonly fileId: string;
-      readonly sizeBytes: number;
+    readonly store: (part: FilePart) => Promise<{
+      readonly receivedBytes: number;
     }>;
+    readonly finish: (file: HeldFile) => Promise<SealedFile>;
+    readonly discard: (file: HeldFile) => Promise<void>;
     readonly verdict: (file: HeldFile) => Promise<CustodyVerdict>;
     readonly read: (file: HeldFile) => AsyncIterable<Uint8Array>;
   };
   readonly peopleFields: (
     subject: AccessSubject,
   ) => Promise<PeopleFieldCatalog>;
-  readonly match: (
-    question: PlanQuestion<PersonToMatch>,
-  ) => Promise<readonly MatchAnswer[]>;
+  readonly ministryCountry?: (
+    subject: AccessSubject,
+  ) => Promise<string | undefined>;
+  readonly findPeople: (
+    question: PlanQuestion<PersonToFind>,
+  ) => Promise<readonly PersonFound[]>;
+  readonly revisionsOf: (
+    question: RecordQuestion,
+  ) => Promise<readonly (string | null)[]>;
   readonly validate: (
     question: PlanQuestion<PersonToValidate>,
   ) => Promise<readonly ValidationAnswer[]>;
@@ -179,6 +379,23 @@ export interface ImportOwners {
     matches: readonly RestrictedMatch[],
   ) => Promise<readonly ("already_counted" | "counted")[]>;
   readonly addPerson: (person: ImportedPerson) => Promise<PersonAnswer>;
+  readonly fillInPerson: (person: PersonFilledIn) => Promise<FillInAnswer>;
+  readonly restrictPerson: (
+    person: PersonRestricted,
+  ) => Promise<AdditionAnswer>;
+  readonly addToHousehold: (
+    person: HouseholdMember,
+  ) => Promise<HouseholdAnswer>;
+  readonly keepOptInEvidence: (
+    evidence: OptInEvidence,
+  ) => Promise<AdditionAnswer>;
+  readonly fileDuplicates: (
+    question: DuplicateQuestion,
+  ) => Promise<readonly DuplicateAnswer[]>;
+  readonly duplicateLinks: (
+    viewer: AccessSubject,
+    duplicateIds: readonly string[],
+  ) => Promise<readonly DuplicateLink[]>;
 }
 
 export const LIVE_IMPORT_OWNERS: ImportOwners | undefined = undefined;

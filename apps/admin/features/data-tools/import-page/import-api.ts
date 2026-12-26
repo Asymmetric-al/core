@@ -1,7 +1,7 @@
 import {
   confirmedAnswer,
   decidedAnswer,
-  FILE_HEADERS,
+  ENDS_THE_UPLOAD,
   fileStartAnswer,
   importAnswer,
   kindsAnswer,
@@ -10,15 +10,20 @@ import {
   rowsAnswer,
   savedAnswer,
   SEARCH_HEADER,
+  uploadAnswer,
 } from "@asym/api/admin/imports-migration/import-answers";
 import type {
+  ImportColumnAnswer,
   RefusalAnswer,
   RowsAnswer,
   Separator,
 } from "@asym/api/admin/imports-migration/import-answers";
-import { PAGE_WORDS } from "@asym/api/admin/imports-migration/import-words";
+import {
+  PAGE_WORDS,
+  SIGNED_OUT,
+} from "@asym/api/admin/imports-migration/import-words";
 import { ownApiFetch } from "@asym/database/own-api";
-import type { z } from "zod";
+import { z } from "zod";
 
 import {
   RefusedWriteError,
@@ -60,23 +65,18 @@ const CHANGE_FAILED = {
   unknown: PAGE_WORDS.notKnown,
 } as const;
 
-const change = async (
-  address: string,
-  init: Pick<RequestInit, "body" | "headers">,
-) =>
-  await writeRoute(
-    () => ownApiFetch(address, { ...init, method: "POST" }),
-    savedAnswer,
-    CHANGE_FAILED,
-  );
+export type ImportSource = { readonly id: string } | { readonly name: string };
 
 type Body = Readonly<
   Record<
     string,
     | string
     | number
+    | boolean
     | null
-    | readonly { readonly column: number; readonly field: string | null }[]
+    | undefined
+    | readonly ColumnChoice[]
+    | ImportSource
   >
 >;
 
@@ -86,7 +86,11 @@ const jsonOf = (body: Body) => ({
 });
 
 const post = async (address: string, body: Body) =>
-  await change(address, jsonOf(body));
+  await writeRoute(
+    () => ownApiFetch(address, { ...jsonOf(body), method: "POST" }),
+    savedAnswer,
+    CHANGE_FAILED,
+  );
 
 export interface Edit {
   readonly importId: string;
@@ -94,9 +98,19 @@ export interface Edit {
   readonly expectedRevision: number;
 }
 
+type ShownRules = NonNullable<ImportColumnAnswer["rules"]>;
+
+export interface GivenRules extends Omit<ShownRules, "override"> {
+  readonly override?:
+    | { readonly reason: string }
+    | { readonly kept: true }
+    | undefined;
+}
+
 export interface ColumnChoice {
   readonly column: number;
   readonly field: string | null;
+  readonly rules?: GivenRules;
 }
 
 export const readKinds = async (signal: AbortSignal) =>
@@ -174,7 +188,12 @@ export const decideRows = async (importId: string, asked: DecisionAsked) =>
     CHANGE_FAILED,
   );
 
-export type RowOutcome = "added" | "not_added";
+export type RowOutcome =
+  | "added"
+  | "not_added"
+  | "filled_in"
+  | "not_filled_in"
+  | "kept";
 
 export const readOutcomes = async (
   importId: string,
@@ -191,21 +210,87 @@ export const readOutcomes = async (
 export const startImport = async (kind: string, operationId: string) =>
   await post(`${ROUTE}/imports`, { kind, operationId });
 
-export const sendFile = async (
-  { importId, operationId, expectedRevision }: Edit,
-  file: File,
-) =>
-  await change(
-    `${importRoute(importId)}/file?${new URLSearchParams({ operationId, expectedRevision: `${expectedRevision}` })}`,
-    {
-      headers: {
-        "content-type": "application/octet-stream",
-        [FILE_HEADERS.name]: encodeURIComponent(file.name),
-        [FILE_HEADERS.size]: `${file.size}`,
-      },
-      body: file,
+const fileRoute = (
+  importId: string,
+  query: Readonly<Record<string, string>> = {},
+) => `${importRoute(importId)}/file?${new URLSearchParams(query)}`;
+
+const isRefusal = (status: number) =>
+  status >= 400 && status < 500 && status !== 408;
+
+const hasWords = async (response: Response) => {
+  try {
+    return z.looseObject({}).safeParse(await response.clone().json()).success;
+  } catch {
+    return false;
+  }
+};
+
+const upload = async (ask: () => Promise<Response>) =>
+  await writeRoute(
+    async () => {
+      const response = await ask();
+      const { status } = response;
+
+      return isRefusal(status) && !(await hasWords(response))
+        ? Response.json({}, { status })
+        : response;
     },
+    uploadAnswer,
+    CHANGE_FAILED,
   );
+
+export const startUpload = async (
+  { importId, ...edit }: Edit,
+  file: File,
+  signal: AbortSignal,
+) =>
+  await upload(() =>
+    ownApiFetch(`${importRoute(importId)}/file`, {
+      ...jsonOf({ ...edit, fileName: file.name, sizeBytes: file.size }),
+      method: "POST",
+      signal,
+    }),
+  );
+
+export const sendPart = async (
+  importId: string,
+  uploadId: string,
+  from: number,
+  part: BufferSource,
+  signal: AbortSignal,
+) =>
+  await upload(() =>
+    ownApiFetch(fileRoute(importId, { uploadId, from: `${from}` }), {
+      method: "PUT",
+      headers: { "content-type": "application/octet-stream" },
+      body: part,
+      signal,
+    }),
+  );
+
+export const cancelUpload = async (importId: string, uploadId: string) =>
+  await writeRoute(
+    () => ownApiFetch(fileRoute(importId, { uploadId }), { method: "DELETE" }),
+    savedAnswer,
+    CHANGE_FAILED,
+  );
+
+export const readFileAgain = async (
+  { importId, ...edit }: Edit,
+  uploadId: string,
+  separator?: Separator,
+) => {
+  const again = { ...edit, uploadId };
+
+  return await post(
+    `${importRoute(importId)}/file/read`,
+    separator === undefined ? again : { ...again, separator },
+  );
+};
+
+export const confirmLetters = async (importId: string, uploadId: string) =>
+  await post(`${importRoute(importId)}/file/letters`, { uploadId });
 
 export const confirmHeaderRow = async (
   { importId, ...edit }: Edit,
@@ -221,7 +306,15 @@ export const confirmHeaderRow = async (
 export const confirmColumns = async (
   { importId, ...edit }: Edit,
   columns: readonly ColumnChoice[],
-) => await post(`${importRoute(importId)}/columns`, { ...edit, columns });
+  source: ImportSource | undefined,
+  addressService: boolean | undefined,
+) =>
+  await post(`${importRoute(importId)}/columns`, {
+    ...edit,
+    columns,
+    addressService,
+    ...(source !== undefined && { source }),
+  });
 
 export const checkRows = async ({ importId, ...edit }: Edit) =>
   await post(`${importRoute(importId)}/plan`, { ...edit });
@@ -243,7 +336,27 @@ export const confirmImport = async (
 export const isOutage = (error: Error): boolean =>
   !(error instanceof RefusedWriteError) || error.status >= 500;
 
-export const refusalOf = (error: Error | null): RefusalAnswer | undefined =>
-  error instanceof RefusedWriteError
-    ? refusalAnswer.safeParse(error.payload).data
-    : undefined;
+const SIGN_IN_NEEDED: RefusalAnswer = {
+  error: SIGNED_OUT.happened,
+  code: "sign_in_needed",
+  nextStep: SIGNED_OUT.nextStep,
+};
+
+export function refusalOf(error: Error | null): RefusalAnswer | undefined {
+  if (!(error instanceof RefusedWriteError)) {
+    return undefined;
+  }
+
+  return (
+    refusalAnswer.safeParse(error.payload).data ??
+    (error.status === 401 ? SIGN_IN_NEEDED : undefined)
+  );
+}
+
+const ENDING: ReadonlySet<string | undefined> = new Set([
+  ...ENDS_THE_UPLOAD,
+  "import_not_found",
+]);
+
+export const endsTheUpload = (error: Error): boolean =>
+  ENDING.has(refusalOf(error)?.code);

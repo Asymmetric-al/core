@@ -10,6 +10,8 @@ export type Prepared = NonNullable<ImportAnswer["prepared"]>;
 
 export type StepAnswer = SavedAnswer | ConfirmedAnswer;
 
+export type PreparedFile = NonNullable<Prepared["file"]>;
+
 export interface StepProps {
   readonly view: ImportAnswer;
   readonly busy: boolean;

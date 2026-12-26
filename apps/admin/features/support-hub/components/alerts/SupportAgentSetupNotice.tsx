@@ -42,7 +42,7 @@ export function SupportAgentSetupNotice({
       <AlertDescription>
         <p>
           {canManageAll
-            ? "You’re not set up as a support agent yet. Review the collaborator list in agent settings. Adding agents isn’t available in Support Hub yet."
+            ? "You’re not set up as a support agent yet. Review the collaborator list in Support settings. Adding agents isn’t available in Support Hub yet."
             : SUPPORT_AGENT_SETUP_MESSAGE}
         </p>
         {canManageAll ? (
@@ -50,7 +50,7 @@ export function SupportAgentSetupNotice({
             href="/support/settings/collaborators"
             className={buttonVariants({ variant: "link" })}
           >
-            Review agent settings
+            Review collaborators
           </Link>
         ) : null}
       </AlertDescription>

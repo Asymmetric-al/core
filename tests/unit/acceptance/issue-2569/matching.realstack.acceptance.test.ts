@@ -1,0 +1,641 @@
+import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { isDeepStrictEqual } from "node:util";
+
+import type { JsonObject } from "@asym/database/types";
+import * as pg from "pg";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  test,
+} from "vitest";
+import { z } from "zod";
+
+import { IN_MIGRATE_JOB } from "../../helpers/migrate-jobs";
+import { asService, asServiceWithin } from "../issue-2547/database-world";
+import { drain } from "../issue-2547/harness";
+import type { World as WorkflowWorld } from "../issue-2547/harness";
+import { REGISTRY } from "../issue-2552/harness";
+import {
+  readImport,
+  stage,
+  startCheck,
+  target,
+  toColumns,
+  toReview,
+  turnOn,
+  pressConfirm,
+} from "../issue-2557/harness";
+import {
+  codeOf,
+  committedRows,
+  realWorld,
+  removeWorld,
+} from "../issue-2557/real-world";
+import type { RealWorld } from "../issue-2557/real-world";
+import { createPeopleImportJob } from "../../../../packages/api/src/admin/imports-migration/people-import-job";
+import { sendJob } from "../../../../packages/api/src/admin/imports-migration/telemetry";
+import { describeMatching } from "./matching-scenarios";
+import { boundSources, COLUMNS, directory, FIELDS, fileOf } from "./people";
+
+const ADMIN_URL = process.env.TENANT_GUARD_IT_ADMIN_DATABASE_URL ?? "";
+const DUPLICATES = "public.imports_migration_row_duplicates";
+const IMPORTS = "public.imports_migration_imports";
+const STAGED = "public.imports_migration_staged_rows";
+const SOURCE = { name: "SiteStacker" };
+
+const FILE = fileOf(
+  "Ana,Reyes,ana@example.org,D-1",
+  "Ben,Okoro,ben@example.org,D-2",
+);
+
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+  "#2569: the migrate job supplies the admin database URL",
+  () => {
+    expect(ADMIN_URL).not.toBe("");
+  },
+);
+
+describe.skipIf(!ADMIN_URL)("#2569 matching on a real database", () => {
+  const db = new pg.Client({ connectionString: ADMIN_URL });
+  const worlds: RealWorld[] = [];
+  const counted: Record<string, number>[] = [];
+
+  const makeWorld = async () => {
+    const world = await realWorld(db, { commits: true });
+    worlds.push(world);
+
+    return world;
+  };
+
+  beforeAll(async () => {
+    await db.connect();
+  });
+
+  beforeEach(async () => {
+    counted.push(await committedRows(db));
+  });
+
+  afterEach(async () => {
+    for (const world of worlds.splice(0)) {
+      await removeWorld(db, world);
+    }
+
+    const left = await committedRows(db);
+
+    if (!isDeepStrictEqual(left, counted.at(-1))) {
+      throw new Error(`Rows were left behind: ${JSON.stringify(left)}`);
+    }
+  });
+
+  afterAll(async () => {
+    await db.end();
+  });
+
+  describeMatching("the shared scenarios", makeWorld);
+
+  const started = async () => {
+    const world = await makeWorld();
+    await turnOn(world);
+    const bindings = boundSources();
+    const s = stage(world, undefined, bindings);
+    s.offer(FIELDS);
+    const known = directory(s);
+    const other = known.add("Benedict", "ben@example.org");
+    const calls: JsonObject[] = [];
+
+    const review = async () => await toReview(s, FILE, 1, COLUMNS, SOURCE);
+
+    const confirm = async (importId: string) => {
+      const confirmed = await pressConfirm(s, importId, { planRevision: 1 });
+
+      if (confirmed.outcome === "refused" || confirmed.job === undefined) {
+        throw new Error("The import did not start");
+      }
+
+      await sendJob(confirmed.job, s.planBox.dispatcher);
+    };
+
+    const job = createPeopleImportJob({
+      owners: s.owners,
+      sources: bindings.sources,
+      access: s.ports.access,
+      registry: REGISTRY,
+    });
+
+    const run = async (work: WorkflowWorld = world.work) =>
+      await drain(work, job, s.planBox);
+
+    const addBoth = async (choice = "add_as_new") => {
+      const { id } = await review();
+
+      const decided = await s.commands.decideRow(s.caller(), {
+        operationId: randomUUID(),
+        importId: id,
+        planRevision: 1,
+        row: 3,
+        seenDecision: null,
+        choice,
+      });
+
+      expect(decided.outcome).toBe("recorded");
+      await confirm(id);
+
+      return id;
+    };
+
+    const during = (
+      name: string,
+      act: (args: JsonObject) => Promise<void>,
+    ): WorkflowWorld => ({
+      ...world.work,
+      rpc: async (called, args) => {
+        if (called === name) {
+          calls.push(args);
+          await act(args);
+        }
+
+        return await world.work.rpc(called, args);
+      },
+    });
+
+    return { world, s, bindings, other, review, addBoth, run, during };
+  };
+
+  const refusedWith = async (act: () => Promise<object>) => {
+    await db.query("begin");
+
+    try {
+      await act();
+
+      return "accepted";
+    } catch (error) {
+      return codeOf(error);
+    } finally {
+      await db.query("rollback");
+    }
+  };
+
+  const namespaceIn = async (world: RealWorld, tenant: string) => {
+    const answer = await world.backend(
+      { staffOf: tenant },
+      "register_imports_source_namespace",
+      {
+        p_tenant_id: tenant,
+        p_source_system: "elsewhere",
+        p_installation: "main",
+        p_mode: "live",
+      },
+    );
+
+    return z
+      .object({ data: z.object({ namespace: z.object({ id: z.string() }) }) })
+      .parse(answer).data.namespace.id;
+  };
+
+  it("leaves one person and one binding for each source ID when a file is imported twice", async () => {
+    const { s, bindings, review, addBoth, run } = await started();
+    await addBoth();
+    await run();
+    const bound = bindings.saved();
+
+    const { id } = await review();
+
+    expect(id).toEqual(expect.any(String));
+    expect(new Set(s.people.values()).size).toBe(2);
+    expect(bindings.saved()).toEqual(bound);
+    expect(
+      bound.map(({ sourceId, bindingRole }) => [sourceId, bindingRole]),
+    ).toEqual([
+      ["D-1", "person_1"],
+      ["D-2", "person_1"],
+    ]);
+  });
+
+  it("takes only a source of the same organization, whoever asks", async () => {
+    const { world, s } = await started();
+    const foreign = await namespaceIn(world, world.B);
+    const record = await toColumns(s, FILE, 1);
+
+    await expect(
+      refusedWith(
+        async () =>
+          await db.query(
+            `update ${IMPORTS} set source_namespace_id = $2 where id = $1`,
+            [record.id, foreign],
+          ),
+      ),
+    ).resolves.toBe("23503");
+  });
+
+  it("keeps the source of a confirmed import as it was", async () => {
+    const { world, s, addBoth } = await started();
+    const id = await addBoth();
+    const own = await namespaceIn(world, world.A);
+
+    await expect(
+      refusedWith(
+        async () =>
+          await db.query(
+            `update ${IMPORTS} set source_namespace_id = $2, revision = revision + 1 where id = $1`,
+            [id, own],
+          ),
+      ),
+    ).resolves.not.toBe("accepted");
+    expect(s.asked).toEqual([]);
+  });
+
+  it("lets nobody change, delete or clear what was filed", async () => {
+    const { addBoth, run } = await started();
+    const id = await addBoth();
+    await run();
+
+    for (const statement of [
+      `update ${DUPLICATES} set duplicate_kind = 'likely_spouses' where import_id = '${id}'`,
+      `delete from ${DUPLICATES} where import_id = '${id}'`,
+      `truncate ${DUPLICATES}`,
+    ]) {
+      await expect(
+        refusedWith(async () => await db.query(statement)),
+        statement,
+      ).resolves.not.toBe("accepted");
+    }
+  });
+
+  it("keeps an answer whole: the three facts of a filing come together or not at all", async () => {
+    const { world, addBoth, run } = await started();
+    const id = await addBoth();
+    await run();
+
+    await expect(
+      refusedWith(async () => {
+        await db.query("set local session_replication_role = replica");
+
+        return await db.query(
+          `insert into ${DUPLICATES} (tenant_id, environment, import_id, row_number, duplicate_id, retention_class)
+           values ($1, 'preview', $2, 9, gen_random_uuid(), 'run_evidence')`,
+          [world.A, id],
+        );
+      }),
+    ).resolves.toBe("23514");
+  });
+
+  it("takes an answer only for a row that was added after an uncertain match", async () => {
+    const { world, addBoth, run, during } = await started();
+    const id = await addBoth();
+    const answers: unknown[] = [];
+
+    await run(
+      during("record_import_duplicates", async (args) => {
+        for (const row of [2, 99]) {
+          answers.push(
+            await world.work.rpc("record_import_duplicates", {
+              ...args,
+              p_duplicates: [
+                {
+                  row_number: row,
+                  duplicate_id: randomUUID(),
+                  duplicate_kind: "possible_duplicate",
+                  other_record_id: randomUUID(),
+                },
+              ],
+            }),
+          );
+        }
+
+        answers.push(
+          await world.work.rpc("record_import_duplicates", {
+            ...args,
+            p_fencing_token: 99,
+          }),
+        );
+      }),
+    );
+
+    expect(answers).toEqual([
+      expect.objectContaining({ code: "22023" }),
+      expect.objectContaining({ code: "22023" }),
+      expect.objectContaining({ code: "55000" }),
+    ]);
+    await expect(world.duplicates(id)).resolves.toMatchObject([
+      { row_number: 3 },
+    ]);
+  });
+
+  it("gives a worker without a known request nothing", async () => {
+    await makeWorld();
+
+    const calls: readonly [string, JsonObject][] = [
+      ["read_import_chunk_sources", {}],
+      ["read_import_unfiled_duplicates", {}],
+      ["record_import_duplicates", { p_duplicates: [] }],
+    ];
+
+    for (const [name, more] of calls) {
+      await expect(
+        asService(db, name, {
+          p_dispatch_request_id: randomUUID(),
+          p_fencing_token: 1,
+          ...more,
+        }),
+      ).resolves.toEqual({ data: { outcome: "unknown_anchor" } });
+    }
+  });
+
+  it("shows the filed duplicates only for the caller's own live assignment", async () => {
+    const { world, addBoth, run, other } = await started();
+    const id = await addBoth();
+    await run();
+    const own = world.assignmentOf(world.A);
+
+    const ask = async (person: typeof own) =>
+      await asService(db, "read_import_duplicates", {
+        p_membership_id: person.assignmentId,
+        p_actor_user_id: person.userId,
+        p_import_id: id,
+        p_rows: [2, 3],
+      });
+
+    await expect(ask(own)).resolves.toMatchObject({
+      data: {
+        outcome: "found",
+        tenant_id: world.A,
+        waiting: false,
+        rows: [{ row: 3, other_record_id: other }],
+      },
+    });
+    await expect(ask(world.assignmentOf(world.B))).resolves.toEqual({
+      data: { outcome: "not_found" },
+    });
+    await expect(
+      ask({ ...own, userId: world.assignmentOf(world.B).userId }),
+    ).resolves.toMatchObject({ code: "42501" });
+    await expect(
+      ask({ ...own, assignmentId: randomUUID() }),
+    ).resolves.toMatchObject({ code: "42501" });
+    await world.endAssignment(world.A);
+    await expect(ask(own)).resolves.toMatchObject({ code: "42501" });
+  });
+
+  it("lists the sources of one organization to its own staff only", async () => {
+    const world = await makeWorld();
+    const own = await namespaceIn(world, world.A);
+    await namespaceIn(world, world.B);
+
+    await expect(
+      world.backend({ staffOf: world.A }, "list_imports_source_namespaces", {
+        p_tenant_id: world.A,
+      }),
+    ).resolves.toMatchObject({ data: { namespaces: [{ id: own }] } });
+
+    const crossed = await world.backend(
+      { staffOf: world.A },
+      "list_imports_source_namespaces",
+      { p_tenant_id: world.B },
+    );
+
+    expect(crossed).toHaveProperty("code");
+  });
+
+  it("gives the source IDs and the decisions of a chunk to the import that holds it, and to nobody else", async () => {
+    const { world, addBoth, run, during, other } = await started();
+    await addBoth();
+    const answers: unknown[] = [];
+
+    await run(
+      during("read_import_chunk_sources", async (args) => {
+        answers.push(
+          await world.work.rpc("read_import_chunk_sources", args),
+          await world.work.rpc("read_import_chunk_sources", {
+            ...args,
+            p_fencing_token: 99,
+          }),
+        );
+      }),
+    );
+
+    expect(answers).toEqual([
+      {
+        data: expect.objectContaining({
+          rows: [
+            { row: 2, source_id: "D-1", separate_from: null, chosen: false },
+            { row: 3, source_id: "D-2", separate_from: [other], chosen: false },
+          ],
+        }) as unknown,
+      },
+      expect.objectContaining({ code: "55000" }),
+    ]);
+  });
+
+  it("keeps the people a row fitted as the check found them, whole or not at all", async () => {
+    const { s, review, other } = await started();
+    const second = randomUUID();
+
+    s.answers.find = ({ values }) =>
+      values.some(({ value }) => value === "ben@example.org")
+        ? {
+            found: "several_people",
+            records: [second, other, second].map((id) => ({
+              id,
+              revision: "r1",
+              firstName: "differs" as const,
+            })),
+          }
+        : { found: "nobody" };
+
+    const { id } = await review();
+
+    const { rows } = await db.query(
+      `select row_number, fitted_record_ids from ${STAGED} where import_id = $1 order by row_number`,
+      [id],
+    );
+
+    expect(rows).toEqual([
+      { row_number: 2, fitted_record_ids: null },
+      { row_number: 3, fitted_record_ids: [other, second].toSorted() },
+    ]);
+
+    const rewrite = `update ${STAGED} set decision = 'add_as_new', planned = 'new', fitted_record_ids = $2 where import_id = $1 and row_number = 3`;
+
+    await expect(
+      refusedWith(
+        async () => await db.query(rewrite, [id, [other, second].toSorted()]),
+      ),
+    ).resolves.toBe("accepted");
+    await expect(
+      refusedWith(async () => await db.query(rewrite, [id, [second]])),
+    ).resolves.not.toBe("accepted");
+  });
+
+  it.each([
+    ["nobody", {}],
+    ["an empty place", { fitted_record_ids: [null] }],
+    ["only somebody else", { fitted_record_ids: [randomUUID()] }],
+    ["people, but no reason", { reason_code: null, record_id: null }],
+  ])("stores no uncertain row that names %s", async (_, wrong: JsonObject) => {
+    const { world, s, during } = await started();
+    const record = randomUUID();
+    const answers: unknown[] = [];
+
+    const reviewed = await toColumns(s, FILE, 1);
+
+    await s.commands.confirmColumns(s.caller(), {
+      ...target(reviewed),
+      columns: COLUMNS,
+      source: SOURCE,
+    });
+
+    await startCheck(s, target(await readImport(s, reviewed.id)));
+
+    await drain(
+      during("record_import_plan_rows", async (args) => {
+        const row = {
+          row_number: 3,
+          planned: "needs_decision",
+          reason_code: "uncertain_match",
+          record_id: record,
+          record_revision: "r1",
+        };
+
+        answers.push(
+          await world.work.rpc("record_import_plan_rows", {
+            ...args,
+            p_rows: [
+              {
+                ...row,
+                ...("reason_code" in wrong && {
+                  fitted_record_ids: [record],
+                }),
+                ...wrong,
+              },
+            ],
+          }),
+        );
+      }),
+      s.planJob,
+      s.planBox,
+    );
+
+    expect(answers).toEqual([expect.objectContaining({ code: "22023" })]);
+  });
+
+  it("gives an import nothing about a row it does not add", async () => {
+    const { world, addBoth, run, during } = await started();
+    await addBoth("leave_out");
+    const answers: unknown[] = [];
+
+    await run(
+      during("read_import_chunk_sources", async (args) => {
+        answers.push(await world.work.rpc("read_import_chunk_sources", args));
+      }),
+    );
+
+    expect(answers).toMatchObject([
+      { data: { rows: [{ row: 2, source_id: "D-1" }] } },
+    ]);
+  });
+
+  it("records the answer once inside one transaction too", async () => {
+    const { addBoth, run, world, during } = await started();
+    const id = await addBoth();
+
+    await run(
+      during("record_import_duplicates", async (args) => {
+        await db.query("begin");
+
+        for (const attempt of [1, 2]) {
+          await expect(
+            asServiceWithin(db, "record_import_duplicates", args),
+            `${attempt}`,
+          ).resolves.toMatchObject({ data: { outcome: "recorded" } });
+        }
+
+        await db.query("commit");
+      }),
+    );
+
+    await expect(world.duplicates(id)).resolves.toHaveLength(1);
+  });
+});
+
+describe.skipIf(!ADMIN_URL)("#2569 taking the migration back", () => {
+  const database = `acc2569_${randomUUID().replaceAll("-", "")}`;
+  let admin: pg.Client;
+  let own: pg.Client;
+
+  beforeAll(async () => {
+    const url = new URL(ADMIN_URL);
+    url.pathname = `/${database}`;
+    admin = new pg.Client({ connectionString: ADMIN_URL });
+    own = new pg.Client({ connectionString: url.toString() });
+    await admin.connect();
+    await admin.query(`CREATE DATABASE ${database} TEMPLATE template0`);
+    await own.connect();
+  });
+
+  beforeEach(async () => {
+    await own.query(`begin;
+      create table ${IMPORTS} (source_namespace_id uuid);
+      create table ${STAGED} (fitted_record_ids uuid[]);
+      create table ${DUPLICATES} (duplicate_id uuid);`);
+  });
+
+  afterEach(async () => {
+    await own.query("rollback");
+  });
+
+  afterAll(async () => {
+    await own.end();
+    await admin.query(`DROP DATABASE IF EXISTS ${database} WITH (FORCE)`);
+    await admin.end();
+  });
+
+  const body = () => {
+    const rollback = readFileSync(
+      "supabase/migrations/rollback_20270357364650_al2569_matching.sql",
+      "utf-8",
+    );
+
+    return rollback.slice(
+      rollback.indexOf("DO $$"),
+      rollback.indexOf("DROP FUNCTION"),
+    );
+  };
+
+  const refusal = async () => {
+    try {
+      await own.query(body());
+
+      return null;
+    } catch (error) {
+      return codeOf(error);
+    }
+  };
+
+  it("may happen while no import names a source and nothing was filed", async () => {
+    await own.query(
+      `insert into ${IMPORTS} values (null); insert into ${STAGED} values (null)`,
+    );
+    await expect(refusal()).resolves.toBeNull();
+  });
+
+  it.each([
+    [
+      "an import names its source",
+      `insert into ${IMPORTS} values (gen_random_uuid())`,
+    ],
+    [
+      "an uncertain row was checked",
+      `insert into ${STAGED} values (array[]::uuid[])`,
+    ],
+    ["an answer was recorded", `insert into ${DUPLICATES} values (null)`],
+  ])("is refused once %s", async (_when, insert) => {
+    await own.query(insert);
+    await expect(refusal()).resolves.toBe("55000");
+  });
+});

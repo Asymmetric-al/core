@@ -24,7 +24,7 @@ import {
   confirmHeader,
 } from "../issue-2557/harness";
 import type { Stage, World } from "../issue-2557/harness";
-import { fileOf, knownPeople, personName } from "../issue-2561/people";
+import { fileOf, HEADER, knownPeople, personName } from "../issue-2561/people";
 import type { KindName } from "../issue-2561/people";
 
 const refused = (code: OutcomeCode) => ({ outcome: "refused", code });
@@ -474,28 +474,118 @@ export function describeConfirm(
         const { s, id } = await reviewed(kinds);
         const { confirm } = await view(s, id);
 
-        expect(confirm).toBe("Add 3 people");
+        expect(confirm).toBe("Add 3 people and update 1");
 
         const since = new Set([personName("Fresh", 3)]);
 
         s.answers.next = ({ values }) =>
           values.some(({ value }) => since.has(value))
-            ? { outcome: "refused", code: "person_exists" }
+            ? { outcome: "refused", code: "changed_since_check" }
             : undefined;
 
         await runImport(s, id);
 
         const { outcomes } = await view(s, id);
 
-        expect(outcomes).toEqual({ written: 2, notWritten: 1 });
+        expect(outcomes).toMatchObject({
+          written: 2,
+          notWritten: 1,
+          filledIn: 1,
+          notFilledIn: 0,
+          kept: 0,
+        });
         expect(confirm).toBe(
-          `Add ${outcomes.written + outcomes.notWritten} people`,
+          `Add ${outcomes.written + outcomes.notWritten} people and update ${outcomes.filledIn}`,
         );
         await expect(world.outcomes(id)).resolves.toMatchObject([
           { row_number: 2, outcome: "added" },
-          { row_number: 3, outcome: "not_added", reason_code: "person_exists" },
+          {
+            row_number: 3,
+            outcome: "not_added",
+            reason_code: "changed_since_check",
+          },
           { row_number: 5, outcome: "added" },
+          { row_number: 6, outcome: "filled_in" },
         ]);
+      });
+    });
+
+    describe("the people behind the number on the button", () => {
+      const NEW = "Fresh,Reyes,fresh@example.org,38";
+      const NAMELESS = "Fresh,Reyes,,38";
+      const OLD = "Filled1x,Reyes,filled@example.org,38";
+      const OLD_AGAIN = "Filled1x,Okoro,other@example.org,41";
+      const OTHER = "Filled2x,Reyes,second@example.org,38";
+
+      it.each([
+        ["one new person in two rows", [NEW, NEW], "Add 1 person"],
+        [
+          "two rows without an email that say the same",
+          [NAMELESS, NAMELESS],
+          "Add 2 people",
+        ],
+        ["one person in Asym in two rows", [OLD, OLD_AGAIN], "Update 1 person"],
+        [
+          "two people in Asym, one of them in two rows",
+          [OLD, OLD_AGAIN, OTHER],
+          "Update 2 people",
+        ],
+        [
+          "new and known people, each in two rows",
+          [NEW, OLD, NEW, OLD_AGAIN],
+          "Add 1 person and update 1",
+        ],
+      ])("counts people, not rows: %s", async (_, rows, button) => {
+        const s = stage(world);
+        knownPeople(s);
+
+        const { id } = await toReview(s, [HEADER, ...rows].join("\n"), 1);
+
+        const { confirm, plan } = await view(s, id);
+
+        expect(confirm).toBe(button);
+        expect(plan?.rows).toBe(rows.length);
+      });
+    });
+
+    describe("a header confirmed again after a refused Confirm", () => {
+      it("needs its own columns and check, and only that plan starts", async () => {
+        const { s, id, record } = await reviewed(["Fresh", "Fresh"]);
+
+        const press = {
+          operationId: randomUUID(),
+          planRevision: 1,
+          expectedRevision: record.revision,
+        };
+
+        s.say("checking");
+        await expect(pressConfirm(s, id, press)).resolves.toEqual(
+          refused("file_being_checked"),
+        );
+        s.say("clean");
+
+        const named = saved(await confirmHeader(s, record, 1));
+
+        expect(named.plan).toBeUndefined();
+        await expect(pressConfirm(s, id, press)).resolves.toEqual(CHANGED);
+        await expect(pressConfirm(s, id, { planRevision: 1 })).resolves.toEqual(
+          CHANGED,
+        );
+
+        const matched = saved(
+          await s.commands.confirmColumns(s.caller(), {
+            ...target(named),
+            columns: MATCHES,
+          }),
+        );
+
+        await checkRows(s, target(matched));
+        await expect(pressConfirm(s, id, press)).resolves.toEqual(CHANGED);
+        await expect(world.outcomes(id)).resolves.toEqual([]);
+        await expect(started(s, id)).resolves.toMatchObject({
+          started: true,
+          import: { status: "importing", plan: { revision: 2 } },
+        });
       });
     });
 
@@ -580,7 +670,7 @@ export function describeConfirm(
         });
       });
 
-      it("is made again when the stored file has another digest", async () => {
+      it("is not made again when the stored file has another digest, because those bytes were never checked for safety", async () => {
         const { s, id } = await reviewed(["Fresh"]);
         const { custody } = s.owners;
 
@@ -588,15 +678,16 @@ export function describeConfirm(
           state: "clean",
           sizeBytes: Buffer.byteLength(fileOf(["Fresh"])),
           digest: "b".repeat(64),
+          generation: "another",
         });
-        const answer = await started(s, id);
 
-        expect(answer).toMatchObject({
-          started: false,
-          import: { confirmed: false, plan: undefined, check: { revision: 2 } },
-        });
+        const before = await world.recorded();
+
+        await expect(pressConfirm(s, id)).resolves.toEqual(
+          refused("file_not_safe"),
+        );
+        await expect(world.recorded()).resolves.toEqual(before);
         await expect(world.outcomes(id)).resolves.toEqual([]);
-        await checkEnds(s, answer);
         await expect(pressConfirm(s, id)).resolves.toMatchObject({
           started: true,
         });
@@ -852,16 +943,16 @@ export function describeConfirm(
 
       it("is not called missing beside a review that is ready", async () => {
         const { s, id } = await reviewed(["Fresh"]);
-        const access = failRead(s, 3);
+        const access = failRead(s, 2);
 
         await expect(s.queries.readImport(s.caller(), id)).resolves.toEqual(
           UNREAD,
         );
-        expect(access).toHaveBeenCalledTimes(3);
+        expect(access).toHaveBeenCalledTimes(2);
         access.mockRestore();
         await expect(view(s, id)).resolves.toMatchObject({
           confirm: "Add 1 person",
-          prepared: { hasFile: true },
+          prepared: { fileName: "people of may.csv" },
         });
       });
 
@@ -907,11 +998,11 @@ export function describeConfirm(
           confirmUnchecked: false,
         });
 
-        const access = failRead(s, 2);
+        const access = failRead(s, 3);
         await expect(view(s, id)).resolves.toMatchObject({
           confirm: undefined,
           confirmUnchecked: true,
-          prepared: { hasFile: true },
+          prepared: { fileName: "people of may.csv" },
         });
         access.mockRestore();
 

@@ -19,13 +19,15 @@ import { deliver, drain, recover } from "../issue-2547/harness";
 import type { World as WorkflowWorld } from "../issue-2547/harness";
 import { REGISTRY } from "../issue-2552/harness";
 import {
-  bodyOf,
   checkRows,
   confirmHeader,
   MATCHES,
   pressConfirm,
   readImport,
+  readSentFile,
+  readWith,
   saved,
+  sendFile,
   stage,
   startCheck,
   target,
@@ -254,6 +256,7 @@ export function describeHeldRows(
     ) =>
       createImportPlanJob({
         owners: { ...s.owners, ...changed },
+        match: s.match,
         access: s.ports.access,
         registry: REGISTRY,
         ...(telemetry && { telemetry: telemetry.ports }),
@@ -867,24 +870,47 @@ export function describeHeldRows(
         expect(s.counted.size).toBe(2);
       });
 
+      it("counts again after a read with another separator, like after another file", async () => {
+        const { s, id } = await oneHeld();
+
+        for (const separator of [";", ","]) {
+          saved(await readWith(s, await readImport(s, id), separator));
+        }
+
+        const columns = await confirmHeader(s, await readImport(s, id), 1);
+
+        await checkRows(
+          s,
+          target(
+            saved(
+              await s.commands.confirmColumns(s.caller(), {
+                ...target(saved(columns)),
+                columns: MATCHES,
+              }),
+            ),
+          ),
+        );
+
+        expect(s.reported).toMatchObject(sameRowAndRecord);
+        expect(s.counted.size).toBe(2);
+        await expect(heldNumbers(s, id, 2)).resolves.toEqual([2]);
+        await expect(world.heldRows(id)).resolves.toMatchObject([
+          { plan_revision: 1, state: "held" },
+          { plan_revision: 2, state: "held" },
+        ]);
+      });
+
       it("asks about the file it holds, also when its upload is repeated with other bytes", async () => {
         const { s, id } = await oneHeld();
         const sent = target(await readImport(s, id));
         const first = fileOf(["Filled"]).replace("filled2x@", "another2x@");
 
-        const send = async (content: string) =>
-          saved(
-            await s.commands.recordUpload(
-              s.caller(),
-              {
-                ...sent,
-                fileName: "people of may.csv",
-                fileType: "csv",
-                sizeBytes: Buffer.byteLength(content),
-              },
-              bodyOf(content),
-            ),
-          );
+        const send = async (content: string) => {
+          const uploaded = await sendFile(s, sent, content);
+          await readSentFile(s, uploaded);
+
+          return saved(uploaded);
+        };
 
         const confirmed = saved(
           await s.commands.confirmColumns(s.caller(), {

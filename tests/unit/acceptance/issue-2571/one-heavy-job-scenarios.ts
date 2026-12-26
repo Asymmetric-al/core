@@ -1,8 +1,10 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 
+import { importProfiles } from "@asym/lib/import/profiles";
 import { beforeEach, describe, expect, it } from "vitest";
 import { z } from "zod";
 
+import { PART_BYTES } from "../../../../packages/api/src/admin/imports-migration/import-answers";
 import { createImportCommands } from "../../../../packages/api/src/admin/imports-migration/import-commands";
 import { createImportQueries } from "../../../../packages/api/src/admin/imports-migration/import-queries";
 import {
@@ -31,6 +33,7 @@ import {
 import {
   pressConfirm,
   readImport,
+  readSentFile,
   stage,
   target,
   toReview,
@@ -303,6 +306,135 @@ export function describeOneHeavyJob(
       });
     });
 
+    describe("a file of two parts", () => {
+      const NOTE = "n".repeat(30_000);
+      const ROWS = 40;
+
+      const longFile = [
+        "First name,Last Name,Email,Shoe size",
+        ...Array.from(
+          { length: ROWS },
+          (_value, row) => `Ana${row},Reyes,ana${row}@example.org,${NOTE}`,
+        ),
+      ].join("\n");
+
+      const waiting = async () => {
+        const all = setting();
+        const { one } = await begin(all, 1);
+        const { id, file } = await toReview(all.s, longFile, 1);
+        const answer = await pressConfirm(all.s, id);
+
+        expect(longFile.length).toBeGreaterThan(PART_BYTES);
+        expect(longFile.length).toBeLessThan(2 * PART_BYTES);
+        expect(answer).toMatchObject({
+          import: { status: "waiting_to_start" },
+          job: undefined,
+        });
+
+        return { all, one, two: id, fileId: file?.id ?? "" };
+      };
+
+      it("waits to start and then brings in every row", async () => {
+        const { all, one, two } = await waiting();
+        await drain(world.work, all.job, all.box);
+
+        for (const id of [one, two]) {
+          await expect(statusOf(all.s, id)).resolves.toMatchObject({
+            code: "done",
+          });
+        }
+
+        await expect(world.outcomes(two)).resolves.toHaveLength(ROWS);
+      });
+
+      it("doesn't start when its last part is another one by then", async () => {
+        const { all, one, two, fileId } = await waiting();
+        const held = all.s.files.get(`${world.A}/${fileId}`);
+
+        if (held?.sealed === undefined) {
+          throw new Error("The file is not stored");
+        }
+
+        held.bytes = held.bytes.with(held.bytes.length - 1, 0);
+        held.sealed = {
+          ...held.sealed,
+          digest: createHash("sha256").update(held.bytes).digest("hex"),
+        };
+        await drain(world.work, all.job, all.box);
+
+        await expect(statusOf(all.s, one)).resolves.toMatchObject({
+          code: "done",
+        });
+        await expect(readImport(all.s, two)).resolves.toMatchObject({
+          status: "stopped",
+          stopped: "file_not_safe",
+        });
+        await expect(world.outcomes(two)).resolves.toEqual([]);
+      });
+    });
+
+    it("reads a file again while another import runs, and then lets that one wait", async () => {
+      const all = setting();
+      const { s } = all;
+      const { one } = await begin(all, 1);
+      const before = await toReview(s);
+
+      const asked = await s.commands.readAgain(s.caller(), {
+        ...target(before),
+        uploadId: before.file?.id ?? "",
+      });
+
+      await expect(pressConfirm(s, before.id)).resolves.toEqual({
+        outcome: "refused",
+        code: "file_being_checked",
+      });
+      await expect(readSentFile(s, asked)).resolves.toMatchObject([
+        { outcome: "completed" },
+      ]);
+      await expect(statusOf(s, one)).resolves.toMatchObject({
+        code: "importing",
+      });
+      await expect(pressConfirm(s, before.id)).resolves.toMatchObject({
+        import: { status: "waiting_to_start" },
+      });
+      await expect(
+        s.commands.readAgain(s.caller(), {
+          ...target(await readImport(s, before.id)),
+          uploadId: before.file?.id ?? "",
+        }),
+      ).resolves.toEqual({ outcome: "refused", code: "changed_elsewhere" });
+      await drain(world.work, all.job, all.box);
+      await expect(statusOf(s, before.id)).resolves.toMatchObject({
+        code: "done",
+      });
+    });
+
+    it("counts one Confirm when two pages press it while another import runs", async () => {
+      const all = setting();
+      const { s } = all;
+      await begin(all, 1);
+      const { id, revision } = await toReview(s);
+      const seen = { planRevision: 1, expectedRevision: revision };
+
+      const pressed = await Promise.all([
+        pressConfirm(s, id, { ...seen, operationId: randomUUID() }),
+        pressConfirm(s, id, { ...seen, operationId: randomUUID() }),
+      ]);
+
+      expect(pressed.map(({ outcome }) => outcome).toSorted()).toEqual([
+        "existing",
+        "recorded",
+      ]);
+      expect(pressed).toMatchObject([
+        { import: { id, status: "waiting_to_start" }, job: undefined },
+        { import: { id, status: "waiting_to_start" }, job: undefined },
+      ]);
+      await drain(world.work, all.job, all.box);
+      await expect(requestsOf(id)).resolves.toHaveLength(1);
+      await expect(world.outcomes(id)).resolves.toHaveLength(PEOPLE);
+      expect(s.asked).toHaveLength(PEOPLE * 2);
+    });
+
     it("doesn't hold up another ministry", async () => {
       const all = setting();
       await begin(all);
@@ -320,7 +452,14 @@ export function describeOneHeavyJob(
         ...all.s,
         commands: createImportCommands({
           ...all.s.ports,
-          profiles: { current: () => selfImportVersion },
+          profiles: {
+            ...importProfiles,
+            current: (purpose) => {
+              const { id, version } = importProfiles.current(purpose);
+
+              return { ...selfImportVersion, id, version };
+            },
+          },
         }),
       };
 
@@ -902,7 +1041,7 @@ export function describeOneHeavyJob(
         answered += 1;
 
         return answered === 1
-          ? { outcome: "refused", code: "person_exists" }
+          ? { outcome: "refused", code: "changed_since_check" }
           : undefined;
       };
 

@@ -41,6 +41,7 @@ export const view = withImportsOperation(
   async ({ auth, request, sessionClient }) =>
     await handlers().view({
       subject: accessSubject(auth),
+      assignment: reviewPerson(auth),
       request,
       client: sessionClient,
     }),
@@ -55,14 +56,50 @@ export const fileStart = withImportsOperation(
     }),
 );
 
-export const upload = withImportsOperation(
+export const startUpload = withImportsOperation(
   async ({ auth, request, sessionClient }) =>
-    await handlers().upload({
+    await handlers().startUpload({
+      subject: accessSubject(auth),
+      request,
+      client: sessionClient,
+    }),
+);
+
+export const sendPart = withImportsOperation(
+  async ({ auth, request, sessionClient }) =>
+    await handlers().sendPart({
       subject: accessSubject(auth),
       request,
       client: sessionClient,
     }),
   { fileBytes: true },
+);
+
+export const cancelUpload = withImportsOperation(
+  async ({ auth, request, sessionClient }) =>
+    await handlers().cancelUpload({
+      subject: accessSubject(auth),
+      request,
+      client: sessionClient,
+    }),
+);
+
+export const readAgain = withImportsOperation(
+  async ({ auth, request, sessionClient }) =>
+    await handlers().readAgain({
+      subject: accessSubject(auth),
+      request,
+      client: sessionClient,
+    }),
+);
+
+export const letters = withImportsOperation(
+  async ({ auth, request, sessionClient }) =>
+    await handlers().letters({
+      subject: accessSubject(auth),
+      request,
+      client: sessionClient,
+    }),
 );
 
 export const headerRow = withImportsOperation(

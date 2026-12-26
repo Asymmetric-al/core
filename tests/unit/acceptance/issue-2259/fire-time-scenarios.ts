@@ -14,11 +14,11 @@ import {
 } from "../issue-2547/harness";
 import type { World as WorkflowWorld } from "../issue-2547/harness";
 import {
-  bodyOf,
   checkRows,
   MATCHES,
   readImport,
   saved,
+  sendFile,
   stage,
   startCheck,
   target,
@@ -157,7 +157,11 @@ export function describeFireTime(
     const askedRows = ({ asked }: Confirmed) =>
       asked.map(({ origin }) => origin.row);
 
-    const REFUSED: PersonAnswer = { outcome: "refused", code: "person_exists" };
+    const REFUSED: PersonAnswer = {
+      outcome: "refused",
+      code: "changed_since_check",
+    };
+
     const GONE: PersonAnswer = { outcome: "authority_lost" };
 
     it("records exactly the people who were added when the assignment ends during a part, then pauses", async () => {
@@ -438,15 +442,10 @@ export function describeFireTime(
       await expect(
         drain(
           before(world.work, "record_import_plan_rows", async () => {
-            await s.commands.recordUpload(
-              s.caller(),
-              {
-                ...replaced,
-                fileName: "another.csv",
-                fileType: "csv",
-                sizeBytes: Buffer.byteLength(peopleFile(1)),
-              },
-              bodyOf(peopleFile(1)),
+            await sendFile(
+              s,
+              { ...replaced, fileName: "another.csv" },
+              peopleFile(1),
             );
           }),
           s.planJob,

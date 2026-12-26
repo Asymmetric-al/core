@@ -160,16 +160,18 @@ export function SignatureForm({
         </div>
       </SettingsRow>
 
-      <div className="space-y-1.5">
-        <p className="text-sm font-medium text-muted-foreground">Preview</p>
-        <div className="rounded-xl border border-border bg-muted/40 p-3 font-mono text-xs text-foreground">
-          {bodyText.split("\n").map((line, index) => (
-            <span key={index} className="block">
-              {line.length === 0 ? "\u00A0" : line}
-            </span>
-          ))}
+      {bodyText.trim() ? (
+        <div className="space-y-1.5">
+          <p className="text-sm font-medium text-muted-foreground">Preview</p>
+          <div className="rounded-xl border border-border bg-muted/40 p-3 font-mono text-xs text-foreground">
+            {bodyText.split("\n").map((line, index) => (
+              <span key={index} className="block">
+                {line.length === 0 ? "\u00A0" : line}
+              </span>
+            ))}
+          </div>
         </div>
-      </div>
+      ) : null}
     </SettingsEditorForm>
   );
 }

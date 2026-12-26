@@ -52,10 +52,12 @@ export type MonthlyGiver = Pick<Staff, "user" | "assignment"> & {
 
 export type SignUpOptions = {
   coverFees?: boolean;
+  anonymous?: boolean;
   key?: string;
   guestHost?: string;
   giver?: MonthlyGiver;
   fundTerms?: { fundId: string; digest: string }[];
+  restart?: { groupId: string; known: string[] };
 };
 
 type MonthlyLine = { id: string; item: string; cents: number; fee: boolean };
@@ -151,12 +153,13 @@ export function monthlyKit(db: Client) {
           cadence: "monthly",
           anchorDate,
           paymentMethod: "card",
-          isAnonymous: false,
+          isAnonymous: options.anonymous ?? false,
           coverFees: options.coverFees ?? false,
           lines: [requiredFixture(first), ...rest],
           contact: { email: giver.email, firstName: "Ada", lastName: "Giver" },
           challengeToken: "test",
           fundTerms: options.fundTerms,
+          restart: options.restart,
         },
         guest
           ? null
@@ -197,11 +200,18 @@ export function monthlyKit(db: Client) {
       [group],
     );
 
+    const [cohort] = await kit.rows(
+      "select customer_id from public.recurring_cohorts where group_id=$1",
+      [group],
+    );
+
+    const { customer_id: customer } = readRow(cohort);
+
     const gift: Monthly = {
       side,
       group,
       sub: sid("sub"),
-      customer: sid("cus"),
+      customer: customer === null ? sid("cus") : readText(customer),
       firstInvoice: sid("in"),
       donor: {
         user: giver.user,
@@ -604,6 +614,7 @@ export function monthlyKit(db: Client) {
 
   return {
     ...kit,
+    send,
     newGiver,
     enter,
     signUp,

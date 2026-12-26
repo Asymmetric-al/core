@@ -4,13 +4,9 @@ import type { NextRequest } from "next/server";
 import { z } from "zod";
 
 import { ensureJsonBody } from "../../shared/http-errors";
+import type { ColumnView } from "./column-views";
 import type { AccessSubject } from "./data-tools-access";
-import {
-  FILE_HEADERS,
-  REQUEST_FILE_BYTES,
-  SEARCH_HEADER,
-  separatorSchema,
-} from "./import-answers";
+import { SEARCH_HEADER, separatorSchema } from "./import-answers";
 import type {
   ConfirmedAnswer,
   DecidedAnswer,
@@ -21,6 +17,7 @@ import type {
   ProblemsAnswer,
   RowsAnswer,
   SavedAnswer,
+  UploadAnswer,
 } from "./import-answers";
 import { createImportCommands } from "./import-commands";
 import type {
@@ -29,9 +26,10 @@ import type {
   DecidedResult,
   ImportCaller,
   ImportCommandPorts,
-  JobResult,
   ReviewCaller,
 } from "./import-commands";
+import type { UploadResult } from "./import-file-commands";
+import type { JobResult } from "./import-job-request";
 import { createImportQueries } from "./import-queries";
 import type {
   ImportView,
@@ -76,16 +74,19 @@ const encodedSchema = z.string().transform((encoded, context) => {
   }
 });
 
-const uploadSchema = z.object({
-  fileName: encodedSchema,
-  sizeBytes: z.coerce.number().int().nonnegative(),
-  expectedRevision: z.coerce.number().int().positive(),
-});
+const fileTypeSchema = z
+  .string()
+  .transform((name) => name.split(".").at(-1)?.toLowerCase())
+  .pipe(z.enum(["csv", "tsv", "txt", "xlsx"]));
 
-const fileTypeSchema = z.enum(["csv", "tsv", "txt", "xlsx"]);
+const partSchema = z.object({
+  uploadId: z.string(),
+  from: z.coerce.number().int().nonnegative(),
+});
 
 interface JobResults {
   buildPlan: JobResult;
+  readAgain: JobResult;
   confirm: ConfirmResult;
 }
 
@@ -101,6 +102,7 @@ type Refusable =
   | DecidedResult
   | JobResult
   | ConfirmResult
+  | UploadResult
   | ImportView
   | FileStart
   | ProblemView
@@ -173,20 +175,66 @@ function savedAs(result: CommandResult): NextResponse {
   return answerWith(savedImport(result));
 }
 
+type ShownMapping = NonNullable<
+  NonNullable<ImportAnswer["prepared"]>["mapping"]
+>;
+
+function shownColumn(
+  { header, dates, blankTokens, rules, ...column }: ColumnView,
+  hidden: boolean,
+): ShownMapping["columns"][number] {
+  const override = rules?.override;
+
+  return {
+    ...column,
+    header: hidden && column.proposed === null ? "" : header,
+    dates: dates && {
+      ...dates,
+      choices: dates.choices.map((choice) =>
+        hidden ? { ...choice, cell: null, reads: null } : { ...choice },
+      ),
+    },
+    blankTokens: blankTokens && [...blankTokens],
+    rules: rules && {
+      ...rules,
+      blankTokens: rules.blankTokens && [...rules.blankTokens],
+      override: override && {
+        ...override,
+        reason: hidden ? null : override.reason,
+      },
+    },
+  };
+}
+
 const shownMapping = (
   mapping: NonNullable<ImportView["prepared"]>["mapping"],
   hidden: boolean,
-) =>
+): ShownMapping | null =>
   mapping === undefined
     ? null
     : {
         ...mapping,
-        columns: mapping.columns.map((column) =>
-          hidden && column.proposed === null
-            ? { ...column, header: "" }
-            : column,
-        ),
+        columns: mapping.columns.map((column) => shownColumn(column, hidden)),
       };
+
+function shownFile(
+  { file, fileName }: NonNullable<ImportView["prepared"]>,
+  hidden: boolean,
+): NonNullable<ImportAnswer["prepared"]>["file"] {
+  return file === undefined
+    ? null
+    : {
+        ...file,
+        name: hidden ? null : (fileName ?? null),
+        advice: file.advice ?? null,
+        separator: file.separator ?? null,
+        summary: file.summary ?? null,
+        letters:
+          file.letters === undefined
+            ? null
+            : { samples: hidden ? null : [...file.letters.samples] },
+      };
+}
 
 function shownImport(
   {
@@ -197,6 +245,7 @@ function shownImport(
     groups,
     check,
     whatChanged,
+    overrides,
     ...view
   }: ImportView,
   hidden: boolean,
@@ -210,6 +259,10 @@ function shownImport(
     kind: kind.label,
     check: check ?? null,
     groups: [...groups],
+    overrides: overrides.map((override) => ({
+      ...override,
+      reason: shown(override.reason),
+    })),
     plan:
       plan === undefined
         ? null
@@ -217,6 +270,7 @@ function shownImport(
             revision: plan.revision,
             rows: plan.rows,
             new: plan.new,
+            updates: plan.updates,
             needsFixing: plan.needsFixing,
           },
     whatChanged:
@@ -231,11 +285,22 @@ function shownImport(
       prepared === undefined
         ? null
         : {
-            file: prepared.hasFile
-              ? { name: shown(prepared.fileName ?? null) }
-              : null,
+            file: shownFile(prepared, hidden),
             mapping: shownMapping(prepared.mapping, hidden),
             fields: [...prepared.fields],
+            ...(prepared.sources !== undefined && {
+              sources: {
+                fields: [...prepared.sources.fields],
+                known: [...prepared.sources.known],
+                chosen: prepared.sources.chosen ?? null,
+              },
+            }),
+            idReport: prepared.idReport.map(({ column, header, problems }) => ({
+              column,
+              header: shown(header),
+              problems: [...problems],
+            })),
+            country: prepared.country,
           },
   };
 }
@@ -285,8 +350,29 @@ export function createImportHandlers({
   const commands = createImportCommands(ports);
   const queries = createImportQueries(ports);
 
+  const sendLater = ({ job }: Pick<Exclude<JobResult, Refused>, "job">) => {
+    if (job !== undefined) {
+      later(async () => await sendJob(job, dispatch));
+    }
+  };
+
+  const uploadedAs = (result: UploadResult): NextResponse => {
+    requireAccepted(result);
+    sendLater(result);
+
+    const { import: record, upload } = result;
+
+    return answerWith({
+      importId: record.id,
+      revision: record.revision,
+      uploadId: upload.id,
+      receivedBytes: upload.receivedBytes,
+      finished: upload.finished,
+    } satisfies UploadAnswer);
+  };
+
   const change =
-    (command: "confirmHeader" | "confirmColumns") =>
+    (command: "confirmHeader" | "confirmColumns" | "confirmLetters") =>
     async (asked: ImportRequest): Promise<NextResponse> => {
       const importId = foundImport(asked.request);
       const given = await givenIn(asked.request);
@@ -306,11 +392,7 @@ export function createImportHandlers({
 
     requireAccepted(started);
 
-    const { job } = started;
-
-    if (job !== undefined) {
-      later(async () => await sendJob(job, dispatch));
-    }
+    sendLater(started);
 
     return started;
   };
@@ -332,7 +414,7 @@ export function createImportHandlers({
       return savedAs(await commands.start(asked, await givenIn(asked.request)));
     },
 
-    async view(asked: ImportRequest): Promise<NextResponse> {
+    async view(asked: ReviewRequest): Promise<NextResponse> {
       const view = await queries.readImport(asked, foundImport(asked.request));
       requireAccepted(view);
 
@@ -341,46 +423,57 @@ export function createImportHandlers({
       );
     },
 
-    async upload(asked: ImportRequest): Promise<NextResponse> {
+    async startUpload(asked: ImportRequest): Promise<NextResponse> {
+      const importId = foundImport(asked.request);
+      const given = await givenIn(asked.request);
+      const type = fileTypeSchema.safeParse(given.fileName);
+
+      if (!type.success) {
+        throw refusal(
+          given.fileName === undefined
+            ? "request_refused"
+            : "file_type_not_readable",
+        );
+      }
+
+      return uploadedAs(
+        await commands.startUpload(asked, {
+          ...given,
+          importId,
+          fileType: type.data,
+        }),
+      );
+    },
+
+    async sendPart(asked: ImportRequest): Promise<NextResponse> {
       const { request } = asked;
       const importId = foundImport(request);
-      const { searchParams } = request.nextUrl;
 
-      const given = uploadSchema.safeParse({
-        fileName: request.headers.get(FILE_HEADERS.name),
-        sizeBytes: request.headers.get(FILE_HEADERS.size),
-        expectedRevision: searchParams.get("expectedRevision"),
-      });
+      const given = partSchema.safeParse(
+        Object.fromEntries(request.nextUrl.searchParams),
+      );
 
-      if (!given.success || request.body === null) {
+      if (!given.success) {
         throw refusal("request_refused");
       }
 
-      const { fileName, sizeBytes } = given.data;
-
-      const type = fileTypeSchema.safeParse(
-        fileName.split(".").at(-1)?.toLowerCase(),
+      return uploadedAs(
+        await commands.sendPart(
+          asked,
+          { ...given.data, importId },
+          request.body ?? new Blob().stream(),
+        ),
       );
+    },
 
-      if (!type.success) {
-        throw refusal("file_type_not_readable");
-      }
-
-      if (sizeBytes > REQUEST_FILE_BYTES) {
-        throw refusal("file_too_large");
-      }
+    async cancelUpload(asked: ImportRequest): Promise<NextResponse> {
+      const importId = foundImport(asked.request);
 
       return savedAs(
-        await commands.recordUpload(
-          asked,
-          {
-            ...given.data,
-            importId,
-            operationId: searchParams.get("operationId"),
-            fileType: type.data,
-          },
-          request.body,
-        ),
+        await commands.cancelUpload(asked, {
+          importId,
+          uploadId: asked.request.nextUrl.searchParams.get("uploadId"),
+        }),
       );
     },
 
@@ -416,6 +509,11 @@ export function createImportHandlers({
       } satisfies FileStartAnswer);
     },
 
+    async readAgain(asked: ImportRequest): Promise<NextResponse> {
+      return savedAs(await startJob(asked, "readAgain"));
+    },
+
+    letters: change("confirmLetters"),
     headerRow: change("confirmHeader"),
     columns: change("confirmColumns"),
 
@@ -446,15 +544,19 @@ export function createImportHandlers({
         throw refusal("search_hidden");
       }
 
-      const page = await queries.readRows(asked, {
-        ...Object.fromEntries([
-          ...searchParams,
-          ...(search === null ? [] : [["search", search] as const]),
-        ]),
-        importId,
-        planRevision: Number(searchParams.get("planRevision")),
-        afterRow: afterRowOf(asked.request),
-      });
+      const page = await queries.readRows(
+        asked,
+        {
+          ...Object.fromEntries([
+            ...searchParams,
+            ...(search === null ? [] : [["search", search] as const]),
+          ]),
+          importId,
+          planRevision: Number(searchParams.get("planRevision")),
+          afterRow: afterRowOf(asked.request),
+        },
+        { hidden },
+      );
 
       requireAccepted(page);
 
@@ -494,7 +596,7 @@ export function createImportHandlers({
     },
 
     async plan(asked: ImportRequest): Promise<NextResponse> {
-      return answerWith(savedImport(await startJob(asked, "buildPlan")));
+      return savedAs(await startJob(asked, "buildPlan"));
     },
 
     async confirm(asked: ImportRequest): Promise<NextResponse> {
@@ -516,11 +618,15 @@ export function createImportHandlers({
       requireAccepted(page);
 
       return answerWith({
-        rows: page.rows.map(({ row, happened, nextStep }) => ({
-          row,
-          happened,
-          nextStep: nextStep ?? null,
-        })),
+        rows: page.rows.map(
+          ({ row, happened, nextStep, notes, duplicate }) => ({
+            row,
+            happened,
+            nextStep: nextStep ?? null,
+            notes: [...notes],
+            ...(duplicate !== undefined && { duplicate: { ...duplicate } }),
+          }),
+        ),
         nextAfterRow: page.nextAfterRow ?? null,
         notOpen: page.notOpen === undefined ? null : { ...page.notOpen },
       } satisfies OutcomesAnswer);

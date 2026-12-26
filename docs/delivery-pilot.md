@@ -126,7 +126,7 @@ production database untouched.
 
 ### Program database assignment
 
-The three program jobs were regrouped by measured test time. See
+The four program jobs were regrouped by measured test time. See
 [parallel database jobs](ci.md#parallel-database-jobs) for the assignment
 and the timings. Every file keeps exactly one blocking owner and a failure
 still blocks the merge. Before landing a new assignment, compare its files,

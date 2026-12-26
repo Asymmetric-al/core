@@ -139,16 +139,26 @@ function historyFiltersReducer(
   }
 }
 
-const TYPE_OPTIONS = [
+type FilterOption = {
+  value: string;
+  label: string;
+  short?: string;
+};
+
+const TYPE_OPTIONS: FilterOption[] = [
   { value: "All", label: "All types" },
-  { value: "Recurring", label: GIFT_TYPE_LABELS.Recurring },
-  { value: "One-Time", label: GIFT_TYPE_LABELS["One-Time"] },
+  { value: "Recurring", label: GIFT_TYPE_LABELS.Recurring, short: "Monthly" },
+  { value: "One-Time", label: GIFT_TYPE_LABELS["One-Time"], short: "One-time" },
 ];
 
-const STATUS_OPTIONS = [
+const STATUS_OPTIONS: FilterOption[] = [
   { value: "All", label: "All statuses" },
   { value: "Paid", label: "Paid" },
-  { value: "Received", label: "Received, awaiting review" },
+  {
+    value: "Received",
+    label: "Received, awaiting review",
+    short: "Received",
+  },
   { value: "Processing", label: "Processing" },
   { value: "Failed", label: "Failed" },
   { value: "Refunded", label: "Refunded" },
@@ -309,7 +319,7 @@ function FilterMenu({
 }: {
   label: string;
   value: string;
-  options: { value: string; label: string }[];
+  options: FilterOption[];
   onChange: (value: string) => void;
 }) {
   const selected = options.find((option) => option.value === value);
@@ -326,7 +336,7 @@ function FilterMenu({
             aria-label={`${label}: ${selected?.label ?? value}`}
           >
             <span className="min-w-0 flex-1 truncate text-left">
-              {value === "All" ? label : selected?.label}
+              {value === "All" ? label : (selected?.short ?? selected?.label)}
             </span>
             <ChevronDown data-icon="inline-end" aria-hidden />
           </Button>
@@ -980,6 +990,12 @@ export function DonorHistoryView({
             <div className="text-sm text-muted-foreground">
               {donorName && <p>Giving activity for {donorName}.</p>}
               <p>{OFFLINE_GIFTS_NOT_SHOWN}</p>
+              {filtersActive && (
+                <p>
+                  Search and filters change only the list below. The{" "}
+                  {yearFilter} summary stays the same.
+                </p>
+              )}
             </div>
           )}
           <HistoryTransactionsCard

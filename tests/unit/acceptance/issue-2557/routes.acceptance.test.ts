@@ -6,14 +6,13 @@ import type { z } from "zod";
 
 import {
   confirmedAnswer,
-  FILE_HEADERS,
   fileStartAnswer,
   importAnswer,
   kindsAnswer,
   outcomesAnswer,
   problemsAnswer,
-  REQUEST_FILE_BYTES,
   savedAnswer,
+  uploadAnswer,
 } from "../../../../packages/api/src/admin/imports-migration/import-answers";
 import { runWithImportPorts } from "../../../../packages/api/src/admin/imports-migration/import-bindings";
 import type { ImportHandlerPorts } from "../../../../packages/api/src/admin/imports-migration/import-handlers";
@@ -26,7 +25,8 @@ import {
 } from "../../../../packages/api/tests/unit/offline-supabase";
 import {
   GET as readColumnsStart,
-  POST as sendFile,
+  POST as startFile,
+  PUT as sendPart,
 } from "../../../../apps/admin/app/api/admin/data-tools/imports/[importId]/file/route";
 import { POST as sendHeaderRow } from "../../../../apps/admin/app/api/admin/data-tools/imports/[importId]/header-row/route";
 import { POST as sendColumns } from "../../../../apps/admin/app/api/admin/data-tools/imports/[importId]/columns/route";
@@ -97,34 +97,35 @@ const upload = (
     revision = 1,
     name = FILE_NAME,
     size = Buffer.byteLength(FILE),
-    type = "application/octet-stream",
-    body = bodyOf(FILE),
     operationId = randomUUID(),
   }: {
     revision?: number;
     name?: string;
     size?: number;
-    type?: string;
-    body?: AsyncIterable<Uint8Array>;
     operationId?: string;
   } = {},
 ) =>
-  new NextRequest(
-    at(
-      `imports/${id}/file?operationId=${operationId}&expectedRevision=${revision}`,
-    ),
-    {
-      method: "POST",
-      headers: {
-        ...callerHeaders(),
-        "content-type": type,
-        [FILE_HEADERS.name]: encodeURIComponent(name),
-        [FILE_HEADERS.size]: `${size}`,
-      },
-      body: streamOf(body),
-      duplex: "half",
+  post(`imports/${id}/file`, {
+    operationId,
+    expectedRevision: revision,
+    fileName: name,
+    sizeBytes: size,
+  });
+
+const partOf = (
+  id: string,
+  uploadId: string,
+  body: AsyncIterable<Uint8Array> = bodyOf(FILE),
+) =>
+  new NextRequest(at(`imports/${id}/file?uploadId=${uploadId}&from=0`), {
+    method: "PUT",
+    headers: {
+      ...callerHeaders(),
+      "content-type": "application/octet-stream",
     },
-  );
+    body: streamOf(body),
+    duplex: "half",
+  });
 
 async function answered<Schema extends z.ZodType>(
   route: Route,
@@ -185,10 +186,12 @@ describe("#2557 import routes", () => {
     );
   });
 
-  const checkEnds = async () => {
-    dispatch.mockImplementation(async (job) => await s.planBox.dispatcher(job));
+  const jobEnds = async (job: Stage["planJob"]) => {
+    dispatch.mockImplementation(
+      async (event) => await s.planBox.dispatcher(event),
+    );
     await Promise.all(later.splice(0).map(async (task) => await task()));
-    await drain(s.world.work, s.planJob, s.planBox);
+    await drain(s.world.work, job, s.planBox);
     dispatch
       .mockReset()
       .mockResolvedValue({ dispatched: true, eventIds: [], error: null });
@@ -204,14 +207,32 @@ describe("#2557 import routes", () => {
       savedAnswer,
     );
 
+  const sent = async (id: string, content = FILE) => {
+    const { uploadId } = await answered(
+      startFile,
+      upload(id, { size: Buffer.byteLength(content) }),
+      uploadAnswer,
+    );
+
+    const finished = await answered(
+      sendPart,
+      partOf(id, uploadId, bodyOf(content)),
+      uploadAnswer,
+    );
+
+    await jobEnds(s.fileJob);
+
+    return finished;
+  };
+
   const mapped = async () => {
     const { importId: id } = await started();
-    const sent = await answered(sendFile, upload(id), savedAnswer);
+    const file = await sent(id);
 
     const { revision } = await answered(
       sendHeaderRow,
       post(`imports/${id}/header-row`, {
-        ...edit(sent.revision),
+        ...edit(file.revision),
         headerRow: 2,
         separator: ",",
       }),
@@ -235,7 +256,7 @@ describe("#2557 import routes", () => {
       post(`imports/${id}/plan`, edit(columns.revision)),
       savedAnswer,
     );
-    await checkEnds();
+    await jobEnds(s.planJob);
 
     return id;
   };
@@ -306,7 +327,7 @@ describe("#2557 import routes", () => {
       check: { state: "running" },
       plan: null,
     });
-    await checkEnds();
+    await jobEnds(s.planJob);
 
     await expect(view(id)).resolves.toMatchObject({
       status: { code: "ready_to_review", label: "Ready to review" },
@@ -359,8 +380,8 @@ describe("#2557 import routes", () => {
 
     expect(again).toEqual(first);
     await Promise.all(later.map(async (task) => await task()));
-    const sent = new Set(dispatch.mock.calls.map(([job]) => job.dedupeId));
-    expect(sent.size).toBe(1);
+    const jobs = new Set(dispatch.mock.calls.map(([job]) => job.dedupeId));
+    expect(jobs.size).toBe(1);
   });
 
   it("answers an unknown import, another ministry's and a broken address with the same 404", async () => {
@@ -370,7 +391,8 @@ describe("#2557 import routes", () => {
     const routes = (id: string): [string, Route, NextRequest][] => [
       ["import", readImport, get(`imports/${id}`)],
       ["file", readColumnsStart, get(`imports/${id}/file`)],
-      ["upload", sendFile, upload(id)],
+      ["upload", startFile, upload(id)],
+      ["part", sendPart, partOf(id, randomUUID())],
       [
         "header row",
         sendHeaderRow,
@@ -449,16 +471,12 @@ describe("#2557 import routes", () => {
     const { importId: id } = await started();
     const file = "Ana,Reyes,ana@example.org\nBo,Okoro,\n";
 
-    const sent = await answered(
-      sendFile,
-      upload(id, { body: bodyOf(file), size: file.length }),
-      savedAnswer,
-    );
+    const { revision } = await sent(id, file);
 
     await answered(
       sendHeaderRow,
       post(`imports/${id}/header-row`, {
-        ...edit(sent.revision),
+        ...edit(revision),
         headerRow: 1,
         separator: ",",
       }),
@@ -517,22 +535,23 @@ describe("#2557 import routes", () => {
       }
     };
 
-    await answered(sendFile, upload(id, { body: parts() }), savedAnswer);
+    const { uploadId } = await answered(startFile, upload(id), uploadAnswer);
+
+    await answered(sendPart, partOf(id, uploadId, parts()), uploadAnswer);
     expect(seen).toEqual(["sent", "stored", "sent", "stored"]);
   });
 
   it.each([
-    ["too large", { size: REQUEST_FILE_BYTES + 1 }, 413, "file_too_large"],
+    ["too large", { size: 3_000_000_000 }, 413, "file_too_large"],
     ["a workbook", { name: "people.xlsx" }, 415, "file_type_not_readable"],
     ["another type", { name: "people.pdf" }, 415, "file_type_not_readable"],
     ["without its size", { size: Number.NaN }, 400, "request_refused"],
-    ["cut short", { size: 5000 }, 422, "file_incomplete"],
     ["changed meanwhile", { revision: 7 }, 409, "changed_elsewhere"],
   ])("refuses a file that is %s", async (_, changes, status, code) => {
     const { importId: id } = await started();
 
     await expect(
-      refusedWith(sendFile, upload(id, changes)),
+      refusedWith(startFile, upload(id, changes)),
     ).resolves.toMatchObject({ status, body: { code } });
     await expect(view(id)).resolves.toMatchObject({
       revision: 1,
@@ -542,7 +561,7 @@ describe("#2557 import routes", () => {
 
   it("takes the bytes of a file at the upload only", async () => {
     const { importId: id } = await started();
-    const bytes = upload(id);
+    const bytes = partOf(id, randomUUID());
 
     const response = await ask(
       sendHeaderRow,
@@ -623,13 +642,19 @@ describe("#2557 import routes", () => {
       },
     };
 
-    const { revision } = await started();
+    const fresh = await started();
+
+    const { uploadId } = await answered(
+      startFile,
+      upload(fresh.importId, { revision: fresh.revision }),
+      uploadAnswer,
+    );
 
     const answers = await Promise.all(
       [
-        ask(sendFile, upload(id, { revision: 5 })),
+        ask(sendPart, partOf(fresh.importId, uploadId)),
         ask(readColumnsStart, get(`imports/${id}/file`)),
-        ask(checkRows, post(`imports/${id}/plan`, edit(revision))),
+        ask(checkRows, post(`imports/${id}/plan`, edit(fresh.revision))),
         ask(confirmImport, confirmation(id)),
       ].map(async (response) => {
         const { status } = await response;

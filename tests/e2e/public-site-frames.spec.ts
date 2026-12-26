@@ -381,7 +381,7 @@ async function expectNoGiftsHere(page: Page) {
 
 async function expectPageRestsAtSupportPlace(page: Page) {
   const pixelsToGo = () =>
-    page.locator("#support-our-ministry").evaluate((place) => {
+    page.locator("#main-content #support-our-ministry").evaluate((place) => {
       const root = document.documentElement;
       const margin = Number.parseFloat(getComputedStyle(place).scrollMarginTop);
 
@@ -561,7 +561,10 @@ test("AL-2671: Give on the home page itself shows the sentence there, on every p
 }) => {
   await page.setViewportSize({ width: 390, height: 360 });
   const place = supportPlace(page);
-  const region = page.locator('#support-our-ministry [aria-live="polite"]');
+
+  const region = page.locator(
+    '#main-content #support-our-ministry [aria-live="polite"]',
+  );
 
   await whileNoFundTakesAGift(async () => {
     await page.goto(at("/"));

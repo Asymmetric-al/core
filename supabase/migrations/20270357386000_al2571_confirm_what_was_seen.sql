@@ -16,7 +16,8 @@
 -- 4. The trigger function of the table writes both columns. What a caller writes there is
 --    not kept.
 -- 5. read_data_import also gives the time zone the organization set for itself, for the
---    time at which a person's access ends.
+--    time at which a person's access ends, and how many people the plan adds and updates,
+--    which tenant_guard.count_import_people counts: Confirm names people, not rows.
 -- 6. Replaced with the same signature, owner and grants:
 --    private.guard_imports_migration_import and tenant_guard.read_data_import.
 --
@@ -52,7 +53,8 @@ AS $$
 DECLARE
   v_identity text[] := ARRAY['tenant_id', 'environment', 'id', 'kind', 'created_by', 'created_at'];
   v_after_confirm text[] := ARRAY['status', 'revision', 'updated_at', 'written_count',
-    'not_written_count', 'acting_profile_id', 'acting_needs', 'importing_stopped', 'finished_at', 'name',
+    'not_written_count', 'filled_in_count', 'not_filled_in_count', 'kept_outcome_count',
+    'moved_to_kept_count', 'incomplete_count', 'acting_profile_id', 'acting_needs', 'importing_stopped', 'finished_at', 'name',
     'file_name'];
   v_when_finished text[] := ARRAY['name', 'file_name'];
   v_new jsonb;
@@ -108,10 +110,12 @@ BEGIN
 
   IF NEW.plan_revision IS NOT NULL AND NEW.plan_revision = OLD.plan_revision
      AND (NEW.mapping_version, NEW.row_count, NEW.new_count, NEW.needs_fixing_count, NEW.needs_decision_count,
-          NEW.fill_in_count, NEW.no_change_count, NEW.kept_count, NEW.left_out_count, NEW.held_count)
+          NEW.fill_in_count, NEW.no_change_count, NEW.kept_count, NEW.left_out_count, NEW.held_count,
+          NEW.update_count)
          IS DISTINCT FROM
          (OLD.mapping_version, OLD.row_count, OLD.new_count, OLD.needs_fixing_count, OLD.needs_decision_count,
-          OLD.fill_in_count, OLD.no_change_count, OLD.kept_count, OLD.left_out_count, OLD.held_count)
+          OLD.fill_in_count, OLD.no_change_count, OLD.kept_count, OLD.left_out_count, OLD.held_count,
+          OLD.update_count)
   THEN
     RAISE EXCEPTION 'imports_migration_import_is_fixed' USING ERRCODE = '23514';
   END IF;
@@ -133,6 +137,7 @@ BEGIN
     NEW.kept_count := NULL;
     NEW.left_out_count := NULL;
     NEW.held_count := NULL;
+    NEW.update_count := NULL;
   ELSIF NEW.plan_revision IS DISTINCT FROM OLD.plan_revision
      OR (OLD.confirmed_at IS NULL AND NEW.revision <> OLD.revision) THEN
     SELECT p.row_count, p.recorded_at
@@ -153,11 +158,13 @@ BEGIN
            pg_catalog.count(*) FILTER (WHERE r.planned = 'kept'),
            pg_catalog.count(*) FILTER (WHERE r.planned = 'left_out'),
            pg_catalog.count(*) FILTER (WHERE r.planned = 'held'),
+           pg_catalog.count(*) FILTER (WHERE r.planned = 'fill_in'
+                                          OR (r.planned = 'kept' AND r.changes @> '[{"kept": false}]'::jsonb)),
            pg_catalog.count(*) FILTER (WHERE r.planned = 'checking'),
            coalesce(pg_catalog.max(r.position), 0)
       INTO NEW.row_count, NEW.new_count, NEW.needs_fixing_count, NEW.needs_decision_count,
            NEW.fill_in_count, NEW.no_change_count, NEW.kept_count, NEW.left_out_count, NEW.held_count,
-           v_checking, v_last
+           NEW.update_count, v_checking, v_last
       FROM public.imports_migration_staged_rows AS r
      WHERE r.tenant_id = NEW.tenant_id
        AND r.environment = NEW.environment
@@ -189,10 +196,24 @@ BEGIN
   END IF;
 
   IF NEW.status IN ('done', 'needs_attention')
-     AND (NEW.written_count, NEW.not_written_count) <> (
+     AND OLD.status NOT IN ('done', 'needs_attention')
+     AND (NEW.written_count, NEW.not_written_count, NEW.filled_in_count, NEW.not_filled_in_count,
+          NEW.kept_outcome_count, NEW.moved_to_kept_count, NEW.incomplete_count) <> (
        SELECT pg_catalog.count(*) FILTER (WHERE o.outcome = 'added'),
-              pg_catalog.count(*) FILTER (WHERE o.outcome = 'not_added')
+              pg_catalog.count(*) FILTER (WHERE o.outcome = 'not_added'),
+              pg_catalog.count(*) FILTER (WHERE o.outcome = 'filled_in'),
+              pg_catalog.count(*) FILTER (WHERE o.outcome = 'not_filled_in'),
+              pg_catalog.count(*) FILTER (WHERE o.outcome = 'kept'),
+              pg_catalog.count(*) FILTER (WHERE o.outcome = 'kept' AND r.planned = 'fill_in'),
+              pg_catalog.count(*) FILTER (WHERE o.outcome NOT IN ('not_added', 'not_filled_in')
+                                             AND o.reason_code IS NOT NULL)
          FROM public.imports_migration_row_outcomes AS o
+         JOIN public.imports_migration_staged_rows AS r
+           ON r.tenant_id = o.tenant_id
+          AND r.environment = o.environment
+          AND r.import_id = o.import_id
+          AND r.plan_revision = NEW.plan_revision
+          AND r.row_number = o.row_number
         WHERE o.tenant_id = NEW.tenant_id
           AND o.environment = NEW.environment
           AND o.import_id = NEW.id)
@@ -213,6 +234,63 @@ SELECT 'imports_migration_imports', key.field_key, surfaces.surface, false, fals
 ON CONFLICT ON CONSTRAINT field_policies_lookup_key DO NOTHING;
 
 DROP FUNCTION public.confirm_data_import(uuid, uuid, uuid, integer);
+
+-- Two rows with one source ID are one person, and so are two rows with the same values when
+-- one of the values is an email: the owner of People adds only one of them. The owner alone
+-- compares names, so rows that differ in anything else count as different people.
+CREATE FUNCTION tenant_guard.count_import_people(p_import public.imports_migration_imports)
+RETURNS jsonb
+LANGUAGE sql
+STABLE
+SECURITY INVOKER
+SET search_path = ''
+AS $$
+  WITH planned AS MATERIALIZED (
+    SELECT r.row_number, r.planned, r.record_id, r.file_source_id, r.content_key
+      FROM public.imports_migration_staged_rows AS r
+     WHERE r.tenant_id = p_import.tenant_id
+       AND r.environment = p_import.environment
+       AND r.import_id = p_import.id
+       AND r.plan_revision = p_import.plan_revision
+       AND (r.planned IN ('new', 'fill_in')
+            OR (r.planned = 'kept' AND r.changes @> '[{"kept": false}]'::jsonb))
+  ), alike AS (
+    SELECT pg_catalog.min(d.row_number) AS first_row, pg_catalog.count(*) AS found
+      FROM planned AS d
+     WHERE d.planned = 'new'
+       AND d.file_source_id IS NULL
+     GROUP BY coalesce(d.content_key, d.row_number::text)
+  )
+  SELECT pg_catalog.jsonb_build_object(
+    'new', (SELECT pg_catalog.count(DISTINCT d.file_source_id) FROM planned AS d WHERE d.planned = 'new')
+           + coalesce((
+      SELECT pg_catalog.sum(CASE WHEN g.found > 1 AND EXISTS (
+               SELECT
+                 FROM public.imports_migration_staged_rows AS r
+                 JOIN public.imports_migration_plan_revisions AS p
+                   ON p.tenant_id = r.tenant_id
+                  AND p.environment = r.environment
+                  AND p.import_id = r.import_id
+                  AND p.revision = r.plan_revision
+                CROSS JOIN LATERAL pg_catalog.jsonb_array_elements(r.content -> 'effects') AS e (item)
+                CROSS JOIN LATERAL pg_catalog.jsonb_array_elements(p.content::jsonb #> '{use,fields}') AS f (item)
+                WHERE r.tenant_id = p_import.tenant_id
+                  AND r.environment = p_import.environment
+                  AND r.import_id = p_import.id
+                  AND r.plan_revision = p_import.plan_revision
+                  AND r.row_number = g.first_row
+                  AND f.item ->> 'kind' = 'email'
+                  AND f.item ->> 'key' = e.item ->> 'field') THEN 1 ELSE g.found END)
+        FROM alike AS g), 0),
+    'updates', (SELECT pg_catalog.count(DISTINCT d.record_id) FROM planned AS d WHERE d.planned <> 'new'));
+$$;
+
+COMMENT ON FUNCTION tenant_guard.count_import_people(public.imports_migration_imports) IS
+  'How many people the plan of an import adds and updates, for the words of Confirm (AL-2571). Two rows for one person are one person. For tenant_guard only.';
+ALTER FUNCTION tenant_guard.count_import_people(public.imports_migration_imports) OWNER TO postgres;
+REVOKE ALL ON FUNCTION tenant_guard.count_import_people(public.imports_migration_imports)
+  FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION tenant_guard.count_import_people(public.imports_migration_imports) TO tenant_guard;
 
 GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
 SET LOCAL ROLE tenant_guard;
@@ -319,7 +397,7 @@ BEGIN
     RETURN pg_catalog.jsonb_build_object('outcome', 'needs_decision');
   END IF;
 
-  IF v_import.new_count = 0 THEN
+  IF v_import.new_count + coalesce(v_import.update_count, 0) = 0 THEN
     RETURN pg_catalog.jsonb_build_object('outcome', 'nothing_to_add');
   END IF;
 
@@ -435,6 +513,9 @@ BEGIN
     'outcome', 'found',
     'import', pg_catalog.to_jsonb(v_import),
     'time_zone', private.imports_ministry_time_zone(v_import.tenant_id),
+    'people', CASE WHEN v_import.confirmed_at IS NULL AND v_import.plan_revision IS NOT NULL
+                        AND v_import.needs_fixing_count + coalesce(v_import.needs_decision_count, 0) = 0
+                   THEN tenant_guard.count_import_people(v_import) END,
     'check_opened', EXISTS (
       SELECT FROM public.imports_migration_plan_revisions AS p
        WHERE p.tenant_id = v_import.tenant_id

@@ -360,7 +360,11 @@ export function LocationsWorkspace({
         key={editorKey}
         location={selectedLocation}
         isOpen={isEditorOpen}
-        onOpenChange={setIsEditorOpen}
+        onOpenChange={(open) => {
+          if (pendingDeleteId === null) {
+            setIsEditorOpen(open);
+          }
+        }}
         onDelete={handleDelete}
       />
       <AlertDialog

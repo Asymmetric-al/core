@@ -8,6 +8,10 @@ import { WORKFLOW_CHUNK_EVENT } from "../events";
 import { inngest } from "../inngest/client";
 import { runDispatchRecoveryScan } from "../recovery";
 import {
+  reportSweepRequestFailure,
+  requestImportSweeps,
+} from "../sweep-requests";
+import {
   reportWaitingImportFailure,
   requestWaitingImports,
 } from "../waiting-imports";
@@ -51,6 +55,8 @@ export function createDispatchRecoveryScan({
   scan = runDispatchRecoveryScan,
   sweep = sweepAgedPendingContributionRefunds,
   recoverChunks = recoverStaleChunks,
+  requestSweeps = requestImportSweeps,
+  reportSweepFailure = reportSweepRequestFailure,
   requestWaiting = requestWaitingImports,
   reportWaitingFailure = reportWaitingImportFailure,
 } = {}) {
@@ -68,12 +74,18 @@ export function createDispatchRecoveryScan({
         try {
           const client = requireClient("workflow_recovery");
 
-          const [dispatch, chunks, refunds, waiting] = await Promise.all([
-            settleRecovery(client, scan),
-            settleRecovery(client, recoverChunks),
-            sweep({ supabaseAdmin: client }),
-            settleRecovery(client, requestWaiting),
-          ]);
+          const [dispatch, chunks, refunds, sweeps, waiting] =
+            await Promise.all([
+              settleRecovery(client, scan),
+              settleRecovery(client, recoverChunks),
+              sweep({ supabaseAdmin: client }),
+              settleRecovery(client, requestSweeps),
+              settleRecovery(client, requestWaiting),
+            ]);
+
+          if (!sweeps.ok || sweeps.value.failed > 0) {
+            reportSweepFailure();
+          }
 
           if (!waiting.ok || waiting.value.failed > 0) {
             reportWaitingFailure();

@@ -18,6 +18,31 @@ const series = {
 
 afterEach(cleanup);
 
+test.each(["team-mix", "label-mix", "agent-mix"] as const)(
+  "describes each %s bar in conversations, including a single conversation",
+  (slice) => {
+    render(
+      <ReportBarChart
+        title="Conversations by group"
+        series={{
+          ...series,
+          slice,
+          total: 3,
+          buckets: [
+            { ...day, key: "a", label: "A", value: 2 },
+            { ...day, key: "b", label: "B", value: 1 },
+          ],
+        }}
+      />,
+    );
+    expect(
+      screen.getByRole("figure", {
+        description: "A: 2 conversations. B: 1 conversation.",
+      }),
+    ).toBeTruthy();
+  },
+);
+
 test.each([ReportLineChart, ReportBarChart])(
   "does not call a zero-filled ready series activity in %s",
   (Chart) => {

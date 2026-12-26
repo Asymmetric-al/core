@@ -9,6 +9,7 @@ import {
 import { Button } from "@asym/ui/components/shadcn/button";
 import { useEffect, useId, useRef, useState } from "react";
 
+import { CheckedColumns } from "./checked-columns";
 import { GroupCounts } from "./group-counts";
 import { GroupLink } from "./group-link";
 import { GroupRows } from "./group-rows";
@@ -78,16 +79,16 @@ function NoConfirm({
     );
   }
 
+  const hasNoRows = plan.new + plan.updates === 0;
+
   return (
     <div className="text-sm">
       <p className="font-medium">
-        {plan.new === 0 ? FILE_WORDS.noRows : REVIEW_WORDS.noRun}
+        {hasNoRows ? FILE_WORDS.noRows : REVIEW_WORDS.noRun}
       </p>
-      {plan.new === 0 && onOpen === undefined ? null : (
+      {hasNoRows && onOpen === undefined ? null : (
         <p className="text-muted-foreground">
-          {plan.new === 0
-            ? FILE_WORDS.noRowsNextStep
-            : REVIEW_WORDS.noRunNextStep}
+          {hasNoRows ? FILE_WORDS.noRowsNextStep : REVIEW_WORDS.noRunNextStep}
         </p>
       )}
     </div>
@@ -197,6 +198,7 @@ export function ReviewStep({
         current={group}
         onOpen={open}
       />
+      <CheckedColumns overrides={view.overrides ?? []} />
       {view.confirm === null ? (
         <NoConfirm
           view={view}
@@ -242,12 +244,22 @@ export function ReviewStep({
           </form>
         )}
         {outOfDate && mayOpen ? (
-          <Button type="button" variant="outline" onClick={onCheck}>
+          <Button
+            type="button"
+            variant="outline"
+            size="multiline"
+            onClick={onCheck}
+          >
             {REVIEW_WORDS.checkAgain}
           </Button>
         ) : null}
         {mayOpen ? (
-          <Button type="button" variant="outline" onClick={onReplace}>
+          <Button
+            type="button"
+            variant="outline"
+            size="multiline"
+            onClick={onReplace}
+          >
             {FILE_WORDS.replace}
           </Button>
         ) : null}

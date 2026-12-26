@@ -1,6 +1,7 @@
 export { assertPlanCurrent, buildPlan, planInParts } from "./plan";
 
 export {
+  headedColumns,
   proposeSeparator,
   proposeSeparatorInParts,
   readFirstRows,
@@ -21,6 +22,7 @@ export type {
   ImportPlanReview,
   ImportPlanRow,
   ImportPlanWarning,
+  ImportProtectedColumns,
   ImportStagedPlan,
   ImportStagedPlanReview,
   ImportTargetField,

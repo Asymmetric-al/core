@@ -405,10 +405,10 @@ describe("FR-170: text typed in Web Studio outlives an expired session, for the 
         const { session } = network;
         const ended = signal;
 
-        network.session = (pathname) =>
+        network.session = (pathname, headers) =>
           pathname.endsWith("/heads") && signal === ended
             ? expired()
-            : session(pathname);
+            : session(pathname, headers);
       } else {
         endSession();
       }
@@ -420,12 +420,12 @@ describe("FR-170: text typed in Web Studio outlives an expired session, for the 
       const { session: answerFor } = network;
       const readsAfterReturn: string[] = [];
 
-      network.session = (pathname) => {
+      network.session = (pathname, headers) => {
         if (pathname.endsWith("/heads")) {
           readsAfterReturn.push(pathname);
         }
 
-        return answerFor(pathname);
+        return answerFor(pathname, headers);
       };
 
       await comeBack();

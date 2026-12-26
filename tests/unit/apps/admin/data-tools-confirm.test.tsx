@@ -3,6 +3,7 @@
 import { cleanup, fireEvent, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { COLUMN_WORDS } from "../../../../packages/api/src/admin/imports-migration/import-words";
 import { OUTCOMES } from "../../../../packages/api/src/admin/imports-migration/outcome-codes";
 import {
   answer,
@@ -135,7 +136,7 @@ describe("#2571 pressing Confirm", () => {
     server.shows(
       ready({
         revision: 9,
-        plan: { revision: 3, rows: 2, new: 2, needsFixing: 0 },
+        plan: { revision: 3, rows: 2, new: 2, updates: 0, needsFixing: 0 },
       }),
     );
     await pass(5000);
@@ -526,11 +527,12 @@ describe("#2571 when the page behind a press changed", () => {
       "POST columns",
       "Use as Email",
       "Check the rows",
+      COLUMN_WORDS.notSaved,
     ],
-    ["file", rowToChoose, "POST header-row", /^Row 1/, "Use this row"],
+    ["file", rowToChoose, "POST header-row", /^Row 1/, "Use this row", LATEST],
   ] as const)(
     "says on the %s step that it already shows the latest version",
-    async (_step, view, address, choice, name) => {
+    async (_step, view, address, choice, name, said) => {
       server.on("GET file", () =>
         Response.json({
           separator: ",",
@@ -548,7 +550,7 @@ describe("#2571 when the page behind a press changed", () => {
       await press(button(name));
 
       expect(server.askedFor(address)).toHaveLength(1);
-      expect(screen.getByText(LATEST)).toBeDefined();
+      expect(screen.getByText(said)).toBeDefined();
       expect(screen.queryByText(REFRESH)).toBeNull();
     },
   );
@@ -565,7 +567,7 @@ describe("#2571 when the page behind a press changed", () => {
     server.shows(
       ready({
         revision,
-        plan: { revision: plan, rows: 2, new: 2, needsFixing: 0 },
+        plan: { revision: plan, rows: 2, new: 2, updates: 0, needsFixing: 0 },
       }),
     );
     await pass(5000);

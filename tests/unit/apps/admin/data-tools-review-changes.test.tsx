@@ -31,6 +31,7 @@ import {
   startReadingAgain,
   waiting,
   waitingRow,
+  NO_OUTCOMES,
 } from "./review-page-fixture";
 import type { ReviewServer, Row } from "./review-page-fixture";
 
@@ -76,7 +77,7 @@ const ready = (changes = {}) =>
 
 const replaced = () => ({
   ...importWith({ needs_decision: 2, new: 2 }, { revision: 9 }),
-  plan: { revision: 3, rows: 4, new: 2, needsFixing: 0 },
+  plan: { revision: 3, rows: 4, new: 2, updates: 0, needsFixing: 0 },
 });
 
 const madeRow = (row: number, changes: Partial<Row> = {}) =>
@@ -902,6 +903,31 @@ describe("#2561 words for a person who can't act", () => {
     expect(screen.getByText("Choose another file.")).toBeDefined();
   });
 
+  it.each([
+    ["View", null],
+    ["Prepare", PREPARED],
+  ])(
+    "sends a person with %s to who may start an import that only updates",
+    async (_, prepared) => {
+      const view = importWith({ fill_in: 3 }, { prepared });
+
+      server.shows({
+        ...view,
+        plan: view.plan && { ...view.plan, updates: 3 },
+      });
+      await openReview(server);
+
+      expect(
+        screen.getByText("You don't have permission to start this import."),
+      ).toBeDefined();
+      expect(
+        screen.getByText("Ask a person who may start imports."),
+      ).toBeDefined();
+      expect(screen.queryByText("This file has no rows to add.")).toBeNull();
+      expect(screen.queryByText("Choose another file.")).toBeNull();
+    },
+  );
+
   it.each([true, false])(
     "offers a new check only to a person who may prepare: %s",
     async (prepares) => {
@@ -932,7 +958,7 @@ describe("#2561 the results of a finished import", () => {
         {
           status: { code: "needs_attention", label: "Needs attention" },
           confirmed: true,
-          outcomes: { written: 2, notWritten: 0 },
+          outcomes: { ...NO_OUTCOMES, written: 2, notWritten: 0 },
         },
       ),
     );
@@ -966,7 +992,7 @@ describe("#2561 the results of a finished import", () => {
         {
           status: { code: "importing", label: "Importing" },
           confirmed: true,
-          outcomes: { written: 1, notWritten: 0 },
+          outcomes: { ...NO_OUTCOMES, written: 1, notWritten: 0 },
         },
       ),
     );

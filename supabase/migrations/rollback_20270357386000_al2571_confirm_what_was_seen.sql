@@ -2,7 +2,7 @@
 -- It refuses while rows are being checked and while a plan waits for Confirm: the earlier
 -- Confirm asks neither what the person saw nor how old the plan is. Roll the application
 -- back first, and run this before the rollback of
--- 20270357364200_al2259_fire_time_assignment.sql.
+-- 20270357364670_al2558_import_files.sql.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';
@@ -41,7 +41,8 @@ AS $$
 DECLARE
   v_identity text[] := ARRAY['tenant_id', 'environment', 'id', 'kind', 'created_by', 'created_at'];
   v_after_confirm text[] := ARRAY['status', 'revision', 'updated_at', 'written_count',
-    'not_written_count', 'acting_profile_id', 'acting_needs', 'importing_stopped', 'finished_at', 'name',
+    'not_written_count', 'filled_in_count', 'not_filled_in_count', 'kept_outcome_count',
+    'moved_to_kept_count', 'incomplete_count', 'acting_profile_id', 'acting_needs', 'importing_stopped', 'finished_at', 'name',
     'file_name'];
   v_when_finished text[] := ARRAY['name', 'file_name'];
   v_new jsonb;
@@ -93,10 +94,12 @@ BEGIN
 
   IF NEW.plan_revision IS NOT NULL AND NEW.plan_revision = OLD.plan_revision
      AND (NEW.mapping_version, NEW.row_count, NEW.new_count, NEW.needs_fixing_count, NEW.needs_decision_count,
-          NEW.fill_in_count, NEW.no_change_count, NEW.kept_count, NEW.left_out_count, NEW.held_count)
+          NEW.fill_in_count, NEW.no_change_count, NEW.kept_count, NEW.left_out_count, NEW.held_count,
+          NEW.update_count)
          IS DISTINCT FROM
          (OLD.mapping_version, OLD.row_count, OLD.new_count, OLD.needs_fixing_count, OLD.needs_decision_count,
-          OLD.fill_in_count, OLD.no_change_count, OLD.kept_count, OLD.left_out_count, OLD.held_count)
+          OLD.fill_in_count, OLD.no_change_count, OLD.kept_count, OLD.left_out_count, OLD.held_count,
+          OLD.update_count)
   THEN
     RAISE EXCEPTION 'imports_migration_import_is_fixed' USING ERRCODE = '23514';
   END IF;
@@ -108,6 +111,7 @@ BEGIN
     NEW.kept_count := NULL;
     NEW.left_out_count := NULL;
     NEW.held_count := NULL;
+    NEW.update_count := NULL;
   ELSIF NEW.plan_revision IS DISTINCT FROM OLD.plan_revision
      OR (OLD.confirmed_at IS NULL AND NEW.revision <> OLD.revision) THEN
     SELECT p.row_count
@@ -128,11 +132,13 @@ BEGIN
            pg_catalog.count(*) FILTER (WHERE r.planned = 'kept'),
            pg_catalog.count(*) FILTER (WHERE r.planned = 'left_out'),
            pg_catalog.count(*) FILTER (WHERE r.planned = 'held'),
+           pg_catalog.count(*) FILTER (WHERE r.planned = 'fill_in'
+                                          OR (r.planned = 'kept' AND r.changes @> '[{"kept": false}]'::jsonb)),
            pg_catalog.count(*) FILTER (WHERE r.planned = 'checking'),
            coalesce(pg_catalog.max(r.position), 0)
       INTO NEW.row_count, NEW.new_count, NEW.needs_fixing_count, NEW.needs_decision_count,
            NEW.fill_in_count, NEW.no_change_count, NEW.kept_count, NEW.left_out_count, NEW.held_count,
-           v_checking, v_last
+           NEW.update_count, v_checking, v_last
       FROM public.imports_migration_staged_rows AS r
      WHERE r.tenant_id = NEW.tenant_id
        AND r.environment = NEW.environment
@@ -159,10 +165,24 @@ BEGIN
   END IF;
 
   IF NEW.status IN ('done', 'needs_attention')
-     AND (NEW.written_count, NEW.not_written_count) <> (
+     AND OLD.status NOT IN ('done', 'needs_attention')
+     AND (NEW.written_count, NEW.not_written_count, NEW.filled_in_count, NEW.not_filled_in_count,
+          NEW.kept_outcome_count, NEW.moved_to_kept_count, NEW.incomplete_count) <> (
        SELECT pg_catalog.count(*) FILTER (WHERE o.outcome = 'added'),
-              pg_catalog.count(*) FILTER (WHERE o.outcome = 'not_added')
+              pg_catalog.count(*) FILTER (WHERE o.outcome = 'not_added'),
+              pg_catalog.count(*) FILTER (WHERE o.outcome = 'filled_in'),
+              pg_catalog.count(*) FILTER (WHERE o.outcome = 'not_filled_in'),
+              pg_catalog.count(*) FILTER (WHERE o.outcome = 'kept'),
+              pg_catalog.count(*) FILTER (WHERE o.outcome = 'kept' AND r.planned = 'fill_in'),
+              pg_catalog.count(*) FILTER (WHERE o.outcome NOT IN ('not_added', 'not_filled_in')
+                                             AND o.reason_code IS NOT NULL)
          FROM public.imports_migration_row_outcomes AS o
+         JOIN public.imports_migration_staged_rows AS r
+           ON r.tenant_id = o.tenant_id
+          AND r.environment = o.environment
+          AND r.import_id = o.import_id
+          AND r.plan_revision = NEW.plan_revision
+          AND r.row_number = o.row_number
         WHERE o.tenant_id = NEW.tenant_id
           AND o.environment = NEW.environment
           AND o.import_id = NEW.id)
@@ -275,7 +295,7 @@ BEGIN
     RETURN pg_catalog.jsonb_build_object('outcome', 'needs_decision');
   END IF;
 
-  IF v_import.new_count = 0 THEN
+  IF v_import.new_count + coalesce(v_import.update_count, 0) = 0 THEN
     RETURN pg_catalog.jsonb_build_object('outcome', 'nothing_to_add');
   END IF;
 
@@ -410,6 +430,8 @@ $$;
 
 RESET ROLE;
 REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
+
+DROP FUNCTION tenant_guard.count_import_people(public.imports_migration_imports);
 
 CREATE FUNCTION public.confirm_data_import(
   p_tenant_id uuid,

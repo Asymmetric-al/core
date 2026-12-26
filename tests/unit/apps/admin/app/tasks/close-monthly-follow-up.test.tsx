@@ -539,6 +539,64 @@ describe("closing a monthly gift follow-up", () => {
       expect(scrolled.mock.contexts.at(-1)).toBe(heading());
     });
 
+    describe.each([
+      ["cards", true],
+      ["a table", false],
+    ])("when the answer was lost and the row is gone, in %s", (_, narrow) => {
+      const third = followUp({ id: "third", summary: "Third." });
+      const fourth = followUp({ id: "fourth", summary: "Fourth." });
+
+      beforeEach(() => {
+        vi.stubGlobal("matchMedia", (media: string) => ({
+          media,
+          matches: narrow,
+          addEventListener() {},
+          removeEventListener() {},
+        }));
+      });
+
+      async function closesAtTheSecondTry(
+        summary: string,
+        left: (typeof first)[],
+      ) {
+        show([first, second, third, fourth]);
+        const dialog = openDialog(summary);
+        request.mockRejectedValueOnce(new TypeError("network"));
+        reloadsWith(left);
+        fireEvent.click(dialog.getByRole("radio", { name: DISMISS }));
+        giveReason(dialog, "Checked");
+        fireEvent.click(
+          dialog.getByRole("button", { name: "Close follow-up" }),
+        );
+        await dialog.findByRole("alert");
+        await screen.findByText(`${left.length} listed`);
+
+        request.mockResolvedValueOnce(answer("already_closed"));
+        fireEvent.click(
+          dialog.getByRole("button", { name: "Close follow-up" }),
+        );
+        await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+      }
+
+      it("goes to the follow-up after it", async () => {
+        await closesAtTheSecondTry("Second.", [first, third, fourth]);
+
+        expect(document.activeElement).toBe(closeButton("Third."));
+      });
+
+      it("goes to the next one that is still open", async () => {
+        await closesAtTheSecondTry("Second.", [first, fourth]);
+
+        expect(document.activeElement).toBe(closeButton("Fourth."));
+      });
+
+      it("goes to the heading after the last one", async () => {
+        await closesAtTheSecondTry("Fourth.", [first, second, third]);
+
+        expect(document.activeElement).toBe(heading());
+      });
+    });
+
     it("goes to the dialog when the pressed button comes back with a refusal", async () => {
       show([first]);
       const dialog = openDialog("First.");

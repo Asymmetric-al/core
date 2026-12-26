@@ -32,6 +32,7 @@ const COMPARED_FIELDS = ["operator", "original", "replacement"];
 const WORK_LIMIT_LAW = "bounded work";
 const WORK_BUDGET_OUTCOME = "work-budget";
 const TIMEOUT_OUTCOME = "timeout";
+const TIMEOUT_RERUN_LIMIT = 10;
 
 const folded = (text) => String(text).replaceAll(/\s+/g, " ").trim();
 
@@ -78,15 +79,18 @@ export function unsettledCuts(report) {
     .map((result) => result.id);
 }
 
-const loopedAlone = (run, id) =>
+const soundAlone = (run) =>
   run !== undefined &&
   run.exitCode === 0 &&
   DONE_COMPLETED.test(run.doneLine ?? "") &&
   run.report?.provisional !== true &&
   (run.report?.nondeterministic ?? []).length === 0 &&
+  Array.isArray(run.report?.results);
+
+const loopedAlone = (run, id) =>
+  soundAlone(run) &&
   cutsCounted(run.report, "budget") === 0 &&
   cutsCounted(run.report, "spin") > 0 &&
-  Array.isArray(run.report?.results) &&
   run.report.results.some(
     (result) => result.id === id && stoppedByToolAlone(result),
   );
@@ -113,6 +117,87 @@ function resultsWithBudgetCuts(report, spun) {
       ? { ...result, outcome: WORK_BUDGET_OUTCOME }
       : result,
   );
+}
+
+const ranOutOfTime = (result) => asDetected(result).outcome === TIMEOUT_OUTCOME;
+
+function secondResult(run, first) {
+  const results = soundAlone(run) ? resultsWithBudgetCuts(run.report, []) : [];
+
+  return results.find(
+    (result) =>
+      result.id === first.id &&
+      result.key === first.key &&
+      asDetected(result).outcome !== "uncovered",
+  );
+}
+
+function timeoutNote({ id }, second, directory) {
+  if (second === undefined) {
+    return `${id} ran out of time in the full run, and its own run gave no result to judge`;
+  }
+
+  if (ranOutOfTime(second)) {
+    return `${id} ran out of time in the full run, and again when run alone`;
+  }
+
+  return `${id} ran out of time in the full run; run again alone it was ${observedOutcome(asDetected(second))} after ${(second.seconds ?? 0).toFixed(1)} s, and the gate judges that (${path.join(directory, "summary.md")})`;
+}
+
+export async function settleTimeouts(report, ledger, runAlone) {
+  const listedTimeouts = new Set(
+    ledger
+      .filter((entry) => entry.outcome === TIMEOUT_OUTCOME)
+      .map((entry) => entry.key),
+  );
+
+  const late = (report?.results ?? []).filter(
+    (result) =>
+      ranOutOfTime(result) &&
+      result.probeGuard !== true &&
+      !listedTimeouts.has(result.key),
+  );
+
+  if (late.length > TIMEOUT_RERUN_LIMIT) {
+    return {
+      report,
+      notes: [
+        `${late.length} changes ran out of time, more than the ${TIMEOUT_RERUN_LIMIT} the gate runs again; the machine, the tool or a law is too slow, so none was run again`,
+      ],
+      spun: [],
+    };
+  }
+
+  const replacements = new Map();
+  const notes = [];
+  const spun = [];
+
+  for (const first of late) {
+    const run = await runAlone(first.id);
+    const second = secondResult(run, first);
+    notes.push(timeoutNote(first, second, run?.directory));
+
+    if (second !== undefined) {
+      replacements.set(first.id, second);
+
+      if (stoppedByToolAlone(second)) {
+        spun.push(second.id);
+      }
+    }
+  }
+
+  return replacements.size === 0
+    ? { report, notes, spun }
+    : {
+        report: {
+          ...report,
+          results: report.results.map(
+            (result) => replacements.get(result.id) ?? result,
+          ),
+        },
+        notes,
+        spun,
+      };
 }
 
 function baselineProblems(report, expected) {
@@ -196,7 +281,7 @@ export function judgeGapRun({
   expected,
   ledger,
   exploratory = false,
-  spun = [],
+  spun,
 }) {
   const empty = {
     unlisted: [],
@@ -345,17 +430,23 @@ export function planGapRun(root, workspace) {
 }
 
 export function parseGapArguments(argv) {
-  const separator = argv.indexOf("--");
-  const own = separator === -1 ? argv : argv.slice(0, separator);
-  const passed = separator === -1 ? [] : argv.slice(separator + 1);
-  const onlyIndex = passed.indexOf("--only");
+  const flag = argv.findIndex((argument) => /^--only(?:=|$)/u.test(argument));
+  const single = flag !== -1;
+  const [, inline] = single ? /^--only(?:=(.*))?$/su.exec(argv[flag]) : [];
+  const next = argv[flag + 1] ?? "";
+  const separate = single && inline === undefined && !next.startsWith("-");
+  const rest = single ? argv.toSpliced(flag, separate ? 2 : 1) : argv;
+  const separator = rest.indexOf("--");
+  const own = separator === -1 ? rest : rest.slice(0, separator);
 
   return {
     workspaces: own.filter((argument) => !argument.startsWith("-")),
-    only:
-      onlyIndex !== -1 && passed[onlyIndex + 1]
-        ? passed[onlyIndex + 1].split(",").filter(Boolean)
-        : [],
+    unread: [
+      ...own.filter((argument) => argument.startsWith("-")),
+      ...(separator === -1 ? [] : rest.slice(separator + 1)),
+    ],
+    single,
+    only: (separate ? next : (inline ?? "")).split(",").filter(Boolean),
   };
 }
 
@@ -448,21 +539,33 @@ async function gateWorkspace(root, workspace, only) {
     );
   }
 
-  const spun = exploratory
-    ? []
-    : await settleCuts(report, async (id) => {
-        const alone = mkdtempSync(path.join(tmpdir(), "core-oracle-gaps-"));
+  const runAlone = async (id) => {
+    const alone = mkdtempSync(path.join(tmpdir(), "core-oracle-gaps-"));
 
-        return { ...(await gapRun(alone, [id])), report: readReport(alone) };
-      });
+    return {
+      ...(await gapRun(alone, [id])),
+      report: readReport(alone),
+      directory: alone,
+    };
+  };
+
+  const spun = exploratory ? [] : await settleCuts(report, runAlone);
+
+  const settled = exploratory
+    ? { report, notes: [], spun: [] }
+    : await settleTimeouts(report, ledger.gaps, runAlone);
+
+  for (const note of settled.notes) {
+    console.log(`oracle gaps ${workspace.dir}: ${note}`);
+  }
 
   const verdict = judgeGapRun({
     ...run,
-    report,
+    report: settled.report,
     expected: plan,
     ledger: ledger.gaps,
     exploratory,
-    spun,
+    spun: [...spun, ...settled.spun],
   });
 
   console.log(
@@ -508,7 +611,7 @@ export async function main(
   argv,
   { root = repositoryRoot, gate = gateWorkspace } = {},
 ) {
-  const { workspaces: wanted, only } = parseGapArguments(argv);
+  const { workspaces: wanted, unread, single, only } = parseGapArguments(argv);
 
   if (process.platform === "win32") {
     console.warn(
@@ -525,9 +628,17 @@ export async function main(
     return 1;
   }
 
-  if (only.length > 0 && wanted.length !== 1) {
+  if (single && (only.length === 0 || wanted.length !== 1)) {
     console.error(
-      "oracle gaps: --only reruns changes of one workspace; name it: bun run oracles:gaps <workspace> -- --only <id>",
+      "oracle gaps: --only reruns named changes of one workspace: bun run oracles:gaps <workspace> -- --only <id>",
+    );
+
+    return 1;
+  }
+
+  if (unread.length > 0) {
+    console.error(
+      `oracle gaps: cannot read ${unread.join(" ")}; name several changes with commas: bun run oracles:gaps <workspace> -- --only <id>,<id>`,
     );
 
     return 1;

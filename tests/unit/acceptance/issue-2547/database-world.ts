@@ -14,7 +14,15 @@ export const failureSchema = z.object({
   message: z.string(),
 });
 
-const JSON_ARGUMENTS = new Set(["p_result", "p_outcomes", "p_rows"]);
+const JSON_ARGUMENTS = new Set([
+  "p_result",
+  "p_duplicates",
+  "p_outcomes",
+  "p_rows",
+  "p_column_ends",
+  "p_samples",
+  "p_header_reads",
+]);
 
 export const call = async (
   client: pg.Client,
@@ -27,7 +35,9 @@ export const call = async (
   const values = names.map((key) => {
     const value = args[key];
 
-    return JSON_ARGUMENTS.has(key) ? JSON.stringify(value) : value;
+    return JSON_ARGUMENTS.has(key) && value !== null
+      ? JSON.stringify(value)
+      : value;
   });
 
   const result = await client.query(

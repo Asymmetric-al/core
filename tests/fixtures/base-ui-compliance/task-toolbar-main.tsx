@@ -7,6 +7,7 @@ import {
   completeTaskDeleteFixtureFromRefresh,
   setTaskDeleteFixtureMode,
   setTaskLoadingFixture,
+  setTaskProfileFixture,
   settleTaskDeleteFixture,
   useTaskDeleteFixtureState,
 } from "./task-toolbar-hooks-stub";
@@ -94,6 +95,12 @@ function TaskToolbarContracts() {
         isBoolean(detail.loading)
       ) {
         setTaskLoadingFixture(detail.loading);
+      } else if (
+        detail.command === "signed-in" &&
+        "signedIn" in detail &&
+        isBoolean(detail.signedIn)
+      ) {
+        setTaskProfileFixture(detail.signedIn);
       }
     };
 

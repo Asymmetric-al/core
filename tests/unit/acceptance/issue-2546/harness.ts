@@ -61,6 +61,26 @@ export const GLOBAL_SCOPE_TABLES: readonly GlobalScopeTable[] = [
       "private.imports_global_evidence_recorded(p_target text, p_gate_id text)",
     ],
   },
+  {
+    table: "imports_migration_sweep_settings",
+    reason:
+      "One pause and one mode for each class hold for every organization at once (#2555), so a change here has no tenant.",
+    appendOnly: true,
+    writers: [
+      "platform.change_imports_sweep(p_target text, p_state text, p_reason text, p_expected_revision integer)",
+      "private.imports_sweep_modes()",
+    ],
+  },
+  {
+    table: "imports_migration_sweep_class_reports",
+    reason:
+      "It says which classes a finished report-only run has covered, which decides a mode that holds for every organization (#2555).",
+    appendOnly: true,
+    writers: [
+      "private.imports_sweep_modes()",
+      "private.record_imports_class_reports(p_classes imports_migration_retention_class[])",
+    ],
+  },
 ];
 
 export interface ReviewedHelper {
@@ -168,6 +188,9 @@ select jsonb_build_object(
     'triggers', coalesce((select jsonb_agg(jsonb_build_object(
         'function', n.nspname || '.' || f.proname, 'type', g.tgtype,
         'always', g.tgenabled = 'A', 'narrowed', g.tgattr::text <> '' or g.tgqual is not null,
+        'moved', g.tgattr::text = '' and pg_get_triggerdef(g.oid) like format(
+          '%% FOR EACH ROW WHEN ((old.%1$I IS DISTINCT FROM new.%1$I)) EXECUTE FUNCTION %%',
+          split_part(encode(g.tgargs, 'escape'), '\\000', 1)),
         'args', to_jsonb(string_to_array(encode(g.tgargs, 'escape'), '\\000'))))
       from pg_trigger g join pg_proc f on f.oid = g.tgfoid
       join pg_namespace n on n.oid = f.pronamespace
@@ -227,6 +250,7 @@ const tableSchema = z.object({
       type: z.number(),
       always: z.boolean(),
       narrowed: z.boolean(),
+      moved: z.boolean(),
       args: z.array(z.string()),
     }),
   ),
@@ -383,7 +407,7 @@ function stateGuardProblems(table: Table, declared?: string): string[] {
     if (
       guard.type !== TRIGGER.afterUpdateRow ||
       !guard.always ||
-      guard.narrowed
+      (guard.narrowed && !guard.moved)
     ) {
       problems.push(`the guard on ${name} does not run after every update`);
     }

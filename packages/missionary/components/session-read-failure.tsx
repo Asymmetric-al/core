@@ -6,7 +6,11 @@ import { Card, CardContent } from "@asym/ui/components/shadcn/card";
 import { pageHeading, useLoadRetry } from "@asym/ui/hooks";
 import { useRef } from "react";
 
-export function useSessionReadFailure(readFailed: boolean, subject: string) {
+export function useSessionReadFailure(
+  readFailed: boolean,
+  subject: string,
+  landing = pageHeading,
+) {
   const retryButton = useRef<HTMLButtonElement>(null);
 
   const { failureView, ...loadRetry } = useLoadRetry({
@@ -14,10 +18,10 @@ export function useSessionReadFailure(readFailed: boolean, subject: string) {
     error: readFailed,
     loading: false,
     onRetry: retryClientAuthState,
-    landing: pageHeading,
+    landing,
   });
 
-  if (!readFailed) {
+  if (!loadRetry.error) {
     return null;
   }
 
@@ -33,6 +37,7 @@ export function useSessionReadFailure(readFailed: boolean, subject: string) {
         </p>
         <Button
           ref={retryButton}
+          type="button"
           variant="outline"
           size="sm"
           disabled={loadRetry.retrying}

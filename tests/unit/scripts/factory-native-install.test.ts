@@ -18,6 +18,7 @@ import path from "node:path";
 import { afterEach, expect, test } from "vitest";
 
 import { installNative } from "../../../scripts/factory/install-native.mjs";
+import { spawnFixture } from "./support/spawn-fixture";
 
 const roots: string[] = [];
 
@@ -226,11 +227,11 @@ test("enforces setup mode boundaries and the manifest-pinned frozen Bun installa
   const f = fixture();
   const commands: string[][] = [];
 
-  const execute = (command: string, args: string[]) => {
+  const execute = spawnFixture((command, args) => {
     commands.push([command, ...args]);
 
     return { status: 0, stdout: "1.2.3\n" };
-  };
+  });
 
   runSetupCloud({ ...f, args: ["--install-only"], execute });
   expect(commands).toEqual([]);
@@ -268,7 +269,7 @@ test("enforces setup mode boundaries and the manifest-pinned frozen Bun installa
   expect(() =>
     runSetupCloud({
       ...fresh,
-      execute: () => ({ status: 0, stdout: "9.9.9\n" }),
+      execute: spawnFixture(() => ({ status: 0, stdout: "9.9.9\n" })),
     }),
   ).toThrow(/Bun 1.2.3/);
   expect(snapshot(path.dirname(fresh.sourceRoot))).toEqual(untouched);
@@ -315,10 +316,10 @@ test("refuses read-only readiness when repository manifests have lock drift", as
     runSetupCloud({
       ...f,
       args: ["--verify-only"],
-      execute: (_command: string, args: string[]) => ({
+      execute: spawnFixture((_command, args) => ({
         status: args.join(" ") === "run verify:bun-lock-drift" ? 1 : 0,
         stdout: "1.2.3\n",
-      }),
+      })),
     }),
   ).toThrow(/verify:bun-lock-drift/);
   expect(snapshot(path.dirname(f.sourceRoot))).toEqual(before);

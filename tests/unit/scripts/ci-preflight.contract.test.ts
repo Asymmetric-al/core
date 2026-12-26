@@ -84,6 +84,7 @@ const EXPECTED_STAGES: { id: string; script: string }[] = [
     id: "verify-cms-public-sole-entry",
     script: "verify:cms-public-sole-entry",
   },
+  { id: "verify-message-census", script: "verify:message-census" },
   {
     id: "verify-cms-override-inventory",
     script: "verify:cms-override-inventory",
@@ -118,6 +119,7 @@ const FAST_STAGE_IDS = [
   "verify-service-role-clients",
   "verify-data-boundary",
   "verify-cms-public-sole-entry",
+  "verify-message-census",
   "verify-cms-override-inventory",
   "verify-workspace-contract",
   "verify-bun-lock-drift",
@@ -142,6 +144,7 @@ const SCOPED_STAGE_IDS = [
   "verify-service-role-clients",
   "verify-data-boundary",
   "verify-cms-public-sole-entry",
+  "verify-message-census",
   "verify-cms-override-inventory",
   "verify-workspace-contract",
 ] as const;
@@ -240,6 +243,19 @@ const STAGE_INPUT_SAMPLES = {
     "apps/admin/src/cms/preview/serialize-published-page.ts",
     "apps/donor/app/(public)/(solid)/privacy/page.tsx",
     "packages/database/collections/admin-locations.ts",
+  ],
+  "verify-message-census": [
+    ".oss-scanner/smoke.mjs",
+    "docs/examples/mail.ts",
+    "tests/helpers/mail.ts",
+    "apps/admin/src/cms/payload-runtime-integrations.ts",
+    "packages/api/src/email/gateway-core.ts",
+    "packages/email/README.md",
+    "scripts/lib/message-census-rows.mts",
+    "supabase/config.toml",
+    "supabase/migrations/20261211010000_wp8b_3_p3_mail_gateway.sql",
+    "tests/unit/packages/email/resend.test.ts",
+    "tooling/quality/message-census.json",
   ],
   "verify-workspace-contract": [
     "apps/admin/app/api/health/route.ts",

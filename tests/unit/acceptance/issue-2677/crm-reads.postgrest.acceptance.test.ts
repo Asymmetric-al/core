@@ -688,7 +688,7 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
         const res = await post(key, {
           title: `About ${tenantB}`,
           body: `Tenant ${tenantB}`,
-          linkedRecordId: tenantB,
+          linkedRecordId: donorIds[0],
           linkedRecordLabel: tenantB,
           linkedRecordType: "organization",
           tenantId: tenantB,
@@ -707,7 +707,8 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
             id: reply.note.id,
             tenant_id: tenantA,
             author_profile_id: dualUser,
-            linked_record_id: tenantB,
+            linked_record_id: donorIds[0],
+            linked_record_label: tenantB,
           }),
         ]);
         expect(rows.logs).toEqual([
