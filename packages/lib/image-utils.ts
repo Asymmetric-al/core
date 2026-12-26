@@ -176,26 +176,45 @@ export async function createDownscaledPreview(
 
 const DEFAULT_FLIP = { horizontal: false, vertical: false };
 
-export async function getCroppedImg(
-  imageSrc: string,
+function isInBoundsPixelCrop(
+  image: HTMLImageElement,
+  { x, y, width, height }: CropArea,
+) {
+  return (
+    Number.isInteger(x) &&
+    Number.isInteger(y) &&
+    Number.isInteger(width) &&
+    Number.isInteger(height) &&
+    x >= 0 &&
+    y >= 0 &&
+    width > 0 &&
+    height > 0 &&
+    x + width <= image.width &&
+    y + height <= image.height
+  );
+}
+
+function drawCrop(
+  ctx: CanvasRenderingContext2D,
+  image: HTMLImageElement,
   pixelCrop: CropArea,
-  rotation = 0,
-  flip = DEFAULT_FLIP,
-  options: Partial<CropOptions> = {},
-): Promise<Blob | null> {
-  const {
-    outputFormat = "image/webp",
-    quality = 0.92,
-    preserveTransparency = false,
-    maxOutputDimension,
-  } = options;
+  rotation: number,
+  flip: typeof DEFAULT_FLIP,
+) {
+  const { canvas } = ctx;
 
-  const image = await createImage(imageSrc);
-  const canvas = document.createElement("canvas");
-  const ctx = canvas.getContext("2d");
+  if (
+    rotation === 0 &&
+    !flip.horizontal &&
+    !flip.vertical &&
+    Math.max(image.width, image.height) <= MAX_PREVIEW_DIMENSION &&
+    isInBoundsPixelCrop(image, pixelCrop)
+  ) {
+    canvas.width = pixelCrop.width;
+    canvas.height = pixelCrop.height;
+    ctx.drawImage(image, -pixelCrop.x, -pixelCrop.y);
 
-  if (!ctx) {
-    return null;
+    return;
   }
 
   const rotRad = getRadianAngle(rotation);
@@ -227,6 +246,31 @@ export async function getCroppedImg(
   canvas.height = pixelCrop.height;
 
   ctx.putImageData(data, 0, 0);
+}
+
+export async function getCroppedImg(
+  imageSrc: string,
+  pixelCrop: CropArea,
+  rotation = 0,
+  flip = DEFAULT_FLIP,
+  options: Partial<CropOptions> = {},
+): Promise<Blob | null> {
+  const {
+    outputFormat = "image/webp",
+    quality = 0.92,
+    preserveTransparency = false,
+    maxOutputDimension,
+  } = options;
+
+  const image = await createImage(imageSrc);
+  const canvas = document.createElement("canvas");
+  const ctx = canvas.getContext("2d");
+
+  if (!ctx) {
+    return null;
+  }
+
+  drawCrop(ctx, image, pixelCrop, rotation, flip);
 
   if (
     maxOutputDimension !== undefined &&
