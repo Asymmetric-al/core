@@ -44,7 +44,7 @@ const digestOf = (choices: PolicyChoices) =>
     .update(JSON.stringify([choices, server.words]))
     .digest("hex");
 
-const rules = (choices: PolicyChoices, rulesVersion = 2) => ({
+const rules = (choices: PolicyChoices, rulesVersion = server.newest) => ({
   rulesVersion,
   choices,
   events: POLICY_EVENTS.map((event) => ({
@@ -65,6 +65,7 @@ interface Stored {
 interface Server {
   start: PolicyChoices;
   words: string;
+  newest: number;
   versions: Stored[];
   readable: boolean;
   blocked: boolean;
@@ -74,6 +75,7 @@ interface Server {
 const server: Server = {
   start: START,
   words: ACCEPTANCE,
+  newest: 2,
   versions: [],
   readable: true,
   blocked: false,
@@ -164,6 +166,7 @@ let client: QueryClient;
 beforeEach(() => {
   server.start = START;
   server.words = ACCEPTANCE;
+  server.newest = 2;
   server.versions = [];
   server.readable = true;
   server.blocked = false;
@@ -388,6 +391,55 @@ describe("AL-1052: the rules for gifts on the Accounting page", () => {
     expect(
       view.getByText("Money you hold for someone else", { selector: "dt" }),
     ).toBeTruthy();
+  });
+
+  it("says only what the newest rules add to rules confirmed under the version before", async () => {
+    server.versions = [{ choices: START, reason: null, rulesVersion: 2 }];
+    server.newest = 3;
+    const view = show();
+    await view.findByText("There are newer rules");
+    expect(
+      view.getByText(/Gifts toward a missionary now go into your books/u),
+    ).toBeTruthy();
+    expect(
+      view.queryByText(/now go into your books as money you owe/u),
+    ).toBeNull();
+    expect(
+      view.queryByText("Gifts toward a missionary", { selector: "dt" }),
+    ).toBeNull();
+    fireEvent.click(view.getByRole("button", { name: "Change rules" }));
+    const changes = view.getByRole("region", { name: "What changes" });
+    expect(changes.textContent).toMatch(
+      /Gifts toward a missionary now go into your books/u,
+    );
+    expect(changes.textContent).not.toMatch(/money you owe|Nothing changes/u);
+    expect(
+      view.getByText("Gifts toward a missionary", { selector: "dt" })
+        .nextElementSibling?.textContent,
+    ).toMatch(/fund your team chose.*restricts nothing/su);
+  });
+
+  it("says all that changed since the first rules when two versions came after them", async () => {
+    server.versions = [{ choices: START, reason: null, rulesVersion: 1 }];
+    server.newest = 3;
+    const view = show();
+
+    const notice = (await view.findByText("There are newer rules")).closest(
+      '[role="note"]',
+    );
+
+    fireEvent.click(view.getByRole("button", { name: "Change rules" }));
+
+    for (const place of [
+      notice,
+      view.getByRole("region", { name: "What changes" }),
+    ]) {
+      expect(place?.textContent).toMatch(/now go into your books as money/u);
+      expect(place?.textContent).toMatch(
+        /Gifts toward a missionary now go into your books/u,
+      );
+      expect(place?.textContent).not.toContain("Nothing changes");
+    }
   });
 
   it("asks a person who can only look for no change to the older rules", async () => {

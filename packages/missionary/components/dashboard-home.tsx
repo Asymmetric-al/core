@@ -124,7 +124,11 @@ function commitmentLineText({
     return "We couldn’t load what partners have committed, so there’s no commitment line.";
   }
 
-  if (noCommitments || !metrics.currency) {
+  if (
+    noCommitments ||
+    !metrics.currency ||
+    !metrics.monthlyBreakdown.some((month) => month.total > 0)
+  ) {
     return null;
   }
 

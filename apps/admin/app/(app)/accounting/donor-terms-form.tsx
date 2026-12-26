@@ -17,8 +17,12 @@ import {
   ANSWER_WORDS,
   QUESTIONS,
   QUESTION_WORDS,
+  askedInWords,
+  coverageInWords,
+  helpInWords,
   reasonProblem,
   sameAnswers,
+  shownInWords,
 } from "./donor-terms-words";
 import type { Draft, Question } from "./donor-terms-words";
 import { TextField } from "./text-field";
@@ -31,19 +35,24 @@ const optionsOf = (question: Question) =>
 
 const focusFirst = (title: HTMLElement | null) => title?.focus();
 
-function WhatItDoes({ draft }: { draft: Draft }) {
-  const held = draft.heldAs === "agent";
-  const conditional = draft.supportCondition === "conditional" && !held;
+function WhatItDoes({
+  set,
+  fund,
+  draft,
+}: {
+  set: DonorTermsSet;
+  fund: string;
+  draft: Draft;
+}) {
+  const shown = shownInWords(draft);
 
   return (
     <div className="flex flex-col gap-2 text-sm">
       <p className="font-medium">What your decision does</p>
-      <ul className="flex list-disc flex-col gap-1 pl-5">
-        <li>
-          It sets how gifts under exactly these terms go into your books: the
-          ones that are waiting, and new ones. Some of these gifts may still
-          wait for another reason.
-        </li>
+      <ul className="flex list-disc flex-col gap-1 pl-5 wrap-anywhere">
+        {coverageInWords(set, fund).map((words) => (
+          <li key={words}>{words}</li>
+        ))}
         <li>
           It doesn’t change a gift, a receipt or a balance, and it adds nothing
           to your books now.
@@ -52,18 +61,7 @@ function WhatItDoes({ draft }: { draft: Draft }) {
           You can decide again later. Gifts you already released stay as they
           are.
         </li>
-        {conditional ? (
-          <li>
-            Your books show these gifts as money you owe, not as income, until
-            the condition is met. Asym can’t record yet that it was met.
-          </li>
-        ) : null}
-        {held ? (
-          <li>
-            Your books show this money as money you owe to someone else, never
-            as income.
-          </li>
-        ) : null}
+        {shown ? <li>{shown}</li> : null}
       </ul>
     </div>
   );
@@ -71,12 +69,14 @@ function WhatItDoes({ draft }: { draft: Draft }) {
 
 export function DonorTermsForm({
   set,
+  fund,
   pending,
   onDecide,
   onCancel,
   children,
 }: {
   set: DonorTermsSet;
+  fund: string;
   pending: boolean;
   onDecide: (choices: TermsChoices, reason: string) => void;
   onCancel: () => void;
@@ -141,9 +141,9 @@ export function DonorTermsForm({
         id={`${id}-title`}
         ref={focusFirst}
         tabIndex={-1}
-        className="text-sm font-medium outline-none"
+        className="text-sm font-medium outline-none wrap-anywhere"
       >
-        How should your books treat these gifts?
+        {askedInWords(set, fund)}
       </h5>
       {problems.length > 0 ? (
         <ProblemSummary
@@ -158,7 +158,7 @@ export function DonorTermsForm({
           key={question}
           id={`${id}-${question}`}
           question={QUESTION_WORDS[question].question}
-          description={QUESTION_WORDS[question].help}
+          description={helpInWords(question, set)}
           options={optionsOf(question)}
           value={draft[question]}
           onChange={(value) => {
@@ -179,7 +179,7 @@ export function DonorTermsForm({
         onChange={setReason}
         problem={messageOf("reason")}
       />
-      <WhatItDoes draft={draft} />
+      <WhatItDoes set={set} fund={fund} draft={draft} />
       <div className="flex flex-wrap gap-2">
         <Button type="submit" disabled={pending} focusableWhenDisabled>
           {pending ? "Saving…" : "Save decision"}
