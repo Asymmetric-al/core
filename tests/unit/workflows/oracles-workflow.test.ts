@@ -22,7 +22,6 @@ const ciJobs = loadWorkflowJobs(".github/workflows/ci.yml");
 
 const job = (id: string): WorkflowJob => {
   const found = jobs[id];
-  expect(found, id).toBeDefined();
   assert.isDefined(found, id);
 
   return found;
@@ -46,7 +45,6 @@ const stepRunning = (id: string, command: string) => {
 describe("the oracles workflow is the advisory tier", () => {
   it("is no part of the required gate", () => {
     const gate = ciJobs["ci-gate"];
-    expect(gate).toBeDefined();
     assert.isDefined(gate);
     expect(needsList(gate)).not.toContain("gaps");
     expect(needsList(gate)).not.toContain("explore");

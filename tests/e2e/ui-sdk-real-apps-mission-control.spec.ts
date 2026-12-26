@@ -80,8 +80,6 @@ function requireBox(
   box: { x: number; y: number; width: number; height: number } | null,
   label: string,
 ) {
-  expect(box, label).toBeTruthy();
-
   if (!box) {
     throw new Error(`Missing bounding box for ${label}.`);
   }
@@ -90,8 +88,6 @@ function requireBox(
 }
 
 function requireString(value: string | undefined, label: string): string {
-  expect(value, label).toBeDefined();
-
   if (value === undefined) {
     throw new Error(`Missing ${label}.`);
   }
@@ -589,11 +585,8 @@ class SupportApiStub {
    * it is answered, as a save that has not landed.
    */
   holdWrites() {
-    let release: () => void = () => undefined;
-
-    const held = new Promise<void>((resolve) => {
-      release = resolve;
-    });
+    const { promise: held, resolve: release }: PromiseWithResolvers<void> =
+      Promise.withResolvers();
 
     this.held = held;
 

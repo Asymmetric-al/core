@@ -57,7 +57,6 @@ test("lays every line of overlaid text on its own scrim, whatever the photo", ()
   const view = render(<FeaturedUpdateHero post={post} isLoading={false} />);
   const article = view.container.querySelector("article");
   assert.isNotNull(article);
-  expect(article).not.toBeNull();
 
   const heading = screen.getByRole("heading", {
     name: "Wells completed in Kajiado",

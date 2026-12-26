@@ -49,16 +49,6 @@ function jsonResponse(status: number, body: unknown): Response {
 const fetchMock =
   vi.fn<(url: string, init?: RequestInit) => Promise<Response>>();
 
-function pendingResponse() {
-  let deliver: (response: Response) => void;
-
-  const promise = new Promise<Response>((resolve) => {
-    deliver = resolve;
-  });
-
-  return { promise, resolve: (response: Response) => deliver(response) };
-}
-
 function currentHandler() {
   const handler = fetchMock.getMockImplementation();
   assert.isDefined(handler);
@@ -575,8 +565,8 @@ describe("useWorkerFeedPageView initial loads", () => {
   });
 
   it("keeps published loading visible when a pending draft request finishes during reload", async () => {
-    const draft = pendingResponse();
-    const publishedRetry = pendingResponse();
+    const draft = Promise.withResolvers<Response>();
+    const publishedRetry = Promise.withResolvers<Response>();
     let publishedCalls = 0;
 
     fetchMock.mockImplementation(async (url) => {
@@ -628,7 +618,7 @@ describe("useWorkerFeedPageView initial loads", () => {
   });
 
   it("does not clear published loading when the initial draft request finishes first", async () => {
-    const published = pendingResponse();
+    const published = Promise.withResolvers<Response>();
 
     fetchMock.mockImplementation(async (url) => {
       if (url.startsWith("/api/posts?status=published")) {
@@ -680,7 +670,7 @@ describe("useWorkerFeedPageView initial loads", () => {
 
 describe("published request ownership", () => {
   it("ignores a failed reload after the feed unmounts", async () => {
-    const reloadResponse = pendingResponse();
+    const reloadResponse = Promise.withResolvers<Response>();
     let publishedCalls = 0;
     fetchMock.mockImplementation(async (url) => {
       if (url.includes("status=published")) {
@@ -713,8 +703,8 @@ describe("published request ownership", () => {
   });
 
   it("ignores an older published response and its loading completion after a newer reload starts", async () => {
-    const older = pendingResponse();
-    const newer = pendingResponse();
+    const older = Promise.withResolvers<Response>();
+    const newer = Promise.withResolvers<Response>();
     let calls = 0;
     fetchMock.mockImplementation(async (url) => {
       if (url.includes("status=published")) {
@@ -747,8 +737,8 @@ describe("published request ownership", () => {
   });
 
   it("keeps the latest successful posts when an older reload finishes afterward", async () => {
-    const older = pendingResponse();
-    const newer = pendingResponse();
+    const older = Promise.withResolvers<Response>();
+    const newer = Promise.withResolvers<Response>();
     let calls = 0;
     fetchMock.mockImplementation(async (url) => {
       if (url.includes("status=published")) {
@@ -1294,7 +1284,7 @@ describe("follower requests", () => {
 
   it("AL-3339 ISM-11: the list read after one failed decision does not offer a request whose own decision is still on its way", async () => {
     const other = { ...request, id: "req-2", name: "Ada Quist" };
-    const answer = pendingResponse();
+    const answer = Promise.withResolvers<Response>();
 
     serveDecision(
       async (id) =>
@@ -1535,7 +1525,7 @@ describe("withdrawing one's own update (AL-2680, WP7 pull request 1)", () => {
 
   it("starts a newer read of the published list on a withdrawal, so a Retry still in flight cannot show the update published again (WP7 1b, item 13)", async () => {
     const stored = { ...published };
-    const retry = pendingResponse();
+    const retry = Promise.withResolvers<Response>();
     let reads = 0;
     fetchMock.mockImplementation(async (url, init) => {
       if (url === "/api/posts" && init?.method === "POST") {
@@ -1776,7 +1766,7 @@ describe("saving a new update again after an unconfirmed save (AL-3339 ISM-06)",
   ])(
     "takes a fresh key when the composer was emptied during a save that failed, and new words were typed %s",
     async (_name, typedDuringSave) => {
-      const saving = pendingResponse();
+      const saving = Promise.withResolvers<Response>();
       const keys = serveCreates([() => saving.promise, lost]);
       const result = await openPage();
       act(() => result.current.setPostContent("<p>First words</p>"));
@@ -1833,7 +1823,7 @@ describe("saving a new update again after an unconfirmed save (AL-3339 ISM-06)",
   });
 
   it("keeps words typed while the changed answer was on its way", async () => {
-    const saving = pendingResponse();
+    const saving = Promise.withResolvers<Response>();
     serveCreates([() => saving.promise]);
     const result = await openPage();
     act(() => result.current.setPostContent("<p>Sent words</p>"));
@@ -1853,7 +1843,7 @@ describe("saving a new update again after an unconfirmed save (AL-3339 ISM-06)",
   });
 
   it("leaves an emptied composer alone when the changed answer arrives", async () => {
-    const saving = pendingResponse();
+    const saving = Promise.withResolvers<Response>();
     serveCreates([() => saving.promise]);
     const result = await openPage();
     act(() => result.current.setPostContent("<p>Sent words</p>"));
@@ -3801,7 +3791,7 @@ describe("a save whose read-back failed (WP7 1b, item 4)", () => {
         it("item 38: an obsolete initial follower refusal cannot replace the result of Retry", async () => {
           server();
           const base = currentHandler();
-          const first = pendingResponse();
+          const first = Promise.withResolvers<Response>();
           let calls = 0;
           fetchMock.mockImplementation((input, init) => {
             if (input.startsWith("/api/follower-requests") && ++calls === 1) {
@@ -3831,7 +3821,7 @@ describe("a save whose read-back failed (WP7 1b, item 4)", () => {
           await waitFor(() => expect(view.result.current.notSetUp).toBe(true));
           control.setMode("repaired");
           const base = currentHandler();
-          const delayed = pendingResponse();
+          const delayed = Promise.withResolvers<Response>();
           let calls = 0;
           fetchMock.mockImplementation((input, init) => {
             if (input.startsWith("/api/follower-requests")) {
@@ -3855,8 +3845,8 @@ describe("a save whose read-back failed (WP7 1b, item 4)", () => {
         it("item 39: recovery retries Published when its initial response failed during the probe", async () => {
           const control = probeServer();
           const base = currentHandler();
-          const published = pendingResponse();
-          const follower = pendingResponse();
+          const published = Promise.withResolvers<Response>();
+          const follower = Promise.withResolvers<Response>();
           let publishedCalls = 0;
           let followerCalls = 0;
           fetchMock.mockImplementation((input, init) => {

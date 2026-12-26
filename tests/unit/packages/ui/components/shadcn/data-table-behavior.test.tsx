@@ -10,25 +10,16 @@
  */
 
 import {
-  cleanup,
   fireEvent,
   render,
   screen,
   waitFor,
   within,
 } from "@testing-library/react";
-import {
-  assert,
-  afterAll,
-  afterEach,
-  beforeAll,
-  describe,
-  expect,
-  it,
-  vi,
-} from "vitest";
-import { isCallable } from "../../../../../../packages/ui/lib/guards";
+import { assert, describe, expect, it, vi } from "vitest";
+import { setupDataTableDom } from "../../data-table-test-dom";
 
+import { NuqsTestingAdapter } from "../../../../../../packages/ui/node_modules/nuqs/dist/adapters/testing.js";
 import { DataTable } from "../../../../../../packages/ui/components/shadcn/data-table/data-table";
 
 import type { ColumnDef } from "../../../../../../packages/ui/components/shadcn/data-table/types";
@@ -137,48 +128,7 @@ async function chooseRowsPerPage(pageSize: string) {
   fireEvent.click(option);
 }
 
-beforeAll(() => {
-  // jsdom is missing layout/observer APIs that Radix popovers and motion use.
-  vi.stubGlobal(
-    "ResizeObserver",
-    class {
-      observe() {}
-      unobserve() {}
-      disconnect() {}
-    },
-  );
-
-  const elementMethods: { scrollIntoView?: unknown } = Element.prototype;
-
-  if (!isCallable(elementMethods.scrollIntoView)) {
-    Element.prototype.scrollIntoView = () => {};
-  }
-
-  if (!isCallable(window.matchMedia)) {
-    Object.defineProperty(window, "matchMedia", {
-      configurable: true,
-      writable: true,
-      value: (query: string) => ({
-        matches: false,
-        media: query,
-        onchange: null,
-        addEventListener: () => {},
-        removeEventListener: () => {},
-        addListener: () => {},
-        removeListener: () => {},
-        dispatchEvent: () => true,
-      }),
-    });
-  }
-});
-
-afterEach(() => {
-  cleanup();
-});
-
-afterAll(() => {
-  vi.unstubAllGlobals();
-});
+setupDataTableDom();
 
 describe("DataTable rendering", () => {
   it("renders a header for each column, a select-all header, and a row per data item", () => {
@@ -282,6 +232,32 @@ describe("DataTable sorting", () => {
 });
 
 describe("DataTable searching", () => {
+  it("uses the configured URL key for the search column and reports filter changes", async () => {
+    const onFiltersChange =
+      vi.fn<NonNullable<PeopleTableProps["onFiltersChange"]>>();
+
+    const { container } = render(
+      <NuqsTestingAdapter searchParams="?person=Ada" hasMemory>
+        <DataTable
+          columns={columns}
+          data={people}
+          searchColumnId="name"
+          urlState={{ searchKey: "person" }}
+          onFiltersChange={onFiltersChange}
+        />
+      </NuqsTestingAdapter>,
+    );
+
+    expect(visibleNames(container)).toEqual(["Ada"]);
+    fireEvent.change(screen.getByRole("textbox"), {
+      target: { value: "Grace" },
+    });
+    await waitFor(() => expect(visibleNames(container)).toEqual(["Grace"]));
+    expect(onFiltersChange).toHaveBeenCalledWith([
+      { id: "name", value: "Grace" },
+    ]);
+  });
+
   it("filters rows when searching by name, case-insensitively", () => {
     const { container } = renderPeopleTable();
     const searchInput = screen.getByPlaceholderText("Search names");

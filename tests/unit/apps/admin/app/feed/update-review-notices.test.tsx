@@ -13,13 +13,10 @@ import {
 } from "./review-queue-fixture";
 
 function holdDecision() {
-  let release: () => void;
+  const { promise: wait, resolve: release }: PromiseWithResolvers<void> =
+    Promise.withResolvers();
 
-  const wait = new Promise<void>((resolve) => {
-    release = resolve;
-  });
-
-  return { wait, release: () => release() };
+  return { wait, release };
 }
 
 test("keeps the notice that a rejection could not be confirmed on the page when the refresh removes its update from the queue (WP7 1b fix round, V3)", async () => {

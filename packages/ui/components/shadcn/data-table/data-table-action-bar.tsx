@@ -147,7 +147,7 @@ function DataTableActionBarImpl<TData extends RowData>({
                   <Button
                     variant="ghost-inverse"
                     size="icon-sm"
-                    onClick={() => table.toggleAllPageRowsSelected(false)}
+                    onClick={() => table.resetRowSelection(true)}
                   />
                 }
               >

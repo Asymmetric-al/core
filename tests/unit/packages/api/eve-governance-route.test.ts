@@ -22,6 +22,7 @@ import {
 import { createClearedEveKillSwitchState } from "../../../../packages/api/src/eve/governance/types";
 import { administrator } from "./admin/organization-funds-fixture";
 import type { Caller } from "./admin/organization-funds-fixture";
+import { hasMethod } from "./file-route-fixture";
 
 const auditResponse = z.looseObject({
   auditHistory: z.array(
@@ -30,26 +31,6 @@ const auditResponse = z.looseObject({
 });
 
 const transports: ReturnType<typeof stubEveSession>[] = [];
-
-function hasMethod<T extends object, K extends keyof T>(
-  prototype: unknown,
-  instance: T,
-  name: K,
-): prototype is Pick<T, K> {
-  if (
-    prototype === null ||
-    typeof prototype !== "object" ||
-    typeof instance[name] !== "function"
-  ) {
-    return false;
-  }
-
-  const method = Object.getOwnPropertyDescriptor(prototype, name);
-
-  return method
-    ? method.value === instance[name]
-    : hasMethod(Reflect.getPrototypeOf(prototype), instance, name);
-}
 
 function observeSession() {
   const client = createServerClient<Database>(

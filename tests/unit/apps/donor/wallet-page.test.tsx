@@ -477,10 +477,6 @@ describe("WalletPage", () => {
     expect(screen.queryByRole("button", { name: /Try/ })).toBeNull();
   });
 
-  function deferred<T>() {
-    return Promise.withResolvers<T>();
-  }
-
   const heading = () =>
     screen.getByRole("heading", { level: 1, name: "Payment methods" });
 
@@ -500,7 +496,7 @@ describe("WalletPage", () => {
   }
 
   it("keeps focus on Try again while it retries, then moves it to the heading once the payment methods load", async () => {
-    const pending = deferred<Response>();
+    const pending = Promise.withResolvers<Response>();
     state.wallet.refetch.mockReturnValue(pending.promise);
     const { view, retry, loaded } = failToLoad();
     fireEvent.click(retry);
@@ -524,7 +520,7 @@ describe("WalletPage", () => {
   });
 
   it("shows Try again as busy while it retries over cached payment methods, and refetches once", async () => {
-    const pending = deferred<Response>();
+    const pending = Promise.withResolvers<Response>();
     state.wallet.refetch.mockReturnValue(pending.promise);
     const { view, retry, loaded } = failToLoad({ cached: true });
     fireEvent.click(retry);
@@ -546,7 +542,7 @@ describe("WalletPage", () => {
   });
 
   it("returns to Try again and says so again when the retry fails", async () => {
-    const pending = deferred<Response>();
+    const pending = Promise.withResolvers<Response>();
     state.wallet.refetch.mockReturnValue(pending.promise);
     const { retry, loaded } = failToLoad({ cached: true });
     const firstAlert = screen.getByRole("alert");
@@ -578,7 +574,7 @@ describe("WalletPage", () => {
   });
 
   it("leaves focus alone when the payment methods recover on their own after a retry that failed again", async () => {
-    const pending = deferred<Response>();
+    const pending = Promise.withResolvers<Response>();
     state.wallet.refetch.mockReturnValue(pending.promise);
     const { view } = failToLoad({ cached: true });
     // A tap on Safari does not focus the button; nothing holds focus.
@@ -606,7 +602,7 @@ describe("WalletPage", () => {
   });
 
   it("moves focus to the heading when the payment methods recover on their own while Try again has focus", async () => {
-    const pending = deferred<Response>();
+    const pending = Promise.withResolvers<Response>();
     state.wallet.refetch.mockReturnValue(pending.promise);
     const { view, retry } = failToLoad({ cached: true });
     fireEvent.click(retry);
@@ -628,7 +624,7 @@ describe("WalletPage", () => {
   });
 
   it("AL-2681 #2857 item 75: when cached billing is unavailable and a refetch fails, shows only the failure view and not the unavailable sentence", async () => {
-    const pending = deferred<Response>();
+    const pending = Promise.withResolvers<Response>();
     state.wallet.refetch.mockReturnValue(pending.promise);
     state.wallet.data = { status: "unavailable", methods: [] };
     state.wallet.error = new Error("offline");

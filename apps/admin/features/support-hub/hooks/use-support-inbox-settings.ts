@@ -27,7 +27,6 @@ interface UseSupportInboxesReturn {
   isReady: boolean;
   isError: boolean;
   isStale: boolean;
-  /** Loads the data again, e.g. after a failed load. */
   refetch: () => Promise<SupportReadOutcome>;
 }
 
@@ -55,7 +54,6 @@ interface UseSupportInboxSettingsReturn {
   isReady: boolean;
   isError: boolean;
   isStale: boolean;
-  /** Loads the data again, e.g. after a failed load. */
   refetch: () => Promise<SupportReadOutcome>;
 }
 
@@ -98,7 +96,6 @@ interface UseSupportBusinessHoursReturn {
   isReady: boolean;
   isError: boolean;
   isStale: boolean;
-  /** Loads the data again, e.g. after a failed load. */
   refetch: () => Promise<SupportReadOutcome>;
 }
 
@@ -126,7 +123,6 @@ interface UseSupportSlaPoliciesReturn {
   isReady: boolean;
   isError: boolean;
   isStale: boolean;
-  /** Loads the data again, e.g. after a failed load. */
   refetch: () => Promise<SupportReadOutcome>;
 }
 

@@ -46,6 +46,7 @@ import {
 import * as React from "react";
 
 import { TASK_TYPE_CONFIG } from "./donors-model";
+import { fadeInUp } from "./donors-page-motion";
 
 import type { Task } from "@asym/lib/hooks/use-tasks";
 
@@ -54,12 +55,6 @@ function makeDisplayDate(value?: string | number | Date): Date {
     ? new globalThis.Date()
     : new globalThis.Date(value);
 }
-
-const fadeInUp = {
-  initial: { opacity: 0, y: 10 },
-  animate: { opacity: 1, y: 0 },
-  exit: { opacity: 0, y: -10 },
-};
 
 const NO_TASKS: Task[] = [];
 

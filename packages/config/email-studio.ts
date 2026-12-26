@@ -5,25 +5,22 @@ import {
 import type { MergeTagRegistry } from "@asym/email/merge-tags";
 import { clientEnv } from "@asym/env";
 
-import { resolveStudioEnvironment } from "./studio-environment";
+import { getUnlayerAccountConfig } from "./pdf-studio";
+import type { UnlayerAccountConfig } from "./pdf-studio";
 
 import type {
   UnlayerAppearance,
   UnlayerMergeTags,
 } from "@asym/email/email-studio-types";
 
+export { getUnlayerAccountConfig } from "./pdf-studio";
+
+export type { UnlayerAccountConfig } from "./pdf-studio";
+
 export interface EmailStudioBuilderConfig {
   requestedBuilder: "react_email";
   defaultBuilder: "react_email";
   legacyUnlayerEnabled: false;
-}
-
-export interface UnlayerAccountConfig {
-  projectId: number | null;
-  isConfigured: boolean;
-  isWhiteLabel: boolean;
-  allowedDomains: string[];
-  environment: "development" | "production";
 }
 
 export interface EmailStudioBrandConfig {
@@ -56,58 +53,6 @@ export interface EmailStudioFullConfig {
     minifyHtml: boolean;
     cleanupCss: boolean;
     inlineCss: boolean;
-  };
-}
-
-function getEnvironment(): "development" | "production" {
-  return resolveStudioEnvironment(clientEnv);
-}
-
-function parseHostname(siteUrl: string): string | null {
-  try {
-    return new URL(siteUrl).hostname;
-  } catch {
-    return null;
-  }
-}
-
-function getAllowedDomains(): string[] {
-  const domains: string[] = [];
-
-  domains.push("localhost", "127.0.0.1");
-
-  const customDomains = clientEnv.NEXT_PUBLIC_UNLAYER_ALLOWED_DOMAINS;
-
-  if (customDomains) {
-    domains.push(...customDomains.split(",").map((d: string) => d.trim()));
-  }
-
-  const siteUrl = clientEnv.NEXT_PUBLIC_SITE_URL;
-
-  if (siteUrl) {
-    const hostname = parseHostname(siteUrl);
-
-    if (hostname) {
-      domains.push(hostname);
-    }
-  }
-
-  return [...new Set(domains)];
-}
-
-export function getUnlayerAccountConfig(): UnlayerAccountConfig {
-  const projectIdStr = clientEnv.NEXT_PUBLIC_UNLAYER_PROJECT_ID;
-  const projectId = projectIdStr ? Number.parseInt(projectIdStr, 10) : null;
-
-  const isValidProjectId =
-    projectId !== null && !Number.isNaN(projectId) && projectId > 0;
-
-  return {
-    projectId: isValidProjectId ? projectId : null,
-    isConfigured: isValidProjectId,
-    isWhiteLabel: isValidProjectId && clientEnv.NEXT_PUBLIC_UNLAYER_WHITE_LABEL,
-    allowedDomains: getAllowedDomains(),
-    environment: getEnvironment(),
   };
 }
 

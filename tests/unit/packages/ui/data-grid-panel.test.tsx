@@ -5,6 +5,7 @@ import {
   cleanup,
   fireEvent,
   render,
+  renderHook,
   screen,
   within,
 } from "@testing-library/react";
@@ -25,7 +26,10 @@ import {
   handleDataGridRowKeyDown,
   useTable,
 } from "../../../../packages/ui/components/data-grid-panel";
+import { DataGrid } from "../../../../packages/ui/components/reui/data-grid/data-grid";
 import {
+  DataGridTable,
+  DataGridTableHeader,
   DataGridTableRowSelect,
   DataGridTableRowSelectAll,
 } from "../../../../packages/ui/components/reui/data-grid/data-grid-table";
@@ -267,6 +271,50 @@ afterEach(() => {
 });
 
 describe("DataGridPanel", () => {
+  it.each([true, false])(
+    "keeps the resize strip before the pinned column with a separate header set to %s",
+    (separate) => {
+      const { result } = renderHook(() =>
+        useTable({
+          features: dataGridFeatures,
+          data: PEOPLE,
+          columns: [
+            { accessorKey: "name", header: "Name" },
+            { accessorKey: "city", header: "City" },
+          ],
+          initialState: { columnPinning: { start: [], end: ["city"] } },
+        }),
+      );
+
+      const { container } = render(
+        <DataGrid
+          table={result.current}
+          recordCount={PEOPLE.length}
+          tableLayout={{ columnsResizable: true, columnsPinnable: true }}
+        >
+          {separate && <DataGridTableHeader />}
+          <DataGridTable renderHeader={!separate} />
+        </DataGrid>,
+      );
+
+      const cells = container.querySelectorAll("thead th");
+      expect(Array.from(cells, (cell) => cell.textContent)).toEqual([
+        "Name",
+        "",
+        "City",
+      ]);
+      expect(cells[1]?.getAttribute("data-slot")).toBe(
+        "data-grid-table-fill-head-cell",
+      );
+      expect(
+        container.querySelectorAll(
+          '[data-slot="data-grid-table-resize-handle"]',
+        ),
+      ).toHaveLength(2);
+      expect(screen.getByText("Denver")).toBeTruthy();
+    },
+  );
+
   it("renders a named data region with one primary control per row", () => {
     render(<Grid />);
     expect(screen.getByRole("region", { name: "People" })).toBeTruthy();
@@ -470,7 +518,6 @@ describe("DataGridPanel", () => {
       '[data-slot="data-grid-selection-bar"] [aria-live="polite"]',
     );
 
-    expect(live).not.toBeNull();
     assert.isNotNull(live);
     expect(live.textContent).toBe("");
     expect(screen.queryByRole("toolbar")).toBeNull();
@@ -1149,7 +1196,6 @@ describe("DataGridViewOptions", () => {
     render(<Harness />);
     const trigger = screen.getByRole("button", { name: "View" });
     const wrapper = trigger.closest("[data-slot='data-grid-view-options']");
-    expect(wrapper).not.toBeNull();
     assert.isNotNull(wrapper);
     expect(wrapper.className.split(" ")).toEqual(
       expect.arrayContaining(["hidden", "md:flex"]),

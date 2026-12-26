@@ -968,10 +968,6 @@ export default function EveGovernancePage() {
       reread.afterWriteError(error, request.switchKey),
   });
 
-  const setKillSwitch = (request: KillSwitchConfirmationRequest) => {
-    mutation.mutate(request);
-  };
-
   let statusRow: ReactNode = <p role="status">Loading Eve status…</p>;
 
   if (kept.data) {
@@ -1019,7 +1015,7 @@ export default function EveGovernancePage() {
                 unconfirmedWrite={reread.write}
                 unconfirmedReadFailed={reread.readFailed}
                 isSwitchUnconfirmed={reread.held}
-                onConfirmKillSwitch={setKillSwitch}
+                onConfirmKillSwitch={mutation.mutate}
                 onRetry={reread.readAgain}
               />
             </>

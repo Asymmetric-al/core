@@ -3,20 +3,13 @@ import { assert, describe, expect, it } from "vitest";
 import { buildFixtureContestInput } from "./renderer-qualification-test-fixture";
 import {
   freezeRendererQualificationCharter,
-  validateRendererQualificationCharterInput,
+  validateRendererQualificationCharterInput as issues,
 } from "../../../../packages/api/src/generated-documents/renderer-qualification";
 
 import type {
   CharterApproval,
-  CharterValidationIssue,
   RendererQualificationCharterInput,
 } from "../../../../packages/api/src/generated-documents/renderer-qualification";
-
-function issues(
-  input: RendererQualificationCharterInput,
-): CharterValidationIssue[] {
-  return validateRendererQualificationCharterInput(input);
-}
 
 function issuePaths(input: RendererQualificationCharterInput): string[] {
   return issues(input).map((entry) => entry.path);
@@ -197,9 +190,8 @@ describe("renderer qualification timestamp and approval contract", () => {
     const fixture = buildFixtureContestInput();
     const input = { ...fixture, approvals: [...fixture.approvals, null] };
     // @ts-expect-error A null approval is outside the charter contract.
-    const validate = () => validateRendererQualificationCharterInput(input);
+    const result = issues(input);
 
-    expect(validate).not.toThrow();
-    expect(validate().map((entry) => entry.code)).toContain("approval_invalid");
+    expect(result.map((entry) => entry.code)).toContain("approval_invalid");
   });
 });

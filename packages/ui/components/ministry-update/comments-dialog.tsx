@@ -25,7 +25,6 @@ import type {
   UpdateComment,
 } from "./engagement-transport";
 
-/** Props for the module-owned {@link CommentsDialog}. */
 export interface CommentsDialogProps {
   /** The Ministry Update whose comments are shown. */
   updateId: string;
@@ -63,7 +62,6 @@ function commentAuthorName(comment: UpdateComment): string {
   );
 }
 
-/** The author's initials, or null for an author with no name. */
 function commentInitials(comment: UpdateComment): string | null {
   const first = comment.user?.first_name?.charAt(0) ?? "";
   const last = comment.user?.last_name?.charAt(0) ?? "";

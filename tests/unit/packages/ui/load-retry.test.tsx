@@ -74,10 +74,6 @@ function Page({
   );
 }
 
-function deferred<T>() {
-  return Promise.withResolvers<T>();
-}
-
 afterEach(() => {
   cleanup();
   load.error = null;
@@ -104,7 +100,7 @@ function failToLoad(page: ReactNode, { focus = true } = {}) {
 // 1. While a retry runs.
 
 test("keeps the failure view and its busy Try again up while a retry runs, and ignores a second press", () => {
-  const pending = deferred<{ isError: boolean }>();
+  const pending = Promise.withResolvers<{ isError: boolean }>();
   const onRetry = vi.fn(() => pending.promise);
   const { view, button } = failToLoad(<Page onRetry={onRetry} />);
   fireEvent.click(button);
@@ -125,7 +121,7 @@ test("keeps the failure view and its busy Try again up while a retry runs, and i
 // 2. A retry that fails again.
 
 test("counts a retry that fails again, so its alert is new, and leaves focus on Try again", async () => {
-  const pending = deferred<{ isError: boolean }>();
+  const pending = Promise.withResolvers<{ isError: boolean }>();
 
   const { button, alert } = failToLoad(
     <Page onRetry={() => pending.promise} />,
@@ -142,7 +138,7 @@ test("counts a retry that fails again, so its alert is new, and leaves focus on 
 });
 
 test("puts lost focus back on Try again after a retry that fails again, given its ref", async () => {
-  const pending = deferred<{ isError: boolean }>();
+  const pending = Promise.withResolvers<{ isError: boolean }>();
 
   // A tap on Safari does not focus the button.
   const { button } = failToLoad(
@@ -159,7 +155,7 @@ test("puts lost focus back on Try again after a retry that fails again, given it
 });
 
 test("leaves lost focus alone after a retry that fails again without a ref to Try again", async () => {
-  const pending = deferred<{ isError: boolean }>();
+  const pending = Promise.withResolvers<{ isError: boolean }>();
 
   const { button, alert } = failToLoad(
     <Page onRetry={() => pending.promise} />,
@@ -177,7 +173,7 @@ test("leaves lost focus alone after a retry that fails again without a ref to Tr
 // 3. A retry that works.
 
 test("moves focus from Try again to the landing once a retry works", async () => {
-  const pending = deferred<{ isError: boolean }>();
+  const pending = Promise.withResolvers<{ isError: boolean }>();
   const { button } = failToLoad(<Page onRetry={() => pending.promise} />);
   fireEvent.click(button);
 
@@ -188,7 +184,7 @@ test("moves focus from Try again to the landing once a retry works", async () =>
 });
 
 test("moves lost focus to the landing, found from the pressed Try again, once a retry works", async () => {
-  const pending = deferred<{ isError: boolean }>();
+  const pending = Promise.withResolvers<{ isError: boolean }>();
   const landing = vi.fn<Landing>(pageHeading);
 
   const { button } = failToLoad(
@@ -205,7 +201,7 @@ test("moves lost focus to the landing, found from the pressed Try again, once a 
 });
 
 test("leaves focus that moved elsewhere during a retry where it is", async () => {
-  const pending = deferred<{ isError: boolean }>();
+  const pending = Promise.withResolvers<{ isError: boolean }>();
   const { button } = failToLoad(<Page onRetry={() => pending.promise} />);
   fireEvent.click(button);
   act(() => elsewhere().focus());
@@ -233,7 +229,7 @@ test("moves focus held by the failure view to the landing when the load recovers
 });
 
 test("lands focus held by the failure view however the load recovers, after a retry that failed", async () => {
-  const pending = deferred<{ isError: boolean }>();
+  const pending = Promise.withResolvers<{ isError: boolean }>();
   const { view, button } = failToLoad(<Page onRetry={() => pending.promise} />);
   fireEvent.click(button);
   await act(async () => pending.resolve({ isError: true }));
@@ -313,7 +309,7 @@ test("stops waiting to land once focus is put somewhere", () => {
 // A tapped retry works while its failure view is still up, and the page then
 // renders without anywhere to land; returns a render that adds the landing.
 async function tapRetryThatWorksBeforeALanding() {
-  const pending = deferred<{ isError: boolean }>();
+  const pending = Promise.withResolvers<{ isError: boolean }>();
 
   const landing: Landing = () =>
     document.querySelector<HTMLElement>("[data-landing]");

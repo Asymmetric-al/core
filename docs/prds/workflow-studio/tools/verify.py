@@ -4,22 +4,21 @@ import collections
 import hashlib
 import json
 from pathlib import Path
-import re
 import sys
 
 P = Path(__file__).resolve().parents[1]
-REPO = P.parents[2]
 SOURCE = P.parent / "program-roadmap/source-2026-09-22/assets/ws"
 errors = []
 
 # P27's ratified source successor is deliberately finite. Original captures remain
 # immutable; all unaffected recipe/scenario fields still compare byte-for-value.
-P27_DON15_AMENDMENT = "P27-D22-D25-D29-2026-10-11"
 P27_DON15_FIELDS = {"trigger", "steps", "editable", "protected", "evidence", "clock_policy", "idempotency", "exception_policy"}
 P27_DON15_RECIPE_SHA256 = "c7f50844c76c79d3134fd0fff30ce1324a9a6039a28366deea9939abca416332"
 P27_DON15_METADATA_SHA256 = "fab70726b703fa40e55689e5744598c282650234604d39df5fb1eeda34cbe4dd"
 P27_DON15_SCENARIOS_SHA256 = "b45ba48c6e0ee4b2d9264f7d616194320f171a1b74b818e3a4d558881cb39ad4"
 P27_DON15_SCENARIO_IDS = {"T-DON-15-01", "T-DON-15-02", "T-DON-15-03"}
+P16_CLOCK_RECIPES = {"DON-09", "DON-10", "DON-11", "DON-12", "MPD-06"}
+P16_CLOCK_POLICY = "Phase 16 exact commitment/occurrence eligibility, opt-in, timing, bounded reminders and stopping rules govern. Generic Studio reminder defaults do not create another recovery or pledge-reminder program."
 
 def semantic_digest(value):
     encoded = json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
@@ -76,6 +75,8 @@ def main():
             check(r["default_activation"] == "disabled" and r["sourceBindingStatus"] == "unresolved_requires_exact_owner_qualification", "DON-15 claims unproved qualification/activation")
         else:
             check("sourceAmendment" not in r, rid + " has an unreviewed source successor")
+            clock = P16_CLOCK_POLICY if rid in P16_CLOCK_RECIPES else source["clock_policy"]
+            check(r.get("clock_policy") == clock, rid + " changed clock policy")
         for key in ["title","pack","persona","customization","subject","trigger","steps","editable","protected","evidence","default_activation","audience","idempotency","exception_policy","acceptance_ids"]:
             if rid == "DON-15" and key in P27_DON15_FIELDS:
                 continue  # These exact fields were independently digest-checked above.
@@ -87,7 +88,10 @@ def main():
     check(sum(r["category"] != "RECIPE" for r in scenarios) == 64, "Shared scenario count is not 64")
     don15_scenarios = {r["id"]: {k: r.get(k) for k in ["title", "given", "when", "then", "sourceAmendment"]} for r in scenarios if r["id"] in P27_DON15_SCENARIO_IDS}
     check(set(don15_scenarios) == P27_DON15_SCENARIO_IDS and semantic_digest(don15_scenarios) == P27_DON15_SCENARIOS_SHA256, "DON-15 differs from the three exact P27 successor scenarios")
+    checkpoints = {r["id"]: r["checkpoint"] for r in recipes}
     for r in scenarios:
+        if r["category"] == "RECIPE":
+            check(r["checkpoint"] == checkpoints.get(r["recipeId"]), r["id"] + " assigned to wrong recipe checkpoint")
         source = next(s for s in source_scenarios if s["id"] == r["id"])
         for key,value in source.items():
             if r["id"] in P27_DON15_SCENARIO_IDS and key == "title":
@@ -101,7 +105,7 @@ def main():
     packages = plan["packages"]
     check(unique(packages,"id","package ID") == {f"WS-{n:02}" for n in range(1,27)}, "Work-package IDs differ from WS-01 through WS-26")
     slices = plan["slices"]
-    slice_ids = unique(slices,"id","slice ID")
+    check(len(unique(slices,"id","slice ID")) == 39, "Expected 39 delivery slices")
     graph = {r["id"]:r["dependsOn"] for r in slices}
     for r in slices:
         check(r["packageId"] in {w["id"] for w in packages}, r["id"] + " has no parent package")
@@ -118,7 +122,10 @@ def main():
     for c in plan["checkpoints"]:
         check(set(c["recipeIds"]) == {r["id"] for r in recipes if r["checkpoint"] == c["id"]}, c["id"] + " recipe membership mismatch")
     refs = read(P / "contracts/reference-allocation.json")
-    check(len(refs["blueprints"]) == 16 and len(refs["forms"]) == 4,"Reference fixture count mismatch")
+    for kind, folder, field, count in [("blueprints","blueprints","path",16), ("forms","form-blueprints","sourcePath",4)]:
+        expected = {(file.stem, file.relative_to(SOURCE).as_posix()) for file in (SOURCE / folder).glob("*.json")}
+        actual = {(ref["id"], ref[field]) for ref in refs[kind]}
+        check(actual == expected and len(refs[kind]) == len(expected) == count, kind + " differ from the original fixture inventory")
     registry = read(P / "contracts/source-contract-register.json")
     contracts = registry["contracts"]
     check(len(contracts) == 105,"Source-contract inventory count mismatch")

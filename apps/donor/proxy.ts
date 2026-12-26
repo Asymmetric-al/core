@@ -5,6 +5,8 @@ import {
 } from "@asym/auth/domain-probe";
 import {
   frontNotFound,
+  rawCandidatePathnames,
+  refuseServiceWorker,
   routeToDashboard,
   withoutFrontHeaders,
 } from "@asym/auth/front";
@@ -244,87 +246,8 @@ function applicationNotFound(
   });
 }
 
-function refuseServiceWorker(request: NextRequest): NextResponse | null {
-  if (!request.headers.has("service-worker")) {
-    return null;
-  }
-
-  return new NextResponse(null, {
-    status: 403,
-    headers: {
-      "cache-control": "no-store",
-      "x-content-type-options": "nosniff",
-    },
-  });
-}
-
 const SAFE_NEXT_PATH =
   /^\/(?:(?:admin|missionary)\/)?_next\/(?:(?:(?:\.?(?:[^/.%\\]|%(?:20|28|29|2[BbCc]|3[Aa]|40|5[BbDd]))|\.\.(?:[^/%\\]|%(?:20|28|29|2[BbCc]|3[Aa]|40|5[BbDd])))(?:[^/%\\]|%(?:20|28|29|2[BbCc]|3[Aa]|40|5[BbDd]))*)(?:\/|$))*$/;
-
-const REQUEST_META_SYMBOL = Symbol.for("NextInternalRequestMeta");
-
-function extractRawPathname(url: string | undefined): string | null {
-  if (!url) {
-    return null;
-  }
-
-  const withoutFragment = url.split("#", 1)[0] ?? "";
-  const withoutQuery = withoutFragment.split("?", 1)[0] ?? "";
-
-  if (withoutQuery.startsWith("/")) {
-    return withoutQuery;
-  }
-
-  const schemeEnd = withoutQuery.indexOf("://");
-
-  if (schemeEnd === -1) {
-    return null;
-  }
-
-  const pathStart = withoutQuery.indexOf("/", schemeEnd + 3);
-
-  return pathStart === -1 ? "/" : withoutQuery.slice(pathStart);
-}
-
-function carriesInitUrl(meta: unknown): meta is { initURL: string } {
-  return (
-    typeof meta === "object" &&
-    meta !== null &&
-    "initURL" in meta &&
-    typeof meta.initURL === "string"
-  );
-}
-
-function requestMetaInitUrl(request: NextRequest): string | null {
-  if (!(REQUEST_META_SYMBOL in request)) {
-    return null;
-  }
-
-  const meta = request[REQUEST_META_SYMBOL];
-
-  return carriesInitUrl(meta) ? meta.initURL : null;
-}
-
-function rawCandidatePathnames(request: NextRequest): string[] {
-  const candidates = [request.nextUrl.pathname];
-  const fromUrl = extractRawPathname(request.url);
-
-  if (fromUrl && !candidates.includes(fromUrl)) {
-    candidates.push(fromUrl);
-  }
-
-  const initUrl = requestMetaInitUrl(request);
-
-  if (initUrl !== null) {
-    const fromInit = extractRawPathname(initUrl);
-
-    if (fromInit && !candidates.includes(fromInit)) {
-      candidates.push(fromInit);
-    }
-  }
-
-  return candidates;
-}
 
 function refuseNextTraversal(request: NextRequest): NextResponse | null {
   for (const pathname of rawCandidatePathnames(request)) {

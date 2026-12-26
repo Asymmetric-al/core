@@ -1,3 +1,4 @@
+import { createCheckedFetch } from "../checked-fetch";
 import { createAuditLogger } from "@asym/lib/audit/logger";
 import { runWithOperationResources } from "../../../../../packages/api/src/shared/with-operation";
 import { NextRequest } from "next/server";
@@ -51,18 +52,7 @@ aroundEach(async (run) => {
   );
 });
 
-const transportFailures: unknown[] = [];
-
-function checkedFetch(handler: typeof fetch): typeof fetch {
-  return async (input, init) => {
-    try {
-      return await handler(input, init);
-    } catch (error) {
-      transportFailures.push(error);
-      throw error;
-    }
-  };
-}
+const { checkedFetch, transportFailures } = createCheckedFetch();
 
 const LOCATION_ROWS = [
   { id: "location-own", tenant_id: TENANT_ID, title: "Ours" },

@@ -862,11 +862,7 @@ describe.skipIf(!ADMIN_URL)(
             db.query("select * from public.admin_missionary_directory_rows()"),
         );
 
-        expect(res.ok).toBe(true);
-
-        if (!res.ok) {
-          continue;
-        }
+        assert.isTrue(res.ok);
 
         expect(res.value.fields.map((f) => f.name)).toEqual([
           "id",
@@ -1035,11 +1031,7 @@ describe.skipIf(!ADMIN_URL)(
             ),
         );
 
-        expect(res.ok).toBe(true);
-
-        if (!res.ok) {
-          continue;
-        }
+        assert.isTrue(res.ok);
 
         const byId = new Map(res.value.rows.map((r) => [r.post_id, r]));
         expect(byId.size).toBe(2);
@@ -1188,11 +1180,7 @@ describe.skipIf(!ADMIN_URL)(
           ),
       );
 
-      expect(res.ok).toBe(true);
-
-      if (!res.ok) {
-        return;
-      }
+      assert.isTrue(res.ok);
 
       const byId = new Map(res.value.rows.map((r) => [r.id, r]));
       expect(byId.get(linkOnlyWorkerA)).toEqual({

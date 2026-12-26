@@ -156,11 +156,10 @@ afterEach(() => {
 
 describe("Eve launch readiness panel (D-18: AL-2675 WP2c rest, pull request A: the picker asks the operator route, not role=super_admin, which listed nobody, and says platform operator)", () => {
   it("announces an in-flight control change and prevents duplicate submission", async () => {
-    let finishMutation: () => void = () => {};
-
-    const pendingMutation = new Promise<void>((resolve) => {
-      finishMutation = resolve;
-    });
+    const {
+      promise: pendingMutation,
+      resolve: finishMutation,
+    }: PromiseWithResolvers<void> = Promise.withResolvers();
 
     const fetchMock = vi.fn(async (_url: string, init?: RequestInit) => {
       if (init?.method === "POST") {

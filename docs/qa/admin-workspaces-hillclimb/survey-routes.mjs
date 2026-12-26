@@ -15,6 +15,7 @@ import {
 } from "./fixtures/module-fixtures.mjs";
 import { installApiFixtures } from "./fixtures/route-fixtures.mjs";
 import { installStudioFixtures } from "./studio-fixtures.mjs";
+import { signIn } from "./workspace-runner.mjs";
 
 export const SURVEY_ROUTES = [
   "/",
@@ -96,10 +97,7 @@ try {
     colorScheme: "light",
     reducedMotion: "reduce",
   });
-  const auth = await context.request.post(base + "/api/auth/demo-account", {
-    data: { role: "admin" },
-  });
-  if (!auth.ok()) throw new Error(`demo auth failed: ${auth.status()}`);
+  await signIn(context, base);
 
   for (const route of SURVEY_ROUTES) {
     if (only && !only.includes(route)) continue;

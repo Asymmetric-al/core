@@ -7,6 +7,7 @@ import {
 } from "./migration-lock-state.mjs";
 import {
   ALTER_TABLE_RE,
+  countNewlines,
   hasIssueAndReason,
   hasIssueKey,
   leadingCommentLines,
@@ -383,18 +384,6 @@ const TYPED_LITERAL_RE = new RegExp(
 
 const STABLE_DEFAULT_RE =
   /^(?:(?:pg_catalog\s*\.\s*)?(?:now|transaction_timestamp|statement_timestamp)\s*\(\s*\)|(?:CURRENT_TIMESTAMP|CURRENT_DATE|CURRENT_TIME|LOCALTIMESTAMP|LOCALTIME)(?:\s*\(\s*\d+\s*\))?)$/i;
-
-function countNewlines(text, from, to) {
-  let count = 0;
-
-  for (let k = from; k < to; k += 1) {
-    if (text[k] === "\n") {
-      count += 1;
-    }
-  }
-
-  return count;
-}
 
 function lineAt(piece, offset) {
   const lead = piece.text.length - piece.text.trimStart().length;

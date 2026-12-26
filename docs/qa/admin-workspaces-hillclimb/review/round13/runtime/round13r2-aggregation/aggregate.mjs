@@ -363,6 +363,7 @@ function catalogueEnvelope(context, plan) {
 export async function productionContext() {
   const required = [
     "workspace-states.mjs",
+    "workspace-runner.mjs",
     "module-states.mjs",
     "capture-workspaces.mjs",
     "check-workspaces.mjs",

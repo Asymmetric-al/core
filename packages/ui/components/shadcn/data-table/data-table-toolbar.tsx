@@ -8,7 +8,7 @@ import { cn } from "@asym/ui/lib/utils";
 
 import { Button } from "../button";
 import { Input } from "../input";
-import { DataTableFacetedFilter } from "./data-table-faceted-filter";
+import { DataTableFacetedFilters } from "./data-table-faceted-filter";
 import { DataTableViewOptions } from "./data-table-view-options";
 
 import type { RowData, Table } from "./tanstack";
@@ -98,23 +98,11 @@ export function DataTableToolbar<TData extends RowData>({
           </div>
         )}
         <div className="flex flex-1 flex-wrap items-center gap-2">
-          {filterFields.map((field) => {
-            const column = table.getColumn(String(field.id));
-
-            if (!column || !field.options) {
-              return null;
-            }
-
-            return (
-              <DataTableFacetedFilter
-                key={String(field.id)}
-                column={column}
-                title={field.label}
-                options={field.options}
-                disabled={urlStatePending}
-              />
-            );
-          })}
+          <DataTableFacetedFilters
+            table={table}
+            filterFields={filterFields}
+            disabled={urlStatePending}
+          />
           {(isFiltered || (resetRequested && resetFocused)) && (
             <Button
               variant="ghost"

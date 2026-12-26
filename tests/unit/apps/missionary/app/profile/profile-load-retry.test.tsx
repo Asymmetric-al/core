@@ -365,7 +365,6 @@ test("lands on the unavailable notice when a background 401 removes the focused 
   expect(document.activeElement).toBe(notice);
 });
 
-/** Loads the profile, edits Phone, then fails a background refetch. */
 async function editThenFailRefetch() {
   fetchMock
     .mockImplementationOnce(async () => json(200, apiProfile))

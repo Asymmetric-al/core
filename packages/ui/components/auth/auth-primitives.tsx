@@ -10,7 +10,6 @@ import { Card } from "../shadcn/card";
 import { Input } from "../shadcn/input";
 import { Label } from "../shadcn/label";
 
-/** The auth names for the shared Button variants. */
 const AUTH_BUTTON_VARIANT = {
   primary: "default",
   secondary: "outline",

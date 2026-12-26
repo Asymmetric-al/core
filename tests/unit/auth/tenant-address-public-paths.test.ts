@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { PASSWORD_RECOVERY_PATHS } from "../../../packages/auth/password-recovery";
 import { withTenantAddress } from "../../../packages/auth/tenant-address";
 import { stubSupabasePublicEnv } from "../helpers/supabase-public-env";
+import { location } from "./redirect-location";
 
 /**
  * Where WP0b and WP1.4 meet the tenant in the page address (AL-2675): in each
@@ -92,18 +93,6 @@ const ACCOUNT_PATHS = [
 
 function request(path: string) {
   return new NextRequest(new URL(path, "http://localhost:3330"));
-}
-
-function location(response: Response) {
-  const value = response.headers.get("location");
-
-  if (!value) {
-    return null;
-  }
-
-  const url = new URL(value, "http://localhost:3330");
-
-  return url.pathname + url.search;
 }
 
 beforeEach(() => {

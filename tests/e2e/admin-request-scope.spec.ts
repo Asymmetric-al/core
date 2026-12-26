@@ -349,11 +349,9 @@ test("care data loaded, a switch to the finance assignment, then a late care res
   const finance = requireValue(financeRaw, "finance membership");
   const care = requireValue(careRaw, "care membership");
   const documents = trackDocumentLoads(page);
-  let release!: () => void;
 
-  const late = new Promise<void>((resolve) => {
-    release = resolve;
-  });
+  const { promise: late, resolve: release }: PromiseWithResolvers<void> =
+    Promise.withResolvers();
 
   const seen = await serveScopedMemberCare(
     page,
@@ -591,11 +589,10 @@ test("two tabs, every run: after a second-tab sign-in, the first tab sends its o
     [second.id]: personnel("Harbor"),
   });
 
-  let releaseSessionReads!: () => void;
-
-  const sessionReadsHeld = new Promise<void>((resolve) => {
-    releaseSessionReads = resolve;
-  });
+  const {
+    promise: sessionReadsHeld,
+    resolve: releaseSessionReads,
+  }: PromiseWithResolvers<void> = Promise.withResolvers();
 
   let heldSessionReads = 0;
   const sessionRead = /\/api\/auth\/session(?:\?|$)/;
@@ -640,11 +637,11 @@ test("two tabs, every run: after a second-tab sign-in, the first tab sends its o
     answers.set(response.request(), response);
   });
   const later = () => calls.slice(callsBefore);
-  let releaseDocument!: () => void;
 
-  const documentHeld = new Promise<void>((resolve) => {
-    releaseDocument = resolve;
-  });
+  const {
+    promise: documentHeld,
+    resolve: releaseDocument,
+  }: PromiseWithResolvers<void> = Promise.withResolvers();
 
   let heldDocuments = 0;
   const viewsWhileHeld: { people: boolean; notice: boolean }[] = [];
@@ -770,11 +767,9 @@ test("care data on screen, the care row revoked, then the page's delayed request
   const [financeRaw, careRaw] = fixturePerson("twoRows").memberships;
   const finance = requireValue(financeRaw, "finance membership");
   const care = requireValue(careRaw, "care membership");
-  let release!: () => void;
 
-  const late = new Promise<void>((resolve) => {
-    release = resolve;
-  });
+  const { promise: late, resolve: release }: PromiseWithResolvers<void> =
+    Promise.withResolvers();
 
   const scopes = new Map<string, CareScope>([
     [care.id, { tenant: DEMO, rows: personnel("Care") }],

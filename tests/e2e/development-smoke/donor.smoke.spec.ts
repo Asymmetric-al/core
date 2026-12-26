@@ -76,7 +76,6 @@ test.describe("development-donor smoke", () => {
 
     await assertNoErrorBanner(page);
 
-    // Optional read-only nav probe: Giving History.
     await probeGivingHistoryIfLinked(page);
   });
 });

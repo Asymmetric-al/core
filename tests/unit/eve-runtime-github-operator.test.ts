@@ -1,3 +1,4 @@
+import { serveGithub } from "./helpers/serve-github";
 import { generateKeyPairSync } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
@@ -44,52 +45,6 @@ const { privateKey } = generateKeyPairSync("rsa", {
 
 const unexpected: string[] = [];
 const repository = "/repos/Asymmetric-al/core";
-
-function serveGithub(
-  routes: readonly string[],
-  respond: (url: string, init: RequestInit) => Promise<Response | undefined>,
-) {
-  const pending = new Set(routes);
-
-  let issued = false;
-
-  vi.stubGlobal(
-    "fetch",
-    async (input: RequestInfo | URL, init: RequestInit = {}) => {
-      const url = input instanceof Request ? input.url : input.toString();
-      const method = init.method ?? "GET";
-      const request = `${method} ${url}`;
-
-      if (
-        !issued &&
-        request ===
-          "POST https://api.github.com/app/installations/42/access_tokens"
-      ) {
-        issued = true;
-
-        return Response.json({ token: "test-token" }, { status: 201 });
-      }
-
-      if (
-        new Headers(init.headers).get("authorization") ===
-          "Bearer test-token" &&
-        url.startsWith("https://api.github.com/") &&
-        pending.delete(
-          `${method} ${url.slice("https://api.github.com".length)}`,
-        )
-      ) {
-        const response = await respond(url, init);
-
-        if (response) {
-          return response;
-        }
-      }
-
-      unexpected.push(request);
-      throw new Error(`Unexpected GitHub request: ${request}`);
-    },
-  );
-}
 
 function perform(input: EveGithubOperatorInput) {
   return performEveGithubOperation(input, async () => ({
@@ -191,6 +146,7 @@ describe("Eve runtime GitHub operator", () => {
     );
 
     serveGithub(
+      unexpected,
       [
         "GET /orgs/Asymmetric-al/memberships/external-contributor",
         `GET ${repository}/collaborators/external-contributor/permission`,
@@ -405,6 +361,7 @@ describe("Eve runtime GitHub operator", () => {
       const reads: number[] = [];
 
       serveGithub(
+        unexpected,
         [
           `GET ${repository}/issues/431`,
           `GET ${ref}`,
@@ -592,6 +549,7 @@ describe("Eve runtime GitHub operator", () => {
     >(async () => responses.shift());
 
     serveGithub(
+      unexpected,
       [
         `GET ${repository}/issues/431`,
         `GET ${repository}/git/ref/heads/eve%2Fissue-431-fix`,
@@ -657,6 +615,7 @@ describe("Eve runtime GitHub operator", () => {
     >(async () => responses.shift());
 
     serveGithub(
+      unexpected,
       [`GET ${repository}/issues/431`, `GET ${repository}/pulls/99`],
       fetchMock,
     );
@@ -707,6 +666,7 @@ describe("Eve runtime GitHub operator", () => {
     );
 
     serveGithub(
+      unexpected,
       [`GET ${repository}/issues?state=all&per_page=100&page=1`],
       fetchMock,
     );
@@ -736,6 +696,7 @@ describe("Eve runtime GitHub operator", () => {
 
   it("rejects a created issue that GitHub returns without a number", async () => {
     serveGithub(
+      unexpected,
       [
         `GET ${repository}/issues?state=all&per_page=100&page=1`,
         `POST ${repository}/issues`,
@@ -802,6 +763,7 @@ describe("Eve runtime GitHub operator", () => {
     >(async () => responses.shift());
 
     serveGithub(
+      unexpected,
       [
         `GET ${repository}/issues/431`,
         `GET ${repository}/pulls/99`,
@@ -892,6 +854,7 @@ describe("Eve runtime GitHub operator", () => {
 
     function serveHistory(...pages: Response[]) {
       serveGithub(
+        unexpected,
         [
           `GET ${repository}/issues/431`,
           ...pages.map((_, index) => pullPage(index + 1)),
@@ -972,6 +935,7 @@ describe("Eve runtime GitHub operator", () => {
         );
 
       serveGithub(
+        unexpected,
         [
           `GET ${repository}/issues/431`,
           pullPage(1),
@@ -1059,6 +1023,7 @@ describe("Eve runtime GitHub operator", () => {
         );
 
       serveGithub(
+        unexpected,
         [
           `GET ${repository}/issues/431`,
           pullPage(1),
@@ -1266,6 +1231,7 @@ describe("Eve runtime GitHub operator", () => {
       const stopAfter = reads.length + allowedWrites;
 
       serveGithub(
+        unexpected,
         [...replies.keys(), ...writes.slice(0, allowedWrites)],
         async (url, init) => {
           const route = `${init.method} ${url.slice("https://api.github.com".length)}`;

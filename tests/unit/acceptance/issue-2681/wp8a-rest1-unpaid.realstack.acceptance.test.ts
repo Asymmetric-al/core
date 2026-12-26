@@ -810,7 +810,6 @@ describe.skipIf(!ADMIN_URL)(
             text,
           )?.[0];
 
-          expect(preflight).toBeDefined();
           assert.isDefined(preflight);
           await role(db, null);
           await db.query(

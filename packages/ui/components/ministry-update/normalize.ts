@@ -56,11 +56,9 @@ export interface ReactionState {
 
 /** Canonical engagement state for one Ministry Update. */
 export interface EngagementSnapshot {
-  /** Update identifier as a string. */
   updateId: string;
   /** Love ("like" on the wire) reaction state. */
   love: ReactionState;
-  /** Prayer reaction state. */
   prayer: ReactionState;
   /** Comment count, always `>= 0`. */
   commentCount: number;

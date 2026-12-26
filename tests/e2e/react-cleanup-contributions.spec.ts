@@ -51,16 +51,6 @@ type Mode = {
   scenario: string;
 };
 
-function createDeferred() {
-  let resolveDeferred: () => void = () => undefined;
-
-  const promise = new Promise<void>((resolve) => {
-    resolveDeferred = resolve;
-  });
-
-  return { promise, resolve: resolveDeferred };
-}
-
 async function runSuccessDialogChecks(
   page: Page,
   dialog: Locator,
@@ -245,7 +235,10 @@ for (const surface of ["Hub", "CRM"]) {
       const posts: ActionPost[] = [];
 
       let actionSent = false;
-      const rereadAfterFailure = createDeferred();
+
+      const rereadAfterFailure: PromiseWithResolvers<void> =
+        Promise.withResolvers();
+
       page.on("pageerror", (error) => errors.push(error.message));
       const detailAnswer = makeDetailPayload(id, "Synthetic Donor");
 

@@ -93,6 +93,27 @@ describe("the visitor the front's stamp carried, on a dashboard (N4 1b, issue 28
     ).toBe("198.51.100.9");
   });
 
+  it.each([
+    ["x-asym-front-stamp", ""],
+    ["x-asym-front-origin", ""],
+    ["x-asym-front-visitor", ""],
+    ["x-forwarded-host", "other.example.test"],
+  ])(
+    "an operations host with %s=%j cannot use the direct address",
+    (header, value) => {
+      vi.stubEnv("CORE_SERVE_UNDER_PATHS", "1");
+      vi.stubEnv("CORE_APP_BASE_PATH", "/admin");
+      vi.stubEnv("OPERATIONS_NAMES", "ops.example.test");
+      expect(
+        keyFrom({
+          host: "ops.example.test",
+          "x-forwarded-for": "198.51.100.9",
+          [header]: value,
+        }),
+      ).toBeNull();
+    },
+  );
+
   it.each(["/admin", "/missionary"])(
     "on, under %s, a request with no stamped visitor that is not the operations address has no key, never the front's x-forwarded-for (fix round R2)",
     (base) => {

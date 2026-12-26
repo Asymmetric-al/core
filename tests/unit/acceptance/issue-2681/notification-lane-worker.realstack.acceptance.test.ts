@@ -804,6 +804,7 @@ describe.skipIf(!ADMIN_URL)(
         const ids = notificationIds(data);
         expect(ids).toHaveLength(100);
         expect(ids).toContain(waiting);
+        expect(ids).toContain(backlog[0]);
         expect(ids).toContain(backlog[1]);
         expect(ids.indexOf(readText(backlog[0]))).toBeLessThan(
           ids.indexOf(readText(backlog[1])),
@@ -846,6 +847,7 @@ describe.skipIf(!ADMIN_URL)(
         const ids = notificationIds(data);
         expect(ids).toHaveLength(2000);
         expect(ids).toContain(waiting);
+        expect(ids).toContain(backlog[0]);
         expect(ids).toContain(backlog[1]);
         expect(ids.indexOf(readText(backlog[0]))).toBeLessThan(
           ids.indexOf(readText(backlog[1])),

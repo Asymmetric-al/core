@@ -1,3 +1,4 @@
+import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 const SECRET_SCANNER_DEMO_TOKEN = ["pass", "word"].join("");
@@ -372,4 +373,32 @@ export function annotateSecretScannerMentions(content, filePath = "") {
       return annotateSecretScannerLine(line, filePath);
     })
     .join("\n");
+}
+
+export async function annotateSecretScannerFiles(files) {
+  for (const filePath of files) {
+    if (
+      SECRET_SCANNER_SKIP_SUFFIXES.has(path.extname(filePath).toLowerCase())
+    ) {
+      continue;
+    }
+
+    let original;
+
+    try {
+      original = await readFile(filePath, "utf-8");
+    } catch {
+      continue;
+    }
+
+    if (original.includes("\u0000")) {
+      continue;
+    }
+
+    const patched = annotateSecretScannerMentions(original, filePath);
+
+    if (patched !== original) {
+      await writeFile(filePath, patched, "utf-8");
+    }
+  }
 }

@@ -29,27 +29,14 @@ import type { Metadata } from "next";
 import { CORE_DEFAULT_METADATA } from "@/lib/core-metadata";
 import {
   isProxySkippedPath,
+  CANONICAL_ID,
+  parsePositiveInteger,
   publicRequestHost,
 } from "@/lib/public-release-request";
 
 type ServedSite =
   | { kind: "core" }
   | { kind: "organization"; host: string; site: PublicSite | null };
-
-const CANONICAL_SITE_ID =
-  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-
-const POSITIVE_INTEGER = /^[1-9][0-9]*$/;
-
-function parsePositiveInteger(value: string | null): number | null {
-  if (value === null || !POSITIVE_INTEGER.test(value)) {
-    return null;
-  }
-
-  const parsed = Number(value);
-
-  return Number.isSafeInteger(parsed) ? parsed : null;
-}
 
 export function createSiteChrome(verify: typeof verifySiteChromeProof) {
   const servedSite = cache(async (): Promise<ServedSite> => {
@@ -76,7 +63,7 @@ export function createSiteChrome(verify: typeof verifySiteChromeProof) {
       !pathname ||
       isProxySkippedPath(pathname) ||
       !verifiedSiteId ||
-      !CANONICAL_SITE_ID.test(verifiedSiteId) ||
+      !CANONICAL_ID.test(verifiedSiteId) ||
       verifiedGeneration === null ||
       !(await verify(host, pathname, stamp))
     ) {

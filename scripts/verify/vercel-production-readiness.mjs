@@ -1,6 +1,5 @@
 #!/usr/bin/env node
 
-import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -15,6 +14,7 @@ import {
   MIGRATION_HEALTH_PATH,
 } from "../release/vercel-release.mjs";
 import { invokedDirectly } from "../lib/invoked-directly.mjs";
+import { run } from "../lib/run-command.mjs";
 
 const DEFAULT_SCOPE = "asymmetric-al";
 
@@ -210,14 +210,6 @@ export const PROJECTS = [
     requiredEnv: COMMON_REQUIRED_ENV,
   },
 ];
-
-function run(command, args, options = {}) {
-  return execFileSync(command, args, {
-    encoding: "utf-8",
-    stdio: ["ignore", "pipe", "pipe"],
-    ...options,
-  });
-}
 
 function parseJson(text, fallback) {
   try {

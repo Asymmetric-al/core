@@ -122,7 +122,6 @@ describe("an outside address is drawn as it was parsed, at the host the parse st
   ])("%s is drawn at the host the parse step recorded", (href) => {
     const drawn = designations.readPublicLinkAddress(href);
     const recorded = designations.inspectCoreAddressCandidate(href);
-    expect(drawn).not.toBeNull();
     assert.isNotNull(drawn);
     expect(new URL(drawn).hostname).toBe(recorded.host);
     expect(new URL(drawn, "http://own.example").hostname).toBe(recorded.host);

@@ -372,9 +372,7 @@ export function useMemberCareDashboardQuery(options?: { enabled?: boolean }) {
   });
 }
 
-export function useCareDashboard(options?: { enabled?: boolean }) {
-  return useMemberCareDashboardQuery(options);
-}
+export { useMemberCareDashboardQuery as useCareDashboard };
 
 export function useMemberCareDetailQuery(
   personnelId: string | undefined,

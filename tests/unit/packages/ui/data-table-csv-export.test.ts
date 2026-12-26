@@ -1,38 +1,6 @@
-import { createElement } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
-import { assert, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 
-import { exportToCSV } from "../../../../packages/ui/components/shadcn/data-table/utils/export";
-
-import {
-  dataTableFeatures,
-  useTable,
-} from "../../../../packages/ui/components/shadcn/data-table/tanstack";
-
-function exportRows(
-  columns: { id: string; header: string }[],
-  data: Record<string, string>[],
-) {
-  const results: string[] = [];
-
-  function ExportTable() {
-    const table = useTable({
-      features: dataTableFeatures,
-      data,
-      columns: columns.map(({ id, header }) => ({ accessorKey: id, header })),
-    });
-
-    results.push(exportToCSV(table));
-
-    return null;
-  }
-
-  renderToStaticMarkup(createElement(ExportTable));
-  const [csv] = results;
-  assert.isDefined(csv);
-
-  return csv;
-}
+import { exportRows } from "./data-table-export-rows";
 
 // Serialization goes through the shared `csvSafeCell` (@asym/lib/csv): every
 // field is always double-quoted per RFC 4180, and a formula trigger (=, +, -,

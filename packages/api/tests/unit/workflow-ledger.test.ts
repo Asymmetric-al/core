@@ -28,6 +28,11 @@ import type {
 } from "../../src/workflows/ledger";
 
 import type { Json } from "@asym/database/types";
+import {
+  ledgerRow,
+  REQUEST_ID,
+  TENANT_ID,
+} from "../fixtures/workflow-dispatch";
 
 /**
  * Interface tests for the Workflow Dispatch Ledger. The ledger is driven
@@ -37,36 +42,7 @@ import type { Json } from "@asym/database/types";
  * whose answer is checked before it is believed.
  */
 
-const TENANT_ID = "11111111-1111-4111-8111-111111111111";
 const OTHER_TENANT_ID = "22222222-2222-4222-8222-222222222222";
-const REQUEST_ID = "33333333-3333-4333-8333-333333333333";
-
-function ledgerRow(
-  overrides: Partial<WorkflowDispatchRequestRow> = {},
-): WorkflowDispatchRequestRow {
-  return {
-    id: REQUEST_ID,
-    tenant_id: TENANT_ID,
-    product_area: "donations",
-    workflow_name: "donations/saga.recovery.requested",
-    subject_type: "donation_saga_outbox",
-    subject_id: "outbox-1",
-    idempotency_key: "donation-saga/outbox-1",
-    schema_version: 1,
-    status: "pending",
-    dispatch_attempts: 0,
-    next_attempt_at: "2026-06-11T00:00:00.000Z",
-    last_error_code: null,
-    last_error_message: null,
-    event_ids: [],
-    context: {},
-    dispatched_at: null,
-    dead_letter_at: null,
-    created_at: "2026-06-11T00:00:00.000Z",
-    updated_at: "2026-06-11T00:00:00.000Z",
-    ...overrides,
-  };
-}
 
 function ledgerRequest(
   overrides: Partial<WorkflowDispatchRequest> = {},

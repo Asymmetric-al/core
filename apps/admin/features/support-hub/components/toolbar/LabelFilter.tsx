@@ -21,6 +21,7 @@ import { Check, Search, Settings2, Tag } from "lucide-react";
 import * as React from "react";
 
 import { useSupportLabels } from "../../hooks/use-support-labels";
+import { matchesLabel } from "../../lib/selectors";
 import { LabelManagerDialog } from "../labels/LabelManagerDialog";
 
 import type { SupportLabel } from "@asym/database/hooks";
@@ -28,15 +29,6 @@ import type { SupportLabel } from "@asym/database/hooks";
 interface LabelFilterProps {
   value: string[];
   onValueChange: (next: string[]) => void;
-}
-
-function matchesLabel(label: SupportLabel, query: string) {
-  const search = query.trim().toLocaleLowerCase();
-
-  return (
-    label.name.toLocaleLowerCase().includes(search) ||
-    label.slug.toLocaleLowerCase().includes(search)
-  );
 }
 
 /**

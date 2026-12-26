@@ -14,6 +14,7 @@ import {
   E2E_AUTH_COOKIE_NAMES,
 } from "../../../packages/auth/e2e-auth";
 import { stubSupabasePublicEnv } from "../helpers/supabase-public-env";
+import { location } from "./redirect-location";
 
 /**
  * The tenant in the page address (plan 5.2; AL-2675, WP2b). The proxy reads
@@ -153,18 +154,6 @@ function rewriteTarget(response: Response) {
   const value = response.headers.get("x-middleware-rewrite");
 
   return value ? new URL(value).pathname + new URL(value).search : null;
-}
-
-function location(response: Response) {
-  const value = response.headers.get("location");
-
-  if (!value) {
-    return null;
-  }
-
-  const url = new URL(value, "http://localhost:3330");
-
-  return url.pathname + url.search;
 }
 
 beforeEach(() => {

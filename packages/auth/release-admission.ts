@@ -2,7 +2,11 @@ import { getSupabasePublicConfig } from "@asym/database/supabase/config";
 import { createClient } from "@supabase/supabase-js";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
-import { hasValidStampKey } from "./front-stamp";
+import {
+  decodeSignature,
+  encodeSignature,
+  hasValidStampKey,
+} from "./front-stamp";
 import { isNumeric, isObjectValue, isText, isTruthValue } from "./guards";
 import { VERIFIED_NAME_TIMEOUT_MS } from "./verified-name";
 
@@ -65,38 +69,6 @@ const CANONICAL_ID =
 
 const SITE_CHROME_VERSION = "v1";
 const siteChromeEncoder = new TextEncoder();
-
-function toBase64Url(bytes: ArrayBuffer): string {
-  let binary = "";
-
-  for (const byte of new Uint8Array(bytes)) {
-    binary += String.fromCodePoint(byte);
-  }
-
-  return btoa(binary)
-    .replaceAll("+", "-")
-    .replaceAll("/", "_")
-    .replace(/[=]+$/, "");
-}
-
-function fromBase64Url(text: string): Uint8Array<ArrayBuffer> | null {
-  if (!/^[A-Za-z0-9_-]{43}$/.test(text)) {
-    return null;
-  }
-
-  const binary = atob(text.replaceAll("-", "+").replaceAll("_", "/"));
-  const bytes = new Uint8Array(new ArrayBuffer(binary.length));
-
-  for (let index = 0; index < binary.length; index += 1) {
-    const code = binary.codePointAt(index);
-
-    if (code !== undefined) {
-      bytes[index] = code;
-    }
-  }
-
-  return bytes;
-}
 
 function validSiteChromeKey(value: string | undefined): string | null {
   const trimmed = value?.trim();
@@ -177,7 +149,7 @@ export async function signSiteChromeProof(
     siteChromePayload(host, pathname),
   );
 
-  return `${SITE_CHROME_VERSION}.${toBase64Url(signature)}`;
+  return `${SITE_CHROME_VERSION}.${encodeSignature(signature)}`;
 }
 
 export async function verifySiteChromeProof(
@@ -201,7 +173,7 @@ export async function verifySiteChromeProof(
     return false;
   }
 
-  const bytes = fromBase64Url(parts[1] ?? "");
+  const bytes = decodeSignature(parts[1] ?? "");
 
   if (!bytes) {
     return false;

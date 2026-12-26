@@ -270,11 +270,8 @@ describe("support ticket intake", () => {
   });
 
   it("submits once while pending and resets all controls after success", async () => {
-    let finish!: (response: Response) => void;
-
-    const pending = new Promise<Response>((resolve) => {
-      finish = resolve;
-    });
+    const { promise: pending, resolve: finish } =
+      Promise.withResolvers<Response>();
 
     const fetchMock = vi.fn((_url: string, _init?: RequestInit) => pending);
     vi.stubGlobal("fetch", fetchMock);
@@ -459,13 +456,9 @@ describe("an unconfirmed ticket create stays held until a read of the support ti
   }
 
   function heldRead() {
-    let answer: (response: Response) => void = () => {};
+    const { promise, resolve: answer } = Promise.withResolvers<Response>();
 
-    const promise = new Promise<Response>((resolve) => {
-      answer = resolve;
-    });
-
-    return { read: () => promise, answer: (r: Response) => answer(r) };
+    return { read: () => promise, answer };
   }
 
   it("reads the tickets at once and, when a stored ticket matches, links it and offers only Create another anyway", async () => {

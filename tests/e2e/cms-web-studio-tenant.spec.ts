@@ -1220,8 +1220,6 @@ async function verifyAndCleanPasteTarget(page: Page, pasteTarget: string) {
 }
 
 function requireDefined<T>(value: T | undefined, label: string): T {
-  expect(value, label).toBeDefined();
-
   if (value === undefined) {
     throw new Error(`Missing ${label}.`);
   }
@@ -1277,7 +1275,6 @@ test("@cms a person in two organizations sees each one's pages, documents and me
       const otherTitle = `${other} ${stamp}`;
       const where = (place: string) => `${place}, ${own}'s organization`;
       const received = await switchRecordingResponses(page, tenant);
-      // What a REST call returns.
       expect(await restTitles(page, base, "pages", stamp)).toEqual([ownTitle]);
       expect(await restTitles(page, base, "media", stamp)).toEqual([
         `${own.toLowerCase()} ${stamp}`,
@@ -1365,7 +1362,6 @@ test("@cms once the person no longer holds the selected membership, the next pag
     ).status(),
   ).toBe(200);
 
-  // Revoke the row in the second organization.
   await revokeSecondOrganizationMembership(page);
 
   const rest = await page.request.get(`${base}/web-studio/api/pages?limit=1`, {
@@ -3167,11 +3163,8 @@ const signInPage = (url: URL) => url.pathname === "/login";
 const browserErrorDocument = /^chrome-error:\/\//;
 
 async function holdPageLoads(page: Page, matches: (url: URL) => boolean) {
-  let release: () => void = () => undefined;
-
-  const released = new Promise<void>((resolve) => {
-    release = resolve;
-  });
+  const { promise: released, resolve: release }: PromiseWithResolvers<void> =
+    Promise.withResolvers();
 
   await page.route(matches, async (route) => {
     if (route.request().isNavigationRequest()) {
@@ -3399,17 +3392,12 @@ test("@cms what was copied in another tab while the organization choice was on i
   await page.goto(
     `${base}/web-studio/organization?next=${encodeURIComponent("/web-studio")}`,
   );
-  let release: () => void = () => undefined;
 
-  const held = new Promise<void>((resolve) => {
-    release = resolve;
-  });
+  const { promise: held, resolve: release }: PromiseWithResolvers<void> =
+    Promise.withResolvers();
 
-  let posted: () => void = () => undefined;
-
-  const choicePosted = new Promise<void>((resolve) => {
-    posted = resolve;
-  });
+  const { promise: choicePosted, resolve: posted }: PromiseWithResolvers<void> =
+    Promise.withResolvers();
 
   await page.route(
     (url) => url.pathname === "/web-studio/organization",

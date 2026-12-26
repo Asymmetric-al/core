@@ -28,25 +28,15 @@ import {
   filterAutomationRules,
 } from "./automation-rules";
 import { AutomationRulesGrid } from "./rules-grid";
-import {
-  hasNonZeroNumber,
-  isBoolean,
-  isNumber,
-  isString,
-  runDetached,
-} from "../_lib/route-guards";
+import { formatQueryErrorMessage, runDetached } from "../_lib/route-guards";
 
-const numberFormatter = new Intl.NumberFormat("en-US");
+const formatCount = new Intl.NumberFormat("en-US").format;
 
 const ACTIVITY_LOG_WINDOW = "Last 24 hours, from the automation activity log";
 
 function focusHeading(heading: RefObject<HTMLHeadingElement | null>) {
   heading.current?.focus({ preventScroll: true });
   heading.current?.scrollIntoView?.({ block: "start" });
-}
-
-function formatCount(value: number): string {
-  return numberFormatter.format(value);
 }
 
 function FailedRunsDetail({
@@ -323,26 +313,6 @@ export function AutomationsPageView({
       </div>
     </PageShell>
   );
-}
-
-function formatQueryErrorMessage(cause: unknown): string | undefined {
-  if (cause instanceof Error) {
-    return cause.message;
-  }
-
-  if (isString(cause)) {
-    return cause || undefined;
-  }
-
-  if (isNumber(cause)) {
-    return hasNonZeroNumber(cause) ? String(cause) : undefined;
-  }
-
-  if (isBoolean(cause)) {
-    return cause ? "true" : undefined;
-  }
-
-  return undefined;
 }
 
 export default function AutomationsPage() {

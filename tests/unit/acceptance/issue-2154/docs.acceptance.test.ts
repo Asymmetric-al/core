@@ -169,8 +169,6 @@ describe("issue #2154 done criterion 2: no David merger/coordinator role", () =>
   });
 });
 
-// --- Criterion 3 -----------------------------------------------------------
-
 describe("issue #2154 done criterion 3: Samson merges under Blake's authorization", () => {
   it.each([SAMSON_SKILL, SAMSON_PROTOCOL])(
     "criterion 3: %s names Samson as the merger acting under Blake's authorization",

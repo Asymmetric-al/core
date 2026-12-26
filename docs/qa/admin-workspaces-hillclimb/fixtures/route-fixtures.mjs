@@ -36,8 +36,6 @@ export function loadFixtureBundle() {
   return cachedBundle;
 }
 
-const clone = (value) => structuredClone(value);
-
 // --- deterministic ids (same FNV-1a scheme as crm-contrib-fixtures.ts) -----
 
 function fnv1a(input, seed) {
@@ -178,15 +176,6 @@ function offsetPage(rows, searchParams, limit) {
 
 // --- CRM records ---------------------------------------------------------------
 
-const CRM_SORT_FIELDS = [
-  "updatedAt",
-  "createdAt",
-  "name",
-  "recordType",
-  "lifecycleStatus",
-  "lifetimeGiving",
-  "lastGiftAt",
-];
 const CRM_SORT_ACCESSORS = {
   updatedAt: (row) => row.updatedAt,
   createdAt: (row) => row.createdAt,
@@ -196,6 +185,7 @@ const CRM_SORT_ACCESSORS = {
   lifetimeGiving: (row) => row.lifetimeGiving,
   lastGiftAt: (row) => row.lastGiftAt,
 };
+const CRM_SORT_FIELDS = Object.keys(CRM_SORT_ACCESSORS);
 
 function listCrmRecords(rows, searchParams) {
   const limit = parseLimit(searchParams.get("limit"));
@@ -344,14 +334,8 @@ function listCrmRelationships(template, rows, searchParams) {
   const limit = parseLimit(searchParams.get("limit"));
   const sort = parseSort(searchParams, RELATIONSHIP_SORT_FIELDS, "updatedAt");
   const search = searchParams.get("q")?.trim() || null;
-  const domains = Array.from(
-    new Set(
-      searchParams
-        .getAll("domain")
-        .flatMap((value) => value.split(","))
-        .map((value) => value.trim())
-        .filter((value) => RELATIONSHIP_DOMAINS.includes(value)),
-    ),
+  const domains = getNormalizedValues(searchParams, "domain").filter((value) =>
+    RELATIONSHIP_DOMAINS.includes(value),
   );
   const selected = domains.length > 0 ? domains : RELATIONSHIP_DOMAINS;
   const needle = search?.toLowerCase() ?? "";
@@ -528,7 +512,7 @@ export async function installApiFixtures(page, options = {}) {
     : { ...bundle.endpoints, ...bundle.empty };
   const state = {
     crmRecords: populated ? bundle.datasets.crmRecords : [],
-    crmNotes: populated ? clone(bundle.datasets.crmNotes) : [],
+    crmNotes: populated ? structuredClone(bundle.datasets.crmNotes) : [],
     crmRelationships: populated ? bundle.datasets.crmRelationships : [],
     contributions: populated ? bundle.datasets.contributions : [],
     crmRecordDetails: populated
@@ -537,8 +521,8 @@ export async function installApiFixtures(page, options = {}) {
     contributionDetails: populated
       ? bundle.details["GET /api/admin/contribution-operations/:contributionId"]
       : {},
-    tablePreferences: clone(endpoints["GET /api/admin/crm/table-preferences"]),
-    namedViews: clone(
+    tablePreferences: structuredClone(endpoints["GET /api/admin/crm/table-preferences"]),
+    namedViews: structuredClone(
       endpoints["GET /api/admin/crm/table-preferences/views"].views,
     ),
     createdCount: 0,

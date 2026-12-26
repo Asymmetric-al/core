@@ -23,17 +23,9 @@
  */
 
 import * as React from "react";
-import { act, cleanup, render } from "@testing-library/react";
-import {
-  afterAll,
-  afterEach,
-  beforeAll,
-  describe,
-  expect,
-  it,
-  vi,
-} from "vitest";
-import { isCallable } from "../../../../packages/ui/lib/guards";
+import { act, render } from "@testing-library/react";
+import { describe, expect, it } from "vitest";
+import { setupDataTableDom } from "./data-table-test-dom";
 
 import {
   dataTableFeatures,
@@ -56,48 +48,7 @@ const donors: Donor[] = [
 
 const columns: ColumnDef<Donor>[] = [{ accessorKey: "name", header: "Name" }];
 
-// jsdom lacks these browser APIs; same stubs as data-table-subscriptions.test.tsx.
-beforeAll(() => {
-  vi.stubGlobal(
-    "ResizeObserver",
-    class {
-      observe() {}
-      unobserve() {}
-      disconnect() {}
-    },
-  );
-
-  const elementMethods: { scrollIntoView?: unknown } = Element.prototype;
-
-  if (!isCallable(elementMethods.scrollIntoView)) {
-    Element.prototype.scrollIntoView = () => {};
-  }
-
-  if (!isCallable(window.matchMedia)) {
-    Object.defineProperty(window, "matchMedia", {
-      configurable: true,
-      writable: true,
-      value: (query: string) => ({
-        matches: false,
-        media: query,
-        onchange: null,
-        addEventListener: () => {},
-        removeEventListener: () => {},
-        addListener: () => {},
-        removeListener: () => {},
-        dispatchEvent: () => true,
-      }),
-    });
-  }
-});
-
-afterEach(() => {
-  cleanup();
-});
-
-afterAll(() => {
-  vi.unstubAllGlobals();
-});
+setupDataTableDom();
 
 /**
  * Captures the live `table.getRowModel().rows` count after each render so the

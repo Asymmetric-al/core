@@ -12,6 +12,7 @@ import {
 } from "./records";
 import type {
   DecoratedDomainView,
+  DomainAttemptRecord,
   DomainRecord,
   OmittedRowsCount,
 } from "./records";
@@ -75,6 +76,26 @@ const operatorOnboardingEnvelopeSchema = z.object({
   domains: z.array(z.unknown()),
   attempts: z.array(z.unknown()),
 });
+
+export function findMatchingAttempt(
+  attempts: readonly DomainAttemptRecord[],
+  attemptId: string | undefined,
+  host: string | null,
+): DomainAttemptRecord | undefined {
+  if (attemptId) {
+    return attempts.find(
+      (item) => item.id === attemptId && (host === null || item.host === host),
+    );
+  }
+
+  if (host) {
+    return attempts.find(
+      (item) => item.host === host && item.attempt_status === "pending",
+    );
+  }
+
+  return undefined;
+}
 
 interface ResilientParseResult<T> {
   items: T[];

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { workflowEventEnvelopeSchema } from "../../src/workflows/events";
+import { baseEnvelope } from "../fixtures/workflow-dispatch";
 
 /**
  * Interface tests for the workflow event envelope bounds that are not
@@ -13,17 +14,7 @@ import { workflowEventEnvelopeSchema } from "../../src/workflows/events";
  */
 
 const DEMO_TENANT_ID = "00000000-0000-0000-0000-000000000001";
-const TENANT_ID = "11111111-1111-4111-8111-111111111111";
 const DISPATCH_REQUEST_ID = "22222222-2222-4222-8222-222222222222";
-
-function baseEnvelope() {
-  return {
-    tenantId: TENANT_ID,
-    workflowName: "donations/saga.recovery.requested",
-    schemaVersion: 1 as const,
-    subject: { type: "donation_saga_outbox", id: "outbox-1" },
-  };
-}
 
 describe("workflow event envelope sanitization bounds", () => {
   it("preserves tenant and record identifiers exactly on a valid envelope", () => {

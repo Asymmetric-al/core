@@ -127,13 +127,9 @@ const throwsAfterSending: Answer = async () => {
 };
 
 function heldRead() {
-  let answer: (response: Response) => void = () => {};
+  const { promise, resolve: answer } = Promise.withResolvers<Response>();
 
-  const promise = new Promise<Response>((resolve) => {
-    answer = resolve;
-  });
-
-  return { promise, answer: (response: Response) => answer(response) };
+  return { promise, answer };
 }
 
 function serve(replies: Record<string, Answer[]>) {

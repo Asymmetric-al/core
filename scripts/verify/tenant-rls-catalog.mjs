@@ -33,6 +33,7 @@ import {
   COMMAND_PREAMBLES,
   DEFINER_CALLER_CHECK_EXCEPTIONS_PATH,
   callsApprovedCallerHelper as callsApprovedCallerHelperWithStrip,
+  closingParenthesis,
   countJudgedStoragePolicies,
   definerCallerCheckCounts as countDefinerCallerChecks,
   evaluateDefinerCallerChecks as evaluateDefinerCallerChecksWithStrip,
@@ -1360,36 +1361,6 @@ const HUMAN_FIRST_STATEMENT =
 // The operator check is the whole initialiser: `... := platform.require_operator();`.
 const OPERATOR_INITIALISER =
   /(?::=|=|\bDEFAULT\b)\s*platform\.require_operator\s*\(\s*\)\s*;/i;
-
-/**
- * The index of the parenthesis that closes the one at `open`, or -1. String
- * contents are already blank; a quoted identifier is skipped whole.
- */
-function closingParenthesis(text, open) {
-  let depth = 0;
-
-  for (let i = open; i < text.length; i += 1) {
-    const ch = text[i];
-
-    if (ch === '"') {
-      i = text.indexOf('"', i + 1);
-
-      while (i >= 0 && text[i + 1] === '"') {
-        i = text.indexOf('"', i + 2);
-      }
-
-      if (i < 0) {
-        return -1;
-      }
-    } else if (ch === "(") {
-      depth += 1;
-    } else if (ch === ")" && --depth === 0) {
-      return i;
-    }
-  }
-
-  return -1;
-}
 
 /**
  * Whether the outer block of `main` (the text after its BEGIN) has an

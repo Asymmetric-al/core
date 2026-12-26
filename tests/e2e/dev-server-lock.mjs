@@ -13,7 +13,6 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 const REPO_ROOT = fileURLToPath(new URL("../../", import.meta.url));
 
-/** Where `next dev` for an app keeps its lock. */
 export function devServerLockPath(app, root = REPO_ROOT) {
   return path.join(root, "apps", app, ".next", "dev", "lock");
 }

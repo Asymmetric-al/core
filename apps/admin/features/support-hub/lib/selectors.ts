@@ -10,6 +10,15 @@ import type {
   SupportLabel,
 } from "../types";
 
+export function matchesLabel(label: SupportLabel, query: string) {
+  const search = query.trim().toLocaleLowerCase();
+
+  return (
+    label.name.toLocaleLowerCase().includes(search) ||
+    label.slug.toLocaleLowerCase().includes(search)
+  );
+}
+
 /**
  * Drops labels named like a badge already shown beside them (a priority of
  * "Urgent" next to an "Urgent" label), so the same word is not shown twice.

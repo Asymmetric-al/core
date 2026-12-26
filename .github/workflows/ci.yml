@@ -338,7 +338,7 @@ jobs:
       NEXT_PUBLIC_SUPABASE_ANON_KEY: example-anon-key
       TENANT_GUARD_IT_ADMIN_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/asymmetrical_test
       RELEASE_IT_ADMIN_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/asymmetrical_test
-    services:
+    services: &postgres-services
       postgres:
         image: ghcr.io/asymmetric-al/core-ci-postgres:17.11-alpine@sha256:b0f9560a2de083e2cc7382e75f808c7381a32852a7ec49117deedb300e552b24
         credentials:
@@ -388,24 +388,7 @@ jobs:
     permissions:
       contents: read
       packages: read
-    services:
-      postgres:
-        image: ghcr.io/asymmetric-al/core-ci-postgres:17.11-alpine@sha256:b0f9560a2de083e2cc7382e75f808c7381a32852a7ec49117deedb300e552b24
-        credentials:
-          username: ${{ github.actor }}
-          password: ${{ github.token }}
-        env:
-          POSTGRES_USER: postgres
-          POSTGRES_PASSWORD: postgres # pragma: allowlist secret
-          POSTGRES_DB: asymmetrical_test
-          POSTGRES_INITDB_ARGS: "--locale-provider=icu --icu-locale=en-US --locale=en_US.UTF-8"
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U postgres"
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 5
+    services: *postgres-services
     env:
       DATABASE_URL: postgresql://postgres:postgres@localhost:5432/asymmetrical_test
       PAYLOAD_DATABASE_URI: postgresql://postgres:postgres@localhost:5432/asymmetrical_test

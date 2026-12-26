@@ -18,11 +18,7 @@ import {
   MOBILE_PREVIEW_WIDTH,
 } from "./profile-model";
 import { fadeInUp, gentleTransition, springTransition } from "./profile-motion";
-import {
-  DesktopPreviewFrame,
-  MobilePreviewFrame,
-  PreviewToggle,
-} from "./profile-primitives";
+import { PreviewFrame, PreviewToggle } from "./profile-primitives";
 
 import type { PreviewMode, ProfileData } from "./profile-model";
 
@@ -68,7 +64,7 @@ function PreviewContent({ children }: { children: React.ReactNode }) {
 
 function MobileProfilePreview({ profile }: ProfilePreviewFrameProps) {
   return (
-    <MobilePreviewFrame>
+    <PreviewFrame width={MOBILE_PREVIEW_WIDTH} height={MOBILE_PREVIEW_HEIGHT}>
       <motion.div
         key="mobile-preview"
         initial={{ opacity: 0 }}
@@ -124,13 +120,13 @@ function MobileProfilePreview({ profile }: ProfilePreviewFrameProps) {
           <div className="bg-muted h-1 w-28 rounded-full" />
         </div>
       </motion.div>
-    </MobilePreviewFrame>
+    </PreviewFrame>
   );
 }
 
 function DesktopProfilePreview({ profile }: ProfilePreviewFrameProps) {
   return (
-    <DesktopPreviewFrame>
+    <PreviewFrame width={DESKTOP_PREVIEW_WIDTH} height={DESKTOP_PREVIEW_HEIGHT}>
       <motion.div
         key="desktop-preview"
         initial={{ opacity: 0 }}
@@ -176,7 +172,7 @@ function DesktopProfilePreview({ profile }: ProfilePreviewFrameProps) {
           </div>
         </PreviewContent>
       </motion.div>
-    </DesktopPreviewFrame>
+    </PreviewFrame>
   );
 }
 

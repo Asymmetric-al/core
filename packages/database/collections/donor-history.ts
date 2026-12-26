@@ -11,10 +11,6 @@ import { getQueryClient } from "../providers/query-client";
 // Route-backed transition collection. Donor history needs receipt/payment
 // redaction from the donor portal server read model until the live query shape
 // can prove equivalent behavior without exposing finance internals.
-function cloneValue<T>(value: T): T {
-  return structuredClone(value);
-}
-
 const donorHistoryTransactionSchema = z.object({
   id: z.string().min(1),
   date: z.string(),
@@ -248,7 +244,7 @@ export const donorHistoryTransactionsCollection = createCollection(
     getKey: (item) => item.id,
     queryFn: async () => {
       if (process.env.NODE_ENV === "test") {
-        return cloneValue(DONOR_HISTORY_TRANSACTIONS_SEED);
+        return structuredClone(DONOR_HISTORY_TRANSACTIONS_SEED);
       }
 
       return await fetchDonorHistoryTransactions();

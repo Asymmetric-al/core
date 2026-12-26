@@ -34,15 +34,8 @@ import { sendEmail } from "../../../../packages/email/resend";
 import { suppressionAudit } from "../../../../packages/api/src/email/gateway";
 import { runMailPart } from "../../../../packages/api/src/email/mail-part";
 import { sendStagedGiftReceipt } from "../../../../packages/api/src/giving/receipts";
+import { requiredFixture as must } from "./wp8a-rest1-harness";
 import { readRow, readRowId, readText } from "./postgres-result";
-
-function must<T>(value: T | null | undefined): T {
-  if (value === null || value === undefined) {
-    throw new TypeError("Missing required fixture value");
-  }
-
-  return value;
-}
 
 const transportFailures: unknown[] = [];
 

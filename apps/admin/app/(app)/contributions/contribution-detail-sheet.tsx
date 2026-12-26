@@ -664,7 +664,6 @@ function ContributionDonorSummary({
         </div>
       </div>
 
-      {/* ---- Amount display ---- */}
       <div className="flex flex-col gap-2 rounded-xl border bg-muted/30 p-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <p className="text-sm text-muted-foreground">Amount</p>
@@ -1848,7 +1847,6 @@ export function ContributionDetailSheet({
         {/* ---- Provider proof (ADR-CD-014, role-gated) ---- */}
         <ContributionProviderSection providerProof={providerProof} />
 
-        {/* ---- Metadata ---- */}
         <ContributionMetadataSection
           formatDateTime={formatDateTime}
           contribution={contribution}

@@ -16,7 +16,7 @@ export const ALTER_TABLE_RE = new RegExp(
 
 const ISSUE_KEY_RE = /\bissue=AL-\d+\b/;
 
-function countNewlines(text, from, to) {
+export function countNewlines(text, from, to) {
   let count = 0;
 
   for (let k = from; k < to; k += 1) {
@@ -28,6 +28,40 @@ function countNewlines(text, from, to) {
   return count;
 }
 
+export function readSqlComment(sql, start) {
+  if (sql.startsWith("--", start)) {
+    const end = sql.indexOf("\n", start + 2);
+
+    return { end: end === -1 ? sql.length : end, replacement: "" };
+  }
+
+  if (!sql.startsWith("/*", start)) {
+    return null;
+  }
+
+  let depth = 1;
+  let replacement = "";
+  let i = start + 2;
+
+  while (i < sql.length && depth > 0) {
+    if (sql.startsWith("/*", i)) {
+      depth += 1;
+      i += 2;
+    } else if (sql.startsWith("*/", i)) {
+      depth -= 1;
+      i += 2;
+    } else {
+      if (sql[i] === "\n") {
+        replacement += "\n";
+      }
+
+      i += 1;
+    }
+  }
+
+  return { end: i, replacement: `${replacement} ` };
+}
+
 export function stripCommentsAndLiteralsFromSql(sql, dollarBodies) {
   let out = "";
   let i = 0;
@@ -37,37 +71,11 @@ export function stripCommentsAndLiteralsFromSql(sql, dollarBodies) {
 
   while (i < n) {
     const ch = sql[i];
-    const next = sql[i + 1];
+    const comment = readSqlComment(sql, i);
 
-    if (ch === "-" && next === "-") {
-      while (i < n && sql[i] !== "\n") {
-        i += 1;
-      }
-
-      continue;
-    }
-
-    if (ch === "/" && next === "*") {
-      let depth = 1;
-      i += 2;
-
-      while (i < n && depth > 0) {
-        if (sql[i] === "/" && sql[i + 1] === "*") {
-          depth += 1;
-          i += 2;
-        } else if (sql[i] === "*" && sql[i + 1] === "/") {
-          depth -= 1;
-          i += 2;
-        } else {
-          if (sql[i] === "\n") {
-            out += "\n";
-          }
-
-          i += 1;
-        }
-      }
-
-      out += " ";
+    if (comment) {
+      out += comment.replacement;
+      i = comment.end;
       continue;
     }
 

@@ -10,6 +10,7 @@ import type {
   DonorWallet,
 } from "@asym/database/hooks";
 
+import { cardBrandName } from "@/lib/donor-display";
 import { makeDisplayDate } from "@/lib/dates";
 import {
   formatGiftMoney,
@@ -42,20 +43,6 @@ const SHORT_DAY = new Intl.DateTimeFormat("en-US", {
 const NAMES = new Intl.ListFormat("en-US");
 
 const MONTH = new Intl.DateTimeFormat("en-US", { month: "long" });
-
-const CARD_BRAND_NAMES = new Map<string, string>([
-  ["visa", "Visa"],
-  ["mastercard", "Mastercard"],
-  ["amex", "American Express"],
-  ["discover", "Discover"],
-]);
-
-function brandName(brand: string) {
-  return (
-    CARD_BRAND_NAMES.get(brand.toLowerCase()) ??
-    brand.charAt(0).toUpperCase() + brand.slice(1)
-  );
-}
 
 function recipientName(gift: {
   missionary: DonorPortalGiftMissionary | null;
@@ -113,7 +100,7 @@ function cardExpiry({ brand, last4, expMonth, expYear }: CardFace, now: Date) {
     return null;
   }
 
-  const name = brand ? brandName(brand) : "card";
+  const name = brand ? cardBrandName(brand) : "card";
   const card = last4 ? `${name} ending in ${last4}` : name;
   const expired = expires < thisMonth;
 

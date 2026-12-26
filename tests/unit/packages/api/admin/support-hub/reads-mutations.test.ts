@@ -23,35 +23,21 @@ describe("support-hub adapter — reads", () => {
   });
 
   it("filters conversations by status", async () => {
-    const all = await inMemorySupportHubAdapter.conversations.list({});
-
     const open = await inMemorySupportHubAdapter.conversations.list({
       status: "open",
     });
 
-    expect(open.every((conversation) => conversation.status === "open")).toBe(
-      true,
-    );
-    expect(open.length).toBeLessThanOrEqual(all.length);
+    expect(open).toMatchObject([{ id: "conv-failed-receipt", status: "open" }]);
   });
 
   it("returns messages scoped to a conversation", async () => {
-    const conversations = await inMemorySupportHubAdapter.conversations.list(
-      {},
-    );
-
-    const target = conversations[0];
-    expect(target).toBeDefined();
-
-    if (!target) {
-      return;
-    }
-
     const messages = await inMemorySupportHubAdapter.conversations.listMessages(
-      target.id,
+      "conv-failed-receipt",
     );
 
-    expect(messages.every((m) => m.conversationId === target.id)).toBe(true);
+    expect(messages).toMatchObject([
+      { id: "msg-failed-receipt-1", conversationId: "conv-failed-receipt" },
+    ]);
   });
 });
 

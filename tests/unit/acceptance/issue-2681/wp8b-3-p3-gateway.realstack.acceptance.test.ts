@@ -23,15 +23,8 @@ import { sendStagedGiftReceipt } from "../../../../packages/api/src/giving/recei
 
 import type { EmailSendResult } from "@asym/email/types";
 import type { SuppressionAuditEntry } from "../../../../packages/api/src/email/gateway";
+import { requiredFixture as must } from "./wp8a-rest1-harness";
 import { readRow, readRowId, readRows, readText } from "./postgres-result";
-
-function must<T>(value: T | null | undefined): T {
-  if (value === null || value === undefined) {
-    throw new TypeError("Missing required fixture value");
-  }
-
-  return value;
-}
 
 registerMailGuard();
 
@@ -218,11 +211,9 @@ describe.skipIf(!ADMIN_URL)(
 
     it("p3-two-senders: two staff sends of one receipt at once make one record and one call", async () => {
       const s = await side("Two");
-      let release: () => void = () => undefined;
 
-      const held = new Promise<void>((resolve) => {
-        release = resolve;
-      });
+      const { promise: held, resolve: release }: PromiseWithResolvers<void> =
+        Promise.withResolvers();
 
       const p = provider([
         async () => {

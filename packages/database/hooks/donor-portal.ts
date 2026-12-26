@@ -147,7 +147,7 @@ export type DonorPortalSnapshot = {
   paymentMethods?: {
     id: string;
     label: string;
-    source: "stripe_subscription" | "donation_history";
+    source: "stripe_subscription" | "pledge" | "donation_history";
     stripeManaged: boolean;
     recurringGiftIds: string[];
   }[];
@@ -338,7 +338,7 @@ const donorPortalSnapshotSchema: z.ZodType<DonorPortalSnapshot> = z.looseObject(
         z.looseObject({
           id: z.string(),
           label: z.string(),
-          source: z.enum(["stripe_subscription", "donation_history"]),
+          source: z.enum(["stripe_subscription", "pledge", "donation_history"]),
           stripeManaged: z.boolean(),
           recurringGiftIds: z.array(z.string()),
         }),

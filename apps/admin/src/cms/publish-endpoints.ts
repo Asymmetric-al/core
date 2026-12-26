@@ -24,7 +24,7 @@ import {
 } from "./access/tenant-context";
 import { markWebStudioRefusal } from "./auth/web-studio-refusal";
 import { readPagePublication } from "./page-publication";
-import { parsePayloadJsonBody } from "./payload-request-json";
+import { readPayloadJsonBody } from "./payload-request-json";
 import { actorFind, requireEditingActor } from "./ports/actor-port";
 import { readPublishDocuments } from "./ports/service-port";
 import {
@@ -169,29 +169,6 @@ async function openSession(req: PayloadRequest, open: typeof openCoreSession) {
 
   markWebStudioRefusal(req, "no_session");
   throw new Forbidden(req.t);
-}
-
-type Parsed<T> = { ok: true; value: T } | { ok: false; response: Response };
-
-async function readBody<T>(
-  req: PayloadRequest,
-  schema: z.ZodType<T>,
-): Promise<Parsed<T>> {
-  try {
-    return { ok: true, value: await parsePayloadJsonBody(req, schema) };
-  } catch (error) {
-    if (error instanceof ApiHttpError && error.status === 415) {
-      return {
-        ok: false,
-        response: json({ errors: [{ message: error.message }] }, 415),
-      };
-    }
-
-    return {
-      ok: false,
-      response: json({ error: "Invalid request body" }, 400),
-    };
-  }
 }
 
 function mergeReferenceSources(
@@ -354,7 +331,7 @@ function publishHandler({
 }: typeof publishPorts): Endpoint["handler"] {
   return async (req): Promise<Response> => {
     const actor = requirePublishingActor(req);
-    const body = await readBody(req, publishBodySchema);
+    const body = await readPayloadJsonBody(req, publishBodySchema, json);
 
     if (!body.ok) {
       return body.response;
@@ -617,7 +594,7 @@ function publishHandler({
 function withdrawHandler(open: typeof openCoreSession): Endpoint["handler"] {
   return async (req): Promise<Response> => {
     const actor = requirePublishingActor(req);
-    const body = await readBody(req, withdrawBodySchema);
+    const body = await readPayloadJsonBody(req, withdrawBodySchema, json);
 
     if (!body.ok) {
       return body.response;

@@ -7,6 +7,7 @@ import {
   primitiveFiles,
   uiWorkspaces,
 } from "../../../tooling/eslint-config/design-system.mjs";
+import { compareRuleIds } from "./support/design-system-config";
 
 const root = process.cwd();
 const uiConfig = path.join(root, "tooling/quality/eslint-ui.config.mjs");
@@ -17,17 +18,6 @@ async function lint(eslint: ESLint, source: string, filePath: string) {
   expect(result.fatalErrorCount).toBe(0);
 
   return result;
-}
-
-function compareRuleIds(a: string | null, b: string | null) {
-  const left = String(a);
-  const right = String(b);
-
-  if (left === right) {
-    return 0;
-  }
-
-  return left < right ? -1 : 1;
 }
 
 describe("Core design-system lint", () => {

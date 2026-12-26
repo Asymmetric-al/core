@@ -10,17 +10,9 @@
  * production behavior.
  */
 
-import { cleanup, render, screen } from "@testing-library/react";
-import {
-  afterAll,
-  afterEach,
-  beforeAll,
-  describe,
-  expect,
-  it,
-  vi,
-} from "vitest";
-import { isCallable } from "../../../../../../packages/ui/lib/guards";
+import { render, screen } from "@testing-library/react";
+import { describe, expect, it } from "vitest";
+import { setupDataTableDom } from "../../data-table-test-dom";
 
 import { DataTable } from "../../../../../../packages/ui/components/shadcn/data-table/data-table";
 
@@ -42,48 +34,7 @@ const columns: ColumnDef<Person>[] = [
   { accessorKey: "role", header: "Role" },
 ];
 
-beforeAll(() => {
-  // jsdom is missing layout/observer APIs that popovers and Motion use.
-  vi.stubGlobal(
-    "ResizeObserver",
-    class {
-      observe() {}
-      unobserve() {}
-      disconnect() {}
-    },
-  );
-
-  const elementMethods: { scrollIntoView?: unknown } = Element.prototype;
-
-  if (!isCallable(elementMethods.scrollIntoView)) {
-    Element.prototype.scrollIntoView = () => {};
-  }
-
-  if (!isCallable(window.matchMedia)) {
-    Object.defineProperty(window, "matchMedia", {
-      configurable: true,
-      writable: true,
-      value: (query: string) => ({
-        matches: false,
-        media: query,
-        onchange: null,
-        addEventListener: () => {},
-        removeEventListener: () => {},
-        addListener: () => {},
-        removeListener: () => {},
-        dispatchEvent: () => true,
-      }),
-    });
-  }
-});
-
-afterEach(() => {
-  cleanup();
-});
-
-afterAll(() => {
-  vi.unstubAllGlobals();
-});
+setupDataTableDom();
 
 describe("DataTable devtoolsKey", () => {
   it("renders rows when a devtoolsKey is provided", () => {

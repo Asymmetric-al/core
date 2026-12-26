@@ -161,7 +161,6 @@ function freezeClock(date: Date) {
   vi.setSystemTime(date);
 }
 
-/** Each body row of a table as its cells' text. */
 function bodyRows(table: HTMLElement) {
   return within(table)
     .getAllByRole("row")

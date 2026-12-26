@@ -404,10 +404,6 @@ test("shows each settings tab loading, not a blank form or a failure, while a fi
   expect(screen.queryByRole("button", { name: /Try/ })).toBeNull();
 });
 
-function deferred<T>() {
-  return Promise.withResolvers<T>();
-}
-
 function failToLoad({ cached = false } = {}) {
   fixture.error = new Error("Offline fixture");
   fixture.cached = cached;
@@ -421,7 +417,7 @@ function failToLoad({ cached = false } = {}) {
 const profilePanel = () => screen.getByRole("tabpanel", { name: "Profile" });
 
 test("keeps focus on Try again while it retries, then in the tab once the settings load", async () => {
-  const pending = deferred<Response>();
+  const pending = Promise.withResolvers<Response>();
   fixture.refetch.mockReturnValueOnce(pending.promise);
   const { view, retry } = failToLoad();
   fireEvent.click(retry);
@@ -445,7 +441,7 @@ test("keeps focus on Try again while it retries, then in the tab once the settin
 });
 
 test("shows Try again as busy while it retries over cached settings, and refetches once", async () => {
-  const pending = deferred<Response>();
+  const pending = Promise.withResolvers<Response>();
   fixture.refetch.mockReturnValueOnce(pending.promise);
   const { view, retry } = failToLoad({ cached: true });
   fireEvent.click(retry);
@@ -467,7 +463,7 @@ test("shows Try again as busy while it retries over cached settings, and refetch
 });
 
 test("shows the retry as busy in the other tab too, so switching tabs does not refetch twice", async () => {
-  const pending = deferred<Response>();
+  const pending = Promise.withResolvers<Response>();
   fixture.refetch.mockReturnValueOnce(pending.promise);
   const { view, retry } = failToLoad({ cached: true });
   fireEvent.click(retry);
@@ -494,7 +490,7 @@ test("shows the retry as busy in the other tab too, so switching tabs does not r
 });
 
 test("keeps focus in the email tab while its Try again runs, then in the tab once the settings load", async () => {
-  const pending = deferred<Response>();
+  const pending = Promise.withResolvers<Response>();
   fixture.refetch.mockReturnValueOnce(pending.promise);
   const { view } = failToLoad({ cached: true });
   fireEvent.click(screen.getByRole("tab", { name: "Email & privacy" }));
@@ -522,7 +518,7 @@ test("keeps focus in the email tab while its Try again runs, then in the tab onc
 });
 
 test("returns to Try again and says so again when the retry fails", async () => {
-  const pending = deferred<Response>();
+  const pending = Promise.withResolvers<Response>();
   fixture.refetch.mockReturnValueOnce(pending.promise);
   const { retry } = failToLoad({ cached: true });
   const firstAlert = screen.getByRole("alert");
@@ -552,7 +548,7 @@ test("returns to Try again and says so again when the retry fails", async () => 
 });
 
 test("moves focus into the tab once a tapped Try again loads the settings", async () => {
-  const pending = deferred<Response>();
+  const pending = Promise.withResolvers<Response>();
   fixture.refetch.mockReturnValueOnce(pending.promise);
   failToLoad({ cached: true });
   // A tap on Safari does not focus the button; nothing holds focus.
@@ -569,7 +565,7 @@ test("moves focus into the tab once a tapped Try again loads the settings", asyn
 });
 
 test("leaves focus alone when the settings recover on their own after a retry that failed again", async () => {
-  const pending = deferred<Response>();
+  const pending = Promise.withResolvers<Response>();
   fixture.refetch.mockReturnValueOnce(pending.promise);
   const { view } = failToLoad({ cached: true });
   // A tap on Safari does not focus the button; nothing holds focus.
@@ -601,7 +597,7 @@ test("leaves focus alone when the settings recover on their own after a retry th
 });
 
 test("keeps focus in the tab when the settings recover on their own while Try again has focus", async () => {
-  const pending = deferred<Response>();
+  const pending = Promise.withResolvers<Response>();
   fixture.refetch.mockReturnValueOnce(pending.promise);
   const { view, retry } = failToLoad({ cached: true });
   fireEvent.click(retry);

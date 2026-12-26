@@ -191,7 +191,6 @@ async function findPayloadDoc(
 
   const body = payloadListResponseSchema.parse(await response.json());
   const firstDoc = body.docs?.[0];
-  expect(firstDoc).toBeTruthy();
 
   if (!firstDoc) {
     throw new Error(

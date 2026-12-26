@@ -60,21 +60,6 @@ function freshDeadlines(): StaffDeadlines {
   return { idleEndsAt: at(60), endsAt: at(600), checkedAt: at(0) };
 }
 
-function pendingResponse() {
-  let respond: (response: Response) => void;
-
-  const promise = new Promise<Response>((resolve) => {
-    respond = resolve;
-  });
-
-  return {
-    promise,
-    resolve(response: Response) {
-      respond(response);
-    },
-  };
-}
-
 function expired() {
   return Response.json({ code: "SESSION_EXPIRED" }, { status: 401 });
 }
@@ -786,7 +771,7 @@ describe("confirming a staff session", () => {
     const marker = () =>
       document.querySelector("[data-staff-session-concealed]") !== null;
 
-    const pending = pendingResponse();
+    const pending = Promise.withResolvers<Response>();
     const observations: [string, boolean][] = [];
     h.activity.mockImplementationOnce(() => {
       observations.push(["deadline GET", marker()]);
@@ -850,7 +835,7 @@ describe("confirming a staff session", () => {
 
     stay.focus();
     expect(document.activeElement).toBe(stay);
-    const renewal = pendingResponse();
+    const renewal = Promise.withResolvers<Response>();
     h.activity.mockReturnValueOnce(renewal.promise);
     await advance(4 * MINUTE + 50_000);
     expect(calls("GET")).toHaveLength(2);
@@ -868,7 +853,7 @@ describe("confirming a staff session", () => {
   });
 
   it("says once, inside the dialog, that the session could not be verified, and leaves focus on its button through the retries", async () => {
-    const first = pendingResponse();
+    const first = Promise.withResolvers<Response>();
 
     const delayedUnavailable = () =>
       new Promise<Response>((resolve) => {
@@ -955,7 +940,6 @@ describe("confirming a staff session", () => {
         '[role="status"][aria-live="polite"]',
       );
 
-      expect(region).not.toBeNull();
       assert.isNotNull(region);
       expect(region.textContent).toBe("");
       const events: string[] = [];
@@ -1755,7 +1739,7 @@ describe("a session the server has ended", () => {
     );
     await advance(55 * MINUTE);
     fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
-    const renewal = pendingResponse();
+    const renewal = Promise.withResolvers<Response>();
     h.activity.mockReturnValueOnce(renewal.promise);
     await advance(5 * MINUTE);
     expect(calls("GET")).toHaveLength(2);

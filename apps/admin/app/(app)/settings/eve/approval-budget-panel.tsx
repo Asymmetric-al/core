@@ -66,7 +66,7 @@ import {
 import { UnconfirmedWriteAlert } from "@/features/mission-control/unconfirmed-write-alert";
 import { useRereadAfterUnknown } from "@/features/mission-control/use-reread-after-unknown";
 
-const NUMBER_FORMATTER_1 = new Intl.NumberFormat();
+const formatNumber = new Intl.NumberFormat().format;
 
 const USD_FORMATTER = new Intl.NumberFormat("en-US", {
   style: "currency",
@@ -187,10 +187,6 @@ function changePolicy(body: MutationBody): Promise<ResponseBody> {
     ),
     { refused: "Could not apply Eve approval and budget policy." },
   );
-}
-
-function formatNumber(value: number) {
-  return NUMBER_FORMATTER_1.format(value);
 }
 
 const TARGET_KEY_PATTERN = /^[a-zA-Z0-9:_-]+$/;

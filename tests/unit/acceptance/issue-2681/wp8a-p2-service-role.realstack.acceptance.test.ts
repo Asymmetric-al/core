@@ -35,15 +35,8 @@ import {
   reviewKey,
   reviewLater,
 } from "../issue-2680/later-gate-data";
+import { requiredFixture as must } from "./wp8a-rest1-harness";
 import { readRow, readText, readRows } from "./postgres-result";
-
-function must<T>(value: T | null | undefined): T {
-  if (value === null || value === undefined) {
-    throw new TypeError("Missing required fixture value");
-  }
-
-  return value;
-}
 
 const BUILD_TIMEOUT = 900_000;
 

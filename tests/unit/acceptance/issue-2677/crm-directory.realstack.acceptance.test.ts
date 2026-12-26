@@ -138,7 +138,6 @@ test.runIf(stackUrl || process.env.CRM_READ_IT_REQUIRED === "1").each([
       (row) => row.tenant_id === tenant && row.role === "staff",
     );
 
-    expect(staff).toBeDefined();
     assert.isDefined(staff);
     const { session } = data;
     assert.isNotNull(session);

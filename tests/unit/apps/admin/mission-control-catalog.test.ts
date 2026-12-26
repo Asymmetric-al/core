@@ -84,7 +84,6 @@ describe("Home promises only what each module can do today", () => {
   it("starts every common task in a module that is set up", () => {
     for (const workflow of WORKFLOWS) {
       const tile = tiles.find((entry) => entry.id === workflow.primaryTile);
-      expect(tile, workflow.id).toBeDefined();
       assert.isDefined(tile, workflow.id);
       expect(tile.unavailableReason, workflow.id).toBeUndefined();
     }

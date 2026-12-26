@@ -462,11 +462,7 @@ async function closeWhileSaving() {
   await renderDocumentScope(SCOPE);
 
   const props = await open();
-  let respond: (response: Response) => void = () => {};
-
-  const held = new Promise<Response>((resolve) => {
-    respond = resolve;
-  });
+  const { promise: held, resolve: respond } = Promise.withResolvers<Response>();
 
   answers = [() => held];
   type("Call Ana");

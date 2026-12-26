@@ -1,3 +1,4 @@
+import { createCheckedFetch } from "./checked-fetch";
 import { readyMailFile } from "./receipt-files/ready-mail-file-fixture";
 import {
   afterAll,
@@ -40,18 +41,7 @@ vi.hoisted(() => {
   vi.stubEnv("RESEND_ENCRYPTION_KEY", "offline-receipt-crypto");
 });
 
-const transportFailures: unknown[] = [];
-
-function checkedFetch(handler: typeof fetch): typeof fetch {
-  return async (input, init) => {
-    try {
-      return await handler(input, init);
-    } catch (error) {
-      transportFailures.push(error);
-      throw error;
-    }
-  };
-}
+const { checkedFetch, transportFailures } = createCheckedFetch();
 
 const sendEmailMock = vi.fn<MailDependencies["sendEmail"]>();
 const suppressionAuditMock = vi.fn();

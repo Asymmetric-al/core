@@ -396,7 +396,6 @@ async function main() {
     return;
   }
 
-  // Group by file for readable output.
   const byFile = new Map();
 
   for (const v of all) {

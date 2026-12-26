@@ -50,7 +50,6 @@ describe("SheetContent nestedDialogScrim", () => {
     );
     await screen.findByText("Resend receipt");
     const layer = scrim();
-    expect(layer).not.toBeNull();
     assert.isNotNull(layer);
     expect(layer.getAttribute("aria-hidden")).toBe("true");
     const classes = layer.className.split(" ");

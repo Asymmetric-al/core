@@ -1278,7 +1278,7 @@
       "path": "components/shadcn/sidebar.tsx",
       "diffComponent": "sidebar",
       "owners": ["sidebar"],
-      "localSha256": "1354545eb28091eec6eabbb0e8de8b6330563a4e99aa170465c7c0dd1154110c",
+      "localSha256": "88faac97da48c9f6d904a1fe352bc1e8ae915423032793eb8ddd68230b78482a",
       "diffSha256": "b7f1739ebcc995f5293aeefd7b8a4781e25b9bdf0db1be470056e9fe2f9ba096",
       "reason": "Preserve shared responsive hook/rail/button/link semantics and Core drawer ownership; upstream changes helper ownership and Sidebar presentation/composition. Core preserves functional className state callbacks through mergeBaseUIClassName. Mobile navigation exposes a visible close button; collapsed-only tooltips are disabled on mobile so Escape reaches the owning sheet. The Ctrl/Cmd+B toggle registers through the shared useShortcut owner (described as Toggle sidebar, with the phone sheet as its overlay so the same keys close it) instead of a local keydown listener, and SidebarTrigger exposes aria-keyshortcuts from useShortcutHint. Use splitAction for menu items with separate navigation and expansion controls.",
       "proofs": [
@@ -1857,7 +1857,7 @@
     },
     {
       "path": "packages/ui/components/primitives/image-upload-helpers.ts",
-      "localSha256": "e3e477acc16c7c83ef73c2275826b533f5357fe4f1d8ceca076ec4f80f1a0d86",
+      "localSha256": "14994a8d99c91452824eb3c4bbe78e32db131d17a63355ec23661801d984b961",
       "reason": "Reviewed shared implementation/helper/token source supporting preserved component and custom-adapter public contracts.",
       "proofs": [
         "packages/ui/components/primitives/image-upload-helpers.ts",
@@ -1875,7 +1875,7 @@
     },
     {
       "path": "packages/ui/components/primitives/map.tsx",
-      "localSha256": "1893088277b0f74f8a6a1a52b616c47bbdb78108918d0b46264fc5583f04f540",
+      "localSha256": "c9cd7c6cec982f44dddb210467b0d28e6cf83eea20ac488d3382a53202c71302",
       "reason": "Reviewed shared implementation/helper/token source supporting preserved component and custom-adapter public contracts.",
       "proofs": [
         "packages/ui/components/primitives/map.tsx",
@@ -2133,7 +2133,7 @@
     },
     {
       "path": "packages/ui/components/primitives/image-upload-helpers.ts",
-      "sha256": "e3e477acc16c7c83ef73c2275826b533f5357fe4f1d8ceca076ec4f80f1a0d86"
+      "sha256": "14994a8d99c91452824eb3c4bbe78e32db131d17a63355ec23661801d984b961"
     },
     {
       "path": "packages/ui/components/primitives/image-upload.tsx",
@@ -2141,7 +2141,7 @@
     },
     {
       "path": "packages/ui/components/primitives/map.tsx",
-      "sha256": "1893088277b0f74f8a6a1a52b616c47bbdb78108918d0b46264fc5583f04f540"
+      "sha256": "c9cd7c6cec982f44dddb210467b0d28e6cf83eea20ac488d3382a53202c71302"
     },
     {
       "path": "packages/ui/components/primitives/motion-preset.tsx",
@@ -2389,7 +2389,7 @@
     },
     {
       "path": "packages/ui/components/shadcn/sidebar.tsx",
-      "sha256": "1354545eb28091eec6eabbb0e8de8b6330563a4e99aa170465c7c0dd1154110c"
+      "sha256": "88faac97da48c9f6d904a1fe352bc1e8ae915423032793eb8ddd68230b78482a"
     },
     {
       "path": "packages/ui/components/shadcn/skeleton.tsx",
@@ -2513,7 +2513,7 @@
     },
     {
       "path": "tests/unit/packages/ui/base-ui-loading-button.test.tsx",
-      "sha256": "a6e11c9c20ae7649b0b8827a80d6f26baa43c9ed258b2c131ada93a58765b2e0"
+      "sha256": "12443eea001d3021f9a7631f4a49344a3d2ef28284aa8f0830cb3ec456ec8e49"
     },
     {
       "path": "tests/unit/packages/ui/base-ui-menu-filtering.test.tsx",
@@ -2533,7 +2533,7 @@
     },
     {
       "path": "tests/unit/packages/ui/components/shadcn/data-table-behavior.test.tsx",
-      "sha256": "741339fafffe813ffc0a716d788243dad2f2ccb700e8635f43e21e657b123034"
+      "sha256": "a1ccbe80bac0aeecf1c4f3dc418b1f7c0205d625542e74e212e63da5b5a0674d"
     },
     {
       "path": "tests/unit/packages/ui/components/shadcn/kbd-contrast.test.tsx",
@@ -2553,7 +2553,7 @@
     },
     {
       "path": "tests/unit/packages/ui/data-grid-search-filtering.test.tsx",
-      "sha256": "e72d2ff8eb2d850684059697afc1e6c609fcb72b413918d2288880c0a07d6008"
+      "sha256": "1ad5c09ab4ce7592dd303b3eedf5c00a29f8fa460070b4aee346adf216eb401c"
     },
     {
       "path": "tests/unit/packages/ui/drawer-swipe-direction.test.ts",

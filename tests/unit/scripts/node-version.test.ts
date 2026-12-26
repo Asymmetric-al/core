@@ -21,7 +21,6 @@ const services = z
   .record(z.string(), z.object({ image: z.unknown() }).nullish())
   .nullish();
 
-/** Every workflow in .github/workflows, parsed. */
 function readWorkflows() {
   const dir = ".github/workflows";
 

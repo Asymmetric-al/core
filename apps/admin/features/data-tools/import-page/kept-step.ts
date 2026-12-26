@@ -151,15 +151,14 @@ export function useKeptStep(view: ImportAnswer | undefined) {
       : draft;
 
   const fitting = open?.fit === fit ? open : undefined;
+  const ownSave: (after: number) => void = setSavedIn;
 
   return {
     place,
     pick: (next: Place) => {
       setAt({ place: next, revision });
     },
-    ownSave: (after: number) => {
-      setSavedIn(after);
-    },
+    ownSave,
     row: row?.revision === revision ? row : undefined,
     keepRow: (next: RowDraft) => {
       setRow({ ...next, revision });

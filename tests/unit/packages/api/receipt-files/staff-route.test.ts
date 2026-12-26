@@ -520,7 +520,6 @@ describe("AL-2681 RC1-7 staff receipt-file routes", () => {
         code: "renderer_not_configured",
       });
       expect(pdf.storage.inspections).toEqual([]);
-      expect(pdf.storage.inspections).toEqual([]);
       expect(pdf.storage.downloads).toEqual([]);
     },
   );

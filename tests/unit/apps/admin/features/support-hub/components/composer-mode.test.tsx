@@ -378,11 +378,8 @@ describe("Composer initiating action through the real mutation hooks", () => {
   ])(
     "keeps only $initial focusable and preserves its payload/reset",
     async ({ mode, initial, pending, peers, mutationMode, endpoint }) => {
-      let finish: ((response: Response) => void) | undefined;
-
-      const held = new Promise<Response>((resolve) => {
-        finish = resolve;
-      });
+      const { promise: held, resolve: finish } =
+        Promise.withResolvers<Response>();
 
       const fetchMock = vi.fn(
         (_input: RequestInfo | URL, _init?: RequestInit) => held,
@@ -466,7 +463,7 @@ describe("Composer initiating action through the real mutation hooks", () => {
 
       expect(body.value).toBe(bodyJson);
       await act(async () =>
-        finish?.(
+        finish(
           Response.json(
             {
               message: { id: "message-1", conversationId: "conversation-1" },

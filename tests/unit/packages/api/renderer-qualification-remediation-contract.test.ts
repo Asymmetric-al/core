@@ -9,7 +9,7 @@ import {
   InMemoryRendererQualificationStore,
   RendererCharterValidationError,
   freezeRendererQualificationCharter,
-  recordRemediationCycle,
+  recordRemediationCycle as recordCycle,
   sealCandidateSubmission,
   validateRendererQualificationCharterInput,
 } from "../../../../packages/api/src/generated-documents/renderer-qualification";
@@ -17,10 +17,6 @@ import type {
   FrozenRendererQualificationCharter,
   RecordRemediationCycleInput,
 } from "../../../../packages/api/src/generated-documents/renderer-qualification";
-
-type IdempotentRemediationInput = RecordRemediationCycleInput & {
-  operation_key: string;
-};
 
 function frozenCharter(): FrozenRendererQualificationCharter {
   return freezeRendererQualificationCharter(buildFixtureContestInput());
@@ -43,10 +39,6 @@ async function sealSubmission(
     now: () => new Date(sealedAt),
     store,
   });
-}
-
-function recordCycle(input: IdempotentRemediationInput) {
-  return recordRemediationCycle(input);
 }
 
 describe("renderer qualification remediation contract", () => {
@@ -125,7 +117,7 @@ describe("renderer qualification remediation contract", () => {
     const store = new InMemoryRendererQualificationStore();
     await sealSubmission(charter, store, 0, "2026-07-22T13:00:00.000Z");
 
-    const request: IdempotentRemediationInput = {
+    const request: RecordRemediationCycleInput = {
       charter,
       candidate_id: "P18-R-P",
       actor: "operator-prince",
@@ -165,7 +157,7 @@ describe("renderer qualification remediation contract", () => {
       changes: ["repair table header repetition"],
       affected_case_ids: ["O16"],
       store,
-    } satisfies IdempotentRemediationInput;
+    } satisfies RecordRemediationCycleInput;
 
     await recordCycle(first);
 
@@ -223,7 +215,7 @@ describe("renderer qualification remediation contract", () => {
       affected_case_ids: ["O16"],
       now: () => new Date("2026-07-22T14:00:00.000Z"),
       store,
-    } satisfies IdempotentRemediationInput;
+    } satisfies RecordRemediationCycleInput;
 
     const [first, second] = await Promise.all([
       recordCycle({ ...request, generateId: () => "concurrent-cycle-a" }),

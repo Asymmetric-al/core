@@ -1,5 +1,6 @@
 import { withinPublicReadDeadline } from "@asym/auth/release-admission";
 import { createAnonymousClient } from "@asym/database/supabase/server";
+import { codePointCount } from "@asym/lib/cms/public-menu";
 import {
   isReleaseAssetId,
   readReleaseImage,
@@ -81,20 +82,6 @@ const richTextNodeSchema = z.object({
 });
 
 type RichTextNode = z.infer<typeof richTextNodeSchema>;
-
-function codePointCount(value: string): number {
-  let count = 0;
-
-  for (
-    let index = 0;
-    index < value.length;
-    index += (value.codePointAt(index) ?? 0) > 65_535 ? 2 : 1
-  ) {
-    count += 1;
-  }
-
-  return count;
-}
 
 function sliceCodePoints(value: string, maxCodePoints: number): string {
   let count = 0;

@@ -12,6 +12,7 @@ import { readErrorText } from "../http/parse-json-response";
 import { readLoadFailure, useListLoadOptions } from "../load-failure";
 
 import { useCrmNoteSubmission } from "./crm-note-submission";
+import { useDebouncedValue } from "./use-debounced-value";
 import { useShownListKey } from "./use-shown-list-key";
 
 import type { CrmNoteRow, CrmNoteSortField } from "@asym/database/types";
@@ -33,9 +34,9 @@ const noteSchema = z.looseObject({
   updatedAt: z.string(),
 }) satisfies z.ZodType<CrmNoteRow>;
 
-const notesSchema = z.array(noteSchema);
+export const notesSchema = z.array(noteSchema);
 
-const pageSchema = z.looseObject({
+export const pageSchema = z.looseObject({
   mode: z.literal("local"),
   configured: z.boolean(),
   missing: z.array(z.string()),
@@ -55,20 +56,6 @@ const pageSchema = z.looseObject({
 });
 
 const CRM_NOTES_QUERY_KEY = ["admin", "crm", "notes"] as const;
-
-function useDebouncedValue<T>(value: T, delayMs: number) {
-  const [debouncedValue, setDebouncedValue] = React.useState(value);
-
-  React.useEffect(() => {
-    const timeoutId = window.setTimeout(() => {
-      setDebouncedValue(value);
-    }, delayMs);
-
-    return () => window.clearTimeout(timeoutId);
-  }, [delayMs, value]);
-
-  return debouncedValue;
-}
 
 type CrmNoteSortOrder = {
   dir: "asc" | "desc";

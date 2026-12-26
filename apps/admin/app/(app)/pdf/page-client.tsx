@@ -129,7 +129,7 @@ import {
   runUnlayerPdfExport,
 } from "./pdf-export";
 import { nativeRenderFeedback } from "./pdf-native-feedback";
-import { isObjectValue, runDetached } from "../_lib/route-guards";
+import { hasClipboardWriteText, runDetached } from "../_lib/route-guards";
 import {
   StudioDiscardDialog,
   useStudioDiscardGuard,
@@ -1393,16 +1393,6 @@ const storedUnlayerDesignSchema = z.looseObject({
     values: z.record(z.string(), emailJsonValueSchema).default({}),
   }),
 });
-
-function hasClipboardWriteText(
-  clipboard: unknown,
-): clipboard is { writeText: (text: string) => Promise<void> } {
-  return (
-    isObjectValue(clipboard) &&
-    "writeText" in clipboard &&
-    typeof clipboard.writeText === "function"
-  );
-}
 
 async function sendTemplateSave(
   metadata: PDFMetadata,

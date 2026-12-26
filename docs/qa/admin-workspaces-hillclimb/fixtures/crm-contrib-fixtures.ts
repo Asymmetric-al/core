@@ -3950,6 +3950,31 @@ function noteCursor(offset: number) {
   return encodeBase64Url(JSON.stringify({ offset }));
 }
 
+function contributionListDefaults() {
+  return {
+    limit: 50,
+    sort: { field: "giftDate", direction: "desc" },
+    filters: {
+      statuses: [],
+      contributionTypes: [],
+      paymentMethods: [],
+      sources: [],
+      fundIds: [],
+      missionaryIds: [],
+      receiptStatuses: [],
+      anonymousOnly: false,
+      dateFrom: null,
+      dateTo: null,
+      amountMin: null,
+      amountMax: null,
+    },
+    searchTruncated: false,
+  } satisfies Pick<
+    AdminContributionsListResponse,
+    "limit" | "sort" | "filters" | "searchTruncated"
+  >;
+}
+
 export function buildPopulatedBodies() {
   const crmFirstPage = CRM_ROWS.slice(0, CRM_PAGE_SIZE);
   const crmRecords = {
@@ -4016,23 +4041,7 @@ export function buildPopulatedBodies() {
           )
         : null,
     hasMore: HUB_ROWS.length > 50,
-    limit: 50,
-    sort: { field: "giftDate", direction: "desc" },
-    filters: {
-      statuses: [],
-      contributionTypes: [],
-      paymentMethods: [],
-      sources: [],
-      fundIds: [],
-      missionaryIds: [],
-      receiptStatuses: [],
-      anonymousOnly: false,
-      dateFrom: null,
-      dateTo: null,
-      amountMin: null,
-      amountMax: null,
-    },
-    searchTruncated: false,
+    ...contributionListDefaults(),
   } satisfies AdminContributionsListResponse;
 
   // The store drops retired issue kinds (CRM posting) before grouping, so
@@ -4153,23 +4162,7 @@ export function buildEmptyBodies() {
       rows: [],
       nextCursor: null,
       hasMore: false,
-      limit: 50,
-      sort: { field: "giftDate", direction: "desc" },
-      filters: {
-        statuses: [],
-        contributionTypes: [],
-        paymentMethods: [],
-        sources: [],
-        fundIds: [],
-        missionaryIds: [],
-        receiptStatuses: [],
-        anonymousOnly: false,
-        dateFrom: null,
-        dateTo: null,
-        amountMin: null,
-        amountMax: null,
-      },
-      searchTruncated: false,
+      ...contributionListDefaults(),
     } satisfies AdminContributionsListResponse,
     "GET /api/admin/mission-control/needs-attention": {
       groups: [],

@@ -421,7 +421,6 @@ describe("DataGridScrollArea geometry and lifecycle compatibility", () => {
       candidate.targets.has(container),
     );
 
-    expect(observer).toBeDefined();
     assert.isDefined(observer);
     expect(observer.targets.get(container)).toEqual({
       childList: true,
@@ -499,7 +498,6 @@ describe("DataGridScrollArea geometry and lifecycle compatibility", () => {
       observer.targets.has(container),
     );
 
-    expect(mutationOwner).toBeDefined();
     assert.isDefined(mutationOwner);
     await act(async () => {
       infrastructure.deliverResize(initial.header);
@@ -579,7 +577,6 @@ describe("DataGridScrollArea geometry and lifecycle compatibility", () => {
       ),
     );
 
-    expect(discovery).toBeDefined();
     assert.isDefined(discovery);
     view.rerender(
       <GridFixture tableKey="first-late-table" headerHeight={60} />,
@@ -669,7 +666,6 @@ describe("DataGridScrollArea geometry and lifecycle compatibility", () => {
       ),
     );
 
-    expect(discovery).toBeDefined();
     assert.isDefined(discovery);
     expect(discovery.targets.size).toBe(1);
     expect(infrastructure.frames.size).toBeGreaterThan(0);

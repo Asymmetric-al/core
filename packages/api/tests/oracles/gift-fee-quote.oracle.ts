@@ -3,6 +3,7 @@ import type { Observation, Verdict } from "@tanstack/oracles";
 import * as fc from "fast-check";
 import { z } from "zod";
 
+import { replaceAt, seenAt as valueAt } from "./observations";
 import {
   GiftProcessingFeePolicyError,
   quoteGiftProcessingFee,
@@ -110,22 +111,8 @@ function coverMayOverflow(rate: Rate, gift: number): boolean {
 
 type Owed = { rate: Rate; gift: number; refusalAllowed: boolean };
 
-const valueAt = (trace: readonly Observation[], checkpoint: string) =>
-  trace.find((observation) => observation.checkpoint === checkpoint)?.value;
-
 const seenAt = (trace: readonly Observation[], checkpoint: string) =>
   outcomeSchema.safeParse(valueAt(trace, checkpoint)).data;
-
-const replaceAt = (
-  trace: readonly Observation[],
-  checkpoint: string,
-  value: unknown,
-) =>
-  trace.map((observation) =>
-    observation.checkpoint === checkpoint
-      ? { ...observation, value }
-      : observation,
-  );
 
 const quoteOf = (outcome: Outcome | undefined): QuoteSeen | undefined =>
   outcome !== undefined && "quote" in outcome ? outcome.quote : undefined;

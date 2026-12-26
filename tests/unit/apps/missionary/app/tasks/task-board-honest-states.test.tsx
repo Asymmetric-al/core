@@ -53,7 +53,6 @@ async function showPage() {
   await renderLoaded(<TasksPage />);
 }
 
-/** Opens the list and picks one of its filter tabs. */
 function showListTab(name: string) {
   fireEvent.click(screen.getByRole("button", { name: "List view" }));
   fireEvent.click(

@@ -40,7 +40,6 @@ async function expectFullViewportMain(page: Page) {
   }
 
   const main = await page.getByRole("main").boundingBox();
-  expect(main).not.toBeNull();
 
   if (!main) {
     throw new Error("Expected main landmark bounding box");
@@ -252,11 +251,11 @@ async function verifyFirstPaint(
   check: () => Promise<void>,
 ) {
   const errors = watchHydrationErrors(page);
-  let releaseScripts: () => void = () => undefined;
 
-  const scripts = new Promise<void>((resolve) => {
-    releaseScripts = resolve;
-  });
+  const {
+    promise: scripts,
+    resolve: releaseScripts,
+  }: PromiseWithResolvers<void> = Promise.withResolvers();
 
   await page.route(
     (url) => url.pathname.endsWith(".js"),
@@ -526,11 +525,10 @@ test("no-access preserves the session until a successful explicit switch and exp
   await expectStandaloneAccountFrame(page);
   expect(signOutRequests).toEqual([]);
 
-  let releaseFailure!: () => void;
-
-  const pendingFailure = new Promise<void>((resolve) => {
-    releaseFailure = resolve;
-  });
+  const {
+    promise: pendingFailure,
+    resolve: releaseFailure,
+  }: PromiseWithResolvers<void> = Promise.withResolvers();
 
   await page.route("**/api/auth/signout", async (route) => {
     await pendingFailure;
@@ -603,7 +601,6 @@ test("Boneyard keeps its capture frame while existing workspace help retains chr
   ).toBeVisible();
   await expect(page.locator('[data-slot="sidebar-wrapper"]')).toHaveCount(1);
   await expect(page.locator("header")).toHaveCount(1);
-  // The workspace has no footer.
   await expect(page.locator("footer")).toHaveCount(0);
   await expect(page.getByTestId("account-menu")).toBeVisible();
   await expect(

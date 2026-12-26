@@ -1291,11 +1291,8 @@ describe("AL-1086: importing a statement", () => {
   });
 
   const held = () => {
-    let release = () => {};
-
-    const wait = new Promise<void>((resolve) => {
-      release = resolve;
-    });
+    const { promise: wait, resolve: release }: PromiseWithResolvers<void> =
+      Promise.withResolvers();
 
     return { release, wait };
   };

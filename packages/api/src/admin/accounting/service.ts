@@ -632,15 +632,15 @@ const staleRow = z.object({
   revision: z.number(),
 });
 
+const setupRefusalOf = (data: Json) =>
+  refusalOf(data) ??
+  (setupNotStartedRow.safeParse(data).success ? SETUP_NOT_STARTED : null);
+
 function reportRefusalOf(data: Json): ReportRefused | null {
-  const refusal = refusalOf(data);
+  const refusal = setupRefusalOf(data);
 
   if (refusal) {
     return refusal;
-  }
-
-  if (setupNotStartedRow.safeParse(data).success) {
-    return SETUP_NOT_STARTED;
   }
 
   if (booksNotStartedRow.safeParse(data).success) {
@@ -654,10 +654,6 @@ function reportRefusalOf(data: Json): ReportRefused | null {
     : null;
 }
 
-const setupRefusalOf = (data: Json) =>
-  refusalOf(data) ??
-  (setupNotStartedRow.safeParse(data).success ? SETUP_NOT_STARTED : null);
-
 const booksChangeOf = (data: Json) =>
   changeOf(data, booksRefusedRow, booksChangedRow);
 
@@ -667,14 +663,10 @@ function connectionStepOf<Row>(
 ):
   | { readonly outcome: "read"; readonly row: Row }
   | Exclude<ConnectionStepFailed, { outcome: "invalid" | "unavailable" }> {
-  const refusal = refusalOf(data);
+  const refusal = setupRefusalOf(data);
 
   if (refusal) {
     return refusal;
-  }
-
-  if (setupNotStartedRow.safeParse(data).success) {
-    return SETUP_NOT_STARTED;
   }
 
   if (semanticConflictRow.safeParse(data).success) {
@@ -821,9 +813,7 @@ export function createAccountingOperationsService(
       });
 
       if (error) {
-        return error.code === "42501" && !error.hint
-          ? NOT_FOUND
-          : { outcome: "unavailable", cause: error };
+        return readFailureOf(error);
       }
 
       const refusal = refusalOf(data);
@@ -953,19 +943,13 @@ export function createAccountingOperationsService(
       });
 
       if (error) {
-        return error.code === "42501" && !error.hint
-          ? NOT_FOUND
-          : { outcome: "unavailable", cause: error };
+        return readFailureOf(error);
       }
 
-      const refusal = refusalOf(data);
+      const refusal = setupRefusalOf(data);
 
       if (refusal) {
         return refusal;
-      }
-
-      if (setupNotStartedRow.safeParse(data).success) {
-        return SETUP_NOT_STARTED;
       }
 
       const refused = policyRefusedRow.safeParse(data);
@@ -1051,19 +1035,13 @@ export function createAccountingOperationsService(
       });
 
       if (error) {
-        return error.code === "42501" && !error.hint
-          ? NOT_FOUND
-          : { outcome: "unavailable", cause: error };
+        return readFailureOf(error);
       }
 
-      const refusal = refusalOf(data);
+      const refusal = setupRefusalOf(data);
 
       if (refusal) {
         return refusal;
-      }
-
-      if (setupNotStartedRow.safeParse(data).success) {
-        return SETUP_NOT_STARTED;
       }
 
       const row = accountingBooksRow.safeParse(data);
@@ -1159,19 +1137,13 @@ export function createAccountingOperationsService(
       });
 
       if (error) {
-        return error.code === "42501" && !error.hint
-          ? NOT_FOUND
-          : { outcome: "unavailable", cause: error };
+        return readFailureOf(error);
       }
 
-      const refusal = refusalOf(data);
+      const refusal = setupRefusalOf(data);
 
       if (refusal) {
         return refusal;
-      }
-
-      if (setupNotStartedRow.safeParse(data).success) {
-        return SETUP_NOT_STARTED;
       }
 
       const row = accountingChartRow.safeParse(data);
@@ -1270,19 +1242,13 @@ export function createAccountingOperationsService(
       );
 
       if (error) {
-        return error.code === "42501" && !error.hint
-          ? NOT_FOUND
-          : { outcome: "unavailable", cause: error };
+        return readFailureOf(error);
       }
 
-      const refusal = refusalOf(data);
+      const refusal = setupRefusalOf(data);
 
       if (refusal) {
         return refusal;
-      }
-
-      if (setupNotStartedRow.safeParse(data).success) {
-        return SETUP_NOT_STARTED;
       }
 
       if (mappingNotNeededRow.safeParse(data).success) {
@@ -1338,19 +1304,13 @@ export function createAccountingOperationsService(
       });
 
       if (error) {
-        return error.code === "42501" && !error.hint
-          ? NOT_FOUND
-          : { outcome: "unavailable", cause: error };
+        return readFailureOf(error);
       }
 
-      const refusal = refusalOf(data);
+      const refusal = setupRefusalOf(data);
 
       if (refusal) {
         return refusal;
-      }
-
-      if (setupNotStartedRow.safeParse(data).success) {
-        return SETUP_NOT_STARTED;
       }
 
       const row = accountingPeriodsRow.safeParse(data);
@@ -1555,14 +1515,10 @@ export function createAccountingOperationsService(
         return readFailureOf(error);
       }
 
-      const refusal = refusalOf(data);
+      const refusal = setupRefusalOf(data);
 
       if (refusal) {
         return refusal;
-      }
-
-      if (setupNotStartedRow.safeParse(data).success) {
-        return SETUP_NOT_STARTED;
       }
 
       if (entryRefusedRow.safeParse(data).success) {
@@ -1749,14 +1705,10 @@ export function createAccountingOperationsService(
         return readFailureOf(error);
       }
 
-      const refusal = refusalOf(data);
+      const refusal = setupRefusalOf(data);
 
       if (refusal) {
         return refusal;
-      }
-
-      if (setupNotStartedRow.safeParse(data).success) {
-        return SETUP_NOT_STARTED;
       }
 
       const row = entryPreviewRow.safeParse(data);
@@ -1806,19 +1758,13 @@ export function createAccountingOperationsService(
       });
 
       if (error) {
-        return error.code === "42501" && !error.hint
-          ? NOT_FOUND
-          : { outcome: "unavailable", cause: error };
+        return readFailureOf(error);
       }
 
-      const refusal = refusalOf(data);
+      const refusal = setupRefusalOf(data);
 
       if (refusal) {
         return refusal;
-      }
-
-      if (setupNotStartedRow.safeParse(data).success) {
-        return SETUP_NOT_STARTED;
       }
 
       const row = accountingConnectionRow.safeParse(data);
@@ -2063,19 +2009,13 @@ export function createAccountingOperationsService(
       );
 
       if (error) {
-        return error.code === "42501" && !error.hint
-          ? NOT_FOUND
-          : { outcome: "unavailable", cause: error };
+        return readFailureOf(error);
       }
 
-      const refusal = refusalOf(data);
+      const refusal = setupRefusalOf(data);
 
       if (refusal) {
         return refusal;
-      }
-
-      if (setupNotStartedRow.safeParse(data).success) {
-        return SETUP_NOT_STARTED;
       }
 
       const row = donorTermsRow.safeParse(data);

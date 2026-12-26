@@ -1,6 +1,10 @@
 import { NextResponse } from "next/server";
 
-import { hasValidStampKey } from "./front-stamp";
+import {
+  decodeSignature,
+  encodeSignature,
+  hasValidStampKey,
+} from "./front-stamp";
 import type { VerifyStampKeys } from "./front-stamp";
 import { isText } from "./guards";
 
@@ -34,38 +38,6 @@ export type VerifiedDomainProbe =
       nonce: string;
     }
   | { ok: false };
-
-function toBase64Url(bytes: ArrayBuffer): string {
-  let binary = "";
-
-  for (const byte of new Uint8Array(bytes)) {
-    binary += String.fromCodePoint(byte);
-  }
-
-  return btoa(binary)
-    .replaceAll("+", "-")
-    .replaceAll("/", "_")
-    .replace(/[=]+$/, "");
-}
-
-function fromBase64Url(text: string): Uint8Array<ArrayBuffer> | null {
-  if (!/^[A-Za-z0-9_-]{43}$/.test(text)) {
-    return null;
-  }
-
-  const binary = atob(text.replaceAll("-", "+").replaceAll("_", "/"));
-  const bytes = new Uint8Array(new ArrayBuffer(binary.length));
-
-  for (let index = 0; index < binary.length; index += 1) {
-    const code = binary.codePointAt(index);
-
-    if (code !== undefined) {
-      bytes[index] = code;
-    }
-  }
-
-  return bytes;
-}
 
 function hmacKey(secret: string) {
   return crypto.subtle.importKey(
@@ -174,10 +146,10 @@ export async function signDomainProbe(input: {
   );
 
   return {
-    header: `${PROBE_VERSION}.${issuedAt}.${input.target}.${input.generation}.${nonce}.${toBase64Url(reqSig)}`,
+    header: `${PROBE_VERSION}.${issuedAt}.${input.target}.${input.generation}.${nonce}.${encodeSignature(reqSig)}`,
     nonce,
     issuedAt,
-    expectedDigest: toBase64Url(resSig),
+    expectedDigest: encodeSignature(resSig),
   };
 }
 
@@ -242,7 +214,7 @@ export async function verifyDomainProbe(input: {
     return { ok: false };
   }
 
-  const sigBytes = fromBase64Url(sig);
+  const sigBytes = decodeSignature(sig);
 
   if (!sigBytes) {
     return { ok: false };
@@ -283,7 +255,7 @@ export async function verifyDomainProbe(input: {
 
       return {
         ok: true,
-        digest: toBase64Url(resSig),
+        digest: encodeSignature(resSig),
         generation,
         issuedAt,
         nonce,

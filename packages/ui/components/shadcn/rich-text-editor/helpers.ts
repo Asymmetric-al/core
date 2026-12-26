@@ -1,30 +1,13 @@
-import {
-  isAllowedPostLinkHref,
-  normalizePostLinkHref,
-} from "@asym/lib/posts/link-policy";
-
 import type { JSONContent } from "@tiptap/react";
 
 import { isObjectValue } from "../../../lib/guards";
 
 export {
   isAllowedPostLinkHref,
+  isAllowedPostLinkHref as isValidUrl,
   normalizePostLinkHref,
+  normalizePostLinkHref as getUrlFromString,
 } from "@asym/lib/posts/link-policy";
-
-/**
- * Normalise user input into a full URL.
- * - Already valid → return as-is
- * - Looks like a domain (contains ".", no spaces) → prefix https://
- * - Otherwise → null
- */
-export function getUrlFromString(str: string): string | null {
-  return normalizePostLinkHref(str);
-}
-
-export function isValidUrl(url: string): boolean {
-  return isAllowedPostLinkHref(url);
-}
 
 function isTipTapDocument(value: unknown): value is JSONContent {
   return isObjectValue(value) && "type" in value && value.type === "doc";

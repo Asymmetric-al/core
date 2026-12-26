@@ -545,7 +545,7 @@ export function MapOverlay({
   );
 }
 
-function ZoomInIcon() {
+function MapControlIcon({ children }: { children: ReactNode }) {
   return (
     <svg
       aria-hidden="true"
@@ -559,91 +559,55 @@ function ZoomInIcon() {
       strokeLinejoin="round"
       className="text-muted-foreground"
     >
+      {children}
+    </svg>
+  );
+}
+
+function ZoomInIcon() {
+  return (
+    <MapControlIcon>
       <line x1="12" y1="5" x2="12" y2="19" />
       <line x1="5" y1="12" x2="19" y2="12" />
-    </svg>
+    </MapControlIcon>
   );
 }
 
 function ZoomOutIcon() {
   return (
-    <svg
-      aria-hidden="true"
-      width="18"
-      height="18"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      className="text-muted-foreground"
-    >
+    <MapControlIcon>
       <line x1="5" y1="12" x2="19" y2="12" />
-    </svg>
+    </MapControlIcon>
   );
 }
 
 function LocateIcon() {
   return (
-    <svg
-      aria-hidden="true"
-      width="18"
-      height="18"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      className="text-muted-foreground"
-    >
+    <MapControlIcon>
       <line x1="2" y1="12" x2="5" y2="12" />
       <line x1="19" y1="12" x2="22" y2="12" />
       <line x1="12" y1="2" x2="12" y2="5" />
       <line x1="12" y1="19" x2="12" y2="22" />
       <circle cx="12" cy="12" r="7" />
       <circle cx="12" cy="12" r="3" />
-    </svg>
+    </MapControlIcon>
   );
 }
 
 function MaximizeIcon() {
   return (
-    <svg
-      aria-hidden="true"
-      width="18"
-      height="18"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      className="text-muted-foreground"
-    >
+    <MapControlIcon>
       <path d="M8 3H5a2 2 0 0 0-2 2v3" />
       <path d="M21 8V5a2 2 0 0 0-2-2h-3" />
       <path d="M3 16v3a2 2 0 0 0 2 2h3" />
       <path d="M16 21h3a2 2 0 0 0 2-2v-3" />
-    </svg>
+    </MapControlIcon>
   );
 }
 
 function SunIcon() {
   return (
-    <svg
-      aria-hidden="true"
-      width="18"
-      height="18"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      className="text-muted-foreground"
-    >
+    <MapControlIcon>
       <circle cx="12" cy="12" r="4" />
       <path d="M12 2v2" />
       <path d="M12 20v2" />
@@ -653,26 +617,15 @@ function SunIcon() {
       <path d="M20 12h2" />
       <path d="m6.34 17.66-1.41 1.41" />
       <path d="m19.07 4.93-1.41 1.41" />
-    </svg>
+    </MapControlIcon>
   );
 }
 
 function MoonIcon() {
   return (
-    <svg
-      aria-hidden="true"
-      width="18"
-      height="18"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      className="text-muted-foreground"
-    >
+    <MapControlIcon>
       <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />
-    </svg>
+    </MapControlIcon>
   );
 }
 

@@ -289,7 +289,6 @@ export function workflowStateRank(state: string): number {
 const RECORD_ID_HEAD = 8;
 const RECORD_ID_TAIL = 4;
 
-/** The short form ("donation…4200") is head + ellipsis + tail long. */
 const RECORD_ID_SHORT_LENGTH = RECORD_ID_HEAD + 1 + RECORD_ID_TAIL;
 
 /** Shorten only when it saves at least this many characters. */

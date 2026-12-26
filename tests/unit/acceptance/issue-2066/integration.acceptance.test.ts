@@ -45,7 +45,6 @@ const BACKED_SURFACES: DestructiveCutoverPlanSurface[] =
     DB_OR_STORAGE_BACKED_KINDS.has(surface.surfaceKind),
   );
 
-/** Seed exactly one surface into a fresh fixture. */
 function seedOnly(
   fixture: DocumentEnvironmentFixture,
   surface: DestructiveCutoverPlanSurface,

@@ -105,11 +105,8 @@ function coreRoutes(answers: {
 }
 
 function holdLoginReads() {
-  let release: () => void;
-
-  const ready = new Promise<void>((resolve) => {
-    release = resolve;
-  });
+  const { promise: ready, resolve: release }: PromiseWithResolvers<void> =
+    Promise.withResolvers();
 
   return {
     availability: async () => {
@@ -564,19 +561,6 @@ describe("the sign-in screen goes through Core (AL-2671 N4 PR 1)", () => {
   });
 });
 
-function pendingResponse() {
-  let finish: (response: Response | PromiseLike<Response>) => void;
-
-  const promise = new Promise<Response>((resolve) => {
-    finish = resolve;
-  });
-
-  return {
-    promise,
-    resolve: (response: Response | PromiseLike<Response>) => finish(response),
-  };
-}
-
 function demoButton() {
   return screen.queryByRole("button", { name: /demo access/i });
 }
@@ -602,8 +586,8 @@ async function renderMissionaryLogin({ offline = false } = {}) {
   vi.useFakeTimers();
   const client = getFreshClient();
   client.setQueryData(["previous"], "must be cleared");
-  const profile = pendingResponse();
-  const demo = pendingResponse();
+  const profile = Promise.withResolvers<Response>();
+  const demo = Promise.withResolvers<Response>();
   const availability = vi.fn(async () => (await demo.promise).clone());
 
   const { fetch } = coreRoutes({
@@ -647,7 +631,7 @@ async function renderMissionaryLogin({ offline = false } = {}) {
   }
 
   function switchToDonor() {
-    const donor = pendingResponse();
+    const donor = Promise.withResolvers<Response>();
     availability.mockReturnValueOnce(donor.promise);
     view.rerender(
       <FreshLoginScreen appId="donor" nextPath={null} demoOnly={false} />,

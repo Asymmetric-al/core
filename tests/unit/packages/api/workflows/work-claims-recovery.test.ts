@@ -1,3 +1,4 @@
+import { createCheckedFetch } from "../checked-fetch";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import {
@@ -84,18 +85,7 @@ interface ScanClientOptions {
 
 type Call = [string, ...unknown[]];
 
-const transportFailures: unknown[] = [];
-
-function checkedFetch(handler: typeof fetch): typeof fetch {
-  return async (input, init) => {
-    try {
-      return await handler(input, init);
-    } catch (error) {
-      transportFailures.push(error);
-      throw error;
-    }
-  };
-}
+const { checkedFetch, transportFailures } = createCheckedFetch();
 
 afterEach(() => {
   const rejected = transportFailures.splice(0);

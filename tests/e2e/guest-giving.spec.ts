@@ -163,16 +163,6 @@ declare global {
   }
 }
 
-function createDeferred() {
-  let resolveDeferred: () => void = () => undefined;
-
-  const promise = new Promise<void>((resolve) => {
-    resolveDeferred = resolve;
-  });
-
-  return { promise, resolve: resolveDeferred };
-}
-
 function toError(caught: unknown): Error {
   return caught instanceof Error ? caught : new Error(String(caught));
 }
@@ -201,8 +191,6 @@ function requireBox(
   box: { x: number; y: number; width: number; height: number } | null,
   label: string,
 ) {
-  expect(box, label).toBeTruthy();
-
   if (!box) {
     throw new Error(`Missing bounding box for ${label}.`);
   }
@@ -1210,8 +1198,8 @@ test.describe("Guest giving with the switch on (Level 1: Stripe.js stubbed at th
     await answerIntake(page, world.accounts.A1);
     await planStripe(page, { confirms: [DECLINED] });
     const posts = donatePosts(page);
-    const config = createDeferred();
-    const stripeScript = createDeferred();
+    const config: PromiseWithResolvers<void> = Promise.withResolvers();
+    const stripeScript: PromiseWithResolvers<void> = Promise.withResolvers();
     await page.route("**/api/checkout/config", async (route) => {
       await config.promise;
       await route.fallback();
@@ -1951,11 +1939,10 @@ test.describe("Guest giving with the switch on (Level 1: Stripe.js stubbed at th
   test("item 61 fix round on Core's donor name: each of the prompt's three states and the busy state (last list C2) is clean under axe; Tab goes to Confirm then Stop; Stop and Escape give focus back to Give and take no payment (AL-2671 N5 part 2 PR 2, carry item 3)", async ({
     page,
   }) => {
-    let releaseFirst: () => void = () => undefined;
-
-    const firstAnswer = new Promise<void>((resolve) => {
-      releaseFirst = resolve;
-    });
+    const {
+      promise: firstAnswer,
+      resolve: releaseFirst,
+    }: PromiseWithResolvers<void> = Promise.withResolvers();
 
     try {
       await withDonorLogin(
@@ -2679,11 +2666,10 @@ test.describe("Level 2: the real Payment Element on Stripe TEST accounts @manual
       await waitForChallenge(tab);
     }
 
-    let releaseFirst: () => void = () => undefined;
-
-    const firstHeld = new Promise<void>((resolve) => {
-      releaseFirst = resolve;
-    });
+    const {
+      promise: firstHeld,
+      resolve: releaseFirst,
+    }: PromiseWithResolvers<void> = Promise.withResolvers();
 
     await page.route("**/api/donate", async (route) => {
       if (route.request().method() === "POST") {

@@ -724,7 +724,6 @@ describe("PDF Studio controls", () => {
     const view = render(<studio.PDFSaveDialogSection {...props} />);
     const name = screen.getByRole("textbox", { name: /Template name/i });
     const form = name.closest("form");
-    expect(form).not.toBeNull();
     assert.isNotNull(form);
     const save = screen.getByRole("button", { name: "Save template" });
     expect(save.getAttribute("type")).toBe("submit");

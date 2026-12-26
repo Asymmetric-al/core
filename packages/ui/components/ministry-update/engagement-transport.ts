@@ -48,24 +48,18 @@ export class EngagementError extends Error {
 export interface UpdateCommentAuthor {
   /** Local optimistic comments can have a placeholder. The HTTP reader always returns null. */
   id: string | null;
-  /** Author first name. */
   first_name: string;
-  /** Author last name. */
   last_name: string;
-  /** Author avatar URL, when set. */
   avatar_url: string | null;
 }
 
 /** One comment on a Ministry Update. */
 export interface UpdateComment {
-  /** Comment id. */
   id: string;
   parent_id?: string | null;
-  /** Comment body text. */
   content: string;
   /** ISO timestamp when known. */
   created_at: string | null;
-  /** Comment author. */
   user: UpdateCommentAuthor;
 }
 
@@ -287,7 +281,6 @@ export type MemoryEngagementSeed = Readonly<
 
 /** One recorded call on the memory transport. */
 export interface MemoryTransportCall {
-  /** Transport method name. */
   method: "setReaction" | "listComments" | "addComment";
   /** The arguments the method was invoked with. */
   args: unknown[];

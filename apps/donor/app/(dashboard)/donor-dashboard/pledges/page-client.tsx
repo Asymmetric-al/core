@@ -25,6 +25,11 @@ import { useLoadRetry } from "@asym/ui/hooks";
 import { useRef } from "react";
 import type { ReactNode } from "react";
 
+import {
+  cardBrandName,
+  initials,
+  organizationGivingHref,
+} from "@/lib/donor-display";
 import { todayDateInputValue } from "@/lib/dates";
 
 import { MonthlyGifts } from "./recurring-controls";
@@ -35,25 +40,6 @@ const BILLING_UNAVAILABLE_SENTENCE =
 
 const ACTIVE = new Set(["active", "processing", "trialing"]);
 const PAUSED = new Set(["paused"]);
-
-const CANONICAL_HOST =
-  /^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]([a-z0-9-]{0,61}[a-z0-9])?$/;
-
-function organizationGivingHref(
-  host: string | null | undefined,
-): string | null {
-  const normalized = host?.trim().toLowerCase() ?? "";
-
-  if (
-    !normalized ||
-    normalized.length > 253 ||
-    !CANONICAL_HOST.test(normalized)
-  ) {
-    return null;
-  }
-
-  return `https://${normalized}/#support-our-ministry`;
-}
 
 /** How often a gift repeats, in the words people use. */
 const SCHEDULE = new Map<string, { phrase: string; periodsPerYear: number }>([
@@ -143,39 +129,12 @@ export function monthlyEquivalent(gifts: DonorPortalRecurringGift[]) {
   return Number.isSafeInteger(amountCents) ? { amountCents, currency } : null;
 }
 
-/** "Next gift today" for today, otherwise the date. */
 function nextGiftLabel(date: string) {
   const day = date.slice(0, 10);
 
   return day === todayDateInputValue()
     ? "Next gift today"
     : `Next gift ${formatPledgeDate(day)}`;
-}
-
-function initials(name: string) {
-  return (
-    name
-      .split(/\s+/)
-      .filter(Boolean)
-      .slice(0, 2)
-      .map((part) => part.charAt(0))
-      .join("")
-      .toUpperCase() || "?"
-  );
-}
-
-const CARD_BRAND_NAMES = new Map<string, string>([
-  ["visa", "Visa"],
-  ["mastercard", "Mastercard"],
-  ["amex", "American Express"],
-  ["discover", "Discover"],
-]);
-
-function brandName(brand: string) {
-  return (
-    CARD_BRAND_NAMES.get(brand.toLowerCase()) ??
-    brand.charAt(0).toUpperCase() + brand.slice(1)
-  );
 }
 
 function GiftRow({
@@ -295,7 +254,7 @@ export default function DonorPledgesPage() {
 
     return method.kind === "bank"
       ? `Bank account ending in ${method.last4}`
-      : `${brandName(method.brand)} ending in ${method.last4}`;
+      : `${cardBrandName(method.brand)} ending in ${method.last4}`;
   };
 
   const activeGifts = gifts.filter(

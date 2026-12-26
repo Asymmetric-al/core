@@ -19,14 +19,15 @@ INSERT INTO auth.users(id,email,raw_app_meta_data) VALUES
   ('f4910000-0000-4000-8000-000000000012','admin491@example.invalid','{"tenant_id":"f4910000-0000-4000-8000-000000000001"}'),
   ('f4910000-0000-4000-8000-000000000013','super491@example.invalid','{"tenant_id":"f4910000-0000-4000-8000-000000000001"}'),
   ('f4910000-0000-4000-8000-000000000014','outsider491@example.invalid','{"tenant_id":"f4910000-0000-4000-8000-000000000002"}');
-UPDATE public.profiles SET role='admin' WHERE user_id='f4910000-0000-4000-8000-000000000012';
+INSERT INTO auth.sessions(id,user_id,created_at) VALUES
+  ('f4910000-0000-4000-8000-000000000022','f4910000-0000-4000-8000-000000000012',now());
 UPDATE public.profiles SET role='super_admin' WHERE user_id='f4910000-0000-4000-8000-000000000013';
 DELETE FROM authz.memberships WHERE user_id IN (
   'f4910000-0000-4000-8000-000000000011','f4910000-0000-4000-8000-000000000012',
   'f4910000-0000-4000-8000-000000000013','f4910000-0000-4000-8000-000000000014');
-INSERT INTO authz.memberships(user_id,tenant_id,role,staff_role,is_active) VALUES
-  ('f4910000-0000-4000-8000-000000000011','f4910000-0000-4000-8000-000000000001','donor',NULL,true),
-  ('f4910000-0000-4000-8000-000000000012','f4910000-0000-4000-8000-000000000001','staff','finance',true);
+INSERT INTO authz.memberships(user_id,tenant_id,role,staff_role,is_tenant_admin,is_active) VALUES
+  ('f4910000-0000-4000-8000-000000000011','f4910000-0000-4000-8000-000000000001','donor',NULL,false,true),
+  ('f4910000-0000-4000-8000-000000000012','f4910000-0000-4000-8000-000000000001','staff','finance',true,true);
 
 -- Reserved tenant rows are synthetic fixtures, never seed activation.
 INSERT INTO public.field_policies(record_type,field_key,surface,tenant_id,visible,editable,exportable,sensitivity_category) VALUES
@@ -80,10 +81,14 @@ END $$;
 RESET ROLE;
 
 SELECT set_config('request.jwt.claim.sub','f4910000-0000-4000-8000-000000000012',true);
-SELECT set_config('request.jwt.claims','{"sub":"f4910000-0000-4000-8000-000000000012","role":"authenticated","app_metadata":{"tenant_id":"f4910000-0000-4000-8000-000000000001"}}',true);
+SELECT set_config('request.jwt.claims','{"sub":"f4910000-0000-4000-8000-000000000012","session_id":"f4910000-0000-4000-8000-000000000022","role":"authenticated","app_metadata":{"tenant_id":"f4910000-0000-4000-8000-000000000001"}}',true);
 SELECT set_config('request.headers','{"x-asym-tenant":"f4910000-0000-4000-8000-000000000001"}',true);
 SET LOCAL ROLE authenticated;
 DO $$ DECLARE n integer; BEGIN
+  IF authz.current_tenant_id() IS DISTINCT FROM 'f4910000-0000-4000-8000-000000000001'::uuid
+     OR authz.assignment_is_tenant_admin() IS DISTINCT FROM true THEN
+    RAISE EXCEPTION 'C3: expected an active Mission Control tenant admin';
+  END IF;
   BEGIN
     INSERT INTO public.field_policies(record_type,field_key,surface,tenant_id,visible,editable,exportable,sensitivity_category)
     VALUES ('donors','acceptance491','mission_control',NULL,false,false,false,'internal');

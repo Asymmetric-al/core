@@ -146,6 +146,20 @@ describe("donor portal: the partial snapshots the endpoint sends stay whole", ()
       },
     ],
     ["a donor with no name", { donor: WHOLE_DONOR }],
+    [
+      "an offline pledge payment method",
+      {
+        paymentMethods: [
+          {
+            id: "pledge:Card",
+            label: "Card",
+            source: "pledge",
+            stripeManaged: false,
+            recurringGiftIds: ["pledge-1"],
+          },
+        ],
+      },
+    ],
   ])("%s", async (_name, portal) => {
     respondWith({ portal });
 

@@ -4021,11 +4021,8 @@ describe("AL-2681 part C fix round 2: a page confirms a payment only when it hol
       sourceSiteId: null,
     });
 
-    let letGo!: () => void;
-
-    const otherTab = new Promise<void>((resolve) => {
-      letGo = resolve;
-    });
+    const { promise: otherTab, resolve: letGo }: PromiseWithResolvers<void> =
+      Promise.withResolvers();
 
     const hold = pageLocks.request(
       GIFT_KEY_PREFIX + digest,
@@ -4739,11 +4736,9 @@ describe("AL-2681 WP8c second addendum A10: a gift closed while its payment may 
         ? { status: 409, body: { error: "gift_closed" } }
         : { status: 409, body: { error: "gift_already_completed" } },
     ];
-    let refreshed: (deliver: () => void) => void;
 
-    const refresh = new Promise<() => void>((resolve) => {
-      refreshed = resolve;
-    });
+    const { promise: refresh, resolve: refreshed } =
+      Promise.withResolvers<() => void>();
 
     await secondTab({}, false, () => {
       turnstile.onRefresh = refreshed;
@@ -5328,11 +5323,9 @@ describe("AL-2681 item 61 addendum: after Stop nothing is sent, a prompt belongs
 
   function gateFirstDonate() {
     const original = globalThis.fetch;
-    let open: () => void = () => undefined;
 
-    const gate = new Promise<void>((resolve) => {
-      open = resolve;
-    });
+    const { promise: gate, resolve: open }: PromiseWithResolvers<void> =
+      Promise.withResolvers();
 
     const state = { calls: 0 };
     vi.stubGlobal(
@@ -5498,11 +5491,9 @@ describe("AL-2681 item 61 last list: a dropped answer forgets no key, the gift's
 
   function gateDonate(which: number) {
     const original = globalThis.fetch;
-    let open: () => void = () => undefined;
 
-    const gate = new Promise<void>((resolve) => {
-      open = resolve;
-    });
+    const { promise: gate, resolve: open }: PromiseWithResolvers<void> =
+      Promise.withResolvers();
 
     const state = { calls: 0 };
     vi.stubGlobal(
@@ -6657,11 +6648,8 @@ describe("AL-2671 N5 part 2 PR 2 round 2: an earlier payment that may exist keep
   }
 
   function gate() {
-    let open!: () => void;
-
-    const shut = new Promise<void>((resolve) => {
-      open = resolve;
-    });
+    const { promise: shut, resolve: open }: PromiseWithResolvers<void> =
+      Promise.withResolvers();
 
     return { shut, open };
   }

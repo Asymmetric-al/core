@@ -1,3 +1,4 @@
+import { statements } from "../shared/migration-sql";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 
@@ -61,15 +62,6 @@ const INDEXES = [
 ] as const;
 
 type IndexName = (typeof INDEXES)[number]["name"];
-
-const statements = (sql: string) =>
-  sql
-    .split(/\r?\n/)
-    .filter((line) => !/^\s*--/.test(line))
-    .join("\n")
-    .split(";")
-    .map((statement) => statement.replaceAll(/\s+/g, " ").trim())
-    .filter(Boolean);
 
 describe("FR-57 index migration files", () => {
   it.each(INDEXES)(

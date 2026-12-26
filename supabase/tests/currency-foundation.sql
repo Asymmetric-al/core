@@ -7,9 +7,9 @@ DECLARE t text; n integer;
 BEGIN
   SELECT count(*) INTO n FROM public.currency_metadata;
   IF n <> 165 THEN RAISE EXCEPTION 'metadata count %', n; END IF;
-  IF (SELECT exponent FROM public.currency_metadata WHERE code='jpy')<>0 OR
-     (SELECT exponent FROM public.currency_metadata WHERE code='usd')<>2 OR
-     (SELECT exponent FROM public.currency_metadata WHERE code='bhd')<>3 THEN
+  IF (SELECT exponent FROM public.currency_metadata WHERE code='jpy') IS DISTINCT FROM 0 OR
+     (SELECT exponent FROM public.currency_metadata WHERE code='usd') IS DISTINCT FROM 2 OR
+     (SELECT exponent FROM public.currency_metadata WHERE code='bhd') IS DISTINCT FROM 3 THEN
     RAISE EXCEPTION 'literal exponent mismatch'; END IF;
   FOREACH t IN ARRAY ARRAY['campaigns','donations','staged_gifts','donor_pledges','pledge_charge_attempts','funds'] LOOP
     EXECUTE format('UPDATE public.%I SET currency = %L WHERE id=(SELECT id FROM public.%I LIMIT 1)',t,'  JPY  ',t);
@@ -41,6 +41,9 @@ END;
 $$;
 SET LOCAL ROLE anon;
 DO $$ BEGIN
+  IF (SELECT count(*) FROM public.currency_metadata) <> 165 THEN
+    RAISE EXCEPTION 'anon cannot read all currency metadata';
+  END IF;
   BEGIN UPDATE public.currency_metadata SET exponent=3 WHERE code='usd';
     RAISE EXCEPTION 'anon metadata write permitted';
   EXCEPTION WHEN insufficient_privilege THEN NULL; END;
@@ -48,10 +51,12 @@ DO $$ BEGIN
     RAISE EXCEPTION 'anon snapshots visible';
   EXCEPTION WHEN insufficient_privilege THEN NULL; END;
 END $$;
-SELECT count(*) AS metadata_anon_visible FROM public.currency_metadata;
 RESET ROLE;
 SET LOCAL ROLE authenticated;
 DO $$ BEGIN
+  IF (SELECT count(*) FROM public.currency_metadata) <> 165 THEN
+    RAISE EXCEPTION 'authenticated cannot read all currency metadata';
+  END IF;
   BEGIN INSERT INTO public.currency_metadata VALUES ('zzz',2,2,2,1,1);
     RAISE EXCEPTION 'authenticated metadata write permitted';
   EXCEPTION WHEN insufficient_privilege THEN NULL; END;
@@ -59,6 +64,5 @@ DO $$ BEGIN
     RAISE EXCEPTION 'authenticated snapshots visible';
   EXCEPTION WHEN insufficient_privilege THEN NULL; END;
 END $$;
-SELECT count(*) AS metadata_authenticated_visible FROM public.currency_metadata;
 RESET ROLE;
 ROLLBACK;

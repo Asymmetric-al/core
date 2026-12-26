@@ -210,7 +210,6 @@ function DocumentsError({
   );
 }
 
-/** The last page that has documents; 1 when there are none. */
 function lastPage(totalDocs: number) {
   return Math.max(1, Math.ceil(totalDocs / DASHBOARD_DOCUMENTS_PAGE_SIZE));
 }

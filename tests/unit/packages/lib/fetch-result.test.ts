@@ -1,4 +1,12 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  assert,
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import {
   fetchJsonResult,
@@ -25,15 +33,22 @@ afterEach(() => {
 });
 
 describe("fetchResult", () => {
-  it("returns the response for 2xx statuses without reading the body", async () => {
-    const response = new Response(null, { status: 204 });
-    fetchMock.mockResolvedValueOnce(response);
+  it.each([
+    { status: 200, body: "deleted" },
+    { status: 204, body: null },
+  ])(
+    "returns the $status response without reading the body",
+    async ({ status, body }) => {
+      const response = new Response(body, { status });
+      fetchMock.mockResolvedValueOnce(response);
 
-    const result = await fetchResult("/api/things/1", { method: "DELETE" });
+      const result = await fetchResult("/api/things/1", { method: "DELETE" });
 
-    expect(result).toEqual({ ok: true, response });
-    expect(response.bodyUsed).toBe(false);
-  });
+      assert.isTrue(result.ok);
+      expect(result.response).toBe(response);
+      await expect(result.response.text()).resolves.toBe(body ?? "");
+    },
+  );
 
   it("turns an HTTP error into a result carrying the parsed error payload", async () => {
     fetchMock.mockResolvedValueOnce(
@@ -42,11 +57,7 @@ describe("fetchResult", () => {
 
     const result = await fetchResult("/api/things");
 
-    expect(result.ok).toBe(false);
-
-    if (result.ok) {
-      throw new Error("expected failure");
-    }
+    assert.isFalse(result.ok, "expected failure");
 
     expect(result.error).toMatchObject({
       kind: "http",
@@ -63,11 +74,7 @@ describe("fetchResult", () => {
 
     const result = await fetchResult("/api/things");
 
-    expect(result.ok).toBe(false);
-
-    if (result.ok) {
-      throw new Error("expected failure");
-    }
+    assert.isFalse(result.ok, "expected failure");
 
     expect(result.error).toMatchObject({
       kind: "http",
@@ -121,11 +128,7 @@ describe("fetchJsonResult", () => {
 
     const result = await fetchJsonResult("/api/posts");
 
-    expect(result.ok).toBe(false);
-
-    if (result.ok) {
-      throw new Error("expected failure");
-    }
+    assert.isFalse(result.ok, "expected failure");
 
     expect(result.error.kind).toBe("parse");
     expect(result.error.message).toContain("/api/posts");
@@ -136,11 +139,7 @@ describe("fetchJsonResult", () => {
 
     const result = await fetchJsonResult("/api/posts");
 
-    expect(result.ok).toBe(false);
-
-    if (result.ok) {
-      throw new Error("expected failure");
-    }
+    assert.isFalse(result.ok, "expected failure");
 
     expect(result.error).toMatchObject({
       kind: "http",
@@ -154,11 +153,7 @@ describe("fetchJsonResult", () => {
 
     const result = await fetchJsonResult("/api/posts");
 
-    expect(result.ok).toBe(false);
-
-    if (result.ok) {
-      throw new Error("expected failure");
-    }
+    assert.isFalse(result.ok, "expected failure");
 
     expect(result.error.message).toBe("Request failed with status 503");
   });

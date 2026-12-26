@@ -98,11 +98,8 @@ function detailAnswer(donationId = DONATION_ID) {
 }
 
 function gate() {
-  let open: () => void = () => {};
-
-  const opened = new Promise<void>((resolve) => {
-    open = resolve;
-  });
+  const { promise: opened, resolve: open }: PromiseWithResolvers<void> =
+    Promise.withResolvers();
 
   return { open, opened };
 }

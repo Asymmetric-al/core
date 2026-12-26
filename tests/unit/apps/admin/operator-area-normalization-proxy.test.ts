@@ -493,14 +493,5 @@ describe.each(MODES)(
         expect(state.rpcCalls).toEqual(["caller_is_platform_operator"]);
       },
     );
-
-    it("still holds a direct /operator request to the session and the operator list", async () => {
-      const signedOut = await proxy(request(mode, "/operator"));
-      expect(signedOut.status).toBe(307);
-      state.user = { id: USER };
-      const admitted = await proxy(request(mode, "/operator"));
-      expect(admitted.status).toBe(200);
-      expect(state.rpcCalls).toEqual(["caller_is_platform_operator"]);
-    });
   },
 );

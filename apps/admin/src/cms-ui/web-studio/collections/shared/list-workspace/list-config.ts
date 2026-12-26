@@ -19,8 +19,6 @@ type StudioListConfig = Pick<
   | "titleSingular"
 >;
 
-export function getStudioListConfig(
+export const getStudioListConfig: (
   slug: StudioListCollectionSlug,
-): StudioListConfig {
-  return getWebStudioCollectionConfig(slug);
-}
+) => StudioListConfig = getWebStudioCollectionConfig;

@@ -40,18 +40,11 @@ import {
 import type { Side, Staff } from "./wp8a-rest2a-harness";
 import { deferredFixtures } from "./wp8c2-deferred-harness";
 import { listContributionNeedsAttention } from "../../../../packages/api/src/admin/mission-control-tasks/store";
+import { requiredFixture as must } from "./wp8a-rest1-harness";
 import { readRow, readRows, readText } from "./postgres-result";
 
 function isText(value: unknown): value is string {
   return typeof value === "string";
-}
-
-function must<T>(value: T | null | undefined): T {
-  if (value === null || value === undefined) {
-    throw new TypeError("Missing required fixture value");
-  }
-
-  return value;
 }
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires a migrated database", () =>

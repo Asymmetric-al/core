@@ -1,3 +1,4 @@
+import { createCheckedFetch } from "../checked-fetch";
 import {
   createFakeSupabaseClient,
   postgrestRequestUrl,
@@ -20,18 +21,7 @@ import type { MailDependencies } from "../../../../../packages/api/src/email/gat
 
 const sendEmailMock = vi.fn<MailDependencies["sendEmail"]>();
 
-const transportFailures: unknown[] = [];
-
-function checkedFetch(handler: typeof fetch): typeof fetch {
-  return async (input, init) => {
-    try {
-      return await handler(input, init);
-    } catch (error) {
-      transportFailures.push(error);
-      throw error;
-    }
-  };
-}
+const { checkedFetch, transportFailures } = createCheckedFetch();
 
 const TENANT = "11111111-1111-4111-8111-111111111111";
 const OTHER_TENANT = "12121212-1212-4212-8212-121212121212";

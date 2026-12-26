@@ -167,21 +167,6 @@ export function orderContributionAdjustments(
     .map(({ adjustment }) => adjustment);
 }
 
-export function contributionAdjustmentRecordedBy(
-  adjustment: Pick<ContributionAdjustmentRecord, "createdAt">,
-  instant: Date,
-): boolean {
-  const { wholeSecond, fraction } = creationTime(adjustment.createdAt);
-  const second = Math.floor(instant.getTime() / 1000) * 1000;
-
-  return (
-    wholeSecond !== -Infinity &&
-    (wholeSecond < second ||
-      (wholeSecond === second &&
-        fraction <= (instant.getTime() - second) / 1000))
-  );
-}
-
 export function deriveEffectiveContribution(input: {
   original: OriginalContributionValues;
   adjustments: ContributionAdjustmentRecord[];
