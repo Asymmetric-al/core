@@ -30,6 +30,7 @@ import type {
   OfferedResource,
   OfferedResourcesAnswer,
 } from "@asym/api/resource-library/answer";
+import type { TaskCounts } from "@asym/database/missionary-tasks";
 
 const LETTERS: OfferedResource = {
   id: "00000000-0000-4000-8000-00000000b0b1",
@@ -83,6 +84,7 @@ const answers: Record<"guide" | "entry" | "list" | "one", Answer> = {
 const FIRST = { ...answers };
 
 const asked: string[] = [];
+const unexpected: string[] = [];
 const push = vi.fn<(href: string) => void>();
 let client: QueryClient;
 
@@ -99,6 +101,7 @@ const router = {
 beforeEach(() => {
   Object.assign(answers, FIRST);
   asked.length = 0;
+  unexpected.length = 0;
   push.mockReset();
   client = new QueryClient();
   vi.stubGlobal("innerWidth", 1440);
@@ -131,6 +134,23 @@ beforeEach(() => {
       return Promise.resolve(Response.json({ requests: [] }));
     }
 
+    if (route.startsWith("/api/missionary/tasks/counts?")) {
+      const counts: TaskCounts = {
+        by_status: {
+          not_started: 0,
+          in_progress: 0,
+          waiting: 0,
+          completed: 0,
+          deferred: 0,
+        },
+        overdue: 0,
+        due_today: 0,
+        oldest_overdue: null,
+      };
+
+      return Promise.resolve(Response.json(counts));
+    }
+
     if (
       route === "/api/missionary/portal" ||
       route === "/api/auth/session?profile=1"
@@ -140,6 +160,7 @@ beforeEach(() => {
       );
     }
 
+    unexpected.push(route);
     throw new Error(`Unexpected route ${route}`);
   });
 });
@@ -172,8 +193,8 @@ const showOne = (query = "") =>
   show(<ResourcePage />, query, `/resources/library/${LETTERS.id}`);
 
 describe("AL-2145: Resources in the missionary's menu", () => {
-  const shell = () =>
-    show(
+  const menuAfterResourceCheck = async () => {
+    const view = show(
       <AppShell role="missionary">
         <p>Page</p>
       </AppShell>,
@@ -181,26 +202,33 @@ describe("AL-2145: Resources in the missionary's menu", () => {
       "/",
     );
 
+    await waitFor(() =>
+      expect(asked).toContain("/api/missionary/resources/entry"),
+    );
+    await waitFor(() => expect(client.isFetching()).toBe(0));
+    expect(unexpected).toEqual([]);
+
+    return view;
+  };
+
   it("shows Resources when only the library offers something", async () => {
+    const view = await menuAfterResourceCheck();
     await expect(
-      shell().findByRole("link", { name: "Resources" }, { timeout: 4000 }),
+      view.findByRole("link", { name: "Resources" }, { timeout: 4000 }),
     ).resolves.toBeTruthy();
   });
 
   it("shows none when neither a guide nor a resource is offered", async () => {
     answers.entry = () => Response.json({ state: "not_offered" });
-    const view = shell();
-    await waitFor(() =>
-      expect(asked).toContain("/api/missionary/resources/entry"),
-    );
-    await waitFor(() => expect(client.isFetching()).toBe(0));
+    const view = await menuAfterResourceCheck();
     expect(view.queryByRole("link", { name: "Resources" })).toBeNull();
   });
 
   it("keeps the way in when it cannot tell", async () => {
     answers.entry = broken;
+    const view = await menuAfterResourceCheck();
     await expect(
-      shell().findByRole("link", { name: "Resources" }, { timeout: 4000 }),
+      view.findByRole("link", { name: "Resources" }, { timeout: 4000 }),
     ).resolves.toBeTruthy();
   });
 });
