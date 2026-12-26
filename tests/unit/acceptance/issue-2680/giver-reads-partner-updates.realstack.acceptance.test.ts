@@ -893,6 +893,20 @@ describe.skipIf(!ADMIN_URL)(
         }
       });
 
+      it("is for staff who review updates", async () => {
+        await postGift({ donor: "dC", worker: "mA", cents: 500 });
+        await db.query(
+          `create or replace function authz.assignment_capabilities(p_assignment_id uuid)
+             returns text[] language sql stable parallel safe set search_path = ''
+             as $$ select array['admin.dashboard.access', 'admin.crm.manage'] $$`,
+        );
+
+        for (const person of [who.staff, who.finance, who.administrator]) {
+          await expect(staffSees(person)).resolves.toBe("42501");
+          await expect(staffSets(person, true, id.dC)).resolves.toBe("42501");
+        }
+      });
+
       it("is for staff of the organization the request names", async () => {
         await postGift({ donor: "dC", worker: "mA", cents: 500 });
 

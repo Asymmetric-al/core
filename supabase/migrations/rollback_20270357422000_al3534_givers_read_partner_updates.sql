@@ -138,7 +138,7 @@ DROP FUNCTION tenant_guard.staff_set_update_reader(uuid, uuid, uuid, boolean);
 DROP FUNCTION tenant_guard.set_partner_update_access(uuid, uuid, boolean);
 DROP FUNCTION tenant_guard.write_update_reader(tenant_guard.command_context, uuid, uuid, boolean);
 RESET ROLE;
-DROP FUNCTION private.staff_update_reader_state(uuid, uuid, uuid, boolean);
+DROP FUNCTION private.staff_update_readers(uuid, uuid, boolean, uuid, text, text, uuid, integer);
 REVOKE SELECT, INSERT, UPDATE, DELETE ON public.follows FROM tenant_guard;
 DROP POLICY tenant_guard_isolation ON public.follows;
 DROP FUNCTION authz.caller_partner_assignments();
