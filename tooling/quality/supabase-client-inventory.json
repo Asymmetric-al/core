@@ -8022,7 +8022,7 @@
   {
     "file": "tests/unit/acceptance/issue-2559/protected.acceptance.test.ts",
     "scope": "test",
-    "line": 479,
+    "line": 481,
     "column": 49,
     "kind": "call",
     "name": "caller",
