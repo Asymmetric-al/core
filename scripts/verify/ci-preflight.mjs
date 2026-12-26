@@ -1,8 +1,12 @@
 import { execFileSync, spawn } from "node:child_process";
-import { globSync, statSync } from "node:fs";
+import { globSync, lstatSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
+import {
+  commentBaselineFile,
+  inCommentBanScope,
+} from "../../tooling/eslint-config/no-comments.mjs";
 import { uiWorkspaces } from "../../tooling/eslint-config/ui-workspaces.mjs";
 import {
   BUILD_APPS,
@@ -12,6 +16,7 @@ import {
 import { reportTypecheckPilot } from "./ci-typecheck-pilot.mjs";
 import { invokedDirectly } from "../lib/invoked-directly.mjs";
 import { MESSAGE_CENSUS_INPUTS } from "../lib/message-census-inputs.mjs";
+import { DEFAULT_BASE, git } from "../lib/quality-base.mjs";
 
 const REPO_ROOT = fileURLToPath(new URL("../../", import.meta.url));
 
@@ -393,9 +398,9 @@ function scopedStageInputs() {
   );
 }
 
-function isExistingFile(file) {
+function isExistingFile(root, file) {
   try {
-    return statSync(path.join(REPO_ROOT, file)).isFile();
+    return statSync(path.join(root, file)).isFile();
   } catch {
     return false;
   }
@@ -435,7 +440,104 @@ export function changedUiWorkspaces(changedFiles, workspaces = uiWorkspaces) {
   return changed.includes(UI_SHARED_WORKSPACE) ? [...workspaces] : changed;
 }
 
-function fastLintStage(stage, changedFiles, exists) {
+function generatedCommentCounts(text) {
+  const counts = JSON.parse(text);
+
+  if (
+    !counts ||
+    typeof counts !== "object" ||
+    Array.isArray(counts) ||
+    text !== `${JSON.stringify(counts, null, 2)}\n` ||
+    !Object.entries(counts).every(
+      ([file, count]) =>
+        inCommentBanScope(file) && Number.isSafeInteger(count) && count > 0,
+    )
+  ) {
+    return null;
+  }
+
+  return counts;
+}
+
+function onlyLowersCommentCounts(root, files) {
+  try {
+    const base = git(root, [
+      "merge-base",
+      "--all",
+      DEFAULT_BASE,
+      "HEAD",
+    ]).trim();
+
+    if (
+      !base ||
+      base.includes("\n") ||
+      git(root, ["rev-parse", "--is-shallow-repository"]).trim() !== "false"
+    ) {
+      return false;
+    }
+
+    const baseline = path.join(root, commentBaselineFile);
+
+    if (!lstatSync(baseline).isFile()) {
+      return false;
+    }
+
+    const text = readFileSync(baseline, "utf-8");
+
+    if (
+      git(root, ["show", `HEAD:${commentBaselineFile}`]) !== text ||
+      git(root, ["show", `:${commentBaselineFile}`]) !== text
+    ) {
+      return false;
+    }
+
+    const before = generatedCommentCounts(
+      git(root, ["show", `${base}:${commentBaselineFile}`]),
+    );
+
+    const after = generatedCommentCounts(text);
+
+    if (
+      !before ||
+      !after ||
+      Object.keys(before).length !== Object.keys(after).length
+    ) {
+      return false;
+    }
+
+    const changed = Object.keys(before).filter(
+      (file) => before[file] !== after[file],
+    );
+
+    const modified = new Set(
+      git(root, [
+        "diff",
+        "--no-renames",
+        "--diff-filter=M",
+        "--name-only",
+        "-z",
+        base,
+        "HEAD",
+        "--",
+      ]).split("\0"),
+    );
+
+    return (
+      changed.length > 0 &&
+      changed.every(
+        (file) =>
+          after[file] < before[file] &&
+          modified.has(file) &&
+          files.has(file) &&
+          lstatSync(path.join(root, file)).isFile(),
+      )
+    );
+  } catch {
+    return false;
+  }
+}
+
+function fastLintStage(stage, changedFiles, exists, root) {
   if (touchesInputs(changedFiles, [LINT_DISCOVERY])) {
     return {
       id: stage.id,
@@ -443,15 +545,28 @@ function fastLintStage(stage, changedFiles, exists) {
     };
   }
 
-  if (touchesInputs(changedFiles, LINT_CONFIG_INPUTS)) {
+  const otherInputs = changedFiles.filter(
+    (file) => file !== commentBaselineFile,
+  );
+
+  if (touchesInputs(otherInputs, LINT_CONFIG_INPUTS)) {
     return stage;
   }
 
   const lintable = changedFiles.filter((file) => LINTABLE.test(file));
+  const existing = lintable.filter(exists);
+
+  if (
+    changedFiles.includes(commentBaselineFile) &&
+    !onlyLowersCommentCounts(root, new Set(existing))
+  ) {
+    return stage;
+  }
+
   const ui = changedUiWorkspaces(changedFiles);
 
   const nextConfigs = touchesInputs(changedFiles, [/(?:^|\/)turbo\.jsonc?$/])
-    ? globSync("apps/*/next.config.{js,mjs,ts,mts}", { cwd: REPO_ROOT })
+    ? globSync("apps/*/next.config.{js,mjs,ts,mts}", { cwd: root })
         .map((file) => file.replaceAll("\\", "/"))
         .filter((file) => !lintable.includes(file))
         .sort()
@@ -465,9 +580,7 @@ function fastLintStage(stage, changedFiles, exists) {
     };
   }
 
-  const files = lintable
-    .filter((file) => exists(file))
-    .map((file) => `./${file}`);
+  const files = existing.map((file) => `./${file}`);
 
   const chunks = formatChunks(files);
 
@@ -507,7 +620,8 @@ function fastLintStage(stage, changedFiles, exists) {
 
 export function getFastStages({
   changedFiles,
-  exists = isExistingFile,
+  root = REPO_ROOT,
+  exists = (file) => isExistingFile(root, file),
   typecheckPilot = false,
 }) {
   const known = Array.isArray(changedFiles);
@@ -560,7 +674,9 @@ export function getFastStages({
       }
 
       if (stage.id === "lint") {
-        return scopeKnown ? fastLintStage(stage, changedFiles, exists) : stage;
+        return scopeKnown
+          ? fastLintStage(stage, changedFiles, exists, root)
+          : stage;
       }
 
       if (stage.id === "typecheck") {
