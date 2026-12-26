@@ -23836,7 +23836,7 @@ export type Database = {
       };
       read_payout: {
         Args: {
-          p_after_transaction_id: string | null;
+          p_after: string | null;
           p_legal_entity_id: string | null;
           p_limit: number | null;
           p_payout_id: string | null;

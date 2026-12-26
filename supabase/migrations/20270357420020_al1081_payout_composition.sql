@@ -28,11 +28,18 @@
 --
 -- What belongs to a Fund. The link to Giving is worked out when it is read and never
 -- stored: a charge by account, mode and PaymentIntent, a refund and a dispute by their
--- own IDs. Giving says which Fund: the lines of the posted gift, and the entries it
--- booked on those lines for a refund or a lost dispute. A movement that Giving doesn't
--- answer to the cent stays whole and unattributed, with the reason. Nothing is split
--- here, and no amount or date is used to find a gift. Fees belong to the organization
--- (D19), so no Fund gets a share of one.
+-- own IDs and the PaymentIntent of their gift. Giving says which Fund: the lines of the posted gift with what staff
+-- corrected on them, and the entries it booked on those lines for a refund or a lost
+-- dispute. A movement that Giving doesn't answer to the cent stays whole and
+-- unattributed, with the reason. Nothing is split here, and no amount or date is used
+-- to find a gift. Fees belong to the organization (D19), so no Fund gets a share of one.
+--
+-- Nothing is credited twice. A bank debit that fails and is tried again gives one
+-- PaymentIntent two charges and a payment_failure_refund. The failed charge and what
+-- took it back stay unattributed. When more than one charge of a payment still stands,
+-- or the provider names one refund or dispute twice, none of them is attributed. This
+-- looks at every movement of the account, also those of other payouts. A movement that
+-- two payouts list proves neither of them.
 --
 -- Beside the payout stand the bank lines of AL-1086 near its day with their difference.
 -- They are shown to compare. Nothing here says that one of them is this payout (D10).
@@ -70,7 +77,8 @@ CREATE TABLE private.settlement_snapshots (
   net BIGINT NOT NULL,
   problems TEXT[] NOT NULL
     CONSTRAINT settlement_snapshots_problems_check CHECK (
-      problems <@ ARRAY['balance_type', 'currency', 'debit_differs', 'debit_missing', 'sum_differs']
+      problems <@ ARRAY['balance_type', 'currency', 'debit_differs', 'debit_missing',
+        'in_another_payout', 'sum_differs']
       AND pg_catalog.array_position(problems, NULL) IS NULL
     ),
   pages INTEGER NOT NULL
@@ -103,7 +111,7 @@ COMMENT ON TABLE private.settlement_snapshots IS
 COMMENT ON COLUMN private.settlement_snapshots.net IS
   'The sum of the members in the payout''s currency. amount and fee likewise. A member in another currency is in no sum and makes the problem currency.';
 COMMENT ON COLUMN private.settlement_snapshots.problems IS
-  'Why the payout is not proved. Empty: every member has the payout''s currency and one balance type, their net is the payout''s amount, and the payout''s own movement takes out the same amount. An unknown kind of movement is not here, because the catalog can learn it later.';
+  'Why the payout is not proved. Empty: every member has the payout''s currency and one balance type, their net is the payout''s amount, the payout''s own movement takes out the same amount, and no other payout listed one of them. An unknown kind of movement is not here, because the catalog can learn it later.';
 
 CREATE TABLE private.settlement_snapshot_members (
   tenant_id UUID NOT NULL REFERENCES public.tenants (id) ON DELETE RESTRICT,
@@ -127,6 +135,12 @@ CREATE TABLE private.settlement_snapshot_members (
       (settlement_account_id, component_id, revision, tenant_id)
     ON DELETE RESTRICT
 );
+
+CREATE INDEX settlement_snapshots_shared_idx
+  ON private.settlement_snapshots (settlement_account_id)
+  WHERE 'in_another_payout' = ANY (problems);
+CREATE INDEX settlement_snapshot_members_component_idx
+  ON private.settlement_snapshot_members (settlement_account_id, component_id);
 
 COMMENT ON TABLE private.settlement_snapshot_members IS
   'The balance movements the payment provider listed for a payout, each with the revision that was newest then. Rows never change (AL-1081).';
@@ -281,10 +295,38 @@ AS $$
     ) AS now
 $$;
 
+-- Why a payout isn't proved: what its newest snapshot says, and in_another_payout also
+-- when the other payout was read later and only that snapshot says it.
+CREATE FUNCTION private.settlement_payout_problems(
+  p_account_id UUID, p_payout_id TEXT, p_revision INTEGER, p_problems TEXT[])
+RETURNS TEXT[]
+LANGUAGE sql STABLE PARALLEL UNSAFE SECURITY INVOKER SET search_path = ''
+AS $$
+  SELECT CASE WHEN 'in_another_payout' = ANY (p_problems) OR NOT EXISTS (
+    SELECT 1
+      FROM private.settlement_snapshots AS s
+      JOIN private.settlement_snapshot_members AS m
+        ON m.settlement_account_id = s.settlement_account_id
+       AND m.payout_id = s.payout_id AND m.snapshot_revision = s.revision
+      JOIN private.settlement_snapshot_members AS mine
+        ON mine.settlement_account_id = m.settlement_account_id
+       AND mine.component_id = m.component_id
+       AND mine.payout_id = p_payout_id AND mine.snapshot_revision = p_revision
+     WHERE s.settlement_account_id = p_account_id
+       AND 'in_another_payout' = ANY (s.problems)
+       AND s.payout_id <> p_payout_id
+       AND NOT EXISTS (
+         SELECT 1 FROM private.settlement_snapshots AS later
+          WHERE later.settlement_account_id = s.settlement_account_id
+            AND later.payout_id = s.payout_id AND later.revision > s.revision)
+  ) THEN p_problems ELSE p_problems || 'in_another_payout'::TEXT END
+$$;
+
 -- The lists to read in this pass: a payout without a snapshot, one that isn't proved,
 -- and one whose snapshot stands on an earlier revision. The last is looked for among
--- the payouts this pass listed, because no older movement is read again. A payout the
--- provider could not answer for, or no longer knows, waits until it is read.
+-- the payouts this pass listed and those whose own facts changed, because no older
+-- movement is read again. A payout the provider could not answer for, or no longer
+-- knows, waits until it is read.
 CREATE FUNCTION private.settlement_payouts_to_list(p_account_id UUID, p_unread JSONB)
 RETURNS TEXT[]
 LANGUAGE sql STABLE PARALLEL UNSAFE SECURITY INVOKER SET search_path = ''
@@ -298,7 +340,10 @@ AS $$
         LEFT JOIN private.settlement_member_lists AS l
           ON l.settlement_account_id = s.id AND l.payout_id = p.payout_id
         LEFT JOIN LATERAL (
-          SELECT k.problems FROM private.settlement_snapshots AS k
+          SELECT k.payout_revision,
+                 private.settlement_payout_problems(s.id, p.payout_id, k.revision, k.problems)
+                   AS problems
+            FROM private.settlement_snapshots AS k
            WHERE k.settlement_account_id = s.id AND k.payout_id = p.payout_id
            ORDER BY k.revision DESC LIMIT 1
         ) AS n ON TRUE
@@ -313,7 +358,8 @@ AS $$
          AND (l.ask_after IS NULL OR l.ask_after <= s.pass_started_at)
          AND CASE
                WHEN n.problems IS NULL OR pg_catalog.cardinality(n.problems) > 0 THEN TRUE
-               WHEN p.provider_created_at < s.payouts_from THEN FALSE
+               WHEN p.provider_created_at < s.payouts_from AND p.revision = n.payout_revision
+                 THEN FALSE
                ELSE private.settlement_snapshot_stale(s.id, p.payout_id)
              END
        ORDER BY p.provider_created_at DESC, p.payout_id COLLATE "C"
@@ -347,7 +393,9 @@ $$;
 
 -- Freezes a list that was read to its end and answers whether it proves the payout.
 -- The payout's own movement is left out of the members. The digest names the payout's
--- facts, its own movement and each member with its revision, sorted by ID.
+-- facts, its own movement and each member with its revision, sorted by ID. The same
+-- evidence writes the next revision only when another payout began or stopped listing
+-- one of its members.
 CREATE FUNCTION private.keep_settlement_snapshot(
   p_tenant_id UUID, p_account_id UUID, p_payout_id TEXT, p_component_ids TEXT[],
   p_pages INTEGER, p_started_at TIMESTAMPTZ)
@@ -359,6 +407,7 @@ DECLARE
   v_debit private.settlement_components%ROWTYPE;
   v_listed RECORD;
   v_last RECORD;
+  v_shared BOOLEAN;
   v_problems TEXT[];
   v_sha256 TEXT;
   v_revision INTEGER;
@@ -392,6 +441,17 @@ BEGIN
        ORDER BY k.revision DESC LIMIT 1
     ) AS first ON TRUE
    WHERE i.id IS DISTINCT FROM v_payout.balance_transaction_id;
+  v_shared := EXISTS (
+    SELECT 1
+      FROM pg_catalog.unnest(p_component_ids) AS i(id)
+      JOIN private.settlement_snapshot_members AS m
+        ON m.settlement_account_id = p_account_id AND m.component_id = i.id
+     WHERE i.id IS DISTINCT FROM v_payout.balance_transaction_id
+       AND m.payout_id <> p_payout_id
+       AND NOT EXISTS (
+         SELECT 1 FROM private.settlement_snapshots AS later
+          WHERE later.settlement_account_id = m.settlement_account_id
+            AND later.payout_id = m.payout_id AND later.revision > m.snapshot_revision));
 
   v_problems := pg_catalog.array_remove(ARRAY[
     CASE WHEN v_listed.other_balance THEN 'balance_type' END,
@@ -399,6 +459,7 @@ BEGIN
     CASE WHEN v_debit.net <> -v_payout.amount OR v_debit.currency <> v_payout.currency
       THEN 'debit_differs' END,
     CASE WHEN v_debit.component_id IS NULL THEN 'debit_missing' END,
+    CASE WHEN v_shared THEN 'in_another_payout' END,
     CASE WHEN v_listed.net <> v_payout.amount THEN 'sum_differs' END], NULL);
   v_sha256 := pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to(
     pg_catalog.jsonb_build_object(
@@ -406,10 +467,10 @@ BEGIN
       'debit', pg_catalog.jsonb_build_array(v_debit.component_id, v_debit.revision),
       'members', v_listed.facts)::TEXT, 'UTF8')), 'hex');
 
-  SELECT s.revision, s.evidence_sha256 INTO v_last FROM private.settlement_snapshots AS s
+  SELECT s.revision, s.evidence_sha256, s.problems INTO v_last FROM private.settlement_snapshots AS s
    WHERE s.settlement_account_id = p_account_id AND s.payout_id = p_payout_id
    ORDER BY s.revision DESC LIMIT 1;
-  IF v_last.evidence_sha256 IS DISTINCT FROM v_sha256 THEN
+  IF (v_last.evidence_sha256, v_last.problems) IS DISTINCT FROM (v_sha256, v_problems) THEN
     v_revision := COALESCE(v_last.revision, 0) + 1;
     INSERT INTO private.settlement_snapshots (
       tenant_id, settlement_account_id, payout_id, revision, payout_revision,
@@ -492,8 +553,8 @@ END $$;
 
 -- The bank lines to look at beside a payout: counted lines of the same Legal Entity,
 -- currency and direction, from three days before the day the provider names to seven
--- days after it, the closest amount first. A payout that failed or was cancelled has
--- none. Closeness orders them and proves nothing (D10, AL-1086).
+-- days after it, the closest amount first. A payout that failed, was cancelled or
+-- moved nothing has none. Closeness orders them and proves nothing (D10, AL-1086).
 CREATE FUNCTION private.settlement_payout_bank_lines(
   p_tenant_id UUID, p_legal_entity_id UUID, p_currency TEXT, p_amount BIGINT,
   p_arrival DATE, p_status TEXT)
@@ -514,6 +575,7 @@ AS $$
      AND o.standing = 'observed'
      AND o.booking_status = 'posted'
      AND p_status NOT IN ('failed', 'canceled')
+     AND p_amount <> 0
      AND NOT EXISTS (
        SELECT 1 FROM private.bank_evidence_observations AS later
         WHERE later.tenant_id = p_tenant_id
@@ -527,7 +589,7 @@ $$;
 -- them. state is one of:
 --   exact             every movement is listed, known and adds up;
 --   unknown_kind      it adds up, and a movement is of a kind the catalog doesn't know;
---   differs           it doesn't add up, and problems says why;
+--   differs           it isn't proved, and problems says why;
 --   waiting           the provider hasn't completed its list;
 --   not_read          Core hasn't read the list, or read it before something changed;
 --   not_attributable  the provider lists nothing for this kind of payout;
@@ -558,8 +620,8 @@ AS $$
      ORDER BY p.provider_created_at DESC, p.payout_id COLLATE "C" DESC
      LIMIT p_limit
   ), told AS MATERIALIZED (
-    SELECT p.*, n.revision AS snapshot, n.problems, n.member_count, n.net AS listed_net,
-           n.recorded_at AS read_at, l.class AS list_class, l.since AS list_since,
+    SELECT p.*, n.revision AS snapshot, n.found AS problems, n.member_count,
+           n.net AS listed_net, n.recorded_at AS read_at, l.class AS list_class, l.since AS list_since,
            CASE
              WHEN p.unread ->> 'class' = 'missing' THEN 'gone'
              WHEN NOT (p.automatic AND p.method = 'standard') THEN 'not_attributable'
@@ -569,27 +631,31 @@ AS $$
                THEN 'not_attributable'
              WHEN n.revision IS NULL
                OR private.settlement_snapshot_stale(p.settlement_account_id, p.payout_id) THEN 'not_read'
-             WHEN pg_catalog.cardinality(n.problems) > 0 THEN 'differs'
+             WHEN pg_catalog.cardinality(n.found) > 0 THEN 'differs'
              WHEN EXISTS (
-               SELECT 1
-                 FROM private.settlement_snapshot_members AS m
-                 CROSS JOIN LATERAL (
-                   SELECT k.type, k.reporting_category FROM private.settlement_components AS k
-                    WHERE k.settlement_account_id = m.settlement_account_id
-                      AND k.component_id = m.component_id
-                      AND k.revision = m.component_revision
-                   OFFSET 0
-                 ) AS c
-                WHERE m.settlement_account_id = p.settlement_account_id
-                  AND m.payout_id = p.payout_id
-                  AND m.snapshot_revision = n.revision
-                  AND private.settlement_component_class(c.type, c.reporting_category) IS NULL
+               SELECT 1 FROM (
+                 SELECT DISTINCT c.type, c.reporting_category
+                   FROM private.settlement_snapshot_members AS m
+                   CROSS JOIN LATERAL (
+                     SELECT k.type, k.reporting_category FROM private.settlement_components AS k
+                      WHERE k.settlement_account_id = m.settlement_account_id
+                        AND k.component_id = m.component_id
+                        AND k.revision = m.component_revision
+                     OFFSET 0
+                   ) AS c
+                  WHERE m.settlement_account_id = p.settlement_account_id
+                    AND m.payout_id = p.payout_id
+                    AND m.snapshot_revision = n.revision
+               ) AS kind
+                WHERE private.settlement_component_class(kind.type, kind.reporting_category) IS NULL
              ) THEN 'unknown_kind'
              ELSE 'exact'
            END AS state
       FROM page AS p
       LEFT JOIN LATERAL (
-        SELECT s.* FROM private.settlement_snapshots AS s
+        SELECT s.*, private.settlement_payout_problems(
+                 s.settlement_account_id, s.payout_id, s.revision, s.problems) AS found
+          FROM private.settlement_snapshots AS s
          WHERE s.settlement_account_id = p.settlement_account_id AND s.payout_id = p.payout_id
          ORDER BY s.revision DESC LIMIT 1
       ) AS n ON TRUE
@@ -648,11 +714,10 @@ BEGIN
     RAISE EXCEPTION 'settlement_tenant_not_entered' USING ERRCODE = '42501';
   END IF;
   RETURN (
-    WITH member AS MATERIALIZED (
+    WITH listed AS MATERIALIZED (
       SELECT c.component_id, c.provider_created_at, c.type, c.reporting_category, c.currency,
              c.amount, c.fee, c.net, c.source_id, c.payment_intent_id,
-             a.provider_account_id, a.livemode, c.currency = p.currency AS counted,
-             private.settlement_component_class(c.type, c.reporting_category) AS class
+             a.provider_account_id, a.livemode, c.currency = p.currency AS counted
         FROM private.settlement_snapshots AS s
         JOIN private.settlement_accounts AS a
           ON a.tenant_id = s.tenant_id AND a.id = s.settlement_account_id
@@ -672,6 +737,14 @@ BEGIN
          AND s.settlement_account_id = p_account_id
          AND s.payout_id = p_payout_id
          AND s.revision = p_revision
+    ), kind AS MATERIALIZED (
+      SELECT d.type, d.reporting_category,
+             private.settlement_component_class(d.type, d.reporting_category) AS class
+        FROM (SELECT DISTINCT l.type, l.reporting_category FROM listed AS l) AS d
+    ), member AS MATERIALIZED (
+      SELECT l.*, k.class
+        FROM listed AS l
+        JOIN kind AS k ON k.type = l.type AND k.reporting_category = l.reporting_category
     ), linked AS MATERIALIZED (
       SELECT m.*, k.donation_id AS contribution_id, COALESCE(x.parts, '[]'::JSONB) AS parts,
              m.class IN ('charge', 'charge_failure', 'refund', 'refund_failure', 'dispute',
@@ -680,7 +753,9 @@ BEGIN
                WHEN m.class = 'charge_failure' THEN 'payment_failed'
                WHEN m.class NOT IN ('charge', 'refund', 'refund_failure', 'dispute',
                  'dispute_reversal') THEN NULL
+               WHEN same.doubt = 'payment_failed' THEN 'payment_failed'
                WHEN k.donation_id IS NULL THEN 'not_in_giving'
+               WHEN same.doubt IS NOT NULL THEN same.doubt
                WHEN g.id IS NULL THEN 'gift_not_posted'
                WHEN g.currency <> m.currency THEN 'other_currency'
                WHEN x.total IS NULL AND k.standing IN ('open', 'warning') THEN 'dispute_open'
@@ -688,10 +763,53 @@ BEGIN
                WHEN x.total <> m.amount THEN 'amount_differs'
              END AS reason
         FROM member AS m
+        CROSS JOIN LATERAL (
+          SELECT CASE WHEN EXISTS (
+            SELECT 1 FROM private.settlement_components AS c
+             WHERE c.settlement_account_id = p_account_id
+               AND c.payment_intent_id = m.payment_intent_id
+               AND c.component_id <> m.component_id
+          ) THEN (
+            SELECT CASE
+                     WHEN m.class = 'charge'
+                       AND pg_catalog.bool_or(o.failures > o.charges
+                         OR (o.is_its_own AND o.failures > 0)) THEN 'payment_failed'
+                     WHEN CASE WHEN m.class = 'charge'
+                         THEN pg_catalog.sum(o.charges) FILTER (WHERE o.failures = 0) > 1
+                         ELSE pg_catalog.bool_or(o.is_its_own AND o.most_of_a_kind > 1) END
+                       THEN 'repeated'
+                   END
+              FROM (
+                SELECT k.source_id IS NOT DISTINCT FROM m.source_id AS is_its_own,
+                       pg_catalog.count(*) FILTER (WHERE k.category = 'charge') AS charges,
+                       pg_catalog.count(*) FILTER (WHERE k.category = 'charge_failure') AS failures,
+                       GREATEST(
+                         pg_catalog.count(*) FILTER (WHERE k.category = 'refund'),
+                         pg_catalog.count(*) FILTER (WHERE k.category = 'refund_failure'),
+                         pg_catalog.count(*) FILTER (WHERE k.category = 'dispute'),
+                         pg_catalog.count(*) FILTER (WHERE k.category = 'dispute_reversal')
+                       ) AS most_of_a_kind
+                  FROM (
+                    SELECT c.source_id, c.reporting_category AS category
+                      FROM private.settlement_components AS c
+                     WHERE c.settlement_account_id = p_account_id
+                       AND c.payment_intent_id = m.payment_intent_id
+                       AND NOT EXISTS (
+                         SELECT 1 FROM private.settlement_components AS later
+                          WHERE later.settlement_account_id = c.settlement_account_id
+                            AND later.component_id = c.component_id
+                            AND later.revision > c.revision)
+                    OFFSET 0
+                  ) AS k
+                 GROUP BY k.source_id
+              ) AS o
+          ) END AS doubt
+          OFFSET 0
+        ) AS same
         LEFT JOIN LATERAL (
           SELECT d.id AS donation_id, NULL::TEXT AS standing
             FROM public.donations AS d
-           WHERE m.class = 'charge'
+           WHERE m.class IN ('charge', 'charge_failure')
              AND d.tenant_id = p_tenant_id
              AND d.intake_format = 'line_based'
              AND d.provider_account_ref = m.provider_account_id
@@ -700,6 +818,9 @@ BEGIN
           UNION ALL
           SELECT r.donation_id, NULL
             FROM private.gift_refunds AS r
+            JOIN public.donations AS d
+              ON d.tenant_id = p_tenant_id AND d.id = r.donation_id
+             AND d.stripe_payment_intent_id = m.payment_intent_id
            WHERE m.class IN ('refund', 'refund_failure')
              AND r.tenant_id = p_tenant_id
              AND r.account = m.provider_account_id
@@ -708,6 +829,9 @@ BEGIN
           UNION ALL
           SELECT q.donation_id, q.status
             FROM public.gift_disputes AS q
+            JOIN public.donations AS d
+              ON d.tenant_id = p_tenant_id AND d.id = q.donation_id
+             AND d.stripe_payment_intent_id = m.payment_intent_id
            WHERE m.class IN ('dispute', 'dispute_reversal')
              AND q.tenant_id = p_tenant_id
              AND q.provider_account_ref = m.provider_account_id
@@ -722,29 +846,27 @@ BEGIN
                    'fund_id', CASE WHEN w.named THEN f.id END,
                    'name', CASE WHEN w.named THEN f.name END,
                    'amount_minor', b.amount) ORDER BY t.line_number) AS parts
-            FROM (
-              SELECT l.id AS line_id, l.amount
-                FROM public.posted_gift_lines AS l
-               WHERE m.class = 'charge'
-                 AND l.tenant_id = p_tenant_id AND l.posted_gift_id = g.id
-              UNION ALL
-              SELECT e.posted_gift_line_id, e.amount_delta_cents
+            FROM private.posted_gift_line_targets AS t
+            CROSS JOIN LATERAL (
+              SELECT CASE WHEN m.class = 'charge' THEN t.amount ELSE 0 END
+                       + COALESCE(pg_catalog.sum(e.amount_delta_cents), 0) AS amount
                 FROM public.posted_gift_entries AS e
-               WHERE m.class <> 'charge'
-                 AND e.tenant_id = p_tenant_id AND e.posted_gift_id = g.id
-                 AND e.entry_kind = CASE m.class
-                   WHEN 'refund' THEN 'refund_reversal'
-                   WHEN 'refund_failure' THEN 'refund_reinstatement'
-                   WHEN 'dispute' THEN 'dispute_reversal'
-                   WHEN 'dispute_reversal' THEN 'dispute_reinstatement' END
-                 AND e.source_key = m.source_id || '/' || e.posted_gift_line_id::TEXT
+               WHERE e.tenant_id = p_tenant_id AND e.posted_gift_id = g.id
+                 AND e.posted_gift_line_id = t.id
+                 AND CASE WHEN m.class = 'charge'
+                       THEN e.entry_kind IN ('correction_delta', 'void', 'write_off')
+                       ELSE e.source_key = m.source_id || '/' || t.id::TEXT
+                         AND e.entry_kind = CASE m.class
+                           WHEN 'refund' THEN 'refund_reversal'
+                           WHEN 'refund_failure' THEN 'refund_reinstatement'
+                           WHEN 'dispute' THEN 'dispute_reversal'
+                           WHEN 'dispute_reversal' THEN 'dispute_reinstatement' END END
             ) AS b
-            JOIN private.posted_gift_line_targets AS t
-              ON t.tenant_id = p_tenant_id AND t.posted_gift_id = g.id AND t.id = b.line_id
             LEFT JOIN public.funds AS f ON f.tenant_id = p_tenant_id AND f.id = t.fund_id
             CROSS JOIN LATERAL (
               SELECT (t.missionary_id IS NULL AND f.fund_kind <> 'missionary') IS TRUE AS named
             ) AS w
+           WHERE t.tenant_id = p_tenant_id AND t.posted_gift_id = g.id AND b.amount <> 0
         ) AS x ON TRUE
     ), shared AS (
       SELECT part.fund_id, part.name, l.class, part.amount_minor
@@ -817,7 +939,7 @@ BEGIN
                ORDER BY l.provider_created_at DESC, l.component_id COLLATE "C" DESC), '[]'::JSONB)
           FROM shown AS l),
       'next_after', (
-        SELECT l.component_id FROM shown AS l
+        SELECT p_revision || '/' || l.component_id FROM shown AS l
          WHERE (SELECT pg_catalog.count(*) FROM page) > p_limit
          ORDER BY l.provider_created_at, l.component_id COLLATE "C" LIMIT 1))
   );
@@ -826,6 +948,7 @@ END $$;
 REVOKE ALL ON FUNCTION
   private.settlement_payout_listed(BOOLEAN, TEXT, TEXT),
   private.settlement_snapshot_stale(UUID, TEXT),
+  private.settlement_payout_problems(UUID, TEXT, INTEGER, TEXT[]),
   private.settlement_payouts_to_list(UUID, JSONB),
   private.keep_settlement_snapshot(UUID, UUID, TEXT, TEXT[], INTEGER, TIMESTAMPTZ),
   private.keep_payout_members(UUID, UUID, TEXT, JSONB, TIMESTAMPTZ),
@@ -837,6 +960,7 @@ GRANT EXECUTE ON FUNCTION
   private.settlement_component_class(TEXT, TEXT),
   private.settlement_payout_listed(BOOLEAN, TEXT, TEXT),
   private.settlement_snapshot_stale(UUID, TEXT),
+  private.settlement_payout_problems(UUID, TEXT, INTEGER, TEXT[]),
   private.settlement_payouts_to_list(UUID, JSONB),
   private.keep_settlement_snapshot(UUID, UUID, TEXT, TEXT[], INTEGER, TIMESTAMPTZ),
   private.keep_payout_members(UUID, UUID, TEXT, JSONB, TIMESTAMPTZ),
@@ -1084,6 +1208,7 @@ BEGIN
       SELECT l.class FROM private.settlement_member_lists AS l
        WHERE l.settlement_account_id = v_state.id
          AND l.started_at >= v_state.pass_started_at
+         AND l.pages = 0
          AND l.class <> 'changed'
        ORDER BY l.payout_id COLLATE "C" LIMIT 1);
   END IF;
@@ -1206,8 +1331,11 @@ BEGIN
   );
 END $$;
 
+-- One payout and a page of its movements. A cursor names the snapshot it came from. When
+-- another one counts now, or the cursor is none of ours, the answer is list_changed and
+-- the reader begins again, so that no row is missed without a word.
 CREATE FUNCTION tenant_guard.read_payout(
-  p_tenant_id UUID, p_legal_entity_id UUID, p_payout_id TEXT, p_after_transaction_id TEXT,
+  p_tenant_id UUID, p_legal_entity_id UUID, p_payout_id TEXT, p_after TEXT,
   p_limit INTEGER)
 RETURNS JSONB
 LANGUAGE plpgsql VOLATILE PARALLEL UNSAFE SECURITY DEFINER SET search_path = ''
@@ -1233,6 +1361,17 @@ BEGIN
   IF NOT FOUND THEN
     RETURN pg_catalog.jsonb_build_object('outcome', 'not_found');
   END IF;
+  IF p_after IS NOT NULL AND (v_payout.state NOT IN ('exact', 'unknown_kind', 'differs')
+     OR NOT EXISTS (
+       SELECT 1 FROM private.settlement_snapshot_members AS m
+        WHERE m.tenant_id = v_ctx.tenant_id
+          AND m.settlement_account_id = v_payout.settlement_account_id
+          AND m.payout_id = v_payout.payout_id
+          AND m.snapshot_revision = v_payout.snapshot_revision
+          AND p_after = m.snapshot_revision || '/' || m.component_id
+     )) THEN
+    RETURN pg_catalog.jsonb_build_object('outcome', 'list_changed');
+  END IF;
   RETURN pg_catalog.jsonb_build_object(
     'outcome', 'found',
     'tenant_id', v_ctx.tenant_id,
@@ -1240,7 +1379,8 @@ BEGIN
     'payout', v_payout.entry,
     'composition', CASE WHEN v_payout.state IN ('exact', 'unknown_kind', 'differs') THEN
       private.settlement_payout_composition(v_ctx.tenant_id, v_payout.settlement_account_id,
-        v_payout.payout_id, v_payout.snapshot_revision, p_after_transaction_id, p_limit) END,
+        v_payout.payout_id, v_payout.snapshot_revision,
+        pg_catalog.split_part(p_after, '/', 2), p_limit) END,
     'bank_account_count', (
       SELECT pg_catalog.count(*) FROM private.tenant_bank_accounts AS a
        WHERE a.tenant_id = v_ctx.tenant_id AND a.legal_entity_id = v_entity
@@ -1285,13 +1425,13 @@ AS $$
 $$;
 
 CREATE FUNCTION public.read_payout(
-  p_tenant_id UUID, p_legal_entity_id UUID, p_payout_id TEXT, p_after_transaction_id TEXT,
+  p_tenant_id UUID, p_legal_entity_id UUID, p_payout_id TEXT, p_after TEXT,
   p_limit INTEGER)
 RETURNS JSONB
 LANGUAGE sql VOLATILE PARALLEL UNSAFE SECURITY INVOKER SET search_path = ''
 AS $$
   SELECT tenant_guard.read_payout(
-    p_tenant_id, p_legal_entity_id, p_payout_id, p_after_transaction_id, p_limit);
+    p_tenant_id, p_legal_entity_id, p_payout_id, p_after, p_limit);
 $$;
 
 REVOKE ALL ON FUNCTION

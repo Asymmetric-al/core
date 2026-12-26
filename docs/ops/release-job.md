@@ -4062,11 +4062,12 @@ read ends alone: the pass goes on, the run counts as failed, and
 since when, and when Core asks again (after an hour, two, four and
 so on up to a day). `arithmetic` means that a movement of that page doesn't add up,
 and nothing of the page was kept. `changed` means that a movement came twice, so
-the list changed while it was read; the next pass reads it again and the run does
-not fail for it. A list that was read to its end is kept in
+the list changed while it was read; Core asks again in the same rhythm and the run
+does not fail for it. A list that was read to its end is kept in
 `private.settlement_snapshots` even when it doesn't explain the payout. Then
 `problems` says why, finance staff see the difference, and Core asks again in the
-same rhythm. Never edit a snapshot: every role is refused.
+same rhythm. `in_another_payout` means that Stripe listed the same movement for two
+payouts: neither is proved until one of the lists changes. Never edit a snapshot: every role is refused.
 
 An account whose access is lost or whose binding is disconnected is no failure
 of the run. Its reading stops with the next page. A page that was read before the

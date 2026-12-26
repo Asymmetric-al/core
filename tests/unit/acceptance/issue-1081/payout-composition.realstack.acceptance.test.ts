@@ -51,6 +51,7 @@ import {
   READ_PAYOUT,
   READ_PAYOUTS,
   charge,
+  copiesOfGift,
   debitOf,
   disputed,
   givingFor,
@@ -575,6 +576,7 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
     it("leaves whole and unattributed what Giving doesn't answer to the cent", async () => {
       const giving = await givingFor(db, A);
       const open = await giving.cardGift([{ amount: 3000 }]);
+      const less = await giving.cardGift([{ amount: 3000 }]);
       const waiting = await giving.cardGift([{ amount: 2000 }], false);
       const refund = await giving.refund(open, 400);
       const dispute = await giving.dispute(open, 1500, "needs_response");
@@ -582,7 +584,7 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
 
       const one = plain(3000 + 2999 + 2000 - 401 - 1500 - 300, [
         charge(open, 3000, 0, at),
-        charge(open, 2999, 0, at),
+        charge(less, 2999, 0, at),
         charge(waiting, 2000, 0, at),
         refunded(refund, open, 401, at),
         disputed(dispute, open, 1500, 0, at),
@@ -685,9 +687,23 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
                 maxLength: all.length,
               }),
               amount: cents,
+              charges: fc.constant(
+                all.filter(
+                  (item) =>
+                    item.reporting_category === "charge" &&
+                    item.payment_intent === gifts[0],
+                ).length,
+              ),
+              refunds: fc.constant(
+                all.filter(
+                  (item) =>
+                    item.source_id === refund &&
+                    item.payment_intent === gifts[1],
+                ).length,
+              ),
             });
           }),
-          async ({ members, shuffled, amount }) => {
+          async ({ members, shuffled, amount, charges, refunds }) => {
             await db.query("SAVEPOINT listed");
             const one = plain(amount, members);
             await pass(providerOf(one));
@@ -699,14 +715,17 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
 
             expect(wholeOf(answer)).toBe(net);
             expect(answer.payout?.difference_minor).toBe(amount - net);
-            expect(shares(answer)).toStrictEqual({
-              "R1a fund": {
-                gifts: 3334,
-                refunds: -700,
-                disputes: 0,
-                total: 2634,
-              },
-            });
+
+            const fund = {
+              gifts: charges === 1 ? 3334 : 0,
+              refunds: refunds === 1 ? -700 : 0,
+              disputes: 0,
+            };
+
+            const total = fund.gifts + fund.refunds;
+            expect(shares(answer)).toStrictEqual(
+              total === 0 ? {} : { "R1a fund": { ...fund, total } },
+            );
 
             for (const row of answer.composition?.transactions ?? []) {
               expect(
@@ -791,44 +810,74 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
       });
     });
 
-    it("freezes a payout of 10,000 movements in under 10 seconds and reads it in under one", async () => {
+    it("freezes a payout of 10,000 gifts within the worker's 5 seconds and reads it in under one", async () => {
       const giving = await givingFor(db, A);
       const pi = await giving.cardGift([{ amount: 600 }, { amount: 400 }]);
+      await copiesOfGift(db, pi, 10_000);
       const paid = payout({ amount: 9_410_000 });
-      await pass({ components: [debitOf(paid)], payouts: [paid] });
+      const provider = { components: [debitOf(paid)], payouts: [paid] };
+      let answer = await start(db, id);
+      const { ticket } = answer;
+
+      while (nextOf(answer).stage !== "payout_members") {
+        answer = await record(
+          db,
+          id,
+          ticket,
+          answerOf(A.account, nextOf(answer), provider),
+        );
+      }
 
       await db.query(
         `INSERT INTO private.settlement_components (tenant_id, settlement_account_id, component_id,
            revision, amount, fee, net, currency, balance_type, type, reporting_category, first_status,
-           provider_created_at, available_on, payment_intent_id, fee_parts, evidence_sha256, recorded_at)
+           provider_created_at, available_on, source_id, payment_intent_id, fee_parts,
+           evidence_sha256, recorded_at)
          SELECT a.tenant_id, a.id, 'txn_many' || n, 1, 1000, 59, 941, 'usd', 'payments', 'charge',
-                'charge', 'available', now() - n * interval '1 second', now(), $2, '[]', $3, now()
-           FROM private.settlement_accounts AS a, generate_series(1, 10000) AS n
+                'charge', 'available', now() - n * interval '1 second', now(), 'ch_many' || n,
+                $2 || n, '[]', $3, now()
+           FROM private.settlement_accounts AS a, generate_series(1, 9900) AS n
           WHERE a.tenant_id = $1`,
         [A.tenant, pi, "a".repeat(64)],
       );
       await db.query("ANALYZE private.settlement_components");
 
-      const frozen = performance.now();
-      await db.query(
-        `SELECT private.keep_settlement_snapshot(a.tenant_id, a.id, $2,
-                  ARRAY(SELECT 'txn_many' || n FROM generate_series(1, 10000) AS n), 100, now())
-           FROM private.settlement_accounts AS a WHERE a.tenant_id = $1`,
-        [A.tenant, paid.id],
+      answer = await record(
+        db,
+        id,
+        ticket,
+        memberPage(A.account, nextOf(answer), [debitOf(paid)], true),
       );
-      expect(performance.now() - frozen, "freezing").toBeLessThan(10_000);
+      await db.query(
+        `UPDATE private.settlement_member_lists
+            SET pages = 99, component_ids = component_ids
+              || ARRAY(SELECT 'txn_many' || n FROM generate_series(1, 9900) AS n)
+          WHERE tenant_id = $1`,
+        [A.tenant],
+      );
+
+      const last = Array.from({ length: 100 }, (_, n) =>
+        component({ payment_intent: `${pi}${9901 + n}` }),
+      );
+
+      const frozen = performance.now();
+
+      await expect(
+        record(db, id, ticket, memberPage(A.account, nextOf(answer), last)),
+      ).resolves.toMatchObject({ outcome: "kept", next: null });
+      expect(performance.now() - frozen, "freezing").toBeLessThan(5000);
 
       await expect(
         fastestOfThree(async () => await told(paid.id)),
         "opening",
       ).resolves.toBeLessThan(1000);
-      const answer = await told(paid.id);
-      expect(answer.payout).toMatchObject({
+      const opened = await told(paid.id);
+      expect(opened.payout).toMatchObject({
         state: "exact",
         transaction_count: 10_000,
       });
-      expect(shares(answer)["R1a fund"]).toMatchObject({ total: 10_000_000 });
-      expect(answer.composition?.transactions).toHaveLength(100);
+      expect(shares(opened)["R1a fund"]).toMatchObject({ total: 10_000_000 });
+      expect(opened.composition?.transactions).toHaveLength(100);
 
       await expect(
         fastestOfThree(
@@ -979,18 +1028,20 @@ describe.runIf(ADMIN_URL !== "" || IN_MIGRATE_JOB)(
         [{ ...page, payout: "po_another" }, "settlement_page_unasked"],
         [{ ...page, stage: "balance" }, "settlement_page_unasked"],
         [{ ...page, starting_after: "txn_1" }, "settlement_cursor_changed"],
-        [{ ...page, items: [], has_more: true }, "settlement_page_malformed"],
+        [memberPage(A.account, next, [], true), "settlement_page_malformed"],
         [{ ...page, unread: "no_answer" }, "settlement_page_malformed"],
         [
           { ...failedList(A.account, next, "because") },
           "settlement_page_malformed",
         ],
         [
-          { ...page, items: [{ ...component(), description: "Ada Giver" }] },
+          memberPage(A.account, next, [
+            { ...component(), description: "Ada Giver" },
+          ]),
           "settlement_page_malformed",
         ],
         [
-          { ...page, items: [component({ source_livemode: true })] },
+          memberPage(A.account, next, [component({ source_livemode: true })]),
           "live_mode_refused",
         ],
         [{ ...page, account: "acct_other" }, "settlement_account_mismatch"],

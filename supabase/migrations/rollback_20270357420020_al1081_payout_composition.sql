@@ -310,6 +310,7 @@ DROP FUNCTION private.settlement_payout_bank_lines(UUID, UUID, TEXT, BIGINT, DAT
 DROP FUNCTION private.keep_payout_members(UUID, UUID, TEXT, JSONB, TIMESTAMPTZ);
 DROP FUNCTION private.keep_settlement_snapshot(UUID, UUID, TEXT, TEXT[], INTEGER, TIMESTAMPTZ);
 DROP FUNCTION private.settlement_payouts_to_list(UUID, JSONB);
+DROP FUNCTION private.settlement_payout_problems(UUID, TEXT, INTEGER, TEXT[]);
 DROP FUNCTION private.settlement_snapshot_stale(UUID, TEXT);
 DROP FUNCTION private.settlement_payout_listed(BOOLEAN, TEXT, TEXT);
 REVOKE EXECUTE ON FUNCTION private.settlement_component_class(TEXT, TEXT) FROM tenant_guard;

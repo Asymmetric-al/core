@@ -10,6 +10,7 @@
     "private.settlement_payout_composition(uuid,uuid,text,integer,text,integer) EXECUTE",
     "private.settlement_payout_entries(uuid,uuid,text,timestamp with time zone,text,integer) EXECUTE",
     "private.settlement_payout_listed(boolean,text,text) EXECUTE",
+    "private.settlement_payout_problems(uuid,text,integer,text[]) EXECUTE",
     "private.settlement_payouts_to_list(uuid,jsonb) EXECUTE",
     "private.settlement_snapshot_stale(uuid,text) EXECUTE"
   ]

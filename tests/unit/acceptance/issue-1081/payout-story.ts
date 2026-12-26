@@ -85,8 +85,8 @@ export async function givingFor(db: Client, side: Side) {
     pi: string,
     amount: number,
     status: string,
+    objectId = object(kind === "refund" ? "re" : "dp"),
   ) {
-    const objectId = object(kind === "refund" ? "re" : "dp");
     await deferred.drain(
       await deferred.defer(side, pi, kind, { amount, status, objectId }),
     );
@@ -96,11 +96,53 @@ export async function givingFor(db: Client, side: Side) {
 
   return {
     cardGift,
-    refund: (pi: string, amount: number, status = "succeeded") =>
-      reversal("refund", pi, amount, status),
-    dispute: (pi: string, amount: number, status = "lost") =>
-      reversal("dispute", pi, amount, status),
+    refund: (pi: string, amount: number, status = "succeeded", id?: string) =>
+      reversal("refund", pi, amount, status, id),
+    dispute: (pi: string, amount: number, status = "lost", id?: string) =>
+      reversal("dispute", pi, amount, status, id),
   };
+}
+
+export async function copiesOfGift(db: Client, pi: string, copies: number) {
+  await role(db, null);
+  await db.query("SET LOCAL session_replication_role = 'replica'");
+  await db.query(
+    `CREATE TEMP TABLE copied ON COMMIT DROP AS
+       SELECT n, gen_random_uuid() AS donation, gen_random_uuid() AS gift
+         FROM generate_series(1, $1::int) AS n`,
+    [copies],
+  );
+  await db.query(
+    `INSERT INTO public.donations SELECT x.*
+       FROM public.donations AS d, pg_temp.copied AS c,
+            jsonb_populate_record(d, jsonb_build_object('id', c.donation,
+              'stripe_payment_intent_id', $1 || c.n)) AS x
+      WHERE d.stripe_payment_intent_id = $1`,
+    [pi],
+  );
+  await db.query(
+    `INSERT INTO public.posted_gifts SELECT x.*
+       FROM public.donations AS d JOIN public.posted_gifts AS g ON g.donation_id = d.id,
+            pg_temp.copied AS c,
+            jsonb_populate_record(g, jsonb_build_object('id', c.gift, 'donation_id', c.donation,
+              'staged_gift_id', gen_random_uuid(), 'source_occurrence_key', c.gift)) AS x
+      WHERE d.stripe_payment_intent_id = $1`,
+    [pi],
+  );
+  await db.query(
+    `INSERT INTO public.posted_gift_lines SELECT x.*
+       FROM public.donations AS d JOIN public.posted_gifts AS g ON g.donation_id = d.id
+       JOIN public.posted_gift_lines AS l ON l.posted_gift_id = g.id,
+            pg_temp.copied AS c,
+            jsonb_populate_record(l, jsonb_build_object('id', gen_random_uuid(),
+              'posted_gift_id', c.gift)) AS x
+      WHERE d.stripe_payment_intent_id = $1`,
+    [pi],
+  );
+  await db.query("SET LOCAL session_replication_role = 'origin'");
+  await db.query(
+    "ANALYZE public.donations, public.posted_gifts, public.posted_gift_lines",
+  );
 }
 
 const at = (daysAgo: number, place = 0) =>

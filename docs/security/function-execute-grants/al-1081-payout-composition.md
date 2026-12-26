@@ -10,6 +10,7 @@
 | `private.settlement_payout_composition(uuid, uuid, text, integer, text, integer)`  | DEFINER  | `postgres` (owner), `tenant_guard`      |
 | `private.settlement_payout_entries(uuid, uuid, text, timestamptz, text, integer)`  | INVOKER  | `postgres` (owner), `tenant_guard`      |
 | `private.settlement_payout_listed(boolean, text, text)`                            | INVOKER  | `postgres` (owner), `tenant_guard`      |
+| `private.settlement_payout_problems(uuid, text, integer, text[])`                  | INVOKER  | `postgres` (owner), `tenant_guard`      |
 | `private.settlement_payouts_to_list(uuid, jsonb)`                                  | INVOKER  | `postgres` (owner), `tenant_guard`      |
 | `private.settlement_snapshot_stale(uuid, text)`                                    | INVOKER  | `postgres` (owner), `tenant_guard`      |
 | `public.read_payout(uuid, uuid, text, text, integer)`                              | INVOKER  | `postgres` (owner), `authenticated`     |
