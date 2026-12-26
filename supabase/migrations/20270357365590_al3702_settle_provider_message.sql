@@ -724,6 +724,11 @@ $new$),
   (SELECT 'event',m.event_id,m.received_at FROM private.stopped_provider_messages(p_tenant,p_before,p_id,p_limit+1) m)
   ORDER BY created_at DESC,id DESC LIMIT p_limit+1
  ), page AS MATERIALIZED$new$),
+  -- A row that is no case has no kind of case to compare. Without asking first what the row
+  -- is, the list would read every message of the account twice for each stopped message.
+  ('private.parked_work_page(uuid,timestamp with time zone,uuid,integer)',
+   $old$   'canDismiss',CASE WHEN c.kind='unmatched_payment' AND $old$,
+   $new$   'canDismiss',CASE WHEN p.kind='event_case' AND c.kind='unmatched_payment' AND $new$),
   ('private.parked_work_page(uuid,timestamp with time zone,uuid,integer)',
    $old$   'donationId',coalesce(o.donation_id,c.donation_id),$old$,
    $new$   'message',CASE WHEN stopped.message IS NOT NULL THEN jsonb_strip_nulls(
