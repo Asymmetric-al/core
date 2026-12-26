@@ -99,6 +99,7 @@ const REPLACED = [
 
 const ADOPTION = "20270357365020_al3339_parked_payment_adoption.sql";
 const SETTLE_MESSAGE = "20270357365590_al3702_settle_provider_message.sql";
+const REFUND_TOTALS = "20270357387500_al3702_refund_totals.sql";
 
 const FORWARD = "20270203010000_al2681_reconciliation_worker_guards.sql";
 
@@ -117,6 +118,7 @@ const CHAIN = [
   [FORWARD, ROLLBACK],
   [ADOPTION, `rollback_${ADOPTION}`],
   [SETTLE_MESSAGE, `rollback_${SETTLE_MESSAGE}`],
+  [REFUND_TOTALS, `rollback_${REFUND_TOTALS}`],
 ] as const;
 
 const migration = (name: string) =>
@@ -675,6 +677,7 @@ describe.skipIf(!ADMIN_URL)(
       inTx(async () => {
         const forward = await catalog();
 
+        await db.query(migration(`rollback_${REFUND_TOTALS}`));
         await db.query(migration(`rollback_${SETTLE_MESSAGE}`));
         await db.query(migration(`rollback_${ADOPTION}`));
         await db.query(migration(ROLLBACK));
@@ -703,6 +706,7 @@ describe.skipIf(!ADMIN_URL)(
         await db.query(migration(FORWARD));
         await db.query(migration(ADOPTION));
         await db.query(migration(SETTLE_MESSAGE));
+        await db.query(migration(REFUND_TOTALS));
         await expect(catalog()).resolves.toEqual(forward);
       }));
 

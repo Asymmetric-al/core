@@ -140,6 +140,7 @@ const PATCHED = [
 
 const ADOPTION = "20270357365020_al3339_parked_payment_adoption.sql";
 const SETTLE_MESSAGE = "20270357365590_al3702_settle_provider_message.sql";
+const REFUND_TOTALS = "20270357387500_al3702_refund_totals.sql";
 
 const migration = (name: string) =>
   readFileSync(
@@ -1221,6 +1222,7 @@ describe.skipIf(!ADMIN_URL)(
         const cases = await casesOf(A.tenant);
         expect(cases).toHaveLength(1);
 
+        await db.query(migration(`rollback_${REFUND_TOTALS}`));
         await db.query(migration(`rollback_${SETTLE_MESSAGE}`));
         await db.query(migration(`rollback_${ADOPTION}`));
         await db.query(
@@ -1278,6 +1280,7 @@ describe.skipIf(!ADMIN_URL)(
         );
         await db.query(migration(ADOPTION));
         await db.query(migration(SETTLE_MESSAGE));
+        await db.query(migration(REFUND_TOTALS));
         await expect(catalog()).resolves.toEqual(forward);
       }));
   },
