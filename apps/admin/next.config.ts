@@ -91,13 +91,13 @@ export const nextConfig: NextConfig & {
         source: "/api/admin/workers/:assignmentId/invite",
         headers: [noReferrer],
       },
-      { source: "/invite", headers: protectedActionHeaders },
-      { source: "/invite/:path*", headers: protectedActionHeaders },
-      { source: "/auth/link/:path*", headers: protectedActionHeaders },
       {
         source: "/:address*/settings/agents/connect",
         headers: protectedActionHeaders,
       },
+      { source: "/invite", headers: protectedActionHeaders },
+      { source: "/invite/:path*", headers: protectedActionHeaders },
+      { source: "/auth/link/:path*", headers: protectedActionHeaders },
     ];
   },
   async rewrites() {
