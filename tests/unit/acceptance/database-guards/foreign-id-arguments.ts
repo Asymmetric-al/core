@@ -19,7 +19,9 @@ export type Routine = {
 
 const NAMED_ROW = new Map<string, string | null>(
   Object.entries({
+    after_agent_id: "authz.service_accounts",
     after_gift_id: "public.posted_gifts",
+    agent_id: "authz.service_accounts",
     approval_id: "public.eve_action_approvals",
     artifact_id: "public.eve_replay_artifacts",
     asset_id: "public.media_assets",
@@ -150,6 +152,7 @@ const NAMED_ROW = new Map<string, string | null>(
       "private.field_support_assignments",
     "read_offered_resources.after_id": "public.workspace_resources",
     "read_workspace_resources.after_id": "public.workspace_resources",
+    "create_crm_person.operation_id": null,
     "record_data_import_file.file_id": null,
     "read_data_imports.started_by":
       "public.imports_migration_imports:created_by",
@@ -279,6 +282,7 @@ const NAMED_ROW = new Map<string, string | null>(
     "invite_worker.legal_entity_id": null,
     "invite_worker.party_id": "new worker",
     "save_ministry_update.expected_updated_at": "public.posts:updated_at",
+    "set_agent_rights.expected_updated_at": "authz.service_accounts:updated_at",
     "set_donor_avatar.asset_id": "donor photo",
     "submit_ministry_update.expected_updated_at": "public.posts:updated_at",
     "set_publication_policy.path": null,
@@ -342,6 +346,7 @@ const NEW_ROW_ID = new Map(
     "disable_workspace_guide.command_id":
       "public.workspace_guide_disables:command_id",
     "issue_import_upload.request_id": "private.import_batches:request_id",
+    "make_agent.agent_id": "authz.service_accounts",
     "missionary_task_command.command_id":
       "public.crm_command_logs:idempotency_key",
     "missionary_task_command.request_id": "public.crm_command_logs:request_id",
@@ -534,6 +539,12 @@ const VALUES = new Map<string, Json>(
     to_exclusive: "2100-01-01",
     "add_partner.frequency": "Monthly",
     "add_partner.type": "Individual",
+    "list_agents.after_is_active": true,
+    "list_agents.after_made_at": "2100-01-01",
+    "make_agent.capabilities": ["accounting.view"],
+    "make_agent.expires_at": "2100-01-01",
+    "set_agent_rights.capabilities": ["accounting.view"],
+    "set_agent_rights.expires_at": "2100-01-01",
     "apply_posted_gift_item.action": "fund_correction",
     "apply_posted_gift_item.revision": 0,
     "authorize_receipt_resend.kind": "provider_case",
