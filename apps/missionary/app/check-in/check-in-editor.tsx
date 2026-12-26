@@ -14,6 +14,7 @@ import {
   FieldDescription,
   FieldLabel,
 } from "@asym/ui/components/shadcn/field";
+import { ScrollArea } from "@asym/ui/components/shadcn/scroll-area";
 import { Textarea } from "@asym/ui/components/shadcn/textarea";
 import { focusIsLost } from "@asym/ui/hooks";
 import { Check, LoaderCircle, TriangleAlert } from "lucide-react";
@@ -97,9 +98,18 @@ function OtherText({ other }: { other: CheckInDraft | null }) {
       <h2 id={heading} className="text-sm font-medium">
         The other text, saved {when.moment(other.savedAt)}
       </h2>
-      <p className="max-h-80 overflow-y-auto rounded-md border bg-muted/40 px-3 py-2 text-base wrap-anywhere whitespace-pre-wrap md:text-sm">
-        {other.text}
-      </p>
+      <ScrollArea
+        className="rounded-md border bg-muted/40"
+        viewportProps={{
+          className: "max-h-80",
+          "aria-labelledby": heading,
+          role: "group",
+        }}
+      >
+        <p className="px-3 py-2 text-base wrap-anywhere whitespace-pre-wrap md:text-sm">
+          {other.text}
+        </p>
+      </ScrollArea>
     </section>
   );
 }
@@ -179,8 +189,8 @@ export function CheckInEditor({ draft }: { draft: CheckInDraft | null }) {
           aria-errormessage={writing.storable ? undefined : `${id}-status`}
           className="min-h-64"
           onChange={(event) => writing.write(event.target.value)}
-          onCompositionStart={() => writing.setComposing(true)}
-          onCompositionEnd={() => writing.setComposing(false)}
+          onCompositionStart={writing.startComposing}
+          onCompositionEnd={writing.endComposing}
           onBlur={writing.leaveField}
         />
         <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between sm:gap-4">

@@ -206,7 +206,9 @@ test.describe("AL-2141: a missionary's private check-in", () => {
     await expect(desk.getByLabel(FIELD)).toHaveValue(FIRST);
     await expect(phone.getByLabel(FIELD)).toHaveValue(FIRST);
 
-    await phone.getByLabel(FIELD).fill("Written on the phone.\n<b>Plain</b>");
+    await phone
+      .getByLabel(FIELD)
+      .fill(`${"Written on the phone.\n".repeat(60)}<b>Plain</b>`);
     await expect(said(phone, /^Draft saved/)).toBeVisible();
     await desk.getByLabel(FIELD).fill("Written at the desk.");
     await expect(

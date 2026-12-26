@@ -7,7 +7,7 @@ import {
 } from "@asym/api/check-in/answer";
 import { createDraftResource, useRetainedDraft } from "@asym/ui/hooks";
 import { useQueryClient } from "@tanstack/react-query";
-import { useEffect, useEffectEvent, useState } from "react";
+import { useEffect, useEffectEvent, useRef } from "react";
 
 import { CHECK_IN_KEY, saveCheckIn } from "@/components/check-in-data";
 
@@ -36,6 +36,8 @@ interface Writing {
   readonly problem: Problem | null;
 }
 
+type Attempt = "saved" | "again" | "stop";
+
 export type CheckInStatus =
   | { readonly kind: "nothing_saved" | "saving" }
   | { readonly kind: "saved"; readonly draft: CheckInDraft }
@@ -46,6 +48,23 @@ export type CheckInStatus =
     };
 
 const writingResource = createDraftResource<Writing>("missionary-check-in");
+
+let openPages = 0;
+
+const isAway = () => openPages === 0 || document.visibilityState === "hidden";
+
+const pause = (ms: number) =>
+  new Promise<void>((resolve) => {
+    setTimeout(resolve, ms);
+  });
+
+const fits = (text: string) =>
+  countCharacters(text) <= CHECK_IN_MAX_CHARACTERS && canBeStored(text);
+
+const canSend = (writing: Writing | null): writing is Writing =>
+  writing !== null &&
+  (writing.problem === null || writing.problem.kind === "unreachable") &&
+  fits(writing.text);
 
 export function useCheckInDraft() {
   return useRetainedDraft(writingResource);
@@ -90,13 +109,14 @@ export function useCheckInWriting(
 ) {
   const client = useQueryClient();
   const retained = useCheckInDraft();
-  const [composing, setComposing] = useState(false);
+  const composing = useRef(false);
+  const running = useRef<Promise<Attempt> | null>(null);
 
   const writing = retained.value;
   const text = writing?.text ?? draft?.text ?? "";
   const length = countCharacters(text);
   const tooMany = Math.max(length - CHECK_IN_MAX_CHARACTERS, 0);
-  const storable = tooMany === 0 && canBeStored(text);
+  const storable = fits(text);
   const problem = writing?.problem ?? null;
 
   const write = (next: string) => {
@@ -109,16 +129,16 @@ export function useCheckInWriting(
       problem: now?.problem?.kind === "refused" ? null : (now?.problem ?? null),
     });
 
-    if (!composing) {
+    if (!composing.current) {
       say.limit(limitNotice(countCharacters(next)));
     }
   };
 
-  const save = async (): Promise<void> => {
+  const attempt = async (): Promise<Attempt> => {
     const sent = retained.beginSave();
 
     if (!sent) {
-      return;
+      return "again";
     }
 
     const outcome = await saveCheckIn({
@@ -133,11 +153,17 @@ export function useCheckInWriting(
     if (!sent.isCurrent()) {
       retained.finishSave(sent, false);
 
-      return;
+      return "stop";
     }
 
     if (outcome.kind === "saved") {
-      client.setQueryData<CheckInAnswer>(CHECK_IN_KEY, offered(outcome.draft));
+      if (client.getQueryState(CHECK_IN_KEY)) {
+        client.setQueryData<CheckInAnswer>(
+          CHECK_IN_KEY,
+          offered(outcome.draft),
+        );
+      }
+
       retained.finishSave(sent, true, (value) => ({
         ...value,
         base: outcome.draft?.revision ?? null,
@@ -146,7 +172,7 @@ export function useCheckInWriting(
       }));
       say.status(outcome.draft ? "Draft saved." : "Your check-in is deleted.");
 
-      return;
+      return "saved";
     }
 
     const lapsed = sent.metSessionEnd();
@@ -155,29 +181,27 @@ export function useCheckInWriting(
     if (outcome.kind === "ended") {
       retained.revokeRead();
 
-      return;
+      return "stop";
     }
 
     const now = retained.read();
 
     if (!now || (outcome.kind === "unreachable" && lapsed)) {
-      return;
+      return "stop";
     }
 
     if (
       outcome.kind === "conflict" &&
-      outcome.draft &&
-      now.unanswered.includes(outcome.draft.text)
+      now.unanswered.includes(outcome.draft?.text ?? "")
     ) {
       retained.update({
         ...now,
-        base: outcome.draft.revision,
+        base: outcome.draft?.revision ?? null,
         unanswered: [],
         problem: null,
       });
-      await save();
 
-      return;
+      return await attempt();
     }
 
     const next: Problem =
@@ -198,15 +222,41 @@ export function useCheckInWriting(
     if (next.kind !== "conflict") {
       say.status(`Not saved. ${reasonFor(next)}`);
     }
+
+    return next.kind === "unreachable" ? "again" : "stop";
+  };
+
+  const save = async (): Promise<Attempt> => {
+    running.current ??= attempt().finally(() => {
+      running.current = null;
+    });
+
+    return await running.current;
+  };
+
+  const saveUntilBack = async (): Promise<void> => {
+    if (!isAway() || !canSend(retained.read())) {
+      return;
+    }
+
+    const result = await save();
+
+    if (result === "stop") {
+      return;
+    }
+
+    if (result === "again") {
+      await pause(TRY_AGAIN_AFTER_MS);
+    }
+
+    await saveUntilBack();
   };
 
   const due =
     retained.dirty &&
     !retained.isSaving &&
     retained.canAutosave &&
-    storable &&
-    !composing &&
-    (problem === null || problem.kind === "unreachable");
+    canSend(writing);
 
   const wait = problem === null ? SAVE_AFTER_MS : TRY_AGAIN_AFTER_MS;
 
@@ -217,6 +267,12 @@ export function useCheckInWriting(
   const saveIfDue = useEffectEvent(() => {
     if (due) {
       startSave();
+    }
+  });
+
+  const saveWhileAway = useEffectEvent(() => {
+    if (retained.canAutosave) {
+      saveUntilBack().catch(() => undefined);
     }
   });
 
@@ -231,17 +287,15 @@ export function useCheckInWriting(
   }, [due, wait]);
 
   useEffect(() => {
-    const saveWhenHidden = () => {
-      if (document.visibilityState === "hidden") {
-        saveIfDue();
-      }
-    };
+    const onVisibilityChange = () => saveWhileAway();
 
-    document.addEventListener("visibilitychange", saveWhenHidden);
+    openPages += 1;
+    document.addEventListener("visibilitychange", onVisibilityChange);
 
     return () => {
-      document.removeEventListener("visibilitychange", saveWhenHidden);
-      saveIfDue();
+      openPages -= 1;
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+      saveWhileAway();
     };
   }, []);
 
@@ -294,7 +348,13 @@ export function useCheckInWriting(
     status: statusOf(),
     conflict: problem?.kind === "conflict" ? problem : null,
     write,
-    setComposing,
+    startComposing: () => {
+      composing.current = true;
+    },
+    endComposing: () => {
+      composing.current = false;
+      say.limit(limitNotice(countCharacters(retained.read()?.text ?? text)));
+    },
     leaveField: () => {
       if (due && problem === null) {
         startSave();

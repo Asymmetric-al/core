@@ -373,16 +373,31 @@ describe("AL-2141: a missionary's private check-in", () => {
     expect(field().getAttribute("aria-invalid")).toBeNull();
   });
 
-  it("sends nothing while an input method is composing (AC28-C33-03)", async () => {
+  it("saves while an input method is composing, and says so (AC28-C30-02, AC28-C33-03)", async () => {
     await openPage();
     fireEvent.compositionStart(field());
-    write("にほ");
-    await wait(10_000);
-    expect(server.saves).toEqual([]);
     write("日本");
-    fireEvent.compositionEnd(field());
     await wait(3000);
     expect(server.saves).toEqual([{ text: "日本", expectedRevision: null }]);
+    await says(/Draft saved/);
+
+    for (const text of [
+      "日本ご",
+      "日本語",
+      "日本語を",
+      "日本語をか",
+      "日本語を書",
+    ]) {
+      fireEvent.compositionStart(field());
+      write(text);
+      await wait(1000);
+      fireEvent.compositionEnd(field());
+    }
+
+    expect(server.saves).toHaveLength(2);
+    await wait(3000);
+    expect(server.stored?.text).toBe("日本語を書");
+    await says(/Draft saved/);
   });
 
   it("clears the text when the organization or the person changes, and sends it nowhere (AC28-C30-04)", async () => {
@@ -413,6 +428,122 @@ describe("AL-2141: a missionary's private check-in", () => {
     await says(/Draft saved/);
   });
 
+  it("sends what was written during a save when the person leaves the page", async () => {
+    let answer: (value: null) => void = () => undefined;
+
+    server.before = () =>
+      new Promise((resolve) => {
+        answer = resolve;
+      });
+    const view = await openPage();
+    write("One");
+    await wait(3000);
+    write("One, and the rest");
+    view.rerender(page(OWNER, <p>Elsewhere</p>));
+    server.before = () => null;
+    await act(async () => answer(null));
+    await wait(100);
+    expect(server.saves).toEqual([
+      { text: "One", expectedRevision: null },
+      { text: "One, and the rest", expectedRevision: revision(101) },
+    ]);
+    await wait(60_000);
+    expect(server.saves).toHaveLength(2);
+  });
+
+  it("goes on trying after the person has left, until Core has the text", async () => {
+    server.before = OFFLINE;
+    const view = await openPage();
+    write("On the way out");
+    view.rerender(page(OWNER, <p>Elsewhere</p>));
+    await wait(16_000);
+    expect(server.saves).toHaveLength(2);
+    expect(server.stored).toBeNull();
+    server.before = () => null;
+    await wait(15_000);
+    expect(server.stored?.text).toBe("On the way out");
+    await wait(60_000);
+    expect(server.saves).toHaveLength(3);
+    view.rerender(page());
+    await waitFor(() => expect(field().value).toBe("On the way out"));
+    await says(/Draft saved/);
+  });
+
+  it("sends what was written during a save as soon as that save ends in a hidden tab", async () => {
+    let answer: (value: null) => void = () => undefined;
+
+    server.before = () =>
+      new Promise((resolve) => {
+        answer = resolve;
+      });
+    await openPage();
+    write("One");
+    await wait(3000);
+    write("One two");
+
+    const hidden = vi
+      .spyOn(document, "visibilityState", "get")
+      .mockReturnValue("hidden");
+
+    fireEvent(document, new Event("visibilitychange"));
+    server.before = () => null;
+    await act(async () => answer(null));
+    await wait(100);
+    expect(server.stored?.text).toBe("One two");
+    hidden.mockRestore();
+  });
+
+  it("keeps the text when something other than Core refuses the save", async () => {
+    server.before = () =>
+      new Response("<h1>Blocked</h1>", {
+        status: 403,
+        headers: { "content-type": "text/html" },
+      });
+    await openPage();
+    write("Still mine");
+    await wait(3000);
+    await says(/Not saved\. Keep this tab open/);
+    expect(field().value).toBe("Still mine");
+    noNotice();
+  });
+
+  it("knows its own deletion again when only the answer was lost", async () => {
+    server.stored = written("Earlier", 1);
+    let lost = true;
+
+    server.after = () => {
+      if (lost) {
+        lost = false;
+
+        throw new TypeError("Failed to fetch");
+      }
+
+      return null;
+    };
+
+    await openPage();
+    write("");
+    await wait(3000);
+    await says(/Not saved\./);
+    expect(server.stored).toBeNull();
+    write("New");
+    await wait(15_000);
+    await says(/Draft saved/);
+    expect(server.stored?.text).toBe("New");
+    expect(document.body.textContent).not.toMatch(/somewhere else/);
+  });
+
+  it("leaves nothing in the cache when a save ends after the person has left", async () => {
+    const view = await openPage();
+    write("Gone from memory");
+    view.rerender(page(OWNER, <p>Elsewhere</p>));
+    await wait(5000);
+    expect(server.stored?.text).toBe("Gone from memory");
+    expect(
+      client.getQueryState(["missionary", "check-in", "draft"]),
+    ).toBeUndefined();
+  });
+
   it("clears the text and says why once access has ended (AC28-C33-06)", async () => {
     server.stored = written("Earlier", 1);
     await openPage();
@@ -422,7 +553,7 @@ describe("AL-2141: a missionary's private check-in", () => {
     await wait(3000);
 
     expect((await notice()).textContent).toMatch(
-      /can’t open check-ins with this account any more/,
+      /can’t open check-ins with this account/,
     );
     expect(document.body.innerHTML).not.toContain("Earlier");
   });
@@ -460,7 +591,9 @@ describe("AL-2141: a missionary's private check-in", () => {
     await wait(20_000);
     write("x".repeat(3601));
     write("x".repeat(3602));
+    fireEvent.compositionStart(field());
     write("x".repeat(4001));
+    fireEvent.compositionEnd(field());
     await wait(5000);
     listener.disconnect();
 

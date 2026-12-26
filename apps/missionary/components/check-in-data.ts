@@ -36,6 +36,12 @@ class CheckInReadError extends Error {
   }
 }
 
+async function isCoreRefusal(response: Response): Promise<boolean> {
+  const { error, code } = await readRouteRefusal(response.clone(), "");
+
+  return error !== "" || code !== undefined;
+}
+
 async function readAnswer<Schema extends z.ZodType>(
   route: string,
   schema: Schema,
@@ -44,7 +50,9 @@ async function readAnswer<Schema extends z.ZodType>(
   const response = await ownApiFetch(route, { method: "GET", signal });
 
   if (!response.ok) {
-    throw new CheckInReadError(response.status);
+    throw new CheckInReadError(
+      (await isCoreRefusal(response)) ? response.status : 503,
+    );
   }
 
   return schema.parse(await response.json());
@@ -84,7 +92,7 @@ async function readSaveAnswer(response: Response): Promise<CheckInSaveOutcome> {
   }
 
   if (response.status === 403 || response.status === 404) {
-    return { kind: "ended" };
+    return { kind: (await isCoreRefusal(response)) ? "ended" : "unreachable" };
   }
 
   if (response.status === 409) {
@@ -122,6 +130,7 @@ export async function saveCheckIn(
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(command),
+        keepalive: true,
       }),
     );
   } catch {

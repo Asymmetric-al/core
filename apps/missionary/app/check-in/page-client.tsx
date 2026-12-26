@@ -62,8 +62,8 @@ function AccessEnded() {
 
   return (
     <p ref={notice} role="alert" tabIndex={-1} className="text-sm">
-      You can’t open check-ins with this account any more, so your text was
-      cleared from this page.
+      You can’t open check-ins with this account. Any text on this page was
+      cleared.
     </p>
   );
 }
