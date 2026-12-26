@@ -35,6 +35,7 @@ import {
   toReview,
   turnOn,
   upload,
+  pressConfirm,
 } from "../issue-2557/harness";
 import type { Stage, World } from "../issue-2557/harness";
 import { confirmedImport } from "../issue-2557/job-scenarios";
@@ -1408,11 +1409,7 @@ export function describeFileStep(
         for (const step of [
           confirmHeader(s, reviewed),
           s.commands.buildPlan(s.caller(), target(reviewed)),
-          s.commands.confirm(s.caller(), {
-            operationId: randomUUID(),
-            importId: reviewed.id,
-            planRevision: 1,
-          }),
+          pressConfirm(s, reviewed.id, { planRevision: 1 }),
           s.queries.readFileStart(s.caller(), { importId: reviewed.id }),
         ]) {
           await expect(step).resolves.toEqual(refused("file_not_safe"));
@@ -1447,11 +1444,7 @@ export function describeFileStep(
 
     describe("a read with another separator", () => {
       const confirmPlan = async (s: Stage, importId: string) =>
-        await s.commands.confirm(s.caller(), {
-          operationId: randomUUID(),
-          importId,
-          planRevision: 1,
-        });
+        await pressConfirm(s, importId, { planRevision: 1 });
 
       it("takes the columns and the plan with it, so nobody confirms rows of the former read", async () => {
         const s = stage(world);
@@ -1759,13 +1752,7 @@ export function describeFileStep(
         const s = stage(world);
         const { id } = await toReview(s);
 
-        const running = saved(
-          await s.commands.confirm(s.caller(), {
-            operationId: randomUUID(),
-            importId: id,
-            planRevision: 1,
-          }),
-        );
+        const running = saved(await pressConfirm(s, id, { planRevision: 1 }));
 
         const before = await fileOf(s, id);
         const place = { importId: id, uploadId: running.file?.id ?? "" };

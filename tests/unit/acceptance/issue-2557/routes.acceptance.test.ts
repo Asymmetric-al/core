@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { z } from "zod";
 
 import {
+  confirmedAnswer,
   fileStartAnswer,
   importAnswer,
   kindsAnswer,
@@ -45,6 +46,7 @@ import { memoryWorld } from "./memory-world";
 
 const PROFILE = "00000000-0000-4000-8000-000000000011";
 const FILE_NAME = "Familie Müller, Spring.csv";
+const CHECKED_REVISION = 6;
 const VALUES = ["Reyes", "ana@example.org", "Okoro", "Lindqvist"];
 
 let held: ImportHandlerPorts | undefined;
@@ -246,7 +248,11 @@ describe("#2557 import routes", () => {
   };
 
   const confirmation = (id: string, operationId: string = randomUUID()) =>
-    post(`imports/${id}/confirm`, { operationId, planRevision: 1 });
+    post(`imports/${id}/confirm`, {
+      operationId,
+      planRevision: 1,
+      expectedRevision: CHECKED_REVISION,
+    });
 
   it("walks from the chosen kind to the outcome of each row", async () => {
     await expect(
@@ -318,7 +324,9 @@ describe("#2557 import routes", () => {
       answered(readProblems, get(`imports/${id}/problems`), problemsAnswer),
     ).resolves.toEqual({ rows: [], nextAfterRow: null });
 
-    await answered(confirmImport, confirmation(id), savedAnswer);
+    await expect(
+      answered(confirmImport, confirmation(id), confirmedAnswer),
+    ).resolves.toMatchObject({ started: true });
 
     await expect(view(id)).resolves.toMatchObject({
       status: { code: "importing" },
@@ -343,7 +351,7 @@ describe("#2557 import routes", () => {
     const first = await answered(
       confirmImport,
       confirmation(id, operationId),
-      savedAnswer,
+      confirmedAnswer,
     );
 
     expect(dispatch).not.toHaveBeenCalled();
@@ -353,7 +361,7 @@ describe("#2557 import routes", () => {
     const again = await answered(
       confirmImport,
       confirmation(id, operationId),
-      savedAnswer,
+      confirmedAnswer,
     );
 
     expect(again).toEqual(first);
@@ -554,6 +562,7 @@ describe("#2557 import routes", () => {
         post(`imports/${id}/confirm`, {
           operationId: randomUUID(),
           planRevision: 1,
+          expectedRevision: 1,
           tenantId,
         }),
       ],

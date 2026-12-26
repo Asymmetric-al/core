@@ -86,15 +86,15 @@ function furthestPlace(
     return "results";
   }
 
-  if (plan !== null || isChecking) {
+  if (plan !== null || prepared === null || isChecking) {
     return "review";
   }
 
-  if (prepared?.mapping && isReady(prepared)) {
+  if (prepared.mapping && isReady(prepared)) {
     return "columns";
   }
 
-  return prepared?.file ? "file" : "choose";
+  return prepared.file ? "file" : "choose";
 }
 
 export const isReady = ({ file }: Prepared) =>
@@ -116,16 +116,14 @@ function placeOf(
 ): Place {
   const furthest = furthestPlace(view, checkOf(view) !== null);
 
-  if (at === undefined || view.confirmed) {
+  const { prepared } = view;
+
+  if (at === undefined || view.confirmed || prepared === null) {
     return furthest;
   }
 
   const movesOn = at.revision < savedIn && savedIn <= view.revision;
-
-  const { prepared } = view;
-
-  const hasColumns =
-    prepared !== null && Boolean(prepared.mapping) && isReady(prepared);
+  const hasColumns = Boolean(prepared.mapping) && isReady(prepared);
 
   const stays =
     at.revision === view.revision ||
@@ -176,7 +174,8 @@ export function useKeptStep(view: ImportAnswer | undefined) {
 
   return {
     place,
-    isPicked: at?.picked === true && at.revision === revision,
+    isPicked:
+      at?.picked === true && at.place === place && at.revision === revision,
     pick: (next: Place) => {
       setAt({ place: next, revision, picked: true });
     },

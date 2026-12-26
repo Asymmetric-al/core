@@ -75,7 +75,11 @@ export interface World {
   ) => Promise<void>;
   readonly setRequest: (
     requestId: string,
-    change: { status?: RequestRow["status"]; dispatch_attempts?: number },
+    change: {
+      status?: RequestRow["status"];
+      dispatch_attempts?: number;
+      lease_expires_at?: null;
+    },
   ) => Promise<void>;
 }
 

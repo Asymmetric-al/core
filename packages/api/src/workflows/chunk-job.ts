@@ -16,6 +16,7 @@ import { envelopeInvalidMessage } from "./envelope-guard";
 import { WORKFLOW_CHUNK_EVENT, workflowChunkEvent } from "./events";
 import {
   dispatchLedgerRequest,
+  mapWorkflowDispatchRequestRow,
   workflowDispatchRequestRowSchema,
 } from "./ledger";
 import type {
@@ -30,6 +31,7 @@ export type ChunkJobClient = ReturnType<typeof requireWorkflowAdminClient>;
 export const CHUNK_RETRIES = 4;
 
 const PAUSE_SECONDS = 30;
+const WAITING_LIMIT = 5;
 
 export interface ChunkRef {
   tenantId: string;
@@ -63,6 +65,7 @@ export type ChunkPart<Reason extends string> =
 export interface ChunkJob<Reason extends string = string> {
   subjectType: string;
   mismatchReason?: Reason;
+  sendsWaiting?: boolean;
   limits: (
     ref: ChunkRef & ChunkRequestRef,
     client: ChunkJobClient,
@@ -187,6 +190,45 @@ async function dispatchNext<Reason extends string>(
 
   return outcome;
 }
+
+async function sendWaiting<Reason extends string>(
+  { client, dispatcher }: ChunkJobDeps<Reason>,
+  { tenantId, subject }: ChunkRef,
+): Promise<void> {
+  try {
+    const { data, error } = await client
+      .from("workflow_dispatch_requests")
+      .select("*")
+      .eq("tenant_id", tenantId)
+      .eq("workflow_name", WORKFLOW_CHUNK_EVENT)
+      .eq("subject_type", subject.type)
+      .eq("status", "pending")
+      .not("lease_expires_at", "is", null)
+      .order("next_attempt_at", { ascending: true })
+      .limit(WAITING_LIMIT);
+
+    if (error) {
+      throw new Error(`workflow_chunk_waiting_read_failed: ${error.message}`);
+    }
+
+    for (const row of data) {
+      await dispatchLedgerRequest(
+        dispatcher ? { client, dispatcher } : { client },
+        mapWorkflowDispatchRequestRow(
+          workflowDispatchRequestRowSchema.parse(row),
+        ),
+      );
+    }
+  } catch {
+    console.error("[workflows] chunk_waiting_send_failed");
+  }
+}
+
+const hasEnded = <Reason extends string>(
+  outcome: ChunkOutcome<Reason>,
+): boolean =>
+  outcome.outcome === "stopped" ||
+  (outcome.outcome === "completed" && outcome.next === "none");
 
 async function stop<Reason extends string>(
   client: ChunkJobClient,
@@ -336,7 +378,13 @@ export async function runChunkEvent<Reason extends string>(
       );
     }
 
-    return await runChunk(deps, job, stored, context.fence, attempt);
+    const outcome = await runChunk(deps, job, stored, context.fence, attempt);
+
+    if (job.sendsWaiting === true && hasEnded(outcome)) {
+      await sendWaiting(deps, stored);
+    }
+
+    return outcome;
   } catch (error) {
     if (error instanceof ChunkLeaseError) {
       throw new NonRetriableError(error.message);

@@ -29,6 +29,7 @@ import {
   toColumns,
   toReview,
   turnOn,
+  pressConfirm,
 } from "../issue-2557/harness";
 import {
   codeOf,
@@ -111,11 +112,7 @@ describe.skipIf(!ADMIN_URL)("#2569 matching on a real database", () => {
     const review = async () => await toReview(s, FILE, 1, COLUMNS, SOURCE);
 
     const confirm = async (importId: string) => {
-      const confirmed = await s.commands.confirm(s.caller(), {
-        operationId: randomUUID(),
-        importId,
-        planRevision: 1,
-      });
+      const confirmed = await pressConfirm(s, importId, { planRevision: 1 });
 
       if (confirmed.outcome === "refused" || confirmed.job === undefined) {
         throw new Error("The import did not start");

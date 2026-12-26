@@ -5,7 +5,11 @@ import type { Locator, Page } from "@playwright/test";
 import { FILE } from "../unit/acceptance/issue-2557/harness";
 import { LETTERS_FILE, windows1252 } from "../unit/acceptance/issue-2558/files";
 import { CARD, FIELDS } from "../unit/acceptance/issue-2559/harness";
-import { fileOf, knownPeople } from "../unit/acceptance/issue-2561/people";
+import {
+  fileOf,
+  knownPeople,
+  personName,
+} from "../unit/acceptance/issue-2561/people";
 import {
   csv as addressFile,
   knownPeople as peopleInAsym,
@@ -60,6 +64,16 @@ test.afterEach(async () => {
   await served?.close();
   served = undefined;
 });
+
+const leavesOut =
+  (
+    name: string,
+    others: ServedImports["answers"]["match"],
+  ): NonNullable<ServedImports["answers"]["match"]> =>
+  (person) =>
+    person.values.some(({ value }) => value === name)
+      ? { match: "left_out" }
+      : (others?.(person) ?? { match: "none" });
 
 const heading = (page: Page, name: string) =>
   page.getByRole("heading", { name, exact: true });
@@ -732,6 +746,90 @@ test("repeats a Confirm whose answer was lost, and shows each finished part", as
   await imports().finish();
   await expect(counted(page, "Added")).toHaveText("150");
   expect(imports().people.size).toBe(150);
+});
+
+test("lets a second import wait for the first, and starts it by itself", async ({
+  page,
+}) => {
+  await startImport(page);
+  await giveFile(page, "first.csv", manyPeople(150));
+  await confirmEach(page);
+  await button(page, "Add 150 people").click();
+  await expect(page.getByText("You can leave this page.")).toBeVisible();
+
+  await startImport(page);
+  await giveFile(
+    page,
+    "second.csv",
+    "First name,Last Name,Email\nBea,Reyes,bea@example.org",
+  );
+  await confirmEach(page);
+  await press(page, button(page, "Add 1 person"));
+
+  const waits = page.getByText(/^Waiting to start, after .* People import/);
+
+  await expect(waits).toBeVisible();
+  await expect(button(page, "Add 1 person")).toHaveCount(0);
+  await checkEachWidth(page, 1280);
+  await page.reload();
+  await expect(waits).toBeVisible();
+
+  await imports().finishPart();
+  await imports().finishPart();
+  expect(imports().people.size).toBe(150);
+  await expect(waits).toHaveCount(0);
+
+  await imports().finish();
+  await expect(counted(page, "Added")).toHaveText("1");
+  expect(imports().people.size).toBe(151);
+});
+
+test("checks the rows again when the check is too old, and says what changed", async ({
+  page,
+}) => {
+  test.setTimeout(360_000);
+  const width = page.viewportSize()?.width ?? 1280;
+  const own = imports();
+  knownPeople(own);
+  own.limit("imports.run", new Date("2027-06-30T10:00:00.000Z"));
+  await startImport(page);
+  await giveFile(page, "people.csv", fileOf(["Fresh", "Fresh", "Same"]));
+  await confirmEach(page);
+  await expect(
+    page.getByText(
+      "Your access to start imports ends on 30 June 2027, 5:00 PM Indochina Time.",
+    ),
+  ).toBeVisible();
+
+  const importId = new URL(page.url()).pathname.split("/").at(-1) ?? "";
+  await own.world.agePlan(importId, 25);
+  own.answers.match = leavesOut(personName("Fresh", 2), own.answers.match);
+
+  await press(page, button(page, "Add 2 people"));
+
+  const needed = page
+    .locator("p")
+    .filter({ hasText: "This import hasn't started." });
+
+  await expect(needed).toBeVisible();
+  await expect(heading(page, "Review and import")).toBeFocused();
+  await checkEachWidth(page, width);
+  expect(own.people.size).toBe(0);
+
+  await own.finishChecks();
+  await expect(
+    page
+      .getByRole("list", { name: "What changed since the last check" })
+      .getByRole("listitem"),
+  ).toHaveText(["New: 2 before, 1 now", "Left out: 0 before, 1 now"]);
+  await expect(needed).toHaveCount(0);
+  await checkEachWidth(page, width);
+
+  await press(page, button(page, "Add 1 person"));
+  await expect(page.getByText("You can leave this page.")).toBeVisible();
+  await own.finish();
+  await expect(counted(page, "Added")).toHaveText("1");
+  expect(own.failures).toEqual([]);
 });
 
 test("offers no Confirm while a row needs fixing, and takes another file", async ({

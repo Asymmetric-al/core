@@ -426,7 +426,12 @@ export const requiredKeys = ({ fields }: PeopleFieldCatalog) =>
   fields.flatMap(({ key, required }) => (required ? [key] : []));
 
 export const reviewOf = (
-  { version, columns }: ImportMapping,
+  {
+    version,
+    columns,
+  }: Pick<ImportMapping, "version"> & {
+    readonly columns: ImportStagedPlanReview["mapping"]["columns"];
+  },
   catalog: PeopleFieldCatalog,
 ): ImportStagedPlanReview => ({
   mapping: {

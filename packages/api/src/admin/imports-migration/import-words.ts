@@ -23,9 +23,11 @@ export const STATUS_WORDS: Readonly<Record<ImportStatus, string>> = {
   draft: "Draft",
   checking_file: "Checking file",
   ready_to_review: "Ready to review",
+  waiting_to_start: "Waiting to start",
   importing: "Importing",
   done: "Done",
   needs_attention: "Needs attention",
+  stopped: "Stopped",
 };
 
 export const SIGNED_OUT = {
@@ -212,6 +214,54 @@ export const CHECK_STOPPED_WORDS = {
   },
 } as const;
 
+const CHECKED_AGAIN =
+  "It starts by itself if its check is less than a day old. Otherwise a new import is needed.";
+
+export const WAITING_WORDS = {
+  kindOff: `This kind of import is switched off for your ministry. When it's switched on again, we check this import once more. ${CHECKED_AGAIN}`,
+  kindUnreadable: `We can't check right now if this kind of import is switched on. When we can, we check this import once more. ${CHECKED_AGAIN}`,
+  switchPause: `Imports are paused while your ministry moves to Asym. When imports go on again, we check this import once more. ${CHECKED_AGAIN}`,
+  afterAnother: "Waiting to start, after another import.",
+  rightsUnreadable: `We can't check right now if the person who confirmed this import still has permission. When we can, we check this import once more. ${CHECKED_AGAIN}`,
+  soon: "This import starts by itself when its turn comes.",
+} as const;
+
+export const NOT_STARTED_WORDS = {
+  happened: {
+    authority_lost:
+      "This import could no longer be started with the permission it was confirmed with.",
+    changed_elsewhere: "The file or its columns changed after Confirm.",
+    check_out_of_date:
+      "The check of these rows was out of date when this import could start.",
+  },
+  nothingAdded: "Nothing was added.",
+  nextStep: "Start a new import with your file.",
+  otherFile: "Start a new import with another file.",
+  askForNew: "Ask a person who prepares imports to start a new one.",
+} as const;
+
+const NEEDS_OTHER_FILE: ReadonlySet<string> = new Set([
+  "file_not_safe",
+  "file_infected",
+  "upload_out_of_date",
+]);
+
+export function notStarted(
+  code: string,
+  { reason, nextStep }: { readonly reason: string; readonly nextStep: string },
+  mayPrepare: boolean,
+): string {
+  const { happened, nothingAdded, askForNew, otherFile } = NOT_STARTED_WORDS;
+  const own = new Map<string, string>(Object.entries(happened)).get(code);
+  let next = own === undefined ? nextStep : NOT_STARTED_WORDS.nextStep;
+
+  if (NEEDS_OTHER_FILE.has(code)) {
+    next = otherFile;
+  }
+
+  return `${own ?? reason} ${nothingAdded} ${mayPrepare ? next : askForNew}`;
+}
+
 export const REFUSAL_WORDS: Readonly<
   Record<RowReason, { readonly happened: string; readonly nextStep: string }>
 > = {
@@ -283,7 +333,7 @@ export const STEP_WORDS = {
   lettersFirst: "First confirm the letters in your file.",
   rowFirst: "First confirm the row that names your columns.",
   columnsFirst: "First confirm your columns.",
-  started: "This import has started.",
+  confirmed: "This import is confirmed.",
   noPrepare: "You don't have permission to change this.",
 } as const;
 
@@ -468,8 +518,9 @@ export const REVIEW_WORDS = {
   rows: "Rows in your file",
   fixInFile: "Fix these rows in your file. Then choose the file again.",
   notYet: "You can't start this import yet.",
-  noRun: "You can't start this import.",
+  noRun: "You don't have permission to start this import.",
   noRunNextStep: "Ask a person who may start imports.",
+  runUnchecked: "We couldn't check if you may start this import.",
   starting: "Starting this import…",
   checkAgain: "Check the rows again",
   showMore: "Show more rows",
@@ -501,6 +552,8 @@ export const REVIEW_WORDS = {
   askToCheck: "Ask a person who prepares imports to check the rows again.",
   fewerValues: "Show fewer values",
   back: "Go back",
+  whatChanged: "What changed since the last check",
+  newCheck: "This import hasn't started. Your rows need a new check first.",
   changeLater: "You can change each decision until you start the import.",
 } as const;
 
@@ -546,6 +599,8 @@ export const PAGE_WORDS = {
   tryAgain: "Try again",
   notKnown: "We didn't get an answer. Try again: nothing happens twice.",
   notDone: "We couldn't do this.",
+  showsLatest:
+    "This page now shows the latest version. Look at it before you go on.",
   saved: "Your change is saved. This page will show what comes next.",
   beingPrepared: "Someone in your ministry is preparing this import.",
 } as const;
@@ -871,6 +926,66 @@ export const peopleFit = (count: number): string =>
 
 export const addPeople = (count: number): string =>
   count === 1 ? "Add 1 person" : `Add ${count.toLocaleString("en-US")} people`;
+
+export const groupChanged = (
+  label: string,
+  before: number,
+  now: number,
+): string => `${label}: ${whole(before)} before, ${whole(now)} now`;
+
+function zoneNamed(timeZone: string): string {
+  try {
+    return new Intl.DateTimeFormat("en-US", { timeZone }).resolvedOptions()
+      .timeZone;
+  } catch {
+    return "UTC";
+  }
+}
+
+function zoneName(moment: Date, timeZone: string): string {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone,
+    timeZoneName: "long",
+  }).formatToParts(moment);
+
+  return parts.find(({ type }) => type === "timeZoneName")?.value ?? timeZone;
+}
+
+function momentIn(moment: Date, timeZone: string): string {
+  const date = moment.toLocaleDateString("en-GB", {
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+    timeZone,
+  });
+
+  const time = moment
+    .toLocaleTimeString("en-US", {
+      hour: "numeric",
+      minute: "2-digit",
+      timeZone,
+    })
+    .replaceAll(/\s/gu, " ");
+
+  return `${date}, ${time} ${zoneName(moment, timeZone)}`;
+}
+
+export const accessEnds = (moment: Date, timeZone: string): string =>
+  `Your access to start imports ends on ${momentIn(moment, zoneNamed(timeZone))}.`;
+
+export const waitingAfter = (
+  {
+    person,
+    kind,
+    startedAt,
+  }: {
+    readonly person: string | null;
+    readonly kind: ImportKind;
+    readonly startedAt: Date;
+  },
+  timeZone: string,
+): string =>
+  `Waiting to start, after ${person ?? "another person"}'s ${KIND_WORDS[kind]} (started ${momentIn(startedAt, zoneNamed(timeZone))}).`;
 
 export const updatePeople = (count: number): string =>
   count === 1 ? "Update 1 person" : `Update ${whole(count)} people`;

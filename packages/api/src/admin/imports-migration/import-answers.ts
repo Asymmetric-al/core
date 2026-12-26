@@ -31,9 +31,11 @@ const statusSchema = z.enum([
   "draft",
   "checking_file",
   "ready_to_review",
+  "waiting_to_start",
   "importing",
   "done",
   "needs_attention",
+  "stopped",
 ]);
 
 export const kindsAnswer = z.object({
@@ -45,6 +47,10 @@ export type KindsAnswer = z.output<typeof kindsAnswer>;
 export const savedAnswer = z.object({ importId: z.guid(), revision: row });
 
 export type SavedAnswer = z.output<typeof savedAnswer>;
+
+export const confirmedAnswer = savedAnswer.extend({ started: z.boolean() });
+
+export type ConfirmedAnswer = z.output<typeof confirmedAnswer>;
 
 export const uploadAnswer = savedAnswer.extend({
   uploadId: z.guid(),
@@ -203,7 +209,19 @@ export const importAnswer = z.object({
     kept: count,
     allKept: count,
   }),
+  whatChanged: z
+    .array(
+      z.object({
+        group: groupSchema,
+        label: z.string(),
+        before: count,
+        now: count,
+      }),
+    )
+    .nullable(),
   confirm: z.string().nullable(),
+  confirmUnchecked: z.boolean(),
+  accessEnds: z.string().nullable(),
   notice: z.string().nullable(),
   filing: z.boolean().optional(),
   prepared: z

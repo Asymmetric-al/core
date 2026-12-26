@@ -24,12 +24,20 @@ export const STATUS_RULES: ReadonlyMap<string, string> = new Map([
   ["draft", "An unconfirmed import: 14 days after its last step."],
   ["checking_file", "An unconfirmed import: 14 days after its last step."],
   ["ready_to_review", "An unconfirmed import: 14 days after its last step."],
+  [
+    "waiting_to_start",
+    "In use: its staging stays until the import has started and ended.",
+  ],
   ["importing", "In use: its staging stays until the import has ended."],
+  [
+    "stopped",
+    "Nothing of it was written. Its staging and its held rows: 30 days after it stopped.",
+  ],
   ["done", "Its staging: 30 days after it finished."],
   ["needs_attention", "Its staging: 30 days after it finished."],
 ]);
 
 export const REVIEWED_RULES = {
-  version: 1,
-  digest: "34fa4bace2bd52418c1873aa563388fb82b95f86f41c322aedd4023d1156a153",
+  version: 2,
+  digest: "8679fdd026346702b783fe00f53316c48bd567375a00f47e8becbfa01e9838cb",
 } as const;

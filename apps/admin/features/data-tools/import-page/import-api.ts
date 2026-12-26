@@ -1,4 +1,5 @@
 import {
+  confirmedAnswer,
   decidedAnswer,
   ENDS_THE_UPLOAD,
   FILE_BUCKET,
@@ -337,11 +338,18 @@ export const checkRows = async ({ importId, ...edit }: Edit) =>
   await post(`${importRoute(importId)}/plan`, { ...edit });
 
 export const confirmImport = async (
-  importId: string,
-  operationId: string,
+  { importId, ...edit }: Edit,
   planRevision: number,
 ) =>
-  await post(`${importRoute(importId)}/confirm`, { operationId, planRevision });
+  await writeRoute(
+    () =>
+      ownApiFetch(`${importRoute(importId)}/confirm`, {
+        ...jsonOf({ ...edit, planRevision }),
+        method: "POST",
+      }),
+    confirmedAnswer,
+    CHANGE_FAILED,
+  );
 
 export const isOutage = (error: Error): boolean =>
   !(error instanceof RefusedWriteError) || error.status >= 500;

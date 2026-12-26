@@ -12,6 +12,7 @@ import {
   FILE,
   MATCHES,
   PEOPLE_FIELDS,
+  pressConfirm,
   readSentFile,
   saved,
   sendFile,
@@ -80,7 +81,7 @@ const requestOf = (
       choice: "leave_out",
       seenRevision: 1,
     },
-    confirm: { operationId, importId, planRevision: 1 },
+    confirm: { ...edit, planRevision: 1 },
   };
 
   return requests[name];
@@ -194,13 +195,7 @@ export function describeImports(
         notice: undefined,
       });
 
-      const running = saved(
-        await commands.confirm(caller(), {
-          operationId: randomUUID(),
-          importId: draft.id,
-          planRevision: 1,
-        }),
-      );
+      const running = saved(await pressConfirm(s, draft.id));
 
       expect(running.status).toBe("importing");
       await expect(
@@ -518,13 +513,9 @@ export function describeImports(
         ],
         nextAfterRow: undefined,
       });
-      await expect(
-        s.commands.confirm(s.caller(), {
-          operationId: randomUUID(),
-          importId: planned.id,
-          planRevision: 1,
-        }),
-      ).resolves.toEqual(refused("rows_need_fixing"));
+      await expect(pressConfirm(s, planned.id)).resolves.toEqual(
+        refused("rows_need_fixing"),
+      );
     });
 
     it("goes no further with a file that has no rows", async () => {
@@ -591,12 +582,13 @@ export function describeImports(
 
     it("confirms a plan once, whoever presses and however often", async () => {
       const s = stage(world);
-      const { id } = await toReview(s);
+      const { id, revision } = await toReview(s);
 
       const press = {
         operationId: randomUUID(),
         importId: id,
         planRevision: 1,
+        expectedRevision: revision,
       };
 
       const confirmed = await s.commands.confirm(s.caller(), press);
@@ -639,13 +631,7 @@ export function describeImports(
       const build = target(confirmed);
       await checkRows(s, build);
 
-      const running = saved(
-        await s.commands.confirm(s.caller(), {
-          operationId: randomUUID(),
-          importId: uploaded.id,
-          planRevision: 1,
-        }),
-      );
+      const running = saved(await pressConfirm(s, uploaded.id));
 
       s.say("refused");
       s.calls.length = 0;
@@ -688,13 +674,9 @@ export function describeImports(
         status: "ready_to_review",
         plan: undefined,
       });
-      await expect(
-        s.commands.confirm(s.caller(), {
-          operationId: randomUUID(),
-          importId: planned.id,
-          planRevision: 1,
-        }),
-      ).resolves.toEqual(refused("changed_elsewhere"));
+      await expect(pressConfirm(s, planned.id)).resolves.toEqual(
+        refused("changed_elsewhere"),
+      );
 
       const confirmed = saved(
         await s.commands.confirmColumns(s.caller(), {
@@ -721,19 +703,17 @@ export function describeImports(
       const s = stage(world);
       const { id } = await toReview(s);
 
-      const press = () =>
-        s.commands.confirm(s.caller(), {
-          operationId: randomUUID(),
-          importId: id,
-          planRevision: 1,
-        });
-
+      s.take("imports.prepare");
       s.offer(PEOPLE_FIELDS.map((field) => ({ ...field, required: true })));
-      await expect(press()).resolves.toEqual(refused("check_out_of_date"));
+      await expect(pressConfirm(s, id)).resolves.toEqual(
+        refused("check_out_of_date"),
+      );
 
       s.offer(PEOPLE_FIELDS);
       s.changePolicy();
-      await expect(press()).resolves.toEqual(refused("check_out_of_date"));
+      await expect(pressConfirm(s, id)).resolves.toEqual(
+        refused("check_out_of_date"),
+      );
     });
 
     it("does not start beside the first importer", async () => {
@@ -741,14 +721,8 @@ export function describeImports(
       const { id } = await toReview(s);
       const before = await world.recorded();
 
-      const press = {
-        operationId: randomUUID(),
-        importId: id,
-        planRevision: 1,
-      };
-
       await world.startFirstImporter(world.A);
-      await expect(s.commands.confirm(s.caller(), press)).resolves.toEqual(
+      await expect(pressConfirm(s, id)).resolves.toEqual(
         refused("other_import_running"),
       );
       await expect(world.recorded()).resolves.toEqual(before);
@@ -759,13 +733,9 @@ export function describeImports(
       const { id } = await toReview(s);
 
       await world.startFirstImporter(world.B);
-      await expect(
-        s.commands.confirm(s.caller(), {
-          operationId: randomUUID(),
-          importId: id,
-          planRevision: 1,
-        }),
-      ).resolves.toMatchObject({ outcome: "recorded" });
+      await expect(pressConfirm(s, id)).resolves.toMatchObject({
+        outcome: "recorded",
+      });
     });
 
     it("writes nothing and says so while the owners have no adapter", async () => {
