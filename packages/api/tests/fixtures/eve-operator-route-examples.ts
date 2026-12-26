@@ -1,8 +1,7 @@
 type AdmittedEveRouteExample = {
   status: number;
-  firstCall: string | null;
   error: string | null;
-};
+} & ({ firstCall: string | null } | { requiredReads: [string, ...string[]] });
 
 const examples = {
   "GET /api/admin/eve/admin-memory": {
@@ -104,7 +103,11 @@ const examples = {
   },
   "GET /api/admin/eve/retention": {
     status: 200,
-    firstCall: "rpc read_eve_retention_categories_for_session",
+    requiredReads: [
+      "rpc read_eve_retention_categories_for_session",
+      "from eve_retention_holds eq.active",
+      "from eve_retention_holds eq.cleared",
+    ],
     error: null,
   },
   "POST /api/admin/eve/retention": {

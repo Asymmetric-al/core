@@ -2,6 +2,7 @@ import { assert, describe, expect, it } from "vitest";
 
 import { dispatchRecoveryScan } from "../../../../../packages/api/src/workflows/functions/dispatch-recovery-scan";
 import { fileCleanup } from "../../../../../packages/api/src/workflows/functions/file-cleanup";
+import { givingContractCheck } from "../../../../../packages/api/src/workflows/functions/giving-contract-check";
 import { importSchedule } from "../../../../../packages/api/src/workflows/functions/import-schedule";
 import { mailSchedule } from "../../../../../packages/api/src/workflows/functions/mail-schedule";
 import { mediaPurge } from "../../../../../packages/api/src/workflows/functions/media-purge";
@@ -105,7 +106,13 @@ describe("workflow recovery cron cadence (free-tier execution budget)", () => {
     {
       name: "settlement-schedule",
       fn: settlementSchedule,
-      expectedCron: "*/30 * * * *",
+      expectedCron: "43 * * * *",
+      stepsPerRun: 0,
+    },
+    {
+      name: "giving-contract-check",
+      fn: givingContractCheck,
+      expectedCron: "17 * * * *",
       stepsPerRun: 0,
     },
   ] as const;

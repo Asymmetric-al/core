@@ -638,6 +638,35 @@ describe("AL-2681 WP8d PR 2: /settings/funds, for the organization's administrat
     });
   });
 
+  it("AL-2671: keeps the typed fund and says why its name was refused", async () => {
+    const refusal =
+      "This fund name cannot be used. Choose one without a person's name.";
+
+    const usual = h.fetch.getMockImplementation();
+    h.fetch.mockImplementation(async (url, init) => {
+      if (init?.method === "POST") {
+        return Response.json({ error: refusal }, { status: 409 });
+      }
+
+      assert.isDefined(usual);
+
+      return await usual(url, init);
+    });
+
+    const view = await loaded();
+    fireEvent.click(view.getByRole("button", { name: "New fund" }));
+    const dialog = await view.findByRole("dialog");
+    const name = within(dialog).getByRole("textbox", { name: "Name" });
+    assert.instanceOf(name, HTMLInputElement);
+    fireEvent.change(name, { target: { value: "Rowan Realname wells" } });
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Create fund" }),
+    );
+
+    await expect(within(dialog).findByText(refusal)).resolves.toBeTruthy();
+    expect(name.value).toBe("Rowan Realname wells");
+  });
+
   it("tells staff choosing Listed publicly that the home page checks only the first 12 listed funds by name, and shows those checkout takes", async () => {
     const hint =
       "Can appear on your website’s home page. It checks only the first 12 listed funds by name and shows the ones that can take gifts now. Donors can also give with a direct link.";

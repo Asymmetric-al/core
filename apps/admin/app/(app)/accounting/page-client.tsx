@@ -1,5 +1,6 @@
 "use client";
 
+import { RELEASE_BLOCKED } from "@asym/api/admin/accounting/releases-answer";
 import { TenantLink as Link } from "@asym/auth/tenant-navigation";
 import { useMC } from "@asym/lib/mission-control/context";
 import { PageShell } from "@asym/ui/components/primitives/page-shell";
@@ -146,6 +147,16 @@ const SOURCE_STATUS: Record<AccountingSource["status"], string> = {
     "These records don’t name your legal entity yet. Asym has to add it.",
   evidence_stale: "The last check is out of date. Asym has to check again.",
 };
+
+const GIFTS_STATUS: Partial<typeof SOURCE_STATUS> = {
+  not_recorded: RELEASE_BLOCKED.not_recorded,
+  disabled: RELEASE_BLOCKED.disabled,
+  evidence_stale: RELEASE_BLOCKED.evidence_stale,
+};
+
+const sourceWords = ({ source, status }: AccountingSource) =>
+  (source === "posted_contributions" ? GIFTS_STATUS[status] : undefined) ??
+  SOURCE_STATUS[status];
 
 const SOURCE_LABELS: Partial<Record<AccountingSource["status"], string>> = {
   ready: "Ready",
@@ -296,7 +307,7 @@ function SourceList({ sources }: { sources: readonly AccountingSource[] }) {
               <ItemContent className="min-w-48">
                 <ItemTitle>{SOURCES[source]}</ItemTitle>
                 <ItemDescription className="line-clamp-none">
-                  {SOURCE_STATUS[status]}
+                  {sourceWords({ source, status })}
                 </ItemDescription>
               </ItemContent>
               <ItemActions>

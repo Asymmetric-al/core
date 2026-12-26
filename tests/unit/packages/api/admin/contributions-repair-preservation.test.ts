@@ -788,7 +788,6 @@ describe("contributions lint repair preservation contracts", () => {
         stagedGifts: [],
         allocations: [],
         effectiveByDonationId: state.effectiveByDonationId,
-        extraFundIds: ["fund-1", null, undefined, ""],
         extraMissionaryIds: ["m-2", "m-1"],
       });
 

@@ -364,6 +364,7 @@ export function KanbanView({
   isFetchingMore = false,
   onLoadMore,
   isLoading = false,
+  isUpdating = false,
   error = null,
   refreshError = null,
   onRetry,
@@ -381,6 +382,7 @@ export function KanbanView({
   isFetchingMore?: boolean;
   onLoadMore?: () => void;
   isLoading?: boolean;
+  isUpdating?: boolean;
   error?: Error | null;
   refreshError?: DataGridPanelError | null;
   onRetry?: () => void;
@@ -429,7 +431,7 @@ export function KanbanView({
         </Empty>
       </div>
     );
-  } else if (isLoading && rows.length === 0) {
+  } else if ((isLoading || isUpdating) && rows.length === 0) {
     body = (
       <div
         aria-busy="true"
@@ -518,14 +520,20 @@ export function KanbanView({
               table's short count: on a desktop it fits beside the filters,
               and when the row does run out the group moves down whole. */}
           <div className="ms-auto flex flex-wrap items-center gap-2">
-            <p className="text-sm text-muted-foreground tabular-nums">
-              {crmRecordsCountLabel(rows.length, hasMore)}
-            </p>
+            {isUpdating ? (
+              <p role="status" className="text-sm text-muted-foreground">
+                Updating records…
+              </p>
+            ) : (
+              <p className="text-sm text-muted-foreground tabular-nums">
+                {crmRecordsCountLabel(rows.length, hasMore)}
+              </p>
+            )}
             {hasMore && onLoadMore ? (
               <Button
                 variant="outline"
                 size="sm"
-                disabled={isFetchingMore}
+                disabled={isFetchingMore || isUpdating}
                 onClick={onLoadMore}
               >
                 {isFetchingMore ? <Spinner /> : null}
