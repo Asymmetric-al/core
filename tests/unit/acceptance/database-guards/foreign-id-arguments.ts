@@ -168,6 +168,8 @@ const NAMED_ROW = new Map<string, string | null>(
     "set_sealed_care_participant.user_id": "care colleague profile:user_id",
     "sealed_care_intakes.before_id": "private.sealed_care_intakes",
     "set_sealed_care_receiver.user_id": "care colleague profile:user_id",
+    "support_conversation_was_transferred.conversation_id":
+      "private.sealed_care_intakes:conversation_id",
     "set_organization_fund_code.fund_id": "closed fund",
     "staff_contribution_list.after_id": "public.donations",
     "staff_contribution_list.donation_ids": "posted donation",
