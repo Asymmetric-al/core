@@ -1,5 +1,5 @@
 -- EXPAND-EXCEPTION: No page or job calls the only writer. Replace it with the columns in one transaction, only on an empty history. issue=AL-620
--- LOCK-REVIEWED: issue=AL-620 The exclusive schema change and both foreign keys apply only before the first event. The locked emptiness check refuses any populated deployment.
+-- LOCK-REVIEWED: issue=AL-620 The exclusive schema change and all three foreign keys apply only before the first event. The locked emptiness check refuses any populated deployment.
 -- The event is permanent. Its values, including the free-text reason, can be cleared once.
 -- Neither the history read nor the erasure primitive is an application entry point. ADR-0239
 -- leaves the decision to erase to the owner. An account closure does not make that decision.
@@ -31,6 +31,8 @@ CREATE TABLE private.crm_audit_values (
   after_snapshot jsonb,
   erased_at timestamptz,
   CONSTRAINT crm_audit_values_pkey PRIMARY KEY (tenant_id, event_id),
+  CONSTRAINT crm_audit_values_tenant_id_fkey
+    FOREIGN KEY (tenant_id) REFERENCES public.tenants (id) ON DELETE RESTRICT,
   CONSTRAINT crm_audit_values_event_fkey FOREIGN KEY (tenant_id, event_id)
     REFERENCES public.crm_audit_events (tenant_id, id) ON DELETE RESTRICT,
   CONSTRAINT crm_audit_values_erased_check CHECK (
