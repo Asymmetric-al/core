@@ -35,6 +35,10 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+          sparse-checkout: |
+            packages/env/src
+            scripts/lib
+            scripts/verify
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: ${{ env.NODE_VERSION }}
@@ -52,7 +56,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0
+          fetch-depth: 1
           persist-credentials: false
       - name: Stage verified canvas prebuild
         run: bash scripts/github/canvas-prebuild.sh stage
@@ -68,6 +72,7 @@ jobs:
       - name: Verify installed canvas prebuild
         run: bash scripts/github/canvas-prebuild.sh verify
       - run: bun run format:check
+      - run: bun run verify:supabase-client-inventory
 
   integrity:
     timeout-minutes: 10
@@ -110,7 +115,6 @@ jobs:
         run: bun run verify:migration-expand-only -- --require-base
       - name: Check new migrations name their recovery and bound their lock waits
         run: bun run verify:migration-file-rules
-      - run: bun run verify:supabase-client-inventory
       - run: bun run verify:module-mocks
       - run: bun run verify:typescript-programs
       - name: Check out the Phase 24 proof candidate
@@ -504,7 +508,7 @@ jobs:
     strategy:
       fail-fast: ${{ github.event_name == 'merge_group' }}
       matrix:
-        shard: [1, 2, 3]
+        shard: [1, 2, 3, 4, 5, 6]
     env:
       # Required by @asym/env when any test imports packages that load env (e.g. auth context).
       NEXT_PUBLIC_SUPABASE_URL: https://example.supabase.co
@@ -588,6 +592,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          sparse-checkout: |
+            packages/env/src
+            scripts/lib
+            scripts/verify
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: ${{ env.NODE_VERSION }}

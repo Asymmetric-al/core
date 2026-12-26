@@ -7,6 +7,7 @@ import { workerImports } from "../../admin/crm/imports/rpc";
 import { purgeImports, runImports } from "../../admin/crm/imports/run";
 import { importStore } from "../../storage/import-store";
 import { requireWorkflowAdminClient } from "../admin-client";
+import { IMPORT_RUN_EVENT } from "../events";
 import { inngest } from "../inngest/client";
 
 export interface ImportScheduleParts {
@@ -37,7 +38,7 @@ export async function importScheduleHandler(
 export const importSchedule = inngest.createFunction(
   {
     id: "import-schedule",
-    triggers: [{ cron: "*/10 * * * *" }],
+    triggers: [{ cron: "*/10 * * * *" }, { event: IMPORT_RUN_EVENT }],
     retries: 0,
     concurrency: [{ limit: 1 }],
   },

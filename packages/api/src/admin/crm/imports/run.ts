@@ -1,4 +1,8 @@
-import { IMPORT_ACTIVE_PHASES, IMPORT_MAX_CHUNK_BYTES } from "./contract";
+import {
+  IMPORT_ACTIVE_PHASES,
+  IMPORT_LEASE_SECONDS,
+  IMPORT_MAX_CHUNK_BYTES,
+} from "./contract";
 import type {
   Claim,
   ImportStore,
@@ -9,6 +13,8 @@ import { parseImportChunk } from "./parse";
 
 const MAX_FAILED_CLAIMS = 3;
 const WRITE_BUDGET_MS = 2000;
+const FAILED_CLAIM_BUDGET_MS = (IMPORT_LEASE_SECONDS * 1000) / 2;
+export const IMPORT_RUN_BUDGET_MS = 180_000;
 export const IMPORT_READ_TIMEOUT_MS = 10_000;
 export const IMPORT_REMOVE_TIMEOUT_MS = 5000;
 
@@ -55,8 +61,8 @@ async function runClaim(
 }
 
 export async function runImports(db: WorkerImports, store: ImportStore) {
-  const deadline = Date.now() + 20_000;
-  const latestReadStart = deadline - WRITE_BUDGET_MS - IMPORT_READ_TIMEOUT_MS;
+  let deadline = Date.now() + IMPORT_RUN_BUDGET_MS;
+  let latestReadStart = deadline - WRITE_BUDGET_MS - IMPORT_READ_TIMEOUT_MS;
   let turn = 0;
   let chunks = 0;
   let failed = 0;
@@ -64,7 +70,6 @@ export async function runImports(db: WorkerImports, store: ImportStore) {
 
   try {
     while (
-      chunks < 20 &&
       failed < MAX_FAILED_CLAIMS &&
       idle < IMPORT_ACTIVE_PHASES.length &&
       Date.now() + WRITE_BUDGET_MS < deadline
@@ -78,6 +83,7 @@ export async function runImports(db: WorkerImports, store: ImportStore) {
         continue;
       }
 
+      const claimStarted = Date.now();
       const claim = await db.claim_import_chunk({ p_phase: phase });
 
       if (!claim) {
@@ -98,6 +104,8 @@ export async function runImports(db: WorkerImports, store: ImportStore) {
         chunks++;
       } catch {
         failed++;
+        deadline = Math.min(deadline, claimStarted + FAILED_CLAIM_BUDGET_MS);
+        latestReadStart = deadline - WRITE_BUDGET_MS - IMPORT_READ_TIMEOUT_MS;
       }
 
       idle = 0;

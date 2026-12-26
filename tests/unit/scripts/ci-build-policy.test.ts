@@ -1,5 +1,6 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import {
+  cpSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -165,6 +166,32 @@ describe("development compilation policy", () => {
   });
 });
 
+function policyFolders(job: "compilation-plan" | "ci-gate") {
+  const jobs = loadWorkflowJobs(".github/workflows/ci.yml");
+
+  const checkout = jobs[job]?.steps?.find((step) =>
+    step.uses?.startsWith("actions/checkout@"),
+  );
+
+  const inputs = z
+    .object({
+      "sparse-checkout": z.string(),
+      "fetch-depth": z.number().optional(),
+    })
+    .parse(checkout?.with);
+
+  expect(inputs["fetch-depth"] ?? 1).toBe(job === "compilation-plan" ? 0 : 1);
+
+  const folders = inputs["sparse-checkout"].trim().split("\n");
+  expect(folders).toEqual([
+    "packages/env/src",
+    "scripts/lib",
+    "scripts/verify",
+  ]);
+
+  return folders;
+}
+
 describe("changed-file reading", () => {
   // Git quotes paths with non-ASCII bytes (and quotes, backslashes or tabs)
   // in plain --name-only output; the lists must keep the real names.
@@ -251,6 +278,41 @@ describe("changed-file reading", () => {
       }
 
       git("commit", "-q", "-m", "move");
+      const folders = policyFolders("compilation-plan");
+      git("sparse-checkout", "set", ...folders);
+
+      for (const folder of folders) {
+        cpSync(folder, path.join(root, folder), { recursive: true });
+      }
+
+      const revision = (ref: string) =>
+        execFileSync("git", ["rev-parse", ref], {
+          cwd: root,
+          encoding: "utf-8",
+        }).trim();
+
+      const plan = execFileSync(
+        process.execPath,
+        ["scripts/verify/ci-build-policy.mjs"],
+        {
+          cwd: root,
+          encoding: "utf-8",
+          env: {
+            PATH: process.env.PATH,
+            GITHUB_EVENT_NAME: "pull_request",
+            GITHUB_BASE_REF: "develop",
+            GITHUB_REPOSITORY: "test/core",
+            CI_HEAD_REPOSITORY: "test/core",
+            CI_BASE_SHA: revision("develop"),
+            CI_HEAD_SHA: revision("HEAD"),
+          },
+        },
+      );
+
+      expect(plan).toContain("Compilation plan: none");
+      expect(plan).toContain(
+        "early database check: true; early Web Studio check: true",
+      );
 
       const options = { base: "develop", cwd: root };
       const changes = readCompilationChanges(options);
@@ -368,6 +430,34 @@ describe("required CI gate", () => {
     unit: "success",
     acceptance: "success",
   };
+
+  it("evaluates success and failure with only the gate checkout", () => {
+    const root = mkdtempSync(path.join(tmpdir(), "ci-gate-"));
+
+    try {
+      for (const folder of policyFolders("ci-gate")) {
+        cpSync(folder, path.join(root, folder), { recursive: true });
+      }
+
+      const gate = (build: string) =>
+        spawnSync(
+          process.execPath,
+          ["scripts/verify/ci-build-policy.mjs", "--gate"],
+          {
+            cwd: root,
+            env: {
+              CI_BUILD_REQUESTED: "true",
+              CI_RESULTS: JSON.stringify({ ...results, build }),
+            },
+          },
+        ).status;
+
+      expect(gate("success")).toBe(0);
+      expect(gate("failure")).toBe(1);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
 
   it("accepts affected-tests beside the whole suites only when it was skipped or passed", () => {
     const gate = (affected: string | undefined) =>

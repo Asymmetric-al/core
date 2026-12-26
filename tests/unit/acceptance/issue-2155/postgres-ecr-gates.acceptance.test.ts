@@ -221,7 +221,7 @@ describe("#2155 criterion 3: docs/ci.md documents the image source", () => {
 describe("#2155 criteria 4-5 (addendum 1 A1): e2e-smoke-gate pass/fail and root cause", () => {
   const gate = jobById("e2e-smoke-gate");
 
-  it("needs all six database jobs, smoke and browser smoke; runs whenever they do, on ubuntu-slim", () => {
+  it("needs all eight database jobs, smoke and browser smoke; runs whenever they do, on ubuntu-slim", () => {
     expect(W.needsList(gate)).toEqual(SMOKE_NEEDS);
     expect(W.isQueueGateExpression(W.ifExpression(gate))).toBe(true);
     expect(gate["runs-on"]).toBe("ubuntu-slim");
