@@ -504,8 +504,8 @@ describe("Link donor on an unlinked unposted gift (ISM-20)", () => {
       view
         .getAllByRole("status")
         .some((node) =>
-          /1 active donor found so far\. Archived donors are not listed\./.test(
-            node.textContent ?? "",
+          (node.textContent ?? "").includes(
+            "1 active donor found so far. Archived donors are not listed.",
           ),
         ),
     ).toBe(true);
