@@ -19,8 +19,9 @@ import {
   taskCountsAnswer,
 } from "../../apps/missionary/task-server";
 import { MONEY_UNAVAILABLE } from "../../../../packages/missionary/components/money-units";
+import { metricsPath } from "../../../fixtures/missionary-metrics";
 
-const METRICS = "GET /api/missionaries/explicit-fixture/metrics?months=25";
+const METRICS = `GET ${metricsPath("explicit-fixture")}`;
 const NO_GIFTS_CHART = "No gifts in the last 13 months yet.";
 
 const OFFLINE_NOTICE =

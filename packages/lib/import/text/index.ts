@@ -21,6 +21,7 @@ export type {
   ImportPlanReview,
   ImportPlanRow,
   ImportPlanWarning,
+  ImportProtectedColumns,
   ImportStagedPlan,
   ImportStagedPlanReview,
   ImportTargetField,

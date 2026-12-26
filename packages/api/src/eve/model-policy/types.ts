@@ -140,5 +140,11 @@ export interface EveModelPolicyAdminView {
   activePolicy?: EveModelPolicyRecord;
   budgetOverrides: EveModelBudgetOverride[];
   canManage: boolean;
+  nextBeforeVersion?: number;
+  policies: EveModelPolicyRecord[];
+}
+
+export interface EveModelPolicyVersionsPage {
+  nextBeforeVersion?: number;
   policies: EveModelPolicyRecord[];
 }

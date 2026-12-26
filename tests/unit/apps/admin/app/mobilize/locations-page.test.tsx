@@ -297,6 +297,28 @@ describe("Locations page", () => {
     expect(longitude.value).toBe("");
   });
 
+  it("explains the default Custom marker until a different type is selected", async () => {
+    render(<LocationsPage />);
+    fireEvent.click(screen.getByRole("button", { name: "Add location" }));
+    const editor = await screen.findByRole("dialog", { name: "Add location" });
+    const help = /mark a place without linking it to another record/i;
+
+    const marker = within(editor).getByRole("combobox", {
+      name: "Marker type",
+      description: help,
+    });
+
+    expect(marker.textContent).toContain("Custom");
+    expect(within(editor).getByText(help)).toBeTruthy();
+
+    fireEvent.click(marker);
+    const missionary = screen.getByRole("option", { name: "Missionary" });
+    fireEvent.pointerDown(missionary, { pointerType: "mouse", buttons: 1 });
+    fireEvent.click(missionary);
+    await within(editor).findByText("Link to missionary");
+    expect(within(editor).queryByText(help)).toBeNull();
+  });
+
   it("saves a location typed in by keyboard", async () => {
     render(<LocationsPage />);
 
@@ -323,6 +345,7 @@ describe("Locations page", () => {
       lat: -12.05,
       lng: -77.04,
       type: "custom",
+      linked_id: null,
       status: "draft",
     });
   });
