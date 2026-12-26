@@ -1,0 +1,1084 @@
+import { randomUUID } from "node:crypto";
+
+import * as pg from "pg";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  test,
+} from "vitest";
+import { z } from "zod";
+
+import type { PersonFound } from "../../../../packages/api/src/admin/imports-migration/import-owners";
+import { readColumn } from "../../../fixtures/pg-results";
+import { IN_MIGRATE_JOB } from "../../helpers/migrate-jobs";
+import { readImport, stage, toReview, turnOn } from "../issue-2557/harness";
+import { codeOf } from "../issue-2557/real-world";
+import { addPerson, countOf, liveWorld, mergeInto, row } from "./live-people";
+import type { LiveWorld, NewPerson } from "./live-people";
+import { describeMatchOwnerContract, idsIn } from "./match-owner-contract";
+import { boundSources } from "./people";
+
+const ADMIN_URL = process.env.TENANT_GUARD_IT_ADMIN_DATABASE_URL ?? "";
+const CANDIDATES = "public.donor_merge_candidates";
+const FILINGS = "private.crm_duplicate_filings";
+
+const DECOMPOSED = "Jose\u0301";
+
+type Values = Readonly<Record<string, string | undefined>>;
+
+const verdict = (found: PersonFound | undefined) => {
+  if (found?.found !== "one_person") {
+    return found?.found;
+  }
+
+  return found.record.firstName;
+};
+
+const revisionIn = (found: PersonFound | undefined) =>
+  found?.found === "one_person" ? found.record.revision : undefined;
+
+const many = <Made>(count: number, make: (index: number) => Made) =>
+  Array.from({ length: count }, (_, index) => make(index));
+
+test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
+  "#2569 live: the migrate job supplies the admin database URL",
+  () => {
+    expect(ADMIN_URL).not.toBe("");
+  },
+);
+
+describe.skipIf(!ADMIN_URL)("#2569 live matching on a real database", () => {
+  const db = new pg.Client({ connectionString: ADMIN_URL });
+
+  beforeAll(async () => {
+    await db.connect();
+  });
+
+  afterAll(async () => {
+    await db.end();
+  });
+
+  describeMatchOwnerContract(
+    "the shared contract of the matching owner",
+    async () => await liveWorld(db),
+  );
+
+  describe("the rules of the CRM", () => {
+    let live: LiveWorld;
+
+    beforeEach(async () => {
+      live = await liveWorld(db);
+    });
+
+    afterEach(async () => {
+      await live.end();
+    });
+
+    const add = async (person: NewPerson, tenant = live.tenant) =>
+      await addPerson(db, tenant, person);
+
+    const find = async (rows: readonly Values[]) =>
+      await live.owner.findPeople({
+        actingPerson: live.acting,
+        importId: live.importId,
+        people: rows.map((values, index) => ({
+          row: index + 2,
+          values: row(values),
+        })),
+      });
+
+    const check = async (values: Values, recordId?: string) => {
+      const [answer] = await live.owner.validate({
+        actingPerson: live.acting,
+        importId: live.importId,
+        people: [
+          {
+            row: 2,
+            values: row(values),
+            record:
+              recordId === undefined
+                ? undefined
+                : { id: recordId, revision: "r" },
+          },
+        ],
+      });
+
+      return answer;
+    };
+
+    const revision = async (id: string) => {
+      const [answer] = await live.owner.revisionsOf({
+        tenantId: live.tenant,
+        recordIds: [id],
+      });
+
+      return answer;
+    };
+
+    const fileOne = async (
+      personId: string,
+      matchedId: string | undefined,
+      identity = `import/${live.importId}/row/2/duplicate`,
+    ) => {
+      const [answer] = await live.owner.fileDuplicates({
+        actingPerson: live.acting,
+        importId: live.importId,
+        people: [
+          {
+            identity,
+            row: 2,
+            personId,
+            matchedId,
+            reason: "first_name_differs",
+          },
+        ],
+      });
+
+      return answer;
+    };
+
+    const refusal = async <Done>(act: () => Promise<Done>) => {
+      await db.query("savepoint refused");
+
+      try {
+        await act();
+
+        return "accepted";
+      } catch (error) {
+        return codeOf(error);
+      } finally {
+        await db.query("rollback to savepoint refused");
+      }
+    };
+
+    it("answers a file of 1,000 rows as the figures on paper say, twice the same", async () => {
+      const { tenant, other } = live;
+
+      const mail = (group: string, index: number, domain = "example.org") =>
+        `${group}.${index}@${domain}`;
+
+      const people = async (
+        group: string,
+        count: number,
+        make: (index: number) => NewPerson,
+        where = tenant,
+      ) => {
+        const ids: string[] = [];
+
+        for (let index = 0; index < count; index += 1) {
+          ids.push(
+            await add({ email: mail(group, index), ...make(index) }, where),
+          );
+        }
+
+        return ids;
+      };
+
+      const same = await people("same", 200, () => ({ name: "Mary Smith" }));
+      const typed = await people("typed", 50, () => ({ name: "Mary Smith" }));
+      const accents = await people("accent", 20, () => ({ name: "José Diaz" }));
+      await people("other-accent", 20, () => ({ name: "José Diaz" }));
+      await people("spouse", 100, () => ({ name: "John Smith" }));
+      await people("named", 40, () => ({ name: "Mary Smith" }));
+      await people("no-first", 30, () => ({ name: "Mary Smith" }));
+      await people("nameless", 20, () => ({ name: null }));
+      await people("church", 20, () => ({
+        name: "Mary Smith",
+        type: "organization",
+      }));
+      const twice = await people("twice", 20, () => ({ name: "Mary Smith" }));
+      await people("elsewhere", 30, () => ({ name: "Mary Smith" }), other);
+      const merged = await people("merged", 20, () => ({ name: "M. Smith" }));
+
+      const survivors = await people("survivor", 20, () => ({
+        name: "Mary Smith",
+      }));
+
+      const hidden = await people("hidden", 10, () => ({ name: "Mary Smith" }));
+
+      for (const [index, id] of merged.entries()) {
+        await mergeInto(db, tenant, id, survivors[index] ?? "");
+      }
+
+      for (const id of hidden) {
+        await live.protect(id);
+      }
+
+      const mary = (email?: string) =>
+        ({ first_name: "Mary", last_name: "Smith", email }) satisfies Values;
+
+      const groups: readonly (readonly [readonly Values[], string])[] = [
+        [many(400, (index) => mary(mail("new", index))), "nobody"],
+        [many(200, (index) => mary(mail("same", index))), "agrees"],
+        [
+          many(50, (index) => ({
+            first_name: "  mARY ",
+            last_name: "SMITH\u00A0",
+            email: ` ${mail("Typed", index, "EXAMPLE.org")} `,
+          })),
+          "agrees",
+        ],
+        [
+          many(20, (index) => ({
+            first_name: DECOMPOSED,
+            last_name: "Diaz",
+            email: mail("accent", index),
+          })),
+          "agrees",
+        ],
+        [
+          many(20, (index) => ({
+            first_name: "Jose",
+            last_name: "Diaz",
+            email: mail("other-accent", index),
+          })),
+          "differs",
+        ],
+        [many(100, (index) => mary(mail("spouse", index))), "differs"],
+        [many(40, () => mary()), "nobody"],
+        [
+          many(30, (index) => ({
+            last_name: "Smith",
+            email: mail("no-first", index),
+          })),
+          "differs",
+        ],
+        [many(20, (index) => mary(mail("nameless", index))), "differs"],
+        [many(20, (index) => mary(mail("church", index))), "differs"],
+        [many(40, (index) => mary(mail("twice", index % 20))), "agrees"],
+        [many(30, (index) => mary(mail("elsewhere", index))), "nobody"],
+        [many(20, (index) => mary(mail("merged", index))), "agrees"],
+        [many(10, (index) => mary(mail("hidden", index))), "agrees"],
+      ];
+
+      const rows = groups.flatMap(([values]) => values);
+      const found = await find(rows);
+
+      expect(rows).toHaveLength(1000);
+      expect(found.map(verdict)).toEqual(
+        groups.flatMap(([values, answer]) => values.map(() => answer)),
+      );
+
+      const tally = (answer: string) =>
+        found.filter((each) => verdict(each) === answer).length;
+
+      expect(["nobody", "agrees", "differs"].map(tally)).toEqual([
+        470, 340, 190,
+      ]);
+
+      const agreeing = found
+        .filter((each) => verdict(each) === "agrees")
+        .flatMap(idsIn);
+
+      expect(agreeing).toEqual([
+        ...same,
+        ...typed,
+        ...accents,
+        ...twice,
+        ...twice,
+        ...survivors,
+        ...hidden,
+      ]);
+      expect(new Set(agreeing).size).toBe(320);
+      await expect(find(rows)).resolves.toEqual(found);
+    });
+
+    it.each([
+      ["Mary Smith", "Mary", "Smith", "agrees"],
+      ["mary  SMITH", "Mary", "Smith", "agrees"],
+      ["Mary Jones", "Mary", "Smith", "agrees"],
+      ["Mary van der Berg", "Mary", "van der Berg", "agrees"],
+      ["Mary Ann Smith", "Mary Ann", "Smith", "agrees"],
+      ["Mary Smith", "Mary", undefined, "agrees"],
+      ["Mary", "Mary", undefined, "agrees"],
+      ["Mary", "Mary", "Smith", "differs"],
+      ["Mary A. Smith", "Mary", "Smith", "differs"],
+      ["Mary and John Smith", "Mary", "Smith", "differs"],
+      ["Smith, Mary", "Mary", "Smith", "differs"],
+      ["Maryanne Smith", "Mary", "Smith", "differs"],
+      ["Molly Smith", "Mary", "Smith", "differs"],
+      ["Mary Smith", "M", "Smith", "differs"],
+      ["Mary Smith", " \u200B ", "Smith", "differs"],
+      ["", "Mary", "Smith", "differs"],
+    ])(
+      "compares the CRM's %j with %j and %j: %s",
+      async (name, first, last, expected) => {
+        await add({ name, email: "a@example.org" });
+
+        const [found] = await find([
+          { first_name: first, last_name: last, email: "a@example.org" },
+        ]);
+
+        expect(verdict(found)).toBe(expected);
+      },
+    );
+
+    it("finds an archived person, whom the CRM still shows", async () => {
+      const id = await add({
+        name: "Mary Smith",
+        email: "a@example.org",
+        status: "archived",
+      });
+
+      await db.query(
+        "update public.parties set import_archived_at = now() where id = $1",
+        [id],
+      );
+
+      const [found] = await find([
+        { first_name: "Mary", last_name: "Smith", email: "a@example.org" },
+      ]);
+
+      expect(verdict(found)).toBe("agrees");
+      expect(revisionIn(found)).toBe(await revision(id));
+    });
+
+    it("stops instead of guessing when merges run in a circle", async () => {
+      const [first, second] = [
+        await add({ name: "Mary Smith", email: "a@example.org" }),
+        await add({ name: "Mary Smith", email: "b@example.org" }),
+      ];
+
+      await mergeInto(db, live.tenant, first, second);
+      await mergeInto(db, live.tenant, second, first);
+
+      await expect(
+        find([{ first_name: "Mary", email: "a@example.org" }]),
+      ).rejects.toThrow("crm_people_failed: P0001");
+    });
+
+    it("lets no second person have an email, so several people can't be found", async () => {
+      await add({ name: "Mary Smith", email: "a@example.org" });
+
+      await expect(
+        refusal(
+          async () =>
+            await add({ name: "John Smith", email: "A@Example.org " }),
+        ),
+      ).resolves.toBe("23505");
+    });
+
+    it("changes a revision with each field of the catalog and with nothing else", async () => {
+      const id = await add({
+        name: "Mary Smith",
+        email: "a@example.org",
+        phone: "1",
+        address: { street: "Main 1" },
+      });
+
+      const seen = [await revision(id)];
+
+      const change = async (set: string) => {
+        await db.query(
+          `update public.donors set ${set} where tenant_id = $1 and party_id = $2`,
+          [live.tenant, id],
+        );
+
+        return await revision(id);
+      };
+
+      for (const other of [
+        "updated_at = now() + interval '1 day'",
+        "gift_count = 5, total_given = 900, last_gift_amount = 900, last_gift_date = now()",
+        "notes = 'n', tags = '{a}', score = 9, status = 'lapsed', do_not_email = true",
+        `address = '{"street":"Main 1","seen":"yes"}'`,
+      ]) {
+        await expect(change(other), other).resolves.toBe(seen[0]);
+      }
+
+      for (const own of [
+        "phone = '2'",
+        "email = 'b@example.org'",
+        "name = 'Mary Jones'",
+        ...["street", "street2", "city", "state", "zip", "country"].map(
+          (part) => `address = jsonb_set(address, '{${part}}', '"changed"')`,
+        ),
+      ]) {
+        seen.push(await change(own));
+      }
+
+      expect(new Set(seen).size).toBe(10);
+    });
+
+    it("keeps every revision when a gift comes in between, and changes one with a phone", async () => {
+      const ids = [
+        await add({ name: "Mary Smith", email: "a@example.org" }),
+        await add({ name: "John Smith", email: "b@example.org" }),
+      ];
+
+      const read = async () =>
+        await live.owner.revisionsOf({
+          tenantId: live.tenant,
+          recordIds: ids,
+        });
+
+      const before = await read();
+
+      await db.query(
+        `insert into public.donor_activities (tenant_id, donor_id, type, title, date)
+         select tenant_id, id, 'gift', 'Gift', now() from public.donors where party_id = $1`,
+        [ids[0]],
+      );
+      await db.query(
+        `update public.donors set gift_count = gift_count + 1, total_given = 5000, last_gift_date = now(), updated_at = now()
+          where party_id = $1`,
+        [ids[0]],
+      );
+
+      await expect(read()).resolves.toEqual(before);
+
+      await db.query(
+        "update public.donors set phone = '555' where party_id = $1",
+        [ids[0]],
+      );
+
+      const after = await read();
+
+      expect(after[0]).not.toBe(before[0]);
+      expect(after[1]).toBe(before[1]);
+    });
+
+    it("answers for the records that are there when the first ones are gone or foreign", async () => {
+      const foreign = await add({ name: "Mary Smith" }, live.other);
+      const own = await add({ name: "Mary Smith" });
+
+      await expect(
+        live.owner.revisionsOf({
+          tenantId: live.tenant,
+          recordIds: [randomUUID(), foreign, own, foreign],
+        }),
+      ).resolves.toEqual([null, null, expect.any(String), null]);
+    });
+
+    it("knows no import of another organization", async () => {
+      await expect(
+        live.owner.findPeople({
+          actingPerson: live.acting,
+          importId: live.otherImportId,
+          people: [{ row: 2, values: row({ email: "a@example.org" }) }],
+        }),
+      ).rejects.toThrow("the import is not known");
+      await expect(
+        live.owner.validate({
+          actingPerson: live.otherActing,
+          importId: live.importId,
+          people: [{ row: 2, values: row({ email: "a@example.org" }) }],
+        }),
+      ).rejects.toThrow("the import is not known");
+      await expect(
+        live.owner.fileDuplicates({
+          actingPerson: live.stranger,
+          importId: live.importId,
+          people: [
+            {
+              identity: `import/${live.importId}/row/2/duplicate`,
+              row: 2,
+              personId: randomUUID(),
+              matchedId: randomUUID(),
+              reason: "uncertain_match",
+            },
+          ],
+        }),
+      ).rejects.toThrow("crm_people_failed: 42501");
+    });
+
+    it.each([
+      ["a plain person", { first_name: "Mary", last_name: "Smith" }, []],
+      [
+        "an email without a domain",
+        { first_name: "Mary", email: "mary@home" },
+        ["email"],
+      ],
+      [
+        "two emails",
+        { first_name: "Mary", email: "a@b.org, c@d.org" },
+        ["email"],
+      ],
+      [
+        "a name that is too long",
+        { first_name: "M".repeat(101) },
+        ["first_name"],
+      ],
+      [
+        "a phone that is too long",
+        { last_name: "S", phone: "1".repeat(51) },
+        ["phone"],
+      ],
+      [
+        "an address part that is too long",
+        { last_name: "S", address_city: "c".repeat(201) },
+        ["address_city"],
+      ],
+      [
+        "a field the CRM has no place for",
+        { last_name: "S", pet: "Rex" },
+        ["pet"],
+      ],
+      [
+        "nobody's name",
+        { email: "a@example.org" },
+        ["first_name", "last_name"],
+      ],
+      [
+        "only invisible signs as a name",
+        { first_name: "\u200B " },
+        ["first_name", "last_name"],
+      ],
+    ] as const)("checks a new person with %s", async (_, values, refused) => {
+      const theFields: unknown = expect.arrayContaining([...refused]);
+
+      await expect(check(values)).resolves.toEqual(
+        refused.length === 0
+          ? { outcome: "accepted", changes: [] }
+          : { outcome: "refused", fields: theFields },
+      );
+    });
+
+    it("refuses at the check the email that the import could not give to a second person", async () => {
+      await add({ name: "John Smith", email: "a@example.org" });
+
+      await expect(
+        check({
+          first_name: "Mary",
+          last_name: "Smith",
+          email: "A@example.org",
+        }),
+      ).resolves.toEqual({ outcome: "refused", fields: ["email"] });
+    });
+
+    it("fills what is empty, in the form in which it is stored", async () => {
+      const id = await add({ name: "Mary Smith", email: "a@example.org" });
+
+      await expect(
+        check(
+          {
+            first_name: "Mary",
+            last_name: "Smith",
+            email: "A@example.org",
+            phone: " 555  1234 ",
+            address_street: "Main  1",
+            address_zip: "00-950",
+          },
+          id,
+        ),
+      ).resolves.toEqual({
+        outcome: "accepted",
+        changes: [
+          { field: "phone", kept: false, result: "555 1234" },
+          { field: "address_street", kept: false, result: "Main 1" },
+          { field: "address_zip", kept: false, result: "00-950" },
+        ],
+      });
+    });
+
+    it("keeps what is there, and names no field that is the same", async () => {
+      const id = await add({
+        name: "Mary Smith",
+        email: "a@example.org",
+        phone: "555 1234",
+        address: { street: "Main 1", city: "Warsaw" },
+      });
+
+      await expect(
+        check(
+          {
+            first_name: "Mary",
+            last_name: "Jones",
+            email: "b@example.org",
+            phone: "555 9999",
+            address_street: "Main 1",
+            address_city: "Cracow",
+          },
+          id,
+        ),
+      ).resolves.toEqual({
+        outcome: "accepted",
+        changes: [
+          "last_name",
+          "email",
+          "phone",
+          "address_street",
+          "address_city",
+        ].map((field) => ({ field, kept: true })),
+      });
+      await expect(
+        check(
+          {
+            first_name: "MARY",
+            last_name: "smith",
+            email: "A@example.org",
+            phone: "555  1234",
+            address_street: "main 1",
+            address_city: "Warsaw",
+          },
+          id,
+        ),
+      ).resolves.toEqual({ outcome: "accepted", changes: [] });
+    });
+
+    it("counts an address as the same only when all its parts agree", async () => {
+      const id = await add({
+        name: "Mary Smith",
+        address: { street: "Main 1", city: "Warsaw" },
+      });
+
+      await expect(check({ address_street: "Main 1" }, id)).resolves.toEqual({
+        outcome: "accepted",
+        changes: [{ field: "address_street", kept: true }],
+      });
+    });
+
+    it("refuses to fill in a record that is gone or was merged away", async () => {
+      const merged = await add({ name: "Mary Smith" });
+      await mergeInto(
+        db,
+        live.tenant,
+        merged,
+        await add({ name: "Mary Smith" }),
+      );
+
+      for (const id of [merged, randomUUID()]) {
+        await expect(check({ phone: "1" }, id)).resolves.toMatchObject({
+          outcome: "refused",
+        });
+      }
+    });
+
+    const agreesNow = async (
+      values: Values,
+      leftOut: readonly string[] = [],
+    ) => {
+      await db.query("select set_config('app.current_tenant_id', $1, true)", [
+        live.tenant,
+      ]);
+
+      const { rows } = await db.query(
+        "select private.crm_somebody_agrees_now($1, $2, $3, $4, $5) as answer",
+        [
+          live.tenant,
+          values.email,
+          values.first_name,
+          values.last_name,
+          leftOut,
+        ],
+      );
+
+      await db.query("select set_config('app.current_tenant_id', '', true)");
+
+      return readColumn(rows[0], "answer");
+    };
+
+    it("says under the lock whether somebody agrees now, without the people left out", async () => {
+      const id = await add({ name: "Mary Smith", email: "a@example.org" });
+
+      const mary = {
+        first_name: "MARY",
+        last_name: "Smith",
+        email: "A@example.org",
+      };
+
+      await expect(agreesNow(mary)).resolves.toBe(true);
+      await expect(agreesNow(mary, [randomUUID()])).resolves.toBe(true);
+      await expect(agreesNow(mary, [randomUUID(), id])).resolves.toBe(false);
+      await expect(agreesNow({ ...mary, first_name: "Ann" })).resolves.toBe(
+        false,
+      );
+      await expect(agreesNow({ ...mary, email: undefined })).resolves.toBe(
+        false,
+      );
+      await expect(
+        agreesNow({ ...mary, email: "b@example.org" }),
+      ).resolves.toBe(false);
+    });
+
+    it("answers no question of the database for an organization that was not entered", async () => {
+      const { tenant, other } = live;
+
+      for (const call of [
+        "private.find_crm_people($1, '[]')",
+        "private.crm_person_revisions($1, '{}')",
+        "private.crm_somebody_agrees_now($1, 'a@example.org', 'A', 'B', '{}')",
+        "private.check_crm_people($1, '[]')",
+        "private.file_crm_duplicate($1, $1, 'i', $1, $1, 'r')",
+        "private.crm_duplicate_donors($1, $1, '{}')",
+      ]) {
+        await expect(
+          refusal(async () => {
+            await db.query(
+              "select set_config('app.current_tenant_id', $1, true)",
+              [other],
+            );
+            await db.query(`select ${call}`, [tenant]);
+          }),
+          call,
+        ).resolves.toBe("42501");
+      }
+    });
+
+    const statusOf = async () => {
+      const { rows } = await db.query<{ readonly status: string }>(
+        `select status, existing_donor_id, incoming_donor_id, signals, resolved_at from ${CANDIDATES} where tenant_id = $1`,
+        [live.tenant],
+      );
+
+      return rows;
+    };
+
+    it("files with the import's ID, keeps the first answer and leaves a decided pair alone", async () => {
+      const mary = await add({ name: "Mary Smith", email: "a@example.org" });
+      const john = await add({ name: "John Smith" });
+      const first = await fileOne(john, mary);
+
+      expect(first).toMatchObject({ outcome: "filed", otherId: mary });
+
+      const { rows } = await db.query(
+        `select import_id from ${FILINGS} where tenant_id = $1`,
+        [live.tenant],
+      );
+
+      expect(rows).toEqual([{ import_id: live.importId }]);
+      await db.query(
+        `update ${CANDIDATES} set status = 'resolved_rejected', resolved_at = now() where tenant_id = $1`,
+        [live.tenant],
+      );
+      const decided = await statusOf();
+
+      await expect(fileOne(john, mary)).resolves.toEqual(first);
+      await expect(
+        fileOne(mary, john, `import/${live.importId}/row/3/duplicate`),
+      ).resolves.toEqual({ outcome: "nothing_to_file" });
+      await expect(statusOf()).resolves.toEqual(decided);
+      expect(decided).toHaveLength(1);
+    });
+
+    it("joins a pair that is open already, whichever of the two came first", async () => {
+      const mary = await add({ name: "Mary Smith" });
+      const john = await add({ name: "John Smith" });
+      const first = await fileOne(john, mary);
+
+      const second = await fileOne(
+        mary,
+        john,
+        `import/${live.importId}/row/3/duplicate`,
+      );
+
+      expect(second).toEqual({ ...first, otherId: john });
+      await expect(countOf(db, CANDIDATES, [live.tenant])).resolves.toBe(1);
+    });
+
+    it("has nothing to file for the same person, a merged pair, an unknown or a foreign person", async () => {
+      const mary = await add({ name: "Mary Smith" });
+      const john = await add({ name: "John Smith" });
+      const foreign = await add({ name: "Mary Smith" }, live.other);
+      await mergeInto(db, live.tenant, john, mary);
+
+      for (const [index, id] of [mary, john, foreign, randomUUID()].entries()) {
+        await expect(
+          fileOne(mary, id, `import/${live.importId}/row/${index}/duplicate`),
+        ).resolves.toEqual({ outcome: "nothing_to_file" });
+      }
+
+      await expect(
+        countOf(db, CANDIDATES, [live.tenant, live.other]),
+      ).resolves.toBe(0);
+    });
+
+    it("takes only an identity of this import", async () => {
+      const mary = await add({ name: "Mary Smith" });
+
+      await expect(
+        fileOne(mary, mary, `import/${randomUUID()}/row/2/duplicate`),
+      ).rejects.toThrow("crm_people_failed: 22023");
+    });
+
+    it("has no household record, so nothing is filed as likely spouses", async () => {
+      const { rows } = await db.query(
+        `select table_name from information_schema.tables
+          where table_schema in ('public', 'private') and table_name ~ 'household'`,
+      );
+
+      expect(rows).toEqual([]);
+    });
+
+    it("leads to the page of the one who came later, and hides a pair with a protected person", async () => {
+      const mary = await add({ name: "Mary Smith" });
+      const john = await add({ name: "John Smith" });
+      const filed = await fileOne(john, mary);
+
+      const { rows } = await db.query(
+        "select id from public.donors where party_id = $1",
+        [john],
+      );
+
+      const donor = z.object({ id: z.guid() }).parse(rows[0]).id;
+      const id = filed?.outcome === "filed" ? filed.duplicateId : "";
+
+      const links = async (viewer = live.acting) =>
+        await live.owner.duplicateLinks(viewer, [randomUUID(), id]);
+
+      await expect(links()).resolves.toEqual([
+        { sight: "hidden" },
+        { sight: "seen", path: `/crm?donor=${donor}` },
+      ]);
+
+      const hidden = [{ sight: "hidden" }, { sight: "hidden" }];
+
+      await expect(links(live.otherActing)).resolves.toEqual(hidden);
+      await expect(
+        links({ ...live.otherActing, tenantId: live.acting.tenantId }),
+      ).resolves.toEqual(hidden);
+
+      for (const person of [mary, john]) {
+        await db.query("savepoint protected");
+        await live.protect(person);
+        await expect(links()).resolves.toEqual(hidden);
+        await db.query("rollback to savepoint protected");
+      }
+
+      await live.world.endAssignment(live.tenant);
+      await expect(links()).resolves.toEqual(hidden);
+    });
+
+    it("gives the check of an import its groups, and the same ones for the same file again", async () => {
+      const people: readonly NewPerson[] = [
+        { name: "Same Person", email: "same@example.org", phone: "1" },
+        { name: "Empty Person", email: "empty@example.org" },
+        { name: "Kept Person", email: "kept@example.org", phone: "1" },
+        { name: "John Person", email: "spouse@example.org" },
+        { name: "Hidden Person", email: "hidden@example.org" },
+      ];
+
+      const ids: string[] = [];
+
+      for (const person of people) {
+        ids.push(await add(person));
+      }
+
+      const hidden = ids.at(-1) ?? "";
+      await live.protect(hidden);
+      await turnOn(live.world);
+
+      const s = stage(live.world, undefined, boundSources());
+      Object.assign(s.owners, live.owner);
+      s.answers.sight = (id) =>
+        id === hidden
+          ? { sight: "hidden" }
+          : { sight: "seen", label: "Person", now: [] };
+
+      const file = [
+        "First name,Last name,Email,Phone",
+        "New,Person,new@example.org,1",
+        "Same,Person,SAME@example.org,1",
+        "Empty,Person,empty@example.org,2",
+        "Kept,Person,kept@example.org,3",
+        "Mary,Person,spouse@example.org,4",
+        "Hidden,Person,hidden@example.org,5",
+        "Same,Person,,",
+      ].join("\n");
+
+      const columns = ["first_name", "last_name", "email", "phone"].map(
+        (field, index) => ({
+          column: index + 1,
+          field,
+          ...(field === "phone" && { rules: { country: "US" } }),
+        }),
+      );
+
+      const groupsOf = async () => {
+        const { id } = await toReview(s, file, 1, columns);
+        const { plan } = await readImport(s, id);
+
+        return { new: plan?.new, ...plan?.groups };
+      };
+
+      const groups = await groupsOf();
+
+      expect(groups).toMatchObject({
+        new: 2,
+        no_change: 1,
+        fill_in: 1,
+        kept: 1,
+        needs_decision: 1,
+        held: 1,
+      });
+      await expect(groupsOf()).resolves.toEqual(groups);
+    });
+
+    it("reads 1,000 rows among 100,000 people by the index alone", async () => {
+      await db.query("set local session_replication_role = replica");
+      await db.query(
+        `with made as (
+           insert into public.parties (tenant_id, display_name)
+           select $1, 'Mary Smith' from generate_series(1, 100000)
+           returning id
+         )
+         insert into public.donors (tenant_id, party_id, name, email)
+         select $1, id, 'Mary Smith', 'p' || row_number() over () || '@example.org' from made`,
+        [live.tenant],
+      );
+      await db.query("set local session_replication_role = origin");
+      await db.query("analyze public.donors");
+
+      const scans = async () => {
+        const { rows } = await db.query(
+          "select pg_stat_get_xact_numscans('public.donors'::regclass)::int as full, pg_stat_get_xact_numscans('public.donors_tenant_email_normalized_uidx'::regclass)::int as indexed",
+        );
+
+        return z
+          .object({ full: z.number(), indexed: z.number() })
+          .parse(rows[0]);
+      };
+
+      const before = await scans();
+      const started = performance.now();
+
+      const found = await find(
+        many(1000, (index) => ({
+          first_name: "Mary",
+          last_name: "Smith",
+          email: `p${index * 100 + 1}@example.org`,
+        })),
+      );
+
+      const took = performance.now() - started;
+      const after = await scans();
+
+      expect(found.filter((each) => verdict(each) === "agrees")).toHaveLength(
+        1000,
+      );
+      expect(after.full).toBe(before.full);
+      expect(after.indexed - before.indexed).toBeGreaterThanOrEqual(1000);
+      expect(took).toBeLessThan(5000);
+    }, 60_000);
+  });
+
+  describe("two connections at the same time", () => {
+    const second = new pg.Client({ connectionString: ADMIN_URL });
+    const watch = new pg.Client({ connectionString: ADMIN_URL });
+    const tenant = randomUUID();
+    const importId = randomUUID();
+
+    beforeAll(async () => {
+      await second.connect();
+      await watch.connect();
+      await db.query(
+        "insert into public.tenants (id, name, slug, default_timezone) values ($1, 'al2569', $2, 'Asia/Bangkok')",
+        [tenant, `al2569-${tenant}`],
+      );
+    });
+
+    afterEach(async () => {
+      await db.query("rollback");
+      await second.query("rollback");
+
+      for (const table of [
+        FILINGS,
+        CANDIDATES,
+        "public.donors",
+        "public.parties",
+      ]) {
+        await db.query(`delete from ${table} where tenant_id = $1`, [tenant]);
+      }
+    });
+
+    afterAll(async () => {
+      await db.query("delete from public.tenants where id = $1", [tenant]);
+      await second.end();
+      await watch.end();
+    });
+
+    const enter = async (client: pg.Client) => {
+      await client.query("begin");
+      await client.query(
+        "select set_config('app.current_tenant_id', $1, true)",
+        [tenant],
+      );
+    };
+
+    const ask = async (client: pg.Client) => {
+      const { rows } = await client.query(
+        "select private.crm_somebody_agrees_now($1, 'a@example.org', 'Mary', 'Smith', '{}') as answer",
+        [tenant],
+      );
+
+      return readColumn(rows[0], "answer");
+    };
+
+    const waits = async () => {
+      await expect
+        .poll(async () => {
+          const { rows } = await watch.query(
+            "select count(*)::int as count from pg_locks where locktype = 'advisory' and not granted",
+          );
+
+          return readColumn(rows[0], "count");
+        })
+        .toBe(1);
+    };
+
+    const file = async (
+      client: pg.Client,
+      identity: string,
+      pair: readonly string[],
+    ) => {
+      const { rows } = await client.query(
+        "select private.file_crm_duplicate($1, $2, $3, $4, $5, 'uncertain_match') as answer",
+        [tenant, importId, identity, ...pair],
+      );
+
+      return z
+        .object({ duplicate_id: z.guid() })
+        .parse(readColumn(rows[0], "answer")).duplicate_id;
+    };
+
+    it("lets the second command see the person whom the first one added", async () => {
+      await enter(db);
+      await enter(second);
+
+      await expect(ask(db)).resolves.toBe(false);
+
+      const answer = ask(second);
+      await waits();
+      await addPerson(db, tenant, {
+        name: "Mary Smith",
+        email: "a@example.org",
+      });
+      await db.query("commit");
+
+      await expect(answer).resolves.toBe(true);
+    });
+
+    it.each(["the same identity", "two identities"])(
+      "files one pair once under %s",
+      async (which) => {
+        const pair = [
+          await addPerson(db, tenant, { name: "Mary Smith" }),
+          await addPerson(db, tenant, { name: "John Smith" }),
+        ];
+
+        await enter(db);
+        await enter(second);
+
+        const first = await file(db, "one", pair);
+
+        const next = file(
+          second,
+          which === "the same identity" ? "one" : "two",
+          pair.toReversed(),
+        );
+
+        await waits();
+        await db.query("commit");
+
+        await expect(next).resolves.toBe(first);
+        await second.query("commit");
+        await expect(countOf(db, CANDIDATES, [tenant])).resolves.toBe(1);
+      },
+    );
+  });
+});

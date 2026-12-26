@@ -95,9 +95,34 @@ export function directory(
 ) {
   const others: KnownPerson[] = [];
   const mailboxes = new Set<string>();
+  const mergedInto = new Map<string, string>();
+  const erased = new Set<string>();
+
+  const survivorOf = (id: string): string => {
+    const next = mergedInto.get(id);
+
+    return next === undefined ? id : survivorOf(next);
+  };
+
+  const forget = () => {
+    s.answers.revision = (id) =>
+      erased.has(id) || mergedInto.has(id) ? null : "r1";
+  };
 
   const everyone = (tenantId?: string): readonly KnownPerson[] => [
-    ...others,
+    ...others.flatMap((person) => {
+      const id = survivorOf(person.id);
+
+      return erased.has(id)
+        ? []
+        : [
+            {
+              id,
+              first: others.find((other) => other.id === id)?.first ?? "",
+              email: person.email,
+            },
+          ];
+    }),
     ...s.asked.flatMap(({ actingPerson, identity, values }) => {
       if (tenantId !== undefined && actingPerson.tenantId !== tenantId) {
         return [];
@@ -178,6 +203,14 @@ export function directory(
     },
     share: (email: string) => {
       mailboxes.add(email);
+    },
+    merge: (id: string, survivorId: string) => {
+      mergedInto.set(id, survivorId);
+      forget();
+    },
+    erase: (id: string) => {
+      erased.add(id);
+      forget();
     },
   };
 }
