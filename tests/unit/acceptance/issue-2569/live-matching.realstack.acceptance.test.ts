@@ -55,6 +55,15 @@ test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 describe.skipIf(!ADMIN_URL)("#2569 live matching on a real database", () => {
   const db = new pg.Client({ connectionString: ADMIN_URL });
 
+  const donorOf = async (person: string) => {
+    const { rows } = await db.query(
+      "select id from public.donors where party_id = $1",
+      [person],
+    );
+
+    return z.object({ id: z.guid() }).parse(rows[0]).id;
+  };
+
   beforeAll(async () => {
     await db.connect();
   });
@@ -294,6 +303,7 @@ describe.skipIf(!ADMIN_URL)("#2569 live matching on a real database", () => {
       ["Mary Jones", "Mary", "Smith", "agrees"],
       ["Mary van der Berg", "Mary", "van der Berg", "agrees"],
       ["Mary Ann Smith", "Mary Ann", "Smith", "agrees"],
+      ["Mary Smith", "Ｍary", "Smith", "agrees"],
       ["Mary Smith", "Mary", undefined, "agrees"],
       ["Mary", "Mary", undefined, "agrees"],
       ["Mary", "Mary", "Smith", "differs"],
@@ -551,6 +561,44 @@ describe.skipIf(!ADMIN_URL)("#2569 live matching on a real database", () => {
       ).resolves.toEqual({ outcome: "refused", fields: ["email"] });
     });
 
+    it("refuses to fill in the email of somebody else", async () => {
+      const id = await add({ name: "Mary Smith" });
+      await add({ name: "John Smith", email: "a@example.org" });
+
+      await expect(
+        check({ first_name: "Mary", email: "A@example.org" }, id),
+      ).resolves.toMatchObject({ outcome: "refused", fields: ["email"] });
+    });
+
+    it("refuses a field that a row names twice", async () => {
+      const [answer] = await live.owner.validate({
+        actingPerson: live.acting,
+        importId: live.importId,
+        people: [
+          {
+            row: 2,
+            values: [
+              ...row({ last_name: "Smith", phone: "1" }),
+              ...row({ phone: "2" }),
+            ],
+          },
+        ],
+      });
+
+      expect(answer).toEqual({ outcome: "refused", fields: ["phone"] });
+    });
+
+    it("keeps the name when another first name was matched by a person", async () => {
+      const id = await add({ name: "John Smith", email: "a@example.org" });
+
+      await expect(
+        check({ first_name: "Mary", last_name: "Smith" }, id),
+      ).resolves.toEqual({
+        outcome: "accepted",
+        changes: [{ field: "first_name", kept: true }],
+      });
+    });
+
     it("fills what is empty, in the form in which it is stored", async () => {
       const id = await add({ name: "Mary Smith", email: "a@example.org" });
 
@@ -784,6 +832,9 @@ describe.skipIf(!ADMIN_URL)("#2569 live matching on a real database", () => {
       }
 
       await expect(
+        fileOne(john, mary, `import/${live.importId}/row/9/duplicate`),
+      ).resolves.toEqual({ outcome: "nothing_to_file" });
+      await expect(
         countOf(db, CANDIDATES, [live.tenant, live.other]),
       ).resolves.toBe(0);
     });
@@ -794,6 +845,22 @@ describe.skipIf(!ADMIN_URL)("#2569 live matching on a real database", () => {
       await expect(
         fileOne(mary, mary, `import/${randomUUID()}/row/2/duplicate`),
       ).rejects.toThrow("crm_people_failed: 22023");
+    });
+
+    it("files nothing for an import that nobody confirmed", async () => {
+      const mary = await add({ name: "Mary Smith" });
+      const john = await add({ name: "John Smith" });
+      await db.query(
+        "update public.workflow_dispatch_requests set subject_type = 'import_plan' where subject_id = $1",
+        [live.importId],
+      );
+
+      await expect(find([{ email: "a@example.org" }])).resolves.toEqual([
+        { found: "nobody" },
+      ]);
+      await expect(fileOne(john, mary)).rejects.toThrow(
+        "the import is not known",
+      );
     });
 
     it("has no household record, so nothing is filed as likely spouses", async () => {
@@ -810,12 +877,7 @@ describe.skipIf(!ADMIN_URL)("#2569 live matching on a real database", () => {
       const john = await add({ name: "John Smith" });
       const filed = await fileOne(john, mary);
 
-      const { rows } = await db.query(
-        "select id from public.donors where party_id = $1",
-        [john],
-      );
-
-      const donor = z.object({ id: z.guid() }).parse(rows[0]).id;
+      const donor = await donorOf(john);
       const id = filed?.outcome === "filed" ? filed.duplicateId : "";
 
       const links = async (viewer = live.acting) =>
@@ -839,6 +901,13 @@ describe.skipIf(!ADMIN_URL)("#2569 live matching on a real database", () => {
         await expect(links()).resolves.toEqual(hidden);
         await db.query("rollback to savepoint protected");
       }
+
+      const anna = await add({ name: "Anna Smith" });
+      await mergeInto(db, live.tenant, john, anna);
+      await expect(links()).resolves.toEqual([
+        { sight: "hidden" },
+        { sight: "seen", path: `/crm?donor=${await donorOf(anna)}` },
+      ]);
 
       await live.world.endAssignment(live.tenant);
       await expect(links()).resolves.toEqual(hidden);
@@ -1013,7 +1082,7 @@ describe.skipIf(!ADMIN_URL)("#2569 live matching on a real database", () => {
       await expect
         .poll(async () => {
           const { rows } = await watch.query(
-            "select count(*)::int as count from pg_locks where locktype = 'advisory' and not granted",
+            "select count(*)::int as count from pg_locks where locktype = 'advisory' and not granted and database = (select oid from pg_database where datname = current_database())",
           );
 
           return readColumn(rows[0], "count");
@@ -1051,6 +1120,27 @@ describe.skipIf(!ADMIN_URL)("#2569 live matching on a real database", () => {
       await db.query("commit");
 
       await expect(answer).resolves.toBe(true);
+    });
+
+    it("joins the pair that a refused claim of a login files at the same time", async () => {
+      const mary = await addPerson(db, tenant, { name: "Mary Smith" });
+      const john = await addPerson(db, tenant, { name: "John Smith" });
+      const claimed = await donorOf(john);
+
+      await enter(db);
+      await enter(second);
+      await db.query(
+        "select private.record_claim_merge_candidate($1, $2, $3)",
+        [tenant, claimed, mary],
+      );
+
+      const next = file(second, "one", [john, mary]);
+
+      await waits();
+      await db.query("commit");
+      await next;
+      await second.query("commit");
+      await expect(countOf(db, CANDIDATES, [tenant])).resolves.toBe(1);
     });
 
     it.each(["the same identity", "two identities"])(

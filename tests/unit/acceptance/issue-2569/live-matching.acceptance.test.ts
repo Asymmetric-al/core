@@ -104,6 +104,31 @@ describe("#2569 the live matching owner", () => {
     ).resolves.toEqual([{ found: "nobody" }]);
   });
 
+  it("names several people when the database finds several, and chooses none", async () => {
+    const person = (id: string, agrees: boolean) => ({
+      row_number: 0,
+      id,
+      revision: "r",
+      agrees,
+    });
+
+    await expect(
+      ask({
+        outcome: "answered",
+        tenant_id: TENANT,
+        people: [person(TENANT, true), person(PERSON, false)],
+      }),
+    ).resolves.toEqual([
+      {
+        found: "several_people",
+        records: [
+          { id: TENANT, revision: "r", firstName: "agrees" },
+          { id: PERSON, revision: "r", firstName: "differs" },
+        ],
+      },
+    ]);
+  });
+
   it("is plugged in nowhere yet", () => {
     expect(LIVE_IMPORT_OWNERS).toBeUndefined();
   });
