@@ -47,7 +47,7 @@ import {
   Trash2,
   User,
 } from "lucide-react";
-import { useState } from "react";
+import { useId, useMemo, useState } from "react";
 
 import { getLocationTypeLabel, isLocationType } from "../location-labels";
 
@@ -109,8 +109,28 @@ function formatUpdated(value: string | null) {
       });
 }
 
-function formatCoordinates(location: Location) {
-  return `${location.lat.toFixed(4)}, ${location.lng.toFixed(4)}`;
+function tableCoordinatesId(row: DataGridRow<Location>) {
+  return `location-coordinates-${row.id}`;
+}
+
+const coordinate = new Intl.NumberFormat("en-US", {
+  minimumFractionDigits: 4,
+  maximumFractionDigits: 6,
+});
+
+function LocationCoordinates({
+  id,
+  location,
+}: {
+  id: string;
+  location: Location;
+}) {
+  return (
+    <span id={id}>
+      <span className="sr-only">Coordinates</span>{" "}
+      {coordinate.format(location.lat)}, {coordinate.format(location.lng)}
+    </span>
+  );
 }
 
 function StatusBadge({ status }: { status: Location["status"] }) {
@@ -140,13 +160,19 @@ function locationColumns(
             />
           </div>
           <div className="flex min-w-0 flex-col">
-            <DataGridRowPrimary onClick={() => onEdit(row.original)}>
-              <span className="truncate text-sm font-medium text-foreground">
+            <DataGridRowPrimary
+              aria-describedby={tableCoordinatesId(row)}
+              onClick={() => onEdit(row.original)}
+            >
+              <span className="text-sm font-medium text-foreground wrap-anywhere whitespace-normal">
                 {row.original.title}
               </span>
             </DataGridRowPrimary>
             <span className="truncate text-xs tabular-nums text-muted-foreground">
-              {formatCoordinates(row.original)}
+              <LocationCoordinates
+                id={tableCoordinatesId(row)}
+                location={row.original}
+              />
             </span>
           </div>
         </div>
@@ -208,6 +234,7 @@ function locationColumns(
                   variant="ghost"
                   size="icon-sm"
                   aria-label={`Actions for ${row.original.title}`}
+                  aria-describedby={tableCoordinatesId(row)}
                 >
                   <MoreHorizontal />
                 </Button>
@@ -242,6 +269,8 @@ function LocationMobileRow({
   location: Location;
   onEdit: (location: Location) => void;
 }) {
+  const coordinatesId = useId();
+
   return (
     // The name button stretches over the card, so the whole card opens it.
     <div className="relative rounded-md transition-colors hover:bg-accent/40 has-focus-visible:ring-3 has-focus-visible:ring-ring/50">
@@ -249,6 +278,7 @@ function LocationMobileRow({
         <ItemContent className="min-w-0">
           <div className="flex min-w-0 items-center justify-between gap-2">
             <DataGridRowPrimary
+              aria-describedby={coordinatesId}
               className="after:absolute after:inset-0"
               onClick={() => onEdit(location)}
             >
@@ -260,7 +290,7 @@ function LocationMobileRow({
           </div>
           <ItemDescription>
             {getLocationTypeLabel(location.type)} ·{" "}
-            {formatCoordinates(location)}
+            <LocationCoordinates id={coordinatesId} location={location} />
           </ItemDescription>
           <ItemDescription className="tabular-nums">
             Last updated {formatUpdated(location.updated_at)}
@@ -327,13 +357,22 @@ export function LocationTable({
       ? { ...pagination, pageIndex: lastPageIndex }
       : pagination;
 
+  const columns = useMemo(
+    () => locationColumns(onEdit, onDelete),
+    [onEdit, onDelete],
+  );
+
   const table = useTable({
     features: dataGridFeatures,
     data: rows,
-    columns: locationColumns(onEdit, onDelete),
+    columns,
     getRowId: (location) => location.id,
     state: { sorting, pagination: page },
-    onSortingChange: setSorting,
+    autoResetPageIndex: false,
+    onSortingChange: (next) => {
+      setSorting(next);
+      setPagination((previous) => ({ ...previous, pageIndex: 0 }));
+    },
     onPaginationChange: setPagination,
   });
 
@@ -397,10 +436,7 @@ export function LocationTable({
             options={LOCATION_SORT_LABELS}
             fallback="title:asc"
             sorting={sorting}
-            onSortingChange={(next) => {
-              setSorting(next);
-              setPagination((previous) => ({ ...previous, pageIndex: 0 }));
-            }}
+            onSortingChange={table.setSorting}
           />
         </>
       }

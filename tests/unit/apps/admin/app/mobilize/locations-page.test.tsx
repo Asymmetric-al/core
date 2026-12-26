@@ -79,11 +79,11 @@ function LocationEditor(props: LocationEditorProps) {
   );
 }
 
-function LocationsPage() {
+function LocationsPage({ locations = LOCATIONS }: { locations?: Location[] }) {
   return (
     <LocationsWorkspace
       list={{
-        data: queryState.empty ? [] : LOCATIONS,
+        data: queryState.empty ? [] : locations,
         isLoading: queryState.isLoading,
         isError: queryState.isError,
         refetch,
@@ -417,6 +417,98 @@ describe("Locations page", () => {
 });
 
 describe("Locations list tab", () => {
+  async function editFromList(action: "Cancel" | "Save changes", filter = "") {
+    const clinic = LOCATIONS[0];
+
+    assert.isDefined(clinic);
+
+    const locations = [
+      ...LOCATIONS,
+      ...Array.from({ length: 9 }, (_, index) => ({
+        ...clinic,
+        id: `clinic-${index}`,
+        title: `Clinic ${index}`,
+      })),
+    ];
+
+    const view = render(<LocationsPage locations={locations} />);
+    const list = screen.getByRole("tab", { name: "List" });
+
+    fireEvent.mouseDown(list);
+    fireEvent.click(list);
+
+    if (filter) {
+      const search = await screen.findByRole("searchbox", {
+        name: "Search locations",
+      });
+
+      fireEvent.change(search, { target: { value: filter } });
+    } else {
+      fireEvent.click(
+        await screen.findByRole("button", { name: "Go to page 2" }),
+      );
+    }
+
+    const opener = await screen.findByRole("button", {
+      name: "Nairobi team house",
+    });
+
+    opener.focus();
+    fireEvent.click(opener);
+
+    const editor = await screen.findByRole("dialog", { name: "Edit location" });
+
+    await waitFor(() =>
+      expect(editor.contains(document.activeElement)).toBe(true),
+    );
+    const save = upsert.getMockImplementation();
+
+    assert.isDefined(save);
+    upsert.mockImplementationOnce(async (input) => {
+      const result = await save(input);
+
+      const refreshed = locations.map((entry) =>
+        entry.id === input.id ? { ...entry, title: input.title } : entry,
+      );
+
+      view.rerender(<LocationsPage locations={refreshed} />);
+
+      return result;
+    });
+    fireEvent.change(within(editor).getByLabelText("Title"), {
+      target: { value: "Riverside team house" },
+    });
+
+    const button = within(editor).getByRole("button", { name: action });
+
+    button.focus();
+    fireEvent.click(button);
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(upsert).toHaveBeenCalledTimes(action === "Cancel" ? 0 : 1);
+
+    return { list, opener };
+  }
+
+  it.each([
+    ["Cancel", "Nairobi team house"],
+    ["Save changes", "Riverside team house"],
+  ] as const)(
+    "returns focus to the row on page two after %s",
+    async (action, name) => {
+      const { opener } = await editFromList(action);
+
+      await expect(screen.findByRole("button", { name })).resolves.toBe(opener);
+      await waitFor(() => expect(document.activeElement).toBe(opener));
+    },
+  );
+
+  it("returns focus to List if a saved title no longer matches the search", async () => {
+    const { list } = await editFromList("Save changes", "Nairobi");
+
+    await expect(screen.findByText("No locations match")).resolves.toBeTruthy();
+    await waitFor(() => expect(document.activeElement).toBe(list));
+  });
+
   it("asks before deleting a location from the list", async () => {
     render(<LocationsPage />);
 

@@ -284,6 +284,71 @@ test("the gift card keeps fund, amount and receipt in view at narrow widths", as
   await expect(page.getByRole("dialog")).toBeHidden();
 });
 
+test("the location table shows the full names of places sharing coordinates", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1120, height: 800 });
+
+  const place = "Harbor Community Development and Health Outreach Center";
+
+  const locations = ["East", "West"].map((wing, index) => ({
+    id: `5b0c3a52-4c1e-4c47-9a39-3f1f5e0b9d1${index}`,
+    tenant_id: "00000000-0000-0000-0000-000000000001",
+    title: `${place} – ${wing}`,
+    lat: -1.3133,
+    lng: 36.7876,
+    type: "project",
+    linked_id: null,
+    summary: null,
+    image_public_id: null,
+    status: "published",
+    sort_key: index,
+    created_at: null,
+    updated_at: null,
+  }));
+
+  await page.route("https://basemaps.cartocdn.com/**", (route) =>
+    route.fulfill({ json: { version: 8, sources: {}, layers: [] } }),
+  );
+  await page.route("**/api/admin/locations", (route) =>
+    route.fulfill({
+      json: { locations, linkedEntities: { missionaries: [], projects: [] } },
+    }),
+  );
+  await page.goto(
+    new URL(demoTenantPath("/mobilize/locations"), adminBaseURL).href,
+  );
+  await expect(
+    page.getByRole("button", { name: "Place on map" }),
+  ).toBeEnabled();
+  await page.getByRole("tab", { name: "List", exact: true }).tap();
+  const table = page.getByRole("table");
+  await expect(table).toBeVisible();
+  await page.evaluate(() => document.fonts.ready);
+
+  for (const { title } of locations) {
+    const row = table.getByRole("row").filter({ hasText: title });
+    await expect(row.getByText("-1.3133, 36.7876")).toBeVisible();
+    const name = row.getByText(title, { exact: true });
+    await expect(name).toBeVisible();
+    expect(
+      await name.evaluate((el) => el.scrollWidth - el.clientWidth),
+    ).toBeLessThanOrEqual(1);
+  }
+
+  const west = table.getByRole("button", {
+    name: `${place} – West`,
+    exact: true,
+  });
+
+  await west.press("Enter");
+  const editor = page.getByRole("dialog", { name: "Edit location" });
+  await expect(editor).toBeVisible();
+  await editor.getByRole("button", { name: "Cancel" }).tap();
+  await expect(editor).toBeHidden();
+  await expect(west).toBeFocused();
+});
+
 test("CRM notes and the location list show full titles on a phone", async ({
   page,
 }) => {

@@ -34,7 +34,7 @@ import {
   TabsTrigger,
 } from "@asym/ui/components/shadcn/tabs";
 import { Crosshair, Layers, Plus, Table as TableIcon } from "lucide-react";
-import React, { useState } from "react";
+import React, { useCallback, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import type { Location } from "@/features/mission-control/locations/hooks/use-locations";
@@ -135,6 +135,8 @@ export function LocationsWorkspace({
   const [isEditorOpen, setIsEditorOpen] = useState(false);
   const [isAdding, setIsAdding] = useState(false);
   const [view, setView] = useState("map");
+  const listTab = useRef<HTMLButtonElement>(null);
+  const editTrigger = useRef<Element | null>(null);
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
 
@@ -165,16 +167,22 @@ export function LocationsWorkspace({
     setIsEditorOpen(true);
   };
 
-  const handleEdit = (location: Location) => {
+  const handleEdit = useCallback((location: Location) => {
+    editTrigger.current = document.activeElement;
     setSelectedLocation(location);
     setIsEditorOpen(true);
-  };
+  }, []);
+
+  const returnToList = useCallback(
+    () => (editTrigger.current?.isConnected ? true : listTab.current),
+    [],
+  );
 
   // Asks first, in an AlertDialog rendered below.
-  const handleDelete = (id: string) => {
+  const handleDelete = useCallback((id: string) => {
     setDeleteError(null);
     setPendingDeleteId(id);
-  };
+  }, []);
 
   const confirmDelete = async () => {
     if (!pendingDeleteId || isDeleting) {
@@ -297,7 +305,7 @@ export function LocationsWorkspace({
             <TabsTrigger value="map">
               <Layers aria-hidden="true" /> Map
             </TabsTrigger>
-            <TabsTrigger value="table">
+            <TabsTrigger ref={listTab} value="table">
               <TableIcon aria-hidden="true" /> List
             </TabsTrigger>
           </TabsList>
@@ -359,6 +367,9 @@ export function LocationsWorkspace({
       <Editor
         key={editorKey}
         location={selectedLocation}
+        finalFocus={
+          view === "table" && selectedLocation?.id ? returnToList : undefined
+        }
         isOpen={isEditorOpen}
         onOpenChange={(open) => {
           if (pendingDeleteId === null) {
