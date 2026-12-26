@@ -1060,6 +1060,7 @@ describe.skipIf(!ADMIN_URL)(
           "private.accounting_gift_kind",
           "private.accounting_gift_line_terms",
           "private.accounting_release_complete",
+          "private.accounting_report_gaps",
           "private.accounting_terms_line",
           "private.accounting_terms_not_decided",
           "private.accounting_terms_sets",
@@ -1067,7 +1068,6 @@ describe.skipIf(!ADMIN_URL)(
           "public.read_accounting_donor_terms",
           "tenant_guard.decide_accounting_donor_terms",
           "tenant_guard.read_accounting_donor_terms",
-          "tenant_guard.read_accounting_report_gaps",
         ]);
 
         const { rows: locks } = await db.query<{ source: string }>(

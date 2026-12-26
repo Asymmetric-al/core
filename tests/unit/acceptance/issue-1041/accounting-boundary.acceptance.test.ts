@@ -323,6 +323,7 @@ describe("AL-1041: one way in to Accounting", () => {
       "release.ts",
       "releases.ts",
       "reports-figures.ts",
+      "reports-results.ts",
       "reports-rows.ts",
       "reports.ts",
       "terms.ts",
