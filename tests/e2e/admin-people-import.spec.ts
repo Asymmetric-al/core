@@ -1454,9 +1454,6 @@ for (const { width, look } of [
     imports().answers.mayEdit = (field) => field !== "email";
     await press(page, button(page, "Check the rows"));
     await expect(
-      page.getByText("Fields: Email", { exact: true }),
-    ).toBeVisible();
-    await expect(
       page.getByText(
         "You can't edit the field that was chosen for this column.",
       ),

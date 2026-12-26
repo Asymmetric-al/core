@@ -119,7 +119,7 @@ function SomethingElse({ column, rules, hidden, needed, onChange }: RuleProps) {
         <Button
           type="button"
           variant="outline"
-          size="sm"
+          size="multiline"
           className="self-start"
           onClick={() => {
             flushSync(() => {
@@ -340,7 +340,12 @@ function BlankTokens({
     <Collapsible open={isOpen || isWaiting} onOpenChange={setIsOpen}>
       <CollapsibleTrigger
         render={
-          <Button type="button" variant="ghost" size="sm" className="-ml-3">
+          <Button
+            type="button"
+            variant="ghost"
+            size="multiline"
+            className="-ml-4"
+          >
             {blankTokensChosen(chosen.length)}
             <ChevronDownIcon aria-hidden="true" data-icon="inline-end" />
           </Button>

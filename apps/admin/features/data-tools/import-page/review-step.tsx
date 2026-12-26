@@ -59,7 +59,7 @@ function NoConfirm({
                   group={group}
                   onOpen={onOpen}
                   variant="outline"
-                  size="sm"
+                  size="multiline"
                 >
                   {words}
                 </GroupLink>

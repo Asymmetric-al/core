@@ -88,7 +88,7 @@ function DecideRow({
           {contested ? (
             <Button
               type="button"
-              size="sm"
+              size="multiline"
               aria-disabled={idle ? undefined : true}
               onClick={() => {
                 if (idle) {
@@ -104,7 +104,7 @@ function DecideRow({
               key={offered.choice}
               type="button"
               variant="outline"
-              size="sm"
+              size="multiline"
               aria-disabled={idle ? undefined : true}
               onClick={() => {
                 if (idle) {
