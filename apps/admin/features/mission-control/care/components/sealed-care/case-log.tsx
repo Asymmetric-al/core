@@ -68,7 +68,7 @@ export function CaseLog({ caseId }: { caseId: string }) {
   return (
     <CaseCard
       title="Log"
-      description="Who opened or changed this case, and when. Only leads see it. It holds no text from the notes."
+      description="Who opened or changed this case, and when. Only leads see it. It holds no text from the notes or the files."
     >
       {shown ? (
         <LogEntries caseId={caseId} />

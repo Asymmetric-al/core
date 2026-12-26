@@ -119,7 +119,10 @@ export {
 
 export {
   isSealedCareRefused,
+  sealedCareFileAddress,
+  sealedCareFileProblem,
   useAddSealedCareEntry,
+  useAddSealedCareFile,
   useEmergencyReviews,
   useEndEmergencyAccess,
   useSealedCareAccessOver,
@@ -132,6 +135,7 @@ export {
   useSetSealedCaseClosed,
   useStartEmergencyAccess,
   useStartSealedCase,
+  useSealedCareCaseFiles,
   useSealedCareCaseIntakes,
   useSealedCareIntake,
   useSealedCareIntakes,

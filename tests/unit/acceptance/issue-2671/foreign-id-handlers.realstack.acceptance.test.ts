@@ -17,6 +17,7 @@ import { GET as readGift } from "../../../../packages/api/src/admin/contribution
 import { relinkPOST as relinkGift } from "../../../../packages/api/src/admin/contributions/posting-commands";
 import { GET as readPerson } from "../../../../packages/api/src/admin/crm/detail";
 import { GET as readCareProfile } from "../../../../packages/api/src/admin/member-care/directory-detail";
+import { GET_OF_CASE as readCaseFiles } from "../../../../packages/api/src/admin/member-care/case-files";
 import {
   DELETE as endCareEmergency,
   POST as startCareEmergency,
@@ -409,6 +410,19 @@ const ROUTES: RouteCase[] = [
 
       return readCaseIntakes(
         send("GET", `/admin/member-care/sealed-cases/${id}/intakes`),
+        { params: Promise.resolve({ id }) },
+      );
+    },
+  },
+  {
+    family: "Mission Control sealed care",
+    act: "list a case's files",
+    kind: "staff",
+    call: (target, send) => {
+      const id = valueOf(target, "private.sealed_care_cases");
+
+      return readCaseFiles(
+        send("GET", `/admin/member-care/sealed-cases/${id}/files`),
         { params: Promise.resolve({ id }) },
       );
     },

@@ -8,7 +8,10 @@ half, `packages/api/src/files/` and
 AL-3564). It has no page of its own. Its first kind is `bank_statement`, the file
 a person imports into Accounting (`20270357357500_al1086_bank_evidence.sql`,
 AL-1086). Its second is `opening_evidence`, a file that shows a balance with which
-books in Asym open (`20270357366130_al3702_openings.sql`, AL-3702). No browser role can reach the bucket `private-files`.
+books in Asym open (`20270357366130_al3702_openings.sql`, AL-3702). Its third is
+`sealed_care_file`, a file of a sealed Member Care case
+(`20270357421100_al2899_case_files.sql`, AL-2899). No browser role can reach the
+bucket `private-files`.
 
 ## What happens to a file
 
@@ -41,7 +44,8 @@ the account number in the name of an export, so the server names every such file
 `bank-statement.csv`, the database refuses any other name, and the page does not
 send the one the file has. `opening_evidence` does the same with
 `opening-evidence` and the ending of its type, because such a file is often named
-after a donor.
+after a donor. `sealed_care_file` does too: the store holds the name `case-file`,
+and the name people see stands only in the private table of the case.
 
 ## Links
 
@@ -83,6 +87,13 @@ migration takes that right away, for every row in `public.audit_logs`.
 - A command or a route that asks for the kind's read right itself would refuse
   earlier in the same way and add a fourth. It must not: see step 3 of
   "Adding a kind".
+- **A kind whose existence is itself confidential keeps its own record.** A line
+  in `public.audit_logs` can be read by people who may not know that a sealed
+  case exists. So the command that opens a `sealed_care_file` does not call
+  `open_file`. It decides for itself, writes the opening in
+  `private.sealed_care_log`, in the same transaction, and answers a person
+  outside the case as it answers an unknown id. A refusal leaves no line, as for
+  the case itself.
 - The record proves that Core allowed the opening. It does not prove that the
   bytes arrived or that a person read them.
 
@@ -147,7 +158,9 @@ the generation.
    kind from the caller. The `open` command calls `begin_human_command` without a
    capability, and neither it nor its route asks for the kind's read right:
    `open_file` does, and records a refusal. Asked earlier, the refusal would leave
-   no record. `start`, `pending` and `open` take `p_file_name`,
+   no record. The one exception is a kind whose existence is confidential (see
+   "The record of openings"): its command records each opening in the feature's own
+   log. `start`, `pending` and `open` take `p_file_name`,
    `p_content_type` and `p_byte_size`, or `p_file_id`.
 4. Refer to the file with a foreign key on `(tenant_id, kind, file_id)`, and call
    `tenant_guard.keep_file` in the transaction that writes that row. It answers

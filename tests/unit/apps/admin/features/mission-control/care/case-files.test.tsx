@@ -1,0 +1,373 @@
+// @vitest-environment jsdom
+import { getQueryClient, QueryProvider } from "@asym/database/providers";
+import type { SealedCareCase } from "@asym/database/sealed-care";
+import {
+  act,
+  cleanup,
+  configure,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
+import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
+import { toast } from "sonner";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
+
+import { SealedCaseView } from "../../../../../../../apps/admin/features/mission-control/care/components/sealed-care/sealed-case-view";
+
+configure({ asyncUtilTimeout: 10_000 });
+
+const CASE = "00000000-0000-4000-8000-0000000000c1";
+const FILE = "00000000-0000-4000-8000-0000000000b1";
+const UPLOAD = "00000000-0000-4000-8000-0000000000b2";
+const PERSON = "00000000-0000-4000-8000-0000000000e1";
+const AT = "2026-12-24T10:00:00.000Z";
+const API = "/api/admin/member-care";
+const FILES = `${API}/sealed-cases/${CASE}/files`;
+const START = `POST ${API}/case-files`;
+const ADD = `POST ${FILES}`;
+const STORE = "https://files.example.test/upload/one";
+const PUT = `PUT ${STORE}`;
+
+const sealed: SealedCareCase = {
+  id: CASE,
+  personnel_id: "00000000-0000-4000-8000-0000000000d1",
+  purpose: "Support after a loss",
+  created_at: AT,
+  closed_at: null,
+  standing: "lead",
+  can_take_over: false,
+  awaits_review: false,
+  emergency: null,
+  people: [
+    {
+      user_id: PERSON,
+      name: "Lee Lead",
+      care_role: "lead",
+      joined_at: AT,
+      has_access: true,
+      is_you: true,
+    },
+  ],
+  emergency_people: [],
+  entries: [],
+  next_before_no: null,
+};
+
+const letter = {
+  id: FILE,
+  file_name: "Lantern-word letter.pdf",
+  content_type: "application/pdf",
+  byte_size: 2048,
+  added_by_name: "Cam Counselor",
+  added_at: AT,
+};
+
+const answers = new Map<string, () => Response>();
+const sent = vi.fn<(call: string, body: unknown) => void>();
+
+const router = {
+  back: vi.fn<() => void>(),
+  forward: vi.fn<() => void>(),
+  refresh: vi.fn<() => void>(),
+  push: vi.fn<() => void>(),
+  replace: vi.fn<() => void>(),
+  prefetch: vi.fn<() => void>(),
+  bfcacheId: "admin",
+};
+
+function answer(call: string, body: unknown, status = 200) {
+  answers.set(call, () => Response.json(body, { status }));
+}
+
+function show() {
+  render(
+    <QueryProvider>
+      <AppRouterContext.Provider value={router}>
+        <SealedCaseView caseId={CASE} />
+      </AppRouterContext.Provider>
+    </QueryProvider>,
+  );
+}
+
+const pdf = (name = "Letter from home.pdf") =>
+  new File(["%PDF-1.7 letter"], name, { type: "application/pdf" });
+
+function choose(file: File) {
+  const input = document.querySelector('input[type="file"]');
+  assert.instanceOf(input, HTMLInputElement);
+  fireEvent.change(input, { target: { files: [file] } });
+}
+
+const press = (name: string | RegExp) =>
+  fireEvent.click(screen.getByRole("button", { name }));
+
+const calls = () => sent.mock.calls.map(([call]) => call);
+
+async function openDialog() {
+  show();
+  await screen.findByText("No files yet.");
+  press("Add a file");
+
+  return await screen.findByRole("dialog");
+}
+
+beforeEach(() => {
+  getQueryClient().clear();
+  answers.clear();
+  sent.mockReset();
+  answer(`GET ${API}/sealed-cases/${CASE}`, sealed);
+  answer(`GET ${API}/sealed-cases/${CASE}/people`, { people: [] });
+  answer(`GET ${API}/sealed-cases/${CASE}/intakes`, { items: [] });
+  answer(`GET ${API}/directory/${sealed.personnel_id}`, {}, 404);
+  answer(`GET ${FILES}`, { items: [], has_more: false });
+  answer(START, { fileId: UPLOAD, uploadUrl: STORE }, 201);
+  answers.set(PUT, () => new Response(null, { status: 200 }));
+  answer(ADD, { file_id: UPLOAD }, 201);
+  vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+    const call = `${init?.method ?? "GET"} ${url}`;
+    const found = answers.get(call);
+
+    if (!found) {
+      throw new Error(`Unexpected request ${call}`);
+    }
+
+    if (init?.method === "PUT") {
+      sent(call, init.body);
+    } else if (init?.method === "POST") {
+      sent(call, JSON.parse(await new Response(init.body).text()));
+    }
+
+    return found();
+  });
+});
+
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+
+describe("the files of a sealed case (AL-2899)", () => {
+  it("lists what each file is and who added it, and loads more", async () => {
+    answer(`GET ${FILES}`, { items: [letter], has_more: true });
+    answer(`GET ${FILES}?${new URLSearchParams({ before: AT, id: FILE })}`, {
+      items: [{ ...letter, id: UPLOAD, file_name: "Photo.png" }],
+      has_more: false,
+    });
+    show();
+    const files = await screen.findByRole("region", { name: "Files" });
+    const row = await within(files).findByRole("listitem");
+    expect(row.textContent).toContain("Lantern-word letter.pdf");
+    expect(row.textContent).toContain(
+      "PDF · 2.0 KB · Added by Cam Counselor on",
+    );
+    press("Load more files");
+    await within(files).findByText("Photo.png");
+    expect(
+      screen.queryByRole("button", { name: "Load more files" }),
+    ).toBeNull();
+  });
+
+  it("downloads one file through its own address", async () => {
+    answer(`GET ${FILES}`, { items: [letter], has_more: false });
+    answers.set(
+      `GET ${API}/case-files/${FILE}`,
+      () => new Response("%PDF-1.7 letter"),
+    );
+    const saved = vi.fn<(href: string, name: string) => void>();
+    vi.stubGlobal(
+      "URL",
+      class extends URL {
+        static override createObjectURL() {
+          return "blob:letter";
+        }
+
+        static override revokeObjectURL = vi.fn();
+      },
+    );
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(
+      function capture(this: HTMLAnchorElement) {
+        saved(this.href, this.download);
+      },
+    );
+    show();
+    fireEvent.click(
+      await screen.findByRole("button", {
+        name: "Download Lantern-word letter.pdf",
+      }),
+    );
+    await waitFor(() =>
+      expect(saved).toHaveBeenCalledWith(
+        "blob:letter",
+        "Lantern-word letter.pdf",
+      ),
+    );
+  });
+
+  it("says that a file can’t be opened now when access has ended", async () => {
+    answer(`GET ${FILES}`, { items: [letter], has_more: false });
+    answer(`GET ${API}/case-files/${FILE}`, { error: "File not found." }, 404);
+    show();
+    fireEvent.click(
+      await screen.findByRole("button", { name: /^Download Lantern-word/ }),
+    );
+    await waitFor(() =>
+      expect(toast.getToasts()).toMatchObject([
+        { description: "You can’t open this file now. Reload the page." },
+      ]),
+    );
+  });
+
+  it("says before the file is sent that nobody can remove it, then uploads and adds it", async () => {
+    const dialog = await openDialog();
+    expect(dialog.textContent).toContain(
+      "Nobody can change or remove a file once it is added. Core checks its type and size, not whether it is safe to open.",
+    );
+    const file = pdf();
+    choose(file);
+    answer(`GET ${FILES}`, { items: [letter], has_more: false });
+    press("Add file");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(sent.mock.calls).toEqual([
+      [START, { contentType: "application/pdf", byteSize: file.size }],
+      [PUT, file],
+      [ADD, { fileId: UPLOAD, fileName: "Letter from home.pdf" }],
+    ]);
+    await screen.findByText("Lantern-word letter.pdf");
+  });
+
+  it("asks for a file first, and sends nothing without one", async () => {
+    const dialog = await openDialog();
+    press("Add file");
+    await within(dialog).findByText("Choose a file first.");
+    expect(sent).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    {
+      refused: "another type",
+      file: new File(["<b>"], "page.html", { type: "text/html" }),
+      words: "Choose one PDF, JPEG or PNG file.",
+    },
+    {
+      refused: "a file over the limit",
+      file: new File([new Uint8Array(15 * 1024 * 1024 + 1)], "big.pdf", {
+        type: "application/pdf",
+      }),
+      words: "This file is larger than 15 MB.",
+    },
+    {
+      refused: "an empty file",
+      file: new File([], "empty.pdf", { type: "application/pdf" }),
+      words: "This file is empty.",
+    },
+  ])("refuses $refused before anything is sent", async ({ file, words }) => {
+    const dialog = await openDialog();
+    choose(file);
+    press("Add file");
+    await waitFor(() => expect(dialog.textContent).toContain(words));
+    expect(sent).not.toHaveBeenCalled();
+  });
+
+  it("adds the same upload when the last answer was lost and the person tries again", async () => {
+    const dialog = await openDialog();
+    choose(pdf());
+    answer(ADD, { error: "x" }, 500);
+    press("Add file");
+    expect((await within(dialog).findByRole("alert")).textContent).toContain(
+      "Try again with the same file, and it is added only once.",
+    );
+    answer(ADD, { file_id: UPLOAD }, 201);
+    press("Add file");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(calls()).toEqual([START, PUT, ADD, ADD]);
+  });
+
+  it("uploads again after the upload was refused", async () => {
+    const dialog = await openDialog();
+    choose(pdf());
+    answer(
+      ADD,
+      { error: "This upload has ended. Upload the file again." },
+      409,
+    );
+    press("Add file");
+    expect((await within(dialog).findByRole("alert")).textContent).toContain(
+      "This upload has ended. Upload the file again.",
+    );
+    answer(ADD, { file_id: UPLOAD }, 201);
+    press("Add file");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(calls()).toEqual([START, PUT, ADD, START, PUT, ADD]);
+  });
+
+  it("says that nothing was added when the upload did not arrive", async () => {
+    const dialog = await openDialog();
+    choose(pdf());
+    answers.set(PUT, () => {
+      throw new TypeError("Failed to fetch");
+    });
+    press("Add file");
+    expect((await within(dialog).findByRole("alert")).textContent).toContain(
+      "The file wasn’t uploaded, so nothing was added.",
+    );
+    expect(calls()).toEqual([START, PUT]);
+  });
+
+  it.each([
+    { who: "a closed case", change: { closed_at: AT } },
+    {
+      who: "emergency access",
+      change: {
+        standing: "emergency" as const,
+        emergency: {
+          id: PERSON,
+          expires_at: new Date(Date.now() + 3_600_000).toISOString(),
+        },
+      },
+    },
+  ])("lists files in $who and offers no way to add one", async ({ change }) => {
+    answer(`GET ${API}/sealed-cases/${CASE}`, { ...sealed, ...change });
+    answer(`GET ${FILES}`, { items: [letter], has_more: false });
+    show();
+    await screen.findByText("Lantern-word letter.pdf");
+    expect(screen.queryByRole("button", { name: "Add a file" })).toBeNull();
+  });
+
+  it("takes the names of the files away when the case is refused", async () => {
+    answer(`GET ${FILES}`, { items: [letter], has_more: false });
+    show();
+    await screen.findByText("Lantern-word letter.pdf");
+
+    for (const part of ["", "/people", "/intakes", "/files"]) {
+      answer(`GET ${API}/sealed-cases/${CASE}${part}`, { error: "x" }, 404);
+    }
+
+    act(() => {
+      window.dispatchEvent(new Event("visibilitychange"));
+    });
+    await screen.findByText("This case is not available");
+    expect(document.body.textContent).not.toContain("Lantern-word");
+    await waitFor(() =>
+      expect(
+        JSON.stringify(
+          getQueryClient()
+            .getQueryCache()
+            .getAll()
+            .map((query) => query.state.data ?? null),
+        ),
+      ).not.toContain("Lantern-word"),
+    );
+  });
+});

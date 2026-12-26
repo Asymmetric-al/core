@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { AxeBuilder } from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
 import type { Browser, Page } from "@playwright/test";
+import { z } from "zod";
 
 import { readAuthMailEnv, warmUpRoutes } from "./helpers/auth-mail";
 import { waitForOverlayOpen } from "./helpers/overlay";
@@ -21,6 +22,8 @@ const workerId = randomUUID();
 const workerPage = `/${DEMO}/care/directory/${workerId}`;
 const purpose = `Support after a loss ${runTag}`;
 const firstNote = `We spoke for an hour ${runTag}`;
+const fileName = `Letter ${runTag}.pdf`;
+const fileBytes = Buffer.from("%PDF-1.7\nA letter\n%%EOF\n");
 const nothing = "You are not on a sealed case for this person.";
 const people = new Map<string, Person>();
 
@@ -148,6 +151,8 @@ test.describe("Sealed Member Care cases (AL-2899)", () => {
       `/${DEMO}/care/cases/${workerId}`,
       `/api/admin/member-care/directory/${workerId}`,
       `/api/admin/member-care/directory/${workerId}/sealed-cases`,
+      `/api/admin/member-care/case-files/${workerId}`,
+      `/api/admin/member-care/sealed-cases/${workerId}/files`,
     ]);
   });
 
@@ -157,12 +162,20 @@ test.describe("Sealed Member Care cases (AL-2899)", () => {
     }
 
     await withOwner(env, async (db) => {
+      const { rows } = await db.query<{ file_id: string }>(
+        "select f.file_id from private.sealed_care_files f join private.sealed_care_cases c on c.id = f.case_id where c.missionary_id = $1",
+        [workerId],
+      );
+
+      const stored = rows.map((row) => row.file_id);
+
       for (const statement of [
         "delete from private.sealed_care_log where case_id in (select id from private.sealed_care_cases where missionary_id = $1) or emergency_id in (select id from private.sealed_care_emergencies where missionary_id = $1)",
         "delete from private.sealed_care_emergency_reviews where emergency_id in (select id from private.sealed_care_emergencies where missionary_id = $1)",
         "delete from private.sealed_care_emergencies where missionary_id = $1",
         "delete from private.sealed_care_entries where case_id in (select id from private.sealed_care_cases where missionary_id = $1)",
         "delete from private.sealed_care_participants where case_id in (select id from private.sealed_care_cases where missionary_id = $1)",
+        "delete from private.sealed_care_files where case_id in (select id from private.sealed_care_cases where missionary_id = $1)",
         "delete from private.sealed_care_cases where missionary_id = $1",
         "delete from public.giving_target_entity_locks where missionary_id = $1",
         "delete from public.missionaries where id = $1",
@@ -170,6 +183,27 @@ test.describe("Sealed Member Care cases (AL-2899)", () => {
       ]) {
         await db.query(statement, [workerId]);
       }
+
+      await db.query(
+        "alter table private.stored_files disable trigger stored_file_is_kept",
+      );
+      await db.query("delete from private.stored_files where id = any($1)", [
+        stored,
+      ]);
+      await db.query(
+        "alter table private.stored_files enable always trigger stored_file_is_kept",
+      );
+      await db.query(
+        "delete from private.file_removals where file_id = any($1)",
+        [stored],
+      );
+      await db.query(
+        "select set_config('storage.allow_delete_query', 'true', false)",
+      );
+      await db.query(
+        "delete from storage.objects where bucket_id = 'private-files' and split_part(name, '/', 2) = any($1)",
+        [stored],
+      );
     });
 
     for (const one of people.values()) {
@@ -220,8 +254,40 @@ test.describe("Sealed Member Care cases (AL-2899)", () => {
     await lead.keyboard.type("It was half an hour.");
     await lead.getByRole("button", { name: "Save note" }).click();
     await expect(lead.getByText("Corrected by note 2")).toBeVisible();
+
+    const addFile = lead.getByRole("button", { name: "Add a file" });
+    await addFile.focus();
+    await lead.keyboard.press("Enter");
+
+    const files = lead.getByRole("dialog", { name: "Add a file to this case" });
+    await expectAccessible(lead, "add-file", true);
+    await lead.keyboard.press("Escape");
+    await expect(files).toHaveCount(0);
+    await expect(addFile).toBeFocused();
+    await lead.keyboard.press("Enter");
+    await files.locator('input[type="file"]').setInputFiles({
+      name: fileName,
+      mimeType: "application/pdf",
+      buffer: fileBytes,
+    });
+    await files.getByRole("button", { name: "Add file" }).press("Enter");
+    await expect(files).toHaveCount(0);
+    await expect(addFile).toBeFocused();
+
+    const downloaded = lead.waitForEvent("download");
+    await lead.getByRole("button", { name: `Download ${fileName}` }).click();
+    const download = await downloaded;
+    expect(download.suggestedFilename()).toBe(fileName);
+    const chunks: Uint8Array[] = [];
+
+    for await (const chunk of await download.createReadStream()) {
+      chunks.push(z.instanceof(Uint8Array).parse(chunk));
+    }
+
+    expect(Buffer.concat(chunks).equals(fileBytes)).toBe(true);
     await lead.getByRole("button", { name: "Show the log" }).click();
     await expect(lead.getByText(/started this case$/)).toBeVisible();
+    await expect(lead.getByText(`opened the file “${fileName}”`)).toBeVisible();
     await expectAccessible(lead, "case-lead");
 
     const outsider = await openAs(browser, "outsider");
@@ -281,12 +347,19 @@ test.describe("Sealed Member Care cases (AL-2899)", () => {
     await outsider.getByRole("link", { name: new RegExp(purpose) }).click();
     await expect(outsider.getByText(firstNote)).toBeVisible();
     await expect(outsider.getByLabel("New note")).toHaveCount(0);
+    await expect(
+      outsider.getByRole("button", { name: `Download ${fileName}` }),
+    ).toBeVisible();
+    await expect(
+      outsider.getByRole("button", { name: "Add a file" }),
+    ).toHaveCount(0);
     await expectAccessible(outsider, "case-emergency");
     await outsider.getByRole("button", { name: "End now" }).click();
     await expect(
       outsider.getByText("This case is not available"),
     ).toBeVisible();
     await expect(outsider.getByText(firstNote)).toHaveCount(0);
+    await expect(outsider.getByText(fileName)).toHaveCount(0);
 
     const counselor = await openAs(browser, "counselor");
     await counselor.goto(`/${DEMO}/care`);

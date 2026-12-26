@@ -147,6 +147,9 @@ export const SEALED_CARE_ACTIONS = [
   "intake_closed",
   "intake_reopened",
   "intake_linked",
+  "file_added",
+  "file_opened",
+  "file_opened_in_emergency",
 ] as const;
 
 export const sealedCareLogSchema = z.object({
@@ -157,6 +160,7 @@ export const sealedCareLogSchema = z.object({
       actor_name: z.string(),
       person_name: z.string().nullable(),
       care_role: careRoleSchema.nullable(),
+      file_name: z.string().nullable(),
       logged_at: moment,
     }),
   ),
@@ -282,6 +286,62 @@ export const sealedCareIntakeSchema = z.object({
   next_before_no: z.int().nullable(),
 });
 
+export const SEALED_CARE_FILE_TYPES = [
+  "application/pdf",
+  "image/jpeg",
+  "image/png",
+] as const;
+
+export const SEALED_CARE_FILE_BYTES = 15 * 1024 * 1024;
+
+export const startSealedCareFileSchema = z.object({
+  contentType: z.enum(
+    SEALED_CARE_FILE_TYPES,
+    "Choose a PDF, a JPEG or a PNG file.",
+  ),
+  byteSize: z
+    .int()
+    .positive("This file is empty.")
+    .max(SEALED_CARE_FILE_BYTES, "This file is larger than 15 MB."),
+});
+
+export const startedSealedCareFileSchema = z.object({
+  fileId: z.guid(),
+  uploadUrl: z.url(),
+});
+
+export const addSealedCareFileSchema = z.object({
+  fileId: z.guid(),
+  fileName: z
+    .string()
+    .transform((name) => name.replaceAll(/\p{C}/gu, "").trim())
+    .pipe(
+      z
+        .string()
+        .min(1, "This file has no name. Rename it and try again.")
+        .max(
+          255,
+          "The name of this file is too long. Rename it and try again.",
+        ),
+    ),
+});
+
+export const addedSealedCareFileSchema = z.object({ file_id: z.guid() });
+
+export const sealedCareFilesSchema = z.object({
+  items: z.array(
+    z.object({
+      id: z.guid(),
+      file_name: z.string(),
+      content_type: z.enum(SEALED_CARE_FILE_TYPES),
+      byte_size: z.int(),
+      added_by_name: z.string(),
+      added_at: moment,
+    }),
+  ),
+  has_more: z.boolean(),
+});
+
 export const sealedCareEntryReceiptSchema = z.object({ entry_no: z.int() });
 
 export const sealedCareChangeSchema = z.object({ changed: z.boolean() });
@@ -307,6 +367,10 @@ export type SealedCareReceiver = z.infer<
 export type SealedCareIntakes = z.infer<typeof sealedCareIntakesSchema>;
 
 export type SealedCareIntake = z.infer<typeof sealedCareIntakeSchema>;
+
+export type SealedCareFile = z.infer<
+  typeof sealedCareFilesSchema
+>["items"][number];
 
 export type SealedCareIntakeMessage = z.infer<typeof intakeMessageSchema>;
 

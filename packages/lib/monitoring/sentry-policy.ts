@@ -39,6 +39,7 @@ const CARE_RECORD_ADDRESSES = [
   "care/directory/",
   "care/cases/",
   "care/intakes/",
+  "member-care/case-files/",
   "member-care/intakes/",
   "member-care/sealed-cases/",
   "member-care/emergency-access/",

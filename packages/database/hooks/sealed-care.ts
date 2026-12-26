@@ -10,19 +10,24 @@ import { useCallback, useRef } from "react";
 
 import { ownApiFetch } from "@asym/database/own-api";
 import {
+  addedSealedCareFileSchema,
+  addSealedCareFileSchema,
   emergencyReviewsSchema,
   sealedCareCaseIntakesSchema,
   sealedCareCaseSchema,
   sealedCareCasesSchema,
   sealedCareChangeSchema,
   sealedCareEntryReceiptSchema,
+  sealedCareFilesSchema,
   sealedCareIntakeSchema,
   sealedCareIntakesSchema,
   sealedCareLogSchema,
   sealedCarePeopleSchema,
   sealedCareReceivingSchema,
   startedEmergencySchema,
+  startedSealedCareFileSchema,
   startedSealedCaseSchema,
+  startSealedCareFileSchema,
 } from "@asym/database/sealed-care";
 
 import { runDetached } from "../detached";
@@ -277,6 +282,32 @@ export function useSealedCareCaseIntakes(caseId: string) {
   });
 }
 
+export function useSealedCareCaseFiles(caseId: string) {
+  return useInfiniteQuery({
+    ...useSealedCasePartRead(caseId),
+    queryKey: sealedKey("case-files", caseId),
+    initialPageParam: "",
+    queryFn: ({ client, pageParam, signal }) =>
+      readCasePart(
+        client,
+        caseId,
+        `files${pageParam}`,
+        sealedCareFilesSchema,
+        signal,
+      ),
+    getNextPageParam: (page) => {
+      const last = page.items.at(-1);
+
+      return page.has_more && last
+        ? `?${new URLSearchParams({ before: last.added_at, id: last.id })}`
+        : null;
+    },
+  });
+}
+
+export const sealedCareFileAddress = (fileId: string) =>
+  `${CARE_API}/case-files/${fileId}`;
+
 type SealedCareWrite<Input, Answer> = {
   isPending: boolean;
   mutateAsync: (input: Input) => Promise<Answer>;
@@ -398,6 +429,76 @@ export function useAddSealedCareEntry(caseId: string) {
     { content: string; correctsNo: number | null },
     z.infer<typeof sealedCareEntryReceiptSchema>
   >(`sealed-cases/${caseId}/entries`, sealedCareEntryReceiptSchema);
+}
+
+const FILE_NOT_SENT =
+  "The file wasn’t uploaded, so nothing was added. Check your connection and try again.";
+
+async function uploadSealedCareFile(file: File): Promise<string> {
+  const { fileId, uploadUrl } = await write(
+    "POST",
+    "case-files",
+    startedSealedCareFileSchema,
+    { contentType: file.type, byteSize: file.size },
+  );
+
+  const stored = await fetch(uploadUrl, {
+    method: "PUT",
+    headers: { "Content-Type": file.type },
+    body: file,
+  }).catch(() => null);
+
+  if (!stored?.ok) {
+    throw Object.assign(new Error(FILE_NOT_SENT), { status: 409 });
+  }
+
+  return fileId;
+}
+
+export function useAddSealedCareFile(caseId: string) {
+  const uploaded = useRef<{ file: File; fileId: string } | null>(null);
+
+  return useSealedCareWrite(async (file: File) => {
+    const fileId =
+      uploaded.current?.file === file
+        ? uploaded.current.fileId
+        : await uploadSealedCareFile(file);
+
+    uploaded.current = { file, fileId };
+
+    try {
+      return await write(
+        "POST",
+        `sealed-cases/${caseId}/files`,
+        addedSealedCareFileSchema,
+        { fileId, fileName: file.name },
+      );
+    } catch (error) {
+      if (
+        error instanceof Error &&
+        "status" in error &&
+        Number(error.status) < 500
+      ) {
+        uploaded.current = null;
+      }
+
+      throw error;
+    }
+  });
+}
+
+export function sealedCareFileProblem(file: File): string | null {
+  const checks = [
+    addSealedCareFileSchema.shape.fileName.safeParse(file.name),
+    startSealedCareFileSchema.safeParse({
+      contentType: file.type,
+      byteSize: file.size,
+    }),
+  ];
+
+  const failed = checks.find((check) => !check.success);
+
+  return failed?.error?.issues[0]?.message ?? null;
 }
 
 export function useSetSealedCarePerson(caseId: string) {

@@ -94,6 +94,7 @@ const log = {
       actor_name: "Lee Lead",
       person_name: null,
       care_role: null,
+      file_name: null,
       logged_at: AT,
     },
   ],
@@ -167,6 +168,10 @@ beforeEach(() => {
     people: [{ user_id: USE, name: "Sol Second" }],
   });
   answer(`GET ${API}/sealed-cases/${CASE}/intakes`, { items: [] });
+  answer(`GET ${API}/sealed-cases/${CASE}/files`, {
+    items: [],
+    has_more: false,
+  });
   answer(`GET ${API}/emergency-access/reviews`, { reviews: [] });
   answer(`GET ${API}/directory/${WORKER}`, { error: "Not found" }, 404);
   vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
