@@ -297,6 +297,7 @@ function renderRecords(selection: CrmSelection) {
     isError: false,
     hasMore: false,
     isFetchingMore: false,
+    isUpdating: false,
     loadMore: vi.fn<() => void>(),
     onFiltersChange: vi.fn<() => void>(),
     onSortingChange: vi.fn<() => void>(),

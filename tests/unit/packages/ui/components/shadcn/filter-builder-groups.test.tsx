@@ -122,7 +122,10 @@ describe("filterStateOfGroups", () => {
 });
 
 describe("FilterBuilder with groups", () => {
-  function renderBuilder(value: AdvancedFilterState) {
+  function renderBuilder(
+    value: AdvancedFilterState,
+    variant: "inline" | "sheet" | "popover" = "inline",
+  ) {
     const onChange = vi.fn<(next: AdvancedFilterState) => void>();
     render(
       <FilterBuilder
@@ -130,12 +133,26 @@ describe("FilterBuilder with groups", () => {
         fields={fields}
         value={value}
         onChange={onChange}
-        variant="inline"
+        variant={variant}
       />,
     );
 
     return onChange;
   }
+
+  it.each(["sheet", "popover"] as const)(
+    "clears every condition group with Clear all in the %s",
+    (variant) => {
+      const onChange = renderBuilder(COMPOUND, variant);
+      fireEvent.click(screen.getByRole("button", { name: /^Filters/ }));
+      const clear = screen.getByRole("button", { name: "Clear all" });
+      expect(clear.textContent).toBe("Clear all");
+      fireEvent.click(clear);
+      expect(onChange).toHaveBeenCalledExactlyOnceWith(
+        createEmptyFilterState(),
+      );
+    },
+  );
 
   it("shows each group with AND inside it and OR between groups", () => {
     renderBuilder(COMPOUND);

@@ -7,6 +7,7 @@ import {
   NOT_PERMITTED_TEXT,
   OUTCOME_UNKNOWN_TEXT,
   aliasWarningsEnvelopeSchema,
+  fundNamesEnvelopeSchema,
   inviteEnvelopeSchema,
   legalEntitiesEnvelopeSchema,
   restrictPreviewEnvelopeSchema,
@@ -40,6 +41,7 @@ export {
   SECURITY_LEVELS,
   type AliasSource,
   type AliasWarning,
+  type FundName,
   type RestrictionBasis,
   type RestrictionPage,
   type RevealedIdentity,
@@ -189,6 +191,17 @@ export function useAliasWarnings(enabled: boolean) {
           aliasWarningsEnvelopeSchema,
         )
       ).warnings,
+  });
+}
+
+export function useFundNames(enabled: boolean) {
+  return useQuery({
+    ...FRESH,
+    queryKey: [...WORKERS_QUERY_KEY, "fund-names"] as const,
+    enabled,
+    queryFn: async () =>
+      (await getJson("/api/admin/workers/fund-names", fundNamesEnvelopeSchema))
+        .funds,
   });
 }
 

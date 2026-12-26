@@ -65,15 +65,16 @@ test("keeps keyboard focus in the filter bar when chips are removed", () => {
   );
 });
 
-test("moves focus to the search field after Clear all", () => {
+test("moves focus to the search field after Reset filters", () => {
   const inputRef = React.createRef<HTMLInputElement>();
   render(<Harness inputRef={inputRef} />);
   expect(inputRef.current).toBe(
     screen.getByRole("textbox", { name: "Search tasks" }),
   );
-  const clear = screen.getByRole("button", { name: "Clear all" });
-  act(() => clear.focus());
-  fireEvent.click(clear);
+  const reset = screen.getByRole("button", { name: "Reset filters" });
+  expect(reset.textContent).toBe("Reset filters");
+  act(() => reset.focus());
+  fireEvent.click(reset);
   expect(document.activeElement).toBe(
     screen.getByRole("textbox", { name: "Search tasks" }),
   );

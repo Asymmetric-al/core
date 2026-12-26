@@ -1684,7 +1684,7 @@ export function InviteDialog({ worker }: { worker: Worker }) {
   let title = `Invite ${worker.displayName} to sign in`;
 
   let description =
-    "They accept with the account of this address and open their own record, with no claim step.";
+    "The worker must sign in with this email address to accept the invitation and access their missionary workspace.";
 
   if (mailed === "mailed") {
     title = "Invitation sent";

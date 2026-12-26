@@ -53,9 +53,21 @@ before any controlled verification.
 
 ## Emergency response and rollback
 
-Enable `disable GitHub actions`, the global automation kill switch, or the
-emergency stop. If necessary, disable the runtime deployment or suspend the
-GitHub App installation. Close an incorrect issue or PR, remove incorrect
-labels, and revert an incorrect commit through the normal reviewed GitHub flow.
-Never force-update an Eve branch as recovery. Revoke the operator permissions
-to return the App to #430's read-and-review posture.
+Set `github_actions`, `active_runs`, `production_writes`, or `all_automation`,
+or activate the global emergency stop. If necessary, disable the runtime
+deployment or suspend the GitHub App installation.
+
+Eve reads this saved state before it starts an operation. It reads the state
+again after its GitHub reads, right before every request that changes GitHub. If
+any read finds a stop, or cannot read the state, Eve does not send that request
+and records a `blocked` audit event with the reason. A safe fix sends three
+requests: the file tree, the commit, and the branch update. A stop between them
+leaves the branch where it was, though GitHub may keep an unused tree or commit.
+A request that has already passed its read can still reach GitHub, because Eve
+may still fetch an installation token and GitHub has to answer. Check the
+repository after you set a stop.
+
+Close an incorrect issue or PR, remove incorrect labels, and revert an incorrect
+commit through the normal reviewed GitHub flow. Never force-update an Eve branch
+as recovery. Revoke the operator permissions to return the App to #430's
+read-and-review posture.

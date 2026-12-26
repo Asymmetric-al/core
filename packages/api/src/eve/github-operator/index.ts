@@ -9,6 +9,7 @@ export { EVE_GITHUB_OPERATOR_OPERATIONS } from "./types";
 
 export type {
   EveGithubChangedFile,
+  EveGithubOperationOutcome,
   EveGithubOperatorDependencies,
   EveGithubOperatorInput,
   EveGithubOperatorOperation,
