@@ -1,43 +1,17 @@
-import { execFileSync, spawnSync } from "node:child_process";
-import {
-  copyFileSync,
-  mkdirSync,
-  mkdtempSync,
-  rmSync,
-  symlinkSync,
-  writeFileSync,
-} from "node:fs";
-import { tmpdir } from "node:os";
+import { spawnSync } from "node:child_process";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
 import { z } from "zod";
+import { root } from "../../../scripts/lib/quality-sandbox.mjs";
 
-export const root = import.meta.url.startsWith("file:")
-  ? path.resolve(import.meta.dirname, "../../..")
-  : process.cwd();
-
-export const policyFiles = [
-  "oxlint.config.mts",
-  "tooling/quality/parity-rules.json",
-  "tooling/eslint-config/comment-baseline.json",
-  "tooling/quality/tenant-navigation.mjs",
-  "tooling/eslint-config/tenant-navigation.mjs",
-  "tooling/quality/own-api.mjs",
-  "tooling/eslint-config/own-api.mjs",
-  "tooling/quality/no-comments.mjs",
-  "tooling/eslint-config/no-comments.mjs",
-  "tooling/eslint-config/reui-data-grid-exceptions.mjs",
-  "tooling/eslint-config/ui-workspaces.mjs",
-  "tooling/quality/no-mock-evasion.mjs",
-  "tests/fixtures/base-ui-compliance/tsconfig.json",
-];
-
-export const launcherFiles = [
-  "tooling/quality/lint.mts",
-  "tooling/quality/compiler-identity.mjs",
-  "tooling/quality/targets.mts",
-  "scripts/lib/invoked-directly.mjs",
-];
+export {
+  createFixFixture,
+  launcherFiles,
+  policyFiles,
+  policyFixture,
+  root,
+} from "../../../scripts/lib/quality-sandbox.mjs";
 
 export const launcher = path.join(root, "tooling/quality/lint.mts");
 export const timeout = process.platform === "win32" ? 300_000 : 120_000;
@@ -97,49 +71,6 @@ export function invoke(
     stderr: result.stderr,
     output: result.stdout + result.stderr,
   };
-}
-
-export function policyFixture() {
-  const directory = mkdtempSync(path.join(tmpdir(), "quality-policy-"));
-  symlinkSync(
-    path.join(root, "node_modules"),
-    path.join(directory, "node_modules"),
-    "junction",
-  );
-  writeFileSync(path.join(directory, "package.json"), '{ "private": true }\n');
-
-  for (const file of [...policyFiles, ...launcherFiles]) {
-    mkdirSync(path.dirname(path.join(directory, file)), { recursive: true });
-    copyFileSync(path.join(root, file), path.join(directory, file));
-  }
-
-  return directory;
-}
-
-export function createFixFixture() {
-  const directory = policyFixture();
-
-  try {
-    for (const file of [
-      "tooling/quality/fix.mts",
-      "tooling/quality/format.mts",
-      "oxfmt.config.mts",
-      "scripts/lib/format-options.mts",
-      ".prettierignore",
-      ".gitignore",
-      "package.json",
-    ]) {
-      copyFileSync(path.join(root, file), path.join(directory, file));
-    }
-
-    execFileSync("git", ["init", "--quiet"], { cwd: directory });
-
-    return directory;
-  } catch (error) {
-    removeFixture(tmpdir(), directory);
-
-    throw error;
-  }
 }
 
 const reportSchema = z.object({

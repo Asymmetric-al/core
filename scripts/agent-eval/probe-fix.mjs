@@ -1,12 +1,9 @@
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { spawnSync } from "node:child_process";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import {
-  createFixFixture,
-  invoke,
-  removeFixture,
-} from "../../tests/fixtures/quality/launcher.ts";
+import { repositoryGitEnvironment } from "../git/environment.mjs";
 import { invokedDirectly } from "../lib/invoked-directly.mjs";
+import { createFixFixture } from "../lib/quality-sandbox.mjs";
 
 function probe(source) {
   const cwd = createFixFixture();
@@ -14,9 +11,20 @@ function probe(source) {
 
   function check(name, args) {
     const script = path.join(cwd, "tooling/quality", name);
-    const { status } = invoke([...args, file], cwd, script);
 
-    if (status !== 0 && status !== 1) {
+    const { status, error } = spawnSync(
+      process.execPath,
+      [script, ...args, file],
+      {
+        cwd,
+        env: { ...repositoryGitEnvironment(), CORE_LINT_PARALLEL: "1" },
+        shell: false,
+        stdio: "pipe",
+        timeout: 110_000,
+      },
+    );
+
+    if (error || (status !== 0 && status !== 1)) {
       throw new Error(`Could not verify the repair using ${name}.`);
     }
 
@@ -37,7 +45,7 @@ function probe(source) {
       error: format !== 0 || lint !== 0,
     };
   } finally {
-    removeFixture(tmpdir(), cwd);
+    rmSync(cwd, { recursive: true, force: true });
   }
 }
 
