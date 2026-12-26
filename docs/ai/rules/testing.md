@@ -20,9 +20,10 @@ Use this when adding tests, modifying critical flows, or verifying changes.
   runs it once, in the `acceptance-tests` job). With filters
   (`bun run test:unit <filter>`) Vitest's own filter matching decides which
   files run, acceptance files included; options such as `-t` are not filters.
-  On each eligible event, CI runs every non-acceptance unit test in three
-  `test-unit` shards (`bun run test:unit --no-coverage --shard=<i>/3`). Fork pull requests
-  skip the unit job and still run the acceptance job.
+  On each eligible event, CI splits every non-acceptance unit test across the
+  `test-unit` matrix (`bun run test:unit --no-coverage --shard=<i>/<N>`, where
+  `N` is the matrix size). Fork pull requests skip the unit job and still run
+  the acceptance job.
 - **Unit test env defaults:** `vitest.config.mts` provides `SKIP_ENV_VALIDATION=1` plus placeholder public Supabase values so unit tests can import env-sensitive modules. Tests that validate env schema behavior must override or clear those values intentionally. These defaults do not replace integration or production env validation, and no real secrets belong in test config.
 - **Accessibility:** `@axe-core/playwright`.
 - **Accessibility review:** Use
