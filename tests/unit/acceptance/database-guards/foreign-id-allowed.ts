@@ -331,6 +331,13 @@ const UNREACHED_BY_REASON: [string, string[]][] = [
     ],
   ],
   [
+    "Finds no monthly gift proof: the seed holds none with the token it is sent",
+    [
+      "public.redeem_recurring_proof(uuid, text, text, bytea)",
+      "tenant_guard.redeem_recurring_proof(uuid, text, text, bytea)",
+    ],
+  ],
+  [
     "Finds nothing: the seed holds no page that a worker restriction took down",
     [
       "public.site_pages_withdrawn_for_safety()",
