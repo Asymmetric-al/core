@@ -1579,6 +1579,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const months = "giving_month";
         const maintainer = "proc private.maintain_donor_giving(";
+        await db.query(KEPT_GIVING.laterDown);
         const withKept = must(await catalog());
         await db.query(KEPT_GIVING.down);
         const layered = must(await catalog());

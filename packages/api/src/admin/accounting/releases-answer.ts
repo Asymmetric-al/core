@@ -34,6 +34,7 @@ export const LEFT_OUT_REASONS = [
   "conditional_gift",
   "gift_held_as_agent",
   "agent_choice_not_decided",
+  "preference_choice_not_decided",
   "gift_dated_before_the_books",
   "gift_dated_in_a_closed_period",
   "books_or_owner_not_recorded",

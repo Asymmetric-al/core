@@ -167,6 +167,7 @@ export type DonorPortalSnapshot = {
    * can miss older gifts. Absent means the list is complete.
    */
   donationsComplete?: boolean;
+  donationsCutDay?: string;
   recurringGifts: DonorPortalRecurringGift[];
   /**
    * False when only the newest recurring gifts were loaded, so a total over
@@ -1047,8 +1048,8 @@ export function buildDonorPortalSnapshot(input: {
   if (input.donationsComplete === false && importedPostedDonations.length > 0) {
     let oldestBaseTime = Number.POSITIVE_INFINITY;
 
-    for (const baseDonation of baseDonationModels) {
-      const parsed = Date.parse(baseDonation.date);
+    for (const { gift_date, created_at } of input.donations) {
+      const parsed = Date.parse(gift_date ?? created_at ?? "");
 
       if (Number.isFinite(parsed) && parsed < oldestBaseTime) {
         oldestBaseTime = parsed;

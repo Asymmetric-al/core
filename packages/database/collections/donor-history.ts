@@ -23,6 +23,7 @@ const donorHistoryTransactionSchema = z.object({
   currency: z.string().optional(),
   statementYear: z.number().int().nullable().optional(),
   olderGiftsOmitted: z.boolean().optional(),
+  olderGiftsCutDay: z.string().optional(),
   /** The missionary the gift supports, or the fund when it has none. */
   recipient: z.string().min(1),
   recipientAvatar: z.string().optional(),
@@ -147,6 +148,7 @@ const historyResponseSchema = z.looseObject({
   portal: z.looseObject({
     donations: z.array(historyGiftSchema),
     donationsComplete: z.boolean().nullish(),
+    donationsCutDay: z.string().optional(),
   }),
 });
 
@@ -210,6 +212,10 @@ export function toDonorHistoryTransactions(portal: DonorPortalHistory) {
 
   if (oldest && portal.donationsComplete === false) {
     oldest.olderGiftsOmitted = true;
+
+    if (portal.donationsCutDay) {
+      oldest.olderGiftsCutDay = portal.donationsCutDay;
+    }
   }
 
   return rows;

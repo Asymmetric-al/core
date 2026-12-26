@@ -235,7 +235,7 @@ export type BooksChange =
         legalEntityId: string;
         answers: BooksAnswers;
         expectedPreparation: number;
-        attested: true;
+        attested: boolean;
         attestationSha256: string;
       };
     }

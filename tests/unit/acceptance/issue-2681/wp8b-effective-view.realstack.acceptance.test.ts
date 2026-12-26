@@ -6,6 +6,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 
 import { Client } from "pg";
+import { KEPT_GIVING } from "./crm-kept-giving-layer";
 import { sendLegacySnapshotReceiptFixture } from "./wp8b-3-legacy-receipt-fixture";
 import {
   freshState,
@@ -4696,6 +4697,7 @@ describe.skipIf(!ADMIN_URL)(
     it(`K6/A9: rollback refuses when a later version is recorded, removes schema and ledger entry, restores all seven functions with exact owners and ACL sets, and Up restores the original approval, receipt snapshot claim and adjustment bodies (${LATER_APPROVE_D18} ${WP5_EXPAND_READERS_D18} ${LINE_READER_D18} ${EFFECTIVE_READERS_D18} ${NET_INITIAL_POSTING_D18} ${STAFF_LEDGER_PAGES_D18})`, () =>
       inTx(db, async () => {
         await role(db, null);
+        await db.query(KEPT_GIVING.laterDown);
 
         const liveKeyedReader = await db.query<{ prosrc: string }>(
           "SELECT prosrc FROM pg_catalog.pg_proc WHERE oid = 'public.line_based_gift_lines(uuid,uuid[])'::regprocedure",

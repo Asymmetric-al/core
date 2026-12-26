@@ -488,14 +488,22 @@ describe("ci-preflight contract", () => {
     expect(scripts["verify:phase28-spec"]).not.toContain("--write");
   });
 
-  it("checks the Supabase client inventory in the blocking integrity job, and leaves it out of the fast profile", () => {
-    const steps = integritySteps();
+  it("runs the full Supabase client inventory once in parallel with integrity, outside the fast profile", () => {
+    const steps = jobSteps("format");
 
     const inventory = steps.filter((step) =>
       step.includes("run: bun run verify:supabase-client-inventory"),
     );
 
     expect(inventory).toHaveLength(1);
+    expect(steps[0]).toContain("fetch-depth: 1");
+    expect(steps[0]).not.toContain("sparse-checkout");
+    expect(steps.indexOf(inventory[0] ?? "")).toBeGreaterThan(
+      steps.findIndex((step) => step.includes("bun run format:check")),
+    );
+    expect(integritySteps().join("\n")).not.toContain(
+      "verify:supabase-client-inventory",
+    );
     expect(inventory[0]).not.toMatch(/(?:^|\n)\s*(?:if|continue-on-error):/);
     expect(readFileSync("package.json", "utf-8")).toContain(
       '"verify:supabase-client-inventory": "node --max-old-space-size=8192 scripts/verify/supabase-client-inventory.mts --check"',

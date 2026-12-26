@@ -446,6 +446,11 @@ test("announces the loaded-update match count from a mounted status", async () =
   expect(status?.textContent).toBe("1 match.");
   fireEvent.change(
     screen.getByRole("textbox", { name: "Search loaded updates" }),
+    { target: { value: "réäl update" } },
+  );
+  expect(status?.textContent).toBe("1 match.");
+  fireEvent.change(
+    screen.getByRole("textbox", { name: "Search loaded updates" }),
     { target: { value: "no matching words" } },
   );
   expect(status?.textContent).toBe("0 match.");

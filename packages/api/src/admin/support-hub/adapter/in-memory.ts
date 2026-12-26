@@ -1,3 +1,5 @@
+import { foldForSearch } from "@asym/lib/search-text";
+
 import {
   SUPPORT_AGENTS_FIXTURE,
   SUPPORT_AUTOMATION_RULES_FIXTURE,
@@ -281,17 +283,15 @@ function matchesConversationFilter(
   }
 
   if (filter.q && filter.q.trim().length > 0) {
-    const needle = filter.q.toLowerCase();
+    const needle = foldForSearch(filter.q);
 
     const haystack = [
       conversation.subject,
       conversation.externalContactName ?? "",
       conversation.externalContactEmail,
-    ]
-      .join(" ")
-      .toLowerCase();
+    ].join(" ");
 
-    if (!haystack.includes(needle)) {
+    if (!foldForSearch(haystack).includes(needle)) {
       return false;
     }
   }

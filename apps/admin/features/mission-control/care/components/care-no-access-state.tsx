@@ -20,22 +20,12 @@ export function isCareAccessDeniedError(
   );
 }
 
-export function CareNoAccessState({
-  title,
-  description,
-}: {
-  title: string;
-  description?: string;
-}) {
+export function CareNoAccessState({ title }: { title: string }) {
   return (
-    <PageShell title={title} description={description} density="compact">
+    <PageShell title={title} density="compact">
       <Alert role="note">
         <AlertTitle>No access to Member Care</AlertTitle>
         <AlertDescription>
-          <p>
-            Your active assignment does not have access to Member Care. Switch
-            to a Member Care assignment, or go to home.
-          </p>
           <div className="pt-2">
             <ButtonLink variant="outline" render={<Link href="/" />}>
               Go to home

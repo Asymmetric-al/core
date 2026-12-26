@@ -830,6 +830,8 @@ export async function getDonorPortalSnapshot(input: {
         })
       : rawDonations;
 
+  const cutDay = donationsComplete ? null : donations.at(-1)?.gift_date;
+
   const pledges: DonorPortalPledgeRow[] =
     assignment && pledgePolicies
       ? rawPledges.map((pledge) => {
@@ -897,6 +899,7 @@ export async function getDonorPortalSnapshot(input: {
   return {
     ...buildDonorPortalSnapshot({ ...snapshotInput, receiptFiles }),
     donationsComplete,
+    ...(cutDay && { donationsCutDay: cutDay }),
     recurringGiftsComplete,
   };
 }

@@ -202,12 +202,31 @@ async function serveScopedMemberCare(
   return seen;
 }
 
+function trackAssignmentRequests(page: Page, assignmentId: string) {
+  const staleRequests: string[] = [];
+  const origin = new URL(baseURL()).origin;
+
+  page.on("request", (request) => {
+    const url = new URL(request.url());
+
+    if (
+      url.origin === origin &&
+      url.pathname.startsWith("/api/") &&
+      request.headers()["x-asym-assignment"] === assignmentId
+    ) {
+      staleRequests.push(url.pathname);
+    }
+  });
+
+  return staleRequests;
+}
+
 async function triggerSecondTabNavigation(
   page: Page,
   documents: readonly string[],
   destination: string,
 ) {
-  if (documents.length > 0) {
+  if (signsInThroughStub || documents.length > 0) {
     return;
   }
 
@@ -226,12 +245,22 @@ async function triggerSecondTabNavigation(
   }
 }
 
-function verifyRequestsAfterSecondSignIn(
+async function verifySecondSignIn(
+  page: Page,
   after: readonly { tenant?: string; assignment?: string; refused?: boolean }[],
   assignmentId: string,
+  staleRequests: readonly string[],
 ) {
   if (signsInThroughStub) {
     expect(after).toEqual([]);
+    expect(staleRequests).toEqual([]);
+    await expect(page).toHaveURL(/\/no-access$/);
+    await expect(
+      page.getByRole("heading", { name: "No access", exact: true }),
+    ).toBeVisible();
+    await expect(
+      page.getByText(/You need permission to view this page/),
+    ).toBeVisible();
 
     return;
   }
@@ -405,26 +434,6 @@ test("care data loaded, a switch to the finance assignment, then a late care res
   expect(seen.filter((call) => call.assignment === finance.id)).toEqual([]);
 });
 
-/*
- * Council on the joined release, JB1: plan 5.2, "a refused assignment or a
- * change of signed-in user reloads too". The second tab signs in as another
- * person, whose one row is in the other organization; the session is the
- * browser's, so the first tab now holds that person's session under the
- * first person's scope. A request of the first tab with no scope would be
- * resolved to the second person's only row, in the second organization, so
- * none may leave it (check of the fix lists, JR1).
- *
- * On a production build the session cookie is the page's to read, and the
- * first tab sees the change before it sends anything: no request of the
- * first document leaves the browser after the second sign-in. Under the
- * development sign-in bypass the identity cookie is httpOnly, so the page
- * cannot see the change; there the requests it sends before the first answer
- * still name the first person's assignment, and the server refuses each with
- * the scope-refused mark: none goes out without a scope, and none is answered
- * under that assignment. In both, the tab loads a new document, where the
- * proxy refuses the first organization's address to the second person, and
- * shows nothing of the first person's.
- */
 test("two tabs: the second signs in as a person of the other organization, and no request of the first tab's document reaches the server without its scope, and the tab reloads (D-18: Member Care requires care.access)", async ({
   page,
 }) => {
@@ -452,6 +461,7 @@ test("two tabs: the second signs in as a person of the other organization, and n
   scopes.delete(first.id);
   scopes.set(second.id, { tenant: SECOND, rows: personnel("Harbor") });
   const callsBefore = seen.length;
+  const staleRequests = trackAssignmentRequests(page, first.id);
   await other.close();
 
   await triggerSecondTabNavigation(
@@ -472,7 +482,7 @@ test("two tabs: the second signs in as a person of the other organization, and n
   }
 
   const after = seen.slice(callsBefore);
-  verifyRequestsAfterSecondSignIn(after, first.id);
+  await verifySecondSignIn(page, after, first.id, staleRequests);
 });
 
 async function signedInUser(route: Route): Promise<string | null> {

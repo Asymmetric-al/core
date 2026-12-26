@@ -336,11 +336,19 @@ test("assigns every configured mail spec to exactly one of the independent mail 
     const job = jobs[id];
     assert.isDefined(job, id);
     expect(job.needs).toBeUndefined();
+    expect(job["runs-on"]).toBe("ubuntu-latest");
+    expect(job["timeout-minutes"]).toBe(60);
     expect(normalizeWorkflowExpression(ifExpression(job))).toBe(
       QUEUE_TEST_GUARD,
     );
 
     const step = requireStepByName(job.steps ?? [], mailStep);
+    expect(
+      job.steps?.filter((s) => s.run?.includes("test:e2e:auth-mail")),
+    ).toEqual([step]);
+    expect(step["timeout-minutes"]).toBe(40);
+    expect(step.env?.CI).toBe("1");
+    expect(step.env?.PLAYWRIGHT_REUSE_EXISTING_SERVER).toBe("0");
     assert.isDefined(step.run, mailStep);
     const command = step.run.trim().split(/\s+/);
 
@@ -378,6 +386,7 @@ test("the required check over the split mail jobs only reads their results and n
   const gate = jobs[MAIL_GATE];
   assert.isDefined(gate, MAIL_GATE);
   expect(gate["runs-on"]).toBe("ubuntu-slim");
+  expect(gate["timeout-minutes"]).toBe(5);
   expect(gate.steps).toHaveLength(1);
   expect(needsList(gate)).toEqual(MAIL_GATE_NEEDS);
 
@@ -419,6 +428,7 @@ test.each(MAIL_JOBS)(
 
     expect(artifact.with?.name).toBe(`${id}-results`);
     expect(artifact.with?.path).toBe("test-results/auth-mail/");
+    expect(artifact.with?.["retention-days"]).toBe(7);
     expect(mail.if).toBe(SETUP_AND_BROWSER_READY);
     expect(stepsWithTheWrongCondition(mailSteps)).toEqual([]);
     expect(job["continue-on-error"]).toBeUndefined();

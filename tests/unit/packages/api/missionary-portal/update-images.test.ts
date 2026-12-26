@@ -26,8 +26,6 @@ const base = {
     profile_id: "profile-1",
     bio: null,
     mission_field: null,
-    funding_goal: null,
-    current_funding: null,
     tagline: null,
     location: null,
     phone: null,

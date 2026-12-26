@@ -632,7 +632,8 @@ async function giveAfterTheWordsChange(page: Page, width: number) {
 
   await expect(alert).toContainText(WORDS.termsChanged);
   await expect(alert).toContainText(second);
-  await expect(alert).toBeInViewport();
+  await expect(alert).toBeInViewport({ ratio: 1 });
+  await expect(give).toBeFocused();
   await expect(purpose).toContainText(second);
   await expect(page.getByText(first)).toHaveCount(0);
   await expect(page.getByLabel("Email")).toHaveValue(email);
@@ -677,12 +678,14 @@ async function giveAfterTheWordsChange(page: Page, width: number) {
   await page.getByLabel("Last name").fill("Lovelace");
   await waitForChallenge(page);
   await give.focus();
+  await give.evaluate((button) => button.scrollIntoView({ block: "end" }));
   await page.keyboard.press("Enter");
   await expect(alert).toContainText(
     `${WORDS.earlierTerms} ${WORDS.earlierUnconfirmed}`,
   );
   await expect(alert).toContainText(second);
-  await expect(alert).toBeInViewport();
+  await expect(alert).toBeInViewport({ ratio: 1 });
+  await expect(give).toBeFocused();
   await expect(purpose).toContainText(second);
   await expect(page.getByText(third)).toHaveCount(0);
   expect(posts).toHaveLength(2);
