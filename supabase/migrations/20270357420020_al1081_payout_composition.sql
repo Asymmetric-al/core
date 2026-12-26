@@ -633,7 +633,7 @@ $$;
 
 -- What the members of one snapshot are, by gift and Fund. It reads Giving, which
 -- tenant_guard may not read in full, so it runs as its owner, only inside the
--- organization that was entered, and answers sums, IDs of posted gifts and the names
+-- organization that was entered, and answers sums, IDs of contributions and the names
 -- of Funds. Gifts toward a missionary are one group without a name, and no donor is
 -- named. The parts, the fees and the rest together are always the listed net.
 CREATE FUNCTION private.settlement_payout_composition(
@@ -673,7 +673,7 @@ BEGIN
          AND s.payout_id = p_payout_id
          AND s.revision = p_revision
     ), linked AS MATERIALIZED (
-      SELECT m.*, g.id AS posted_gift_id, COALESCE(x.parts, '[]'::JSONB) AS parts,
+      SELECT m.*, k.donation_id AS contribution_id, COALESCE(x.parts, '[]'::JSONB) AS parts,
              m.class IN ('charge', 'charge_failure', 'refund', 'refund_failure', 'dispute',
                'dispute_reversal') AS of_a_gift,
              CASE
@@ -812,7 +812,7 @@ BEGIN
                  'transaction_id', l.component_id, 'created_at', l.provider_created_at,
                  'class', l.class, 'type', l.type, 'reporting_category', l.reporting_category,
                  'currency', l.currency, 'amount_minor', l.amount, 'fee_minor', l.fee,
-                 'net_minor', l.net, 'posted_gift_id', l.posted_gift_id, 'reason', l.reason,
+                 'net_minor', l.net, 'contribution_id', l.contribution_id, 'reason', l.reason,
                  'parts', CASE WHEN l.reason IS NULL THEN l.parts ELSE '[]'::JSONB END)
                ORDER BY l.provider_created_at DESC, l.component_id COLLATE "C" DESC), '[]'::JSONB)
           FROM shown AS l),

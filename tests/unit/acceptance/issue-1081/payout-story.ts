@@ -249,7 +249,7 @@ const transaction = z.object({
   amount_minor: z.number(),
   fee_minor: z.number(),
   net_minor: z.number(),
-  posted_gift_id: z.string().nullable(),
+  contribution_id: z.string().nullable(),
   reason: z.string().nullable(),
   parts: z.array(
     z.object({
