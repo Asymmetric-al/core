@@ -3643,8 +3643,9 @@ payments are recorded, but none of them posts. Automatic posting answers
 `waiting` and skips them, and staff approval is refused with
 `staged_gift_issuer_tax_time_zone_missing`. The gift's page says that the legal
 entity has no tax time zone. Once the zone is set, each waiting gift is dated
-from its own payment time, its intake row takes the same date, and it posts at
-the next run or approval. A later change of zone leaves dated gifts as they are.
+from its own payment time and its intake row takes the same date. Eligible
+gifts can then post at the next run. Adopted gifts still need finance approval.
+A later change of zone leaves dated gifts as they are.
 
 For each undated, unposted line-based gift, the migration recovers a missing
 payment time (`paid_at`) from the gift's own stored provider evidence when
@@ -3656,8 +3657,9 @@ first legal entity's zone from the last argument. The 6-argument form leaves it
 unset, so set it in Payments. [Platform operators](platform-operators.md#provision-an-organization)
 says how an operator runs the command.
 
-Read-only checks after the release, both expected to answer no rows once every
-zone is set:
+After release, check for missing issuer zones and undated gifts. Once every
+zone is set the first query should return no rows. Check each row from the
+second query for missing payment evidence.
 
 ```sql
 SELECT le.tenant_id, le.id, le.legal_name
@@ -3690,8 +3692,7 @@ If this returns no row, recheck the organization and case before proceeding.
 An empty time means the gift will wait. Another comparison for the same
 PaymentIntent cannot supply a missing time. If an adopted case lacks the time,
 keep the gift on hold for finance review. Repeating the decision or changing
-the issuer's zone cannot add evidence. There is no supported command to add
-that evidence to a completed decision yet.
+the issuer's zone cannot add evidence.
 
 Both files set `lock_timeout` to `5s`. They add nullable columns with no default
 and create triggers on `public.legal_entities`, `public.staged_gifts`,
@@ -3717,14 +3718,76 @@ then post with its intake date, and posting or reissuing a receipt can omit
 the issuer zone even for a dated gift. Such writes cannot be fixed by
 restoring the triggers later.
 
-With writers stopped, run `rollback_20270257020000_al2671_gift_date_at_payment.sql`
-first, then `rollback_20270257010000_al2671_issuer_tax_time_zone.sql`, both as
-role `postgres`. The added columns and every value already resolved stay,
+With writers stopped, roll back `20270357366406` first if it is installed.
+Then run `rollback_20270257020000_al2671_gift_date_at_payment.sql` followed by
+`rollback_20270257010000_al2671_issuer_tax_time_zone.sql` as role `postgres`. The added columns and every value already resolved stay,
 including each `paid_at` the migration recorded and each intake row's date it
 wrote, so the forward files cannot be applied again as they stand.
 Resume writes only after a compatible forward repair has restored the guards.
 In a disposable rehearsal, verify that an undated gift still waits and that
 posting and reissuing a dated gift preserve both its date and issuer zone.
+
+### A signed payment success after adoption (AL-2671 FR-121)
+
+After `20270357366406_al2671_adopted_gift_late_success.sql`, an adopted gift
+without a payment time can take it from its own later signed
+`payment_intent.succeeded`. When the reducer accepts the matching success, it
+records the event and its creation time on the gift. The gift gets its date
+once the issuer has a tax time zone. Look for one
+`adopted_gift_payment_time_recorded` entry in `audit_logs`. All holds keep
+their existing state. Finance must still approve posting.
+
+An open contradiction blocks the date even if the case still names the
+original intake. Match the organization, connected account, mode and
+PaymentIntent across both intakes. When finance closes the last contradiction
+about that payment, the same decision applies the stored success.
+The audit entry then names the person who closed the case. A gift
+that a refund or a lost dispute already closed also takes its date. It stays
+closed, and it has the date if the refund fails or the dispute is won.
+
+Keep the staff RPC at the default `READ COMMITTED`. At `REPEATABLE READ`,
+two concurrent dismissals can each see the other case as open and leave the
+gift undated.
+
+The migration does not apply a success processed before it. Redelivery returns
+`no_change`. A new time zone, a repeated decision, a failed refund or a won
+dispute does not apply it either. One action does: finance closes a payment
+contradiction about that payment after the migration. That is a new decision
+that dismisses the evidence against the stored success, so the age of the
+success does not matter. If the payment has no open contradiction, there is no
+command. Keep those gifts for finance review.
+
+This read-only query identifies stored successes to check. If
+`open_contradictions` is above zero, the date waits for finance to close those
+cases.
+
+```sql
+SELECT g.tenant_id, g.id AS staged_gift_id, g.status, o.event_id,
+       (SELECT count(*)
+          FROM public.payment_event_cases AS c
+         WHERE c.tenant_id = g.tenant_id
+           AND c.payment_object_id = g.stripe_payment_intent_id
+           AND c.kind = 'payment_contradiction'
+           AND c.resolved_at IS NULL
+           AND (o.provider_account_ref, o.livemode) = (
+             SELECT disputed.provider_account_id, disputed.livemode
+               FROM public.stripe_connect_events AS disputed
+              WHERE disputed.tenant_id = c.tenant_id AND disputed.id = c.event_id
+           )) AS open_contradictions
+  FROM public.staged_gifts AS g
+  JOIN public.payment_observations AS o
+    ON o.tenant_id = g.tenant_id AND o.donation_id = g.donation_id
+   AND o.payment_object_id = g.stripe_payment_intent_id
+   AND o.effect_kind = 'succeeded'
+ WHERE g.intake_format = 'line_based'
+   AND g.status IN ('needs_review', 'refunded', 'voided')
+   AND g.stripe_event_id IS NULL AND g.paid_at IS NULL AND g.gift_date IS NULL;
+```
+
+The paired `rollback_20270357366406_al2671_adopted_gift_late_success.sql`
+restores the earlier reducer and the earlier staff decision command. It
+preserves recorded dates and audit entries. After a reinstall, a success
+processed during the rollback counts as one from before the migration.
 
 ### How each gift's date was decided (AL-573: `20270271020000`)
 
