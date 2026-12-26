@@ -373,6 +373,7 @@ describe("AL-2678 WP5 part 2-r2s, D3 and D4: the portal snapshot and the tasks",
         gift("gift-unread", "donor-not-read", 4444),
       ],
       donors: [sageDonor],
+      giftHistoryComplete: true,
       monthlySupport: NO_MONTHLY_SUPPORT,
       tasks: [
         taskFor("task-rook", embedOf(rookDonor)),
