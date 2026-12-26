@@ -22,8 +22,10 @@ AL-1086). No browser role can reach the bucket `private-files`.
 bytes of a file, and for a CSV all of them, with the type it was declared as. It
 does not look for harmful content. Until the scanner of task 2.3 in
 `openspec/changes/add-files-documents` exists, no page, status or document may
-call such a file scanned, safe or clean. Files are always sent as a download,
-never shown inside a page of Core.
+call such a file scanned, safe or clean. A page that takes in or offers such a
+file says so beside it; Bank activity does at the file field and above the list
+of statements. Files are always sent as a download, never shown inside a page of
+Core.
 
 Between Check and Keep, `readUploadedPrivateFile` gives a feature's server code
 the bytes of a checked file and their recorded digest, for example to read the

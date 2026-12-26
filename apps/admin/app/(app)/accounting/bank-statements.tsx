@@ -12,6 +12,7 @@ import { useId, useState } from "react";
 import { runDetached } from "../_lib/route-guards";
 import { statementFilePath } from "./bank-api";
 import {
+  FILES_NOT_SCANNED,
   STATEMENT_STANDINGS,
   accountName,
   counted,
@@ -157,6 +158,9 @@ export function Statements({
       <h3 id={headingId} className="text-sm font-medium">
         Statements
       </h3>
+      {canManage ? (
+        <p className="text-sm text-muted-foreground">{FILES_NOT_SCANNED}</p>
+      ) : null}
       <ul
         aria-labelledby={headingId}
         className="flex flex-col divide-y divide-border"
