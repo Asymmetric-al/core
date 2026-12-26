@@ -79,7 +79,7 @@ function stringifyValue(value: MergeTagValue): string {
   return JSON.stringify(value);
 }
 
-function escapeHtmlValue(value: string): string {
+export function escapeHtmlValue(value: string): string {
   return value
     .replaceAll("&", "&amp;")
     .replaceAll("<", "&lt;")
