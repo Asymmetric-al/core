@@ -12273,7 +12273,7 @@
   {
     "file": "tests/unit/acceptance/issue-620/create-person.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 724,
+    "line": 737,
     "column": 22,
     "kind": "call",
     "name": "clientOf",
@@ -12282,7 +12282,7 @@
   {
     "file": "tests/unit/acceptance/issue-620/harness.ts",
     "scope": "test",
-    "line": 213,
+    "line": 246,
     "column": 51,
     "kind": "call",
     "name": "caller",
