@@ -813,9 +813,7 @@ async function baselineChecks({ admin, ownerUrl, runtimeUrl }) {
   );
 }
 
-/** Runs the qualification with the command-line arguments `argv`. */
-export async function main(argv = process.argv.slice(2)) {
-  const options = parseArgs(argv);
+async function runChecks(options) {
   const server = adminServerUrl();
   const maintenance = new Client({ connectionString: server.toString() });
 
@@ -1343,6 +1341,13 @@ export async function main(argv = process.argv.slice(2)) {
 
     await maintenance.end();
   }
+}
+
+/** Runs the qualification with the command-line arguments `argv`. */
+export async function main(argv = process.argv.slice(2)) {
+  const options = parseArgs(argv);
+
+  await runChecks(options);
 
   if (options.report) {
     writeFileSync(

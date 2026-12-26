@@ -123,6 +123,10 @@ SKIPPED. Add `--transaction-pooler` to run it as CI does: the script starts its
 own PgBouncer on a free loopback port and stops it after the check, and any
 skipped check then fails the run. It needs `pgbouncer` on the `PATH`. To test
 another pooler on this machine, set `PAYLOAD_QUALIFICATION_POOLER_URL` instead.
+A run that is killed before it ends leaves what it created: the database,
+that PgBouncer, and a `cms-qualify-pooler-*` folder in the system's temporary
+folder that holds the run's `cms_runtime` password. Stop the PgBouncer and
+delete the folder. The next run gives both roles new passwords.
 
 1. Verify the actual database/project and its migration status. On a hosted
    database, that is the release job's `preflight`, the first step of every
