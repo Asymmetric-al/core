@@ -949,7 +949,9 @@ export function describeAddOnly(
         await expect(groupsOf(id)).resolves.toEqual({ fill_in: 1, new: 1 });
 
         s.crm.edit(idOf("Ana"), "employer", "Staff entry");
-        await run(id);
+        await expect(run(id)).resolves.toMatchObject([
+          { result: { added: 1, notAdded: 0, filledIn: 0, kept: 1 } },
+        ]);
         await expectKept(id);
       });
 
@@ -1214,7 +1216,9 @@ export function describeAddOnly(
             ? { outcome: "refused", code: "email_taken" }
             : undefined;
 
-        await run(id);
+        await expect(run(id)).resolves.toMatchObject([
+          { result: { added: 1, notAdded: 2, filledIn: 1, kept: 0 } },
+        ]);
         await expect(stored(id)).resolves.toEqual([
           [2, "not_filled_in", "email_taken"],
           [3, "filled_in", "email_taken"],

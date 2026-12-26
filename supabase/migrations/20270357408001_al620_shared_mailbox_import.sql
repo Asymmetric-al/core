@@ -7,7 +7,8 @@
 --    decide, and it never changes after the check. imports_migration_row_outcomes.left_out_fields: what
 --    the added person really came without. Both hold field names and no value.
 -- 2. record_import_plan_rows, record_import_outcomes and read_import_review_rows store and read them. An
---    added row with something left out counts as added, and as nothing else.
+--    added row with something left out counts as added, and as nothing else. The worker completes
+--    each chunk with its stored counts, including outcomes saved before a retry.
 -- 3. create_imported_person proves p_separate_from: exactly the records of the confirmed row whose
 --    decision is add_as_new, and nobody for another row. Any other list is value_not_accepted.
 --
@@ -604,6 +605,7 @@ DECLARE
   v_from bigint;
   v_planned integer;
   v_new record;
+  v_chunk jsonb;
   v_open bigint;
   v_left bigint;
   v_lost boolean;
@@ -625,7 +627,9 @@ BEGIN
 
   v_from := (v_lease.chunk_key::bigint - 1) * v_lease.chunk_size;
 
-  IF v_import.status <> 'importing' THEN
+  -- After the final outcomes commit, the worker may still owe the workflow its completion.
+  IF v_import.status <> 'importing'
+     AND (v_import.status NOT IN ('done', 'needs_attention') OR p_outcomes IS DISTINCT FROM '[]'::jsonb) THEN
     RAISE EXCEPTION 'imports: the import is not importing' USING ERRCODE = '22023';
   END IF;
 
@@ -742,14 +746,37 @@ BEGIN
     RETURNING i.* INTO v_import;
   END IF;
 
-  IF v_lost AND v_import.status = 'importing' THEN
+  IF v_lost AND (v_import.status = 'importing' OR v_new.found = 0) THEN
     RETURN pg_catalog.jsonb_build_object('outcome', 'authority_lost');
   END IF;
+
+  -- Only inserts advance the import. The lease covers the first decision for each row in
+  -- this chunk, including rows no longer handed out by read_import_chunk on a retry.
+  SELECT pg_catalog.jsonb_build_object(
+           'added', pg_catalog.count(*) FILTER (WHERE o.outcome = 'added'),
+           'not_added', pg_catalog.count(*) FILTER (WHERE o.outcome = 'not_added'),
+           'filled_in', pg_catalog.count(*) FILTER (WHERE o.outcome = 'filled_in'),
+           'not_filled_in', pg_catalog.count(*) FILTER (WHERE o.outcome = 'not_filled_in'),
+           'kept', pg_catalog.count(*) FILTER (WHERE o.outcome = 'kept'))
+    INTO v_chunk
+    FROM public.imports_migration_staged_rows AS s
+    JOIN public.imports_migration_row_outcomes AS o
+      ON o.tenant_id = s.tenant_id
+     AND o.environment = s.environment
+     AND o.import_id = s.import_id
+     AND o.row_number = s.row_number
+   WHERE s.tenant_id = v_import.tenant_id
+     AND s.environment = v_import.environment
+     AND s.import_id = v_import.id
+     AND s.plan_revision = v_import.plan_revision
+     AND s.position > v_from
+     AND s.position <= v_from + v_lease.chunk_size;
 
   RETURN pg_catalog.jsonb_build_object(
     'outcome', 'recorded',
     'tenant_id', v_import.tenant_id,
     'status', v_import.status,
+    'chunk_counts', v_chunk,
     'written_count', v_import.written_count,
     'not_written_count', v_import.not_written_count);
 END;

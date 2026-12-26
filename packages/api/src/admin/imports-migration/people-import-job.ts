@@ -14,6 +14,7 @@ import {
   readImportJob,
 } from "./import-job-records";
 import type {
+  ChunkCounts,
   ImportChunkRecords,
   ImportChunkRows,
   RowOutcome,
@@ -98,24 +99,22 @@ async function usable<Answer>(
   return answer;
 }
 
-function countsOf(outcomes: readonly RowOutcome[]) {
-  const matched = (wanted: string) =>
-    outcomes.filter(
-      (outcome) => "matched" in outcome && outcome.matched === wanted,
-    ).length;
+function countsOf({
+  added,
+  not_added: refused,
+  filled_in: filledIn,
+  not_filled_in: notFilledIn,
+  kept,
+}: ChunkCounts) {
+  const notAdded = refused + notFilledIn;
+  const changedCount = added + filledIn + kept;
 
-  const added = outcomes.filter((outcome) => "addedRecordId" in outcome).length;
-  const filledIn = matched("filled_in");
-  const kept = matched("kept");
+  const result =
+    filledIn + notFilledIn + kept > 0
+      ? { added, notAdded, filledIn, kept }
+      : { added, notAdded };
 
-  const counts = {
-    added,
-    notAdded: outcomes.length - added - filledIn - kept,
-  };
-
-  return outcomes.some((outcome) => "matched" in outcome)
-    ? { ...counts, filledIn, kept }
-    : counts;
+  return { result, changedCount, rowCount: changedCount + notAdded };
 }
 
 export function createPeopleImportJob({
@@ -491,31 +490,33 @@ export function createPeopleImportJob({
         rows,
       );
 
-      let isFinished = false;
+      if (failure !== undefined && outcomes.length === 0) {
+        throw failure.error;
+      }
 
-      const counts = countsOf(outcomes);
+      const recorded = await usable(
+        work,
+        await runImportsStep(
+          facts,
+          async () => await records.recordOutcomes(outcomes),
+          telemetry,
+        ),
+      );
 
-      if (outcomes.length > 0 || isLost) {
-        const recorded = await usable(
-          work,
-          await runImportsStep(
-            facts,
-            async () => await records.recordOutcomes(outcomes),
-            telemetry,
-          ),
-        );
+      if (recorded === "authority_lost") {
+        return lost;
+      }
 
-        if (recorded === "authority_lost") {
-          return lost;
-        }
+      const { result, rowCount, changedCount } = countsOf(
+        recorded.chunk_counts,
+      );
 
-        isFinished = recorded.status !== "importing";
-
+      if (outcomes.length > 0) {
         reports.log("progress_recorded", {
           ...facts,
           stage: recorded.status,
-          rowCount: outcomes.length,
-          changedCount: outcomes.length - counts.notAdded,
+          rowCount,
+          changedCount,
         });
       }
 
@@ -527,14 +528,17 @@ export function createPeopleImportJob({
         return lost;
       }
 
-      if (!isFinished && work.offset + work.chunkSize < chunk.row_count) {
-        return { result: counts, hasNext: true };
+      if (
+        recorded.status === "importing" &&
+        work.offset + work.chunkSize < chunk.row_count
+      ) {
+        return { result, hasNext: true };
       }
 
       const filed = await fileDuplicates(work, actingPerson, records);
 
       return {
-        result: counts,
+        result,
         hasNext: filed !== "authority_lost" && filed.more,
       };
     }),
