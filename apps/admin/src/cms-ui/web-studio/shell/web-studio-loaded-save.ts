@@ -17,10 +17,7 @@ export type LoadedSave = {
 
 const loadedSaves = new Map<string, LoadedSave>();
 
-const pendingSaves = new Map<
-  string,
-  Promise<PromiseSettledResult<unknown>[]>
->();
+const pendingSaves = new Map<string, Promise<void>>();
 
 const listeners = new Set<() => void>();
 
@@ -166,7 +163,14 @@ export function afterPendingSave<Result>(
     return await save();
   })();
 
-  pendingSaves.set(key, Promise.allSettled([answer]));
+  function release() {
+    if (pendingSaves.get(key) === pending) {
+      pendingSaves.delete(key);
+    }
+  }
+
+  const pending = answer.then(release).catch(release);
+  pendingSaves.set(key, pending);
 
   return answer;
 }

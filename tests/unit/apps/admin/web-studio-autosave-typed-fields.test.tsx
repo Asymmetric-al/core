@@ -15,6 +15,7 @@ import {
 import { getLogger } from "../../../../apps/admin/node_modules/payload/dist/utilities/logger.js";
 import { Pages } from "../../../../apps/admin/src/cms/collections/pages";
 import {
+  captureForm,
   keepSavedForm,
   openForm,
   readSavedForm,
@@ -539,7 +540,11 @@ describe("FR-143: an answer that belongs to another save", () => {
   it("is compared with nothing, so no typed value counts as unchanged", () => {
     const typedFields = { title: { value: "Typed" } };
     const close = openForm("pages/1", () => typedFields);
-    keepSavedForm("pages/1", "2026-12-01T09:00:00.000Z", typedFields);
+    keepSavedForm(
+      "pages/1",
+      "2026-12-01T09:00:00.000Z",
+      captureForm("pages/1"),
+    );
 
     const kept = (updatedAt: string) =>
       withoutOlderText(
