@@ -72,9 +72,11 @@ export function StartingGuideInvitation() {
       <ItemMedia variant="icon">
         <BookOpen aria-hidden="true" />
       </ItemMedia>
-      <ItemContent className="min-w-0 basis-56 wrap-anywhere">
+      <ItemContent className="min-w-0 basis-56">
         <ItemTitle>
-          <h2 id={titleId}>{offered.title}</h2>
+          <h2 id={titleId} className="wrap-anywhere">
+            {offered.title}
+          </h2>
         </ItemTitle>
         <ItemDescription className="line-clamp-none">
           Optional suggestions from your organization. Use them in any order.
@@ -120,22 +122,24 @@ export function StartingGuideHomeChoice() {
   const { hidden } = choose.isPending ? choose.variables : invitation.data;
 
   return (
-    <Field orientation="horizontal" className="max-w-prose">
-      <FieldContent>
-        <FieldLabel htmlFor={switchId}>Show this guide on Home</FieldLabel>
-        <FieldDescription id={noteId}>
-          Only you see this choice.
-        </FieldDescription>
-      </FieldContent>
-      <Switch
-        id={switchId}
-        aria-describedby={noteId}
-        checked={!hidden}
-        readOnly={choose.isPending}
-        onCheckedChange={(shown) => {
-          choose.mutate({ hidden: !shown });
-        }}
-      />
-    </Field>
+    <div className="max-w-prose">
+      <Field orientation="horizontal">
+        <FieldContent>
+          <FieldLabel htmlFor={switchId}>Show this guide on Home</FieldLabel>
+          <FieldDescription id={noteId}>
+            Only you see this choice.
+          </FieldDescription>
+        </FieldContent>
+        <Switch
+          id={switchId}
+          aria-describedby={noteId}
+          checked={!hidden}
+          readOnly={choose.isPending}
+          onCheckedChange={(shown) => {
+            choose.mutate({ hidden: !shown });
+          }}
+        />
+      </Field>
+    </div>
   );
 }
