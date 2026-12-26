@@ -78,6 +78,10 @@ const keptInAsym: AccountingBooks = {
   refusal: null,
   canStart: false,
   attestation: { text: "I confirm these answers.", sha256: "a".repeat(64) },
+  packageAttestations: {
+    none: { text: "These are all its balances.", sha256: "c".repeat(64) },
+    exist: { text: "The old books are closed.", sha256: "d".repeat(64) },
+  },
   preparations: [],
 };
 

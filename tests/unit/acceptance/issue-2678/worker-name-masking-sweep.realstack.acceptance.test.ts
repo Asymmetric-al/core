@@ -885,6 +885,10 @@ const SERVES_NO_WORKER_NAME = {
     "imports by name, status and counts, and the login name of the staff member who started each, never of one whose own record is restricted or high risk; ministry administrators only (AL-2562)",
   "tenant_guard.read_accounting_books(uuid,uuid)":
     "the preparations of a legal entity's books and the login names of the staff members who prepared and decided each (AL-3702, to be decided with FR-124)",
+  "tenant_guard.approve_native_books(uuid,uuid,bigint,text,boolean,text,uuid,uuid)":
+    "whether the books of a legal entity started, or the one reason why not; it returns no name (AL-3702)",
+  "tenant_guard.read_opening_package(uuid,uuid,bigint)":
+    "the balances of an opening and what staff wrote about each, the login names of the staff members who saved a version or kept a file, and the names of funds that have no worker (funds_missionary_kind_check); a worker's fund comes back without its name (AL-3702, to be decided with FR-124)",
   "tenant_guard.read_accounting_chart(uuid,uuid)":
     "accounts, board designations with the login name of the staff member who recorded each, and the names of funds that have no worker (funds_missionary_kind_check) (AL-3702, to be decided with FR-124)",
   "tenant_guard.read_bank_evidence(uuid,uuid,uuid,uuid,boolean,date,uuid,integer)":
@@ -894,7 +898,7 @@ const SERVES_NO_WORKER_NAME = {
   "tenant_guard.read_accounting_entries(uuid,uuid,date,uuid,uuid,uuid,text)":
     "entries, ids of the gift and release each comes from, and the login name of the staff member who posted each (AL-3702, to be decided with FR-124)",
   "tenant_guard.read_accounting_entry(uuid,uuid,uuid)":
-    "one entry, ids of the gift and release it comes from, the login name of the staff member who posted it, and the names of funds that have no worker (funds_missionary_kind_check) (AL-3702, to be decided with FR-124)",
+    "one entry, ids of the gift and release it comes from, the login name of the staff member who posted it, the names of funds that have no worker (funds_missionary_kind_check), and whether a line is toward a missionary but never which one, which issue-3702/missionary-gifts.realstack covers (AL-3702, to be decided with FR-124)",
   "tenant_guard.post_accounting_entry(uuid,uuid,jsonb,text,uuid,uuid)":
     "ids and why an entry would be refused; the names of its accounts and funds only go into the digest it compares",
   "tenant_guard.preview_accounting_entry(uuid,uuid,jsonb)":

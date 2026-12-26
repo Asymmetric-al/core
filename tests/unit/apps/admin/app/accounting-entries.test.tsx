@@ -146,6 +146,7 @@ const LINES = {
       accountNumber: "5000",
       accountName: "Expenses",
       fundName: "Clean water",
+      towardMissionary: false,
       donorRestriction: "without_donor_restrictions" as const,
       expenseFunction: "program" as const,
       activityRegion: "south_asia" as const,
@@ -157,6 +158,7 @@ const LINES = {
       accountNumber: "1000",
       accountName: "Bank account",
       fundName: "Clean water",
+      towardMissionary: false,
       donorRestriction: "not_applicable" as const,
       expenseFunction: null,
       activityRegion: null,
@@ -992,6 +994,47 @@ describe("AL-3702: one entry and its correction", () => {
     click(view, "Back to all entries");
     await focused("Entries");
     expect(view.getByRole("list", { name: "Entries" })).toBeTruthy();
+  });
+
+  const NO_EXPENSE = {
+    fundName: "Clean water",
+    expenseFunction: null,
+    activityRegion: null,
+  };
+
+  it("says that a line is toward a missionary's support, and never whose", async () => {
+    answers.entry = entry({
+      origin: "source_fact",
+      entryKind: "release",
+      lines: [
+        {
+          ...NO_EXPENSE,
+          ordinal: 1,
+          accountNumber: "1100",
+          accountName: "Clearing",
+          donorRestriction: "not_applicable",
+          towardMissionary: false,
+          debitCents: 12_500,
+          creditCents: null,
+        },
+        {
+          ...NO_EXPENSE,
+          ordinal: 2,
+          debitCents: null,
+          creditCents: 12_500,
+          accountNumber: "4000",
+          accountName: "Contributions",
+          donorRestriction: "with_donor_restrictions",
+          towardMissionary: true,
+        },
+      ],
+    });
+    const view = await opening();
+    const table = await view.findByRole("table");
+    expect(table.textContent).toContain(
+      "Line 2 · Clean water · Toward a missionary’s support · With donor restrictions",
+    );
+    expect(table.textContent?.match(/Toward a missionary/gu)).toHaveLength(1);
   });
 
   it("reverses an entry with a date from the original on, and asks for no lines", async () => {
