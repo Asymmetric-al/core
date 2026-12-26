@@ -476,20 +476,25 @@ export function createImportHandlers({
     async fileStart(asked: ImportRequest): Promise<NextResponse> {
       const importId = foundImport(asked.request);
 
+      const { searchParams } = asked.request.nextUrl;
+
       const separator = separatorSchema
         .nullable()
-        .safeParse(asked.request.nextUrl.searchParams.get("separator"));
+        .safeParse(searchParams.get("separator"));
+
+      const sheet = searchParams.get("sheet");
+      const uploadId = searchParams.get("uploadId");
 
       if (!separator.success) {
         throw refusal("request_refused");
       }
 
-      const start = await queries.readFileStart(
-        asked,
-        separator.data === null
-          ? { importId }
-          : { importId, separator: separator.data },
-      );
+      const start = await queries.readFileStart(asked, {
+        importId,
+        ...(separator.data !== null && { separator: separator.data }),
+        ...(uploadId !== null && { uploadId }),
+        ...(sheet !== null && { sheet: Number(sheet) }),
+      });
 
       requireAccepted(start);
 

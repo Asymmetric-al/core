@@ -171,7 +171,11 @@ export function describeSheets(
 
       saved(await readSheet(s, await readImport(s, id), 3));
 
-      const start = await s.queries.readFileStart(s.caller(), { importId: id });
+      const start = await s.queries.readFileStart(s.caller(), {
+        importId: id,
+        uploadId: (await storedFile(id)).id,
+        sheet: 3,
+      });
 
       expect(start).toMatchObject({
         separator: null,
@@ -637,6 +641,8 @@ export function describeSheets(
 
       const preview = await s.queries.readFileStart(s.caller(), {
         importId: id,
+        uploadId: (await storedFile(id)).id,
+        sheet: 1,
       });
 
       expect(preview).toMatchObject({

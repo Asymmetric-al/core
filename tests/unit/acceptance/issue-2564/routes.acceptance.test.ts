@@ -163,7 +163,10 @@ describe("#2564 the routes of an Excel file", () => {
     const calls = [...s.calls];
 
     const first = fileStartAnswer.parse(
-      await bodyOf(readStart, get(`/${importId}/file`)),
+      await bodyOf(
+        readStart,
+        get(`/${importId}/file?uploadId=${uploadId}&sheet=3`),
+      ),
     );
 
     expect(first.separator).toBeNull();
@@ -190,6 +193,38 @@ describe("#2564 the routes of an Excel file", () => {
     });
   });
 
+  it("refuses a preview from the previous sheet or a replaced upload", async () => {
+    const { importId, uploadId } = await sent();
+
+    for (const sheet of [2, 3]) {
+      const { revision } = await view(importId);
+
+      await bodyOf(
+        readAgain,
+        post(`/${importId}/file/read`, {
+          operationId: randomUUID(),
+          expectedRevision: revision,
+          uploadId,
+          sheet,
+        }),
+      );
+      await worked();
+    }
+
+    for (const query of [
+      `?uploadId=${uploadId}&sheet=2`,
+      `?uploadId=${randomUUID()}&sheet=3`,
+      "",
+    ]) {
+      const response = await ask(readStart, get(`/${importId}/file${query}`));
+
+      expect(response.status).toBe(409);
+      expect(refusalBody.parse(await response.json())).toMatchObject({
+        code: "changed_elsewhere",
+      });
+    }
+  });
+
   it("hides the names of the sheets and the cells while values are hidden", async () => {
     const { importId, uploadId } = await sent();
     const { revision } = await view(importId);
@@ -214,7 +249,10 @@ describe("#2564 the routes of an Excel file", () => {
 
     const shown = JSON.stringify([
       await view(importId),
-      await bodyOf(readStart, get(`/${importId}/file`)),
+      await bodyOf(
+        readStart,
+        get(`/${importId}/file?uploadId=${uploadId}&sheet=3`),
+      ),
     ]);
 
     expect(shown).not.toContain("Members");

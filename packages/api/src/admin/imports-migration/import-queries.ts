@@ -128,6 +128,8 @@ const rowsSchema = problemsSchema.extend({
 const fileStartSchema = z.strictObject({
   importId: z.guid(),
   separator: z.enum(SEPARATORS).optional(),
+  uploadId: z.guid().optional(),
+  sheet: z.int().positive().optional(),
 });
 
 export interface OfferedKind {
@@ -1339,13 +1341,22 @@ export function createImportQueries({
         return refuse("people_import_not_ready");
       }
 
-      const { importId, separator } = request.data;
+      const { importId, separator, uploadId, sheet } = request.data;
 
       const files = createFileRecords(client, subject.tenantId);
       const found = await files.read(importId);
 
       if (found.outcome === "refused") {
         return found;
+      }
+
+      if (
+        sheet !== found.file?.sheet ||
+        (uploadId !== undefined && uploadId !== found.file?.id) ||
+        (sheet !== undefined &&
+          (uploadId === undefined || separator !== undefined))
+      ) {
+        return refuse("changed_elsewhere");
       }
 
       const file = await openCleanFile(owners, found.file, []);

@@ -12,6 +12,7 @@ import {
   uploadAnswer,
 } from "@asym/api/admin/imports-migration/import-answers";
 import type {
+  FileAnswer,
   ImportColumnAnswer,
   RefusalAnswer,
   RowsAnswer,
@@ -120,14 +121,21 @@ export const readImport = async (importId: string, signal: AbortSignal) =>
 
 export async function readFileStart(
   importId: string,
+  { id, sheet }: Pick<FileAnswer, "id" | "sheet">,
   separator: Separator | null,
   signal: AbortSignal,
 ) {
-  const query =
-    separator === null ? "" : `?${new URLSearchParams({ separator })}`;
+  const query = new URLSearchParams();
+
+  if (sheet !== null) {
+    query.set("uploadId", id);
+    query.set("sheet", String(sheet));
+  } else if (separator !== null) {
+    query.set("separator", separator);
+  }
 
   return await read(
-    `${importRoute(importId)}/file${query}`,
+    `${importRoute(importId)}/file${query.size === 0 ? "" : `?${query}`}`,
     fileStartAnswer,
     signal,
   );

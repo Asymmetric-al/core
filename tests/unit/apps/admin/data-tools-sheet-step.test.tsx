@@ -90,6 +90,7 @@ const bodySchema = z.record(z.string(), z.json());
 
 let view: ImportAnswer;
 let asked: { address: string; body: string }[];
+let previews: URLSearchParams[];
 let answers: Map<string, () => Response>;
 
 const pass = async (ms = 50) => {
@@ -146,6 +147,7 @@ beforeEach(() => {
     toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"],
   });
   asked = [];
+  previews = [];
   answers = new Map();
   vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
     const url = new URL(
@@ -156,6 +158,10 @@ beforeEach(() => {
     const place = url.pathname.split(ID).at(-1)?.slice(1) ?? "";
     const address = `${init?.method ?? "GET"} ${place}`.trim();
     asked.push({ address, body: z.string().catch("").parse(init?.body) });
+
+    if (address === "GET file") {
+      previews.push(url.searchParams);
+    }
 
     const answer = answers.get(address);
 
@@ -362,6 +368,52 @@ describe("#2564 the sheet that was read", () => {
         expectedRevision: 4,
         operationId: ANY_ID,
       },
+    ]);
+  });
+
+  it("refreshes the sheet and count before showing another preparer's rows", async () => {
+    view = withFile(
+      {
+        ...READ,
+        sheet: 2,
+        summary: { ...READ.summary, sheet: "Old list", rows: 2 },
+      },
+      { headerRow: 1, separator: null, sheet: 2, confirmed: true, columns: [] },
+    );
+    await open();
+
+    view = { ...withFile(READ), revision: 6 };
+
+    answers.set("GET file", () => {
+      const { reason, nextStep, status } = OUTCOMES.changed_elsewhere;
+
+      answers.delete("GET file");
+
+      return Response.json(
+        { error: reason, code: "changed_elsewhere", nextStep },
+        { status },
+      );
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: /^File/ }));
+    await pass();
+
+    const summary = screen.getByRole("region", {
+      name: "What we found in your file",
+    });
+
+    expect(within(summary).getByText(LONG_NAME)).toBeDefined();
+    expect(within(summary).getByText("100")).toBeDefined();
+    expect(
+      previews.map((query) => [query.get("uploadId"), query.get("sheet")]),
+    ).toEqual([
+      [readFile().id, "2"],
+      [readFile().id, "3"],
+    ]);
+    await choose("Row 3");
+    await press("Use this row");
+    expect(sent("POST header-row")).toMatchObject([
+      { sheet: 3, headerRow: 3, expectedRevision: 6 },
     ]);
   });
 

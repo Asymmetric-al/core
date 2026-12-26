@@ -18,7 +18,7 @@ import {
 } from "@asym/ui/components/shadcn/field";
 import { RadioGroup } from "@asym/ui/components/shadcn/radio-group";
 import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useRef, useState } from "react";
 
 import {
@@ -33,6 +33,7 @@ import type { RowDraft } from "./kept-step";
 import { Choice, Notice, Problem, SubmitButton, TryAgain } from "./parts";
 import { askAgain } from "./polling";
 import type { PreparedFile, PreparedStepProps } from "./step-props";
+import { runDetached } from "@/lib/detached";
 
 const CHECK_AGAIN_MS = 3000;
 
@@ -63,6 +64,7 @@ export function HeaderRow({
   kept: RowDraft | undefined;
   onKeep: (row: RowDraft) => void;
 }) {
+  const client = useQueryClient();
   const id = useId();
   const root = useRef<HTMLDivElement>(null);
   const rows = useRef<HTMLDivElement>(null);
@@ -92,7 +94,13 @@ export function HeaderRow({
       chosen,
       file.sheet,
     ],
-    queryFn: async ({ signal }) => await readFileStart(view.id, chosen, signal),
+    queryFn: async ({ signal }) =>
+      await readFileStart(
+        view.id,
+        { id: file.id, sheet: file.sheet },
+        chosen,
+        signal,
+      ),
     gcTime: 0,
     retry: askAgain,
     refetchInterval: ({ state }) =>
@@ -100,6 +108,17 @@ export function HeaderRow({
   });
 
   const { isPending, status } = start;
+
+  useEffect(() => {
+    if (refusalOf(start.error)?.code === "changed_elsewhere") {
+      runDetached(
+        client.invalidateQueries({
+          queryKey: importKey(view.id, view.hidden),
+          exact: true,
+        }),
+      );
+    }
+  }, [client, start.error, view.hidden, view.id]);
 
   useEffect(() => {
     if (status !== "pending" && asked.current) {
