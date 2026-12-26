@@ -14,6 +14,7 @@ import { AutomationRuleForm } from "../../../../../../../apps/admin/features/sup
 
 import type { SupportAutomationRule } from "../../../../../../../apps/admin/features/support-hub/types";
 
+import { supportConversation } from "../support-conversation";
 import { supportQueries, supportWriteBody } from "../support-fixture";
 import { supportHubQueryKeys as keys } from "@asym/database/query-keys";
 
@@ -77,6 +78,58 @@ function describedText(element: HTMLElement): string {
 afterEach(cleanup);
 
 describe("Inbox rule editor", () => {
+  it("previews new label actions without reading canned responses", async () => {
+    const { wrapper, fetchSupport } = supportQueries();
+
+    const label = {
+      id: "label-1",
+      name: "Finance",
+      slug: "finance",
+      tenantId: "tenant-1",
+      tone: "zinc",
+      description: null,
+    };
+
+    const answers = new Map<string, unknown>([
+      [
+        "/api/admin/support/conversations",
+        { conversations: [supportConversation] },
+      ],
+      ["/api/admin/support/labels", { labels: [label] }],
+      ["/api/admin/support/agents", { agents: [] }],
+      ["/api/admin/support/teams", { teams: [] }],
+      ["/api/admin/support/macros", { macros: [] }],
+      ["/api/admin/support/canned-responses", { cannedResponses: [] }],
+    ]);
+
+    fetchSupport.mockImplementation(async (path) =>
+      Response.json(answers.get(path)),
+    );
+
+    render(
+      <AutomationRuleForm
+        rule={null}
+        onSaved={vi.fn<() => void>()}
+        onCancel={vi.fn<() => void>()}
+      />,
+      { wrapper },
+    );
+    await screen.findByText("Rule matches");
+    expect(screen.queryByText("Planned actions")).toBeNull();
+    const add = screen.getByRole("button", { name: "Add action" });
+    fireEvent.click(add);
+    await screen.findByText("Add label: Label unavailable");
+    const firstReads = fetchSupport.mock.calls.map(([path]) => path);
+
+    fireEvent.click(screen.getByRole("combobox", { name: "Action 1 label" }));
+    fireEvent.click(await screen.findByRole("option", { name: "Finance" }));
+    expect(screen.getByText("Add label: Finance")).toBeTruthy();
+    fireEvent.click(add);
+    expect(screen.getByText("Add label: Label unavailable")).toBeTruthy();
+    expect(fetchSupport).toHaveBeenCalledTimes(firstReads.length);
+    expect(firstReads).not.toContain("/api/admin/support/canned-responses");
+  });
+
   it("summarizes incomplete rows inline and focuses the first remaining issue before sending", async () => {
     const fetchSupport = renderRule(
       <AutomationRuleForm

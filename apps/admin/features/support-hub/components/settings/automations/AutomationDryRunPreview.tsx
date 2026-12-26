@@ -52,7 +52,10 @@ function AutomationDryRunResult({
         {result.matches && result.plannedActions.length > 0 ? (
           <div className="flex flex-col gap-1.5 pt-1">
             <p className="font-medium text-foreground">Planned actions</p>
-            <MacroPreviewLine actions={result.plannedActions} />
+            <MacroPreviewLine
+              actions={result.plannedActions}
+              context="automation"
+            />
           </div>
         ) : null}
 

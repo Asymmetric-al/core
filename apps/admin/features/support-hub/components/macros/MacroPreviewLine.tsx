@@ -28,6 +28,7 @@ import type { SupportMacroAction } from "../../types";
 
 interface MacroPreviewLineProps {
   actions: SupportMacroAction[];
+  context?: "macro" | "automation";
 }
 
 function iconFor(action: SupportMacroAction) {
@@ -157,11 +158,19 @@ function labelFor(
  * Compact action chips rendered inside the macro popover. Gives the agent a
  * quick read of what a macro will do before running it.
  */
-export function MacroPreviewLine({ actions }: MacroPreviewLineProps) {
+export function MacroPreviewLine({
+  actions,
+  context = "macro",
+}: MacroPreviewLineProps) {
   const agents = useSupportAgents();
   const teams = useSupportTeams();
   const labels = useSupportLabels();
-  const responses = useSupportCannedResponses();
+
+  const responses = useSupportCannedResponses({
+    enabled:
+      context === "macro" ||
+      actions.some((action) => action.kind === "send_canned_response"),
+  });
 
   const targetNames = {
     agents: agents.data,
