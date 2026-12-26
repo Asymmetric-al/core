@@ -132,6 +132,10 @@ const isClosed = (answer: unknown): answer is Closed =>
 const closedReason = (answer: Closed): OutcomeCode =>
   answer === "ended" ? "import_ended" : answer;
 
+const isSaved = (outcome: RowOutcome) =>
+  "addedRecordId" in outcome ||
+  ("matched" in outcome && outcome.matched !== "not_filled_in");
+
 async function usable<Answer>(
   work: ActingWork,
   answer: Answer | "lease_lost" | "refused",
@@ -323,6 +327,10 @@ export function createPeopleImportJob({
         );
 
         if (isLost) {
+          if (outcome !== undefined) {
+            outcomes.push(outcome);
+          }
+
           return { outcomes, stop: "authority_lost" as const };
         }
 
@@ -330,11 +338,7 @@ export function createPeopleImportJob({
           throw new Error("unexpected_failure");
         }
 
-        if (
-          chunk.is_replay &&
-          !("addedRecordId" in outcome) &&
-          (!("matched" in outcome) || outcome.matched === "not_filled_in")
-        ) {
+        if (chunk.is_replay && !isSaved(outcome)) {
           const prior = await runImportsStep(
             facts,
             async () => {
@@ -350,7 +354,10 @@ export function createPeopleImportJob({
             telemetry,
           );
 
-          if (!prior.isSure || prior.wrotePart) {
+          if (
+            !prior.isSure ||
+            (prior.wrotePart && outcome.reasonCode !== "row_unfinished")
+          ) {
             return { outcomes, stop: "write_not_confirmed" as const };
           }
 
@@ -704,6 +711,7 @@ export function createPeopleImportJob({
     actingPerson: AccessSubject,
     records: ImportChunkRecords,
     code: "authority_lost" | "write_not_confirmed",
+    outcomes: readonly RowOutcome[] = [],
   ): Promise<Part> => {
     const answer = await usable(
       work,
@@ -714,9 +722,28 @@ export function createPeopleImportJob({
       ),
     );
 
-    return !isClosed(answer) && answer.outcome === "stopping"
-      ? await finishStop(work, actingPerson, records)
-      : { stopped: code, actorId: actingPerson.personId };
+    if (isClosed(answer) || answer.outcome !== "stopping") {
+      return { stopped: code, actorId: actingPerson.personId };
+    }
+
+    const saved = outcomes.filter(isSaved);
+
+    if (saved.length > 0) {
+      const status = await recordRows(work, actingPerson, records, saved);
+
+      if (status === "done" || status === "needs_attention") {
+        return await finish(work, actingPerson, records, saved);
+      }
+
+      if (isClosed(status)) {
+        return {
+          stopped: closedReason(status),
+          actorId: actingPerson.personId,
+        };
+      }
+    }
+
+    return await finishStop(work, actingPerson, records);
   };
 
   return {
@@ -842,7 +869,7 @@ export function createPeopleImportJob({
       );
 
       if (stop !== undefined) {
-        return await stopNow(...acting, stop);
+        return await stopNow(...acting, stop, outcomes);
       }
 
       const status =

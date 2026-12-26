@@ -496,6 +496,7 @@ export function describeAddOnly(
 
             return {
               outcome: "answered" as const,
+              bindingSaved: false,
               fields: [{ field: "employer", did: "added" as const }],
             };
           },
@@ -1152,6 +1153,24 @@ export function describeAddOnly(
         });
       });
 
+      it("does not treat a receipt for an unchanged detail as a partial save on retry", async () => {
+        people.know("Ana");
+        const same = { first_name: "Ana", phone: "555-0199" };
+        const { id } = await plan([same, same, { first_name: "Ben" }]);
+        await expect(
+          run(id, failingOnce(world.work, "read_import_chunk", "after")),
+        ).rejects.toThrow();
+        await recoverImport(world, s.planBox);
+        await drain(world.work, jobOf(), s.planBox);
+
+        await expect(stored(id)).resolves.toEqual([
+          [2, "filled_in", null],
+          [3, "not_filled_in", "nothing_written"],
+          [4, "added", null],
+        ]);
+        expect(detailsOf("Ana")).toHaveLength(1);
+      });
+
       it("says so when the other member of its household is left out before Confirm", async () => {
         people.know("Ana");
         s.crm.emails.set("bo@example.org", people.know("Holder"));
@@ -1191,7 +1210,7 @@ export function describeAddOnly(
         await expect(groupsOf(id)).resolves.toEqual({ needs_decision: 1 });
       });
 
-      it("that was taken after the check is recorded on its row, and the import goes on", async () => {
+      const takenAfterCheck = async () => {
         people.know("Ana");
         people.know("Ben");
 
@@ -1211,7 +1230,10 @@ export function describeAddOnly(
             ? { outcome: "refused", code: "email_taken" }
             : undefined;
 
-        await run(id);
+        return id;
+      };
+
+      const expectImportContinued = async (id: string) => {
         await expect(stored(id)).resolves.toEqual([
           [2, "not_filled_in", "email_taken"],
           [3, "filled_in", "email_taken"],
@@ -1241,6 +1263,29 @@ export function describeAddOnly(
               ],
             },
           ],
+        });
+      };
+
+      it("that was taken after the check is recorded on its row, and the import goes on", async () => {
+        const id = await takenAfterCheck();
+        await run(id);
+        await expectImportContinued(id);
+      });
+
+      it("records a refusal on retry after a lost handout and continues through the file", async () => {
+        const id = await takenAfterCheck();
+        await expect(
+          run(id, failingOnce(world.work, "read_import_chunk", "after")),
+        ).rejects.toThrow();
+        expect(s.crm.asked).toEqual([]);
+        expect(s.asked).toEqual([]);
+
+        await recoverImport(world, s.planBox);
+        await drain(world.work, jobOf(), s.planBox);
+        await expectImportContinued(id);
+        await expect(readImport(s, id)).resolves.toMatchObject({
+          partSaved: false,
+          stopped: undefined,
         });
       });
     });
@@ -1679,6 +1724,7 @@ export function describeAddOnly(
           fillInPerson: async () =>
             await Promise.resolve({
               outcome: "answered",
+              bindingSaved: false,
               fields: [{ field: "phone", did: "value_not_accepted" }],
             }),
         });
@@ -1733,6 +1779,7 @@ export function describeAddOnly(
           fillInPerson: async () =>
             await Promise.resolve({
               outcome: "answered",
+              bindingSaved: false,
               fields: [{ field: "phone", ...ANOTHER_ANSWER }],
             }),
         });

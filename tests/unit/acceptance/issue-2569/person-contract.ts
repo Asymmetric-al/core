@@ -73,12 +73,20 @@ const AUTHORITY_LOST = { outcome: "authority_lost" } as const;
 
 const RESTRICTED = { outcome: "added" } as const;
 
-const tagged = (did: "added" | "already_there"): FillInAnswer => ({
+const tagged = (
+  did: "added" | "already_there",
+  bindingSaved: boolean,
+): FillInAnswer => ({
   outcome: "answered",
+  bindingSaved,
   fields: [{ field: "tag", did }],
 });
 
-const BOUND_ONLY: FillInAnswer = { outcome: "answered", fields: [] };
+const boundOnly = (bindingSaved: boolean): FillInAnswer => ({
+  outcome: "answered",
+  bindingSaved,
+  fields: [],
+});
 
 const NOT_THEIRS = [
   ["names somebody else", "person_1"],
@@ -470,8 +478,9 @@ export function describePersonContract(
             }),
           {
             known: { details: 1, restrictions: 0 },
-            first: tagged("added"),
-            again: tagged("already_there"),
+            first: tagged("added", true),
+            withoutBinding: tagged("added", false),
+            again: tagged("already_there", false),
           },
         ],
         [
@@ -490,8 +499,9 @@ export function describePersonContract(
             }),
           {
             known: { details: 0, restrictions: 0 },
-            first: BOUND_ONLY,
-            again: BOUND_ONLY,
+            first: boundOnly(true),
+            withoutBinding: boundOnly(false),
+            again: boundOnly(false),
           },
         ],
         [
@@ -511,6 +521,7 @@ export function describePersonContract(
           {
             known: { details: 0, restrictions: 1 },
             first: RESTRICTED,
+            withoutBinding: RESTRICTED,
             again: RESTRICTED,
           },
         ],
@@ -563,7 +574,7 @@ export function describePersonContract(
         async (_, write, wrote) => {
           const ana = await world.addKnown("Ana", "ana@example.org");
 
-          await expect(write(ana)).resolves.toEqual(wrote.first);
+          await expect(write(ana)).resolves.toEqual(wrote.withoutBinding);
           await expect(world.knownOf(ana)).resolves.toEqual(wrote.known);
           await expect(boundPeople()).resolves.toEqual([]);
         },
@@ -666,7 +677,10 @@ export function describePersonContract(
               expect([
                 { ...before, answer: CHANGED },
                 {
-                  answer: wrote.first,
+                  answer:
+                    asked === undefined || asked === has
+                      ? wrote.withoutBinding
+                      : wrote.first,
                   old: nothing,
                   survivor: wrote.known,
                   bound:
@@ -731,7 +745,9 @@ export function describePersonContract(
           await world.bind("D-1", ana);
           await world.bind("D-9", ana);
 
-          await expect(write(ana, "D-1")).resolves.toEqual(wrote.first);
+          await expect(write(ana, "D-1")).resolves.toEqual(
+            wrote.withoutBinding,
+          );
           await expect(world.knownOf(ana)).resolves.toEqual(wrote.known);
           await expect(boundPeople()).resolves.toHaveLength(2);
         });
@@ -767,7 +783,9 @@ export function describePersonContract(
           await world.bind("D-9", ana);
           await world.merge(old, ana);
 
-          await expect(write(ana, "D-1")).resolves.toEqual(wrote.first);
+          await expect(write(ana, "D-1")).resolves.toEqual(
+            wrote.withoutBinding,
+          );
 
           await expect(world.knownOf(ana)).resolves.toEqual(wrote.known);
           await expect(boundPeople()).resolves.toEqual([
@@ -784,7 +802,7 @@ export function describePersonContract(
           await world.bind("D-1", bo, "person_2");
           await world.bind("D-1", randomUUID());
 
-          await expect(write(bo, "D-1")).resolves.toEqual(wrote.first);
+          await expect(write(bo, "D-1")).resolves.toEqual(wrote.withoutBinding);
 
           await expect(world.knownOf(bo)).resolves.toEqual(wrote.known);
           await expect(boundPeople()).resolves.toHaveLength(2);

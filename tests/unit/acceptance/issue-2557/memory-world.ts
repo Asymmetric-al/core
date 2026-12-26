@@ -518,7 +518,10 @@ export function memoryWorld(
     const partSaved =
       wrotePart ||
       [...stored.outcomes.values()].some(
-        ({ reason_code: reason }) => reason === "restriction_partly_saved",
+        ({ outcome, reason_code: reason }) =>
+          outcome === "not_filled_in" &&
+          (reason === "restriction_partly_saved" ||
+            reason === "row_unfinished"),
       );
 
     stored.row = {

@@ -108,9 +108,9 @@ async function bindsTo(
   binding: UntargetedBinding,
   id: string,
   chosen: boolean,
-): Promise<boolean> {
+): Promise<"existing" | "recorded" | "refused"> {
   if (await owners.tombstones.isErased(binding)) {
-    return false;
+    return "refused";
   }
 
   const { tenantId } = binding.namespace;
@@ -123,7 +123,7 @@ async function bindsTo(
   );
 
   if (holders.length > 0) {
-    return holders.includes(id);
+    return holders.includes(id) ? "existing" : "refused";
   }
 
   const others = await owners.bindingLookup.byTarget(tenantId, [
@@ -138,7 +138,7 @@ async function bindsTo(
   );
 
   if (isSecond && !chosen) {
-    return false;
+    return "refused";
   }
 
   const { outcome } = await owners.bindingCommand.record({
@@ -146,7 +146,7 @@ async function bindsTo(
     target: person,
   });
 
-  return outcome === "recorded";
+  return outcome === "recorded" ? outcome : "refused";
 }
 
 export function createPeopleOwner(bound?: BindingPorts) {
@@ -302,12 +302,12 @@ export function createPeopleOwner(bound?: BindingPorts) {
 
   let binds: Promise<unknown> = Promise.resolve();
 
-  const isBound = async (
+  const bind = async (
     { binding, chosen }: Pick<BoundWrite, "binding" | "chosen">,
     id: string,
-  ): Promise<boolean> => {
+  ) => {
     if (binding === undefined) {
-      return true;
+      return "absent" as const;
     }
 
     if (bound === undefined) {
@@ -326,7 +326,7 @@ export function createPeopleOwner(bound?: BindingPorts) {
   const once = async <Answer>(
     answered: Map<string, Answer>,
     call: Asked,
-    write: () => Answer,
+    write: (bindingSaved: boolean) => Answer,
   ): Promise<Answer | Refused> => {
     asked.push(call);
 
@@ -365,11 +365,13 @@ export function createPeopleOwner(bound?: BindingPorts) {
       return given;
     }
 
-    if ("binding" in request && !(await isBound(request, id))) {
+    const binding = "binding" in request ? await bind(request, id) : "absent";
+
+    if (binding === "refused") {
       return CHANGED;
     }
 
-    const answer = write();
+    const answer = write(binding === "recorded");
     answered.set(key, answer);
     holders.set(key, id);
     announce(call.port, call.request);
@@ -383,7 +385,7 @@ export function createPeopleOwner(bound?: BindingPorts) {
       const answer = await once<FillInAnswer>(
         filledIn,
         { port: "fillInPerson", request },
-        () => {
+        (bindingSaved) => {
           const { record, additions } = request;
 
           const fields = additions.map((addition) => ({
@@ -393,7 +395,7 @@ export function createPeopleOwner(bound?: BindingPorts) {
 
           personOf(record.id).version += 1;
 
-          return { outcome: "answered" as const, fields };
+          return { outcome: "answered" as const, bindingSaved, fields };
         },
       );
 
@@ -473,6 +475,7 @@ export function createPeopleOwner(bound?: BindingPorts) {
       return {
         outcome: "written",
         personId,
+        bindingSaved: filled?.outcome === "answered" && filled.bindingSaved,
         did: did.flatMap(
           (result) => ADDITION_RESULTS.find((each) => each === result) ?? [],
         ),

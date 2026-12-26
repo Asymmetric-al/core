@@ -592,7 +592,8 @@ BEGIN
        WHERE o.tenant_id = p_import.tenant_id
          AND o.environment = p_import.environment
          AND o.import_id = p_import.id
-         AND o.reason_code = 'restriction_partly_saved'));
+         AND o.outcome = 'not_filled_in'
+         AND o.reason_code IN ('restriction_partly_saved', 'row_unfinished')));
   v_written := v_part
     OR p_import.written_count + p_import.filled_in_count + p_import.kept_outcome_count > 0;
 

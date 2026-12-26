@@ -166,6 +166,7 @@ export type AdditionResult = (typeof ADDITION_RESULTS)[number];
 export type FillInAnswer =
   | {
       readonly outcome: "answered";
+      readonly bindingSaved: boolean;
       readonly fields: readonly {
         readonly field: string;
         readonly did: AdditionResult | PersonRefusal;
@@ -355,6 +356,7 @@ export type FoundWrite =
   | {
       readonly outcome: "written";
       readonly personId: string;
+      readonly bindingSaved?: boolean | undefined;
       readonly did: readonly AdditionResult[];
     }
   | { readonly outcome: "not_written" }

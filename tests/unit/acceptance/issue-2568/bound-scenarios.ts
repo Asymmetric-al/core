@@ -328,13 +328,7 @@ export function describeBound(
         expect(boundIds()).toEqual({ "D-1": idOf("Ana") });
       });
 
-      it("keeps the binding receipt when saving the only evidence fails", async () => {
-        people.know("Ana");
-
-        const { id } = await plan([
-          { first_name: "Ana", donor: "D-1", opted_in: "2021-04-01" },
-        ]);
-
+      const failLast = async (id: string, replay = false) => {
         const confirmed = await pressConfirm(s, id);
 
         if (confirmed.outcome === "refused" || confirmed.job === undefined) {
@@ -342,31 +336,119 @@ export function describeBound(
         }
 
         await sendJob(confirmed.job, s.planBox.dispatcher);
+        const job = importJob();
+
+        if (replay) {
+          s.crm.hooks.after = ({ port }) => {
+            if (port === "fillInPerson") {
+              throw new Error("Binding acknowledgement lost");
+            }
+          };
+
+          await expect(drain(world.work, job, s.planBox)).rejects.toThrow();
+          s.crm.hooks.after = undefined;
+          await recoverImport(world, s.planBox);
+        }
+
         const event = s.planBox.events.shift();
 
         if (event === undefined) {
           throw new Error("No event was sent");
         }
 
-        s.crm.hooks.before = ({ port }) => {
-          if (port === "keepOptInEvidence") {
-            throw new Error("Interrupted before evidence");
-          }
-        };
-
-        const job = importJob();
         await expect(
           deliver(world.work, job, s.planBox, event, 4),
         ).rejects.toThrow();
         await drain(world.work, job, s.planBox);
-        expect(boundIds()).toEqual({ "D-1": idOf("Ana") });
-        await expect(stored(id)).resolves.toEqual([]);
-        await expect(readImport(s, id)).resolves.toMatchObject({
-          status: "needs_attention",
-          partSaved: true,
-          stopped: "repeated_failure",
-        });
-      });
+      };
+
+      it.each(["new", "existing", "unspecified"])(
+        "checks the binding receipt when saving the only evidence fails (binding: %s)",
+        async (binding) => {
+          people.know("Ana");
+
+          const { id } = await plan([
+            { first_name: "Ana", donor: "D-1", opted_in: "2021-04-01" },
+          ]);
+
+          if (binding === "existing") {
+            await bindTo(id, "D-1", idOf("Ana"));
+          } else if (binding === "unspecified") {
+            s.answers.wrote = (identity) =>
+              identity.endsWith("/row/2")
+                ? { outcome: "written", personId: idOf("Ana"), did: [] }
+                : undefined;
+          }
+
+          s.crm.hooks.before = ({ port }) => {
+            if (port === "keepOptInEvidence") {
+              throw new Error("Interrupted before evidence");
+            }
+          };
+
+          await failLast(id);
+          expect(boundIds()).toEqual({ "D-1": idOf("Ana") });
+          await expect(stored(id)).resolves.toEqual([]);
+          await expect(readImport(s, id)).resolves.toMatchObject({
+            status: binding === "existing" ? "failed" : "needs_attention",
+            partSaved: binding === "new",
+            stopped:
+              binding === "unspecified"
+                ? "write_not_confirmed"
+                : "repeated_failure",
+          });
+        },
+      );
+
+      it.each([false, true])(
+        "keeps a saved binding after refused evidence and a last-attempt failure on the next row (replay: %s)",
+        async (replay) => {
+          people.know("Ana");
+          people.know("Ben");
+
+          const { id } = await plan([
+            { first_name: "Ana", donor: "D-1", opted_in: "2021-04-01" },
+            { first_name: "Ben", donor: "D-2", opted_in: "2021-04-02" },
+          ]);
+
+          s.crm.hooks.answer = ({ port, request }) => {
+            if (port === "fillInPerson" && request.origin.row === 3) {
+              throw new Error("Interrupted before the second fill");
+            }
+
+            return port === "keepOptInEvidence"
+              ? { outcome: "refused", code: "owner_refused" }
+              : undefined;
+          };
+
+          await failLast(id, replay);
+          expect(s.crm.asked.map(({ port }) => port)).toEqual([
+            ...(replay ? ["fillInPerson"] : []),
+            "fillInPerson",
+            "keepOptInEvidence",
+            "fillInPerson",
+          ]);
+          expect(boundIds()).toEqual({ "D-1": idOf("Ana") });
+          expect(s.crm.personOf(idOf("Ana")).evidence).toEqual([]);
+          await expect(stored(id)).resolves.toEqual([
+            [2, "not_filled_in", "row_unfinished"],
+          ]);
+          await expect(readImport(s, id)).resolves.toMatchObject({
+            status: "needs_attention",
+            partSaved: true,
+            stopped: "repeated_failure",
+          });
+          const page = await s.queries.readImport(s.caller(), id);
+
+          if (page.outcome === "refused") {
+            throw new Error(page.code);
+          }
+
+          expect(page.notice).toContain(
+            "A part of at least one row was saved. Rows that are already saved stay. Prepare reversal is the way to take them back.",
+          );
+        },
+      );
 
       it.each([false, true])(
         "reconciles a saved restriction before a protected retry (unknown: %s)",

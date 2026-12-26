@@ -59,6 +59,7 @@ const householdAnswer = z.discriminatedUnion("outcome", [
 const fillInAnswer = z.discriminatedUnion("outcome", [
   z.object({
     outcome: z.literal("answered"),
+    bindingSaved: z.boolean(),
     fields: z.array(
       z.object({
         field: z.string(),
@@ -80,6 +81,8 @@ const WROTE: ReadonlySet<AdditionResult> = new Set([
   "added_not_main",
 ]);
 
+export const isAddition = (result: AdditionResult) => WROTE.has(result);
+
 const KEPT: ReadonlySet<AdditionResult> = new Set([
   "added_not_current",
   "added_not_main",
@@ -98,7 +101,7 @@ export function createProgress() {
 
   return {
     did(result: AdditionResult) {
-      wrote ||= WROTE.has(result);
+      wrote ||= isAddition(result);
       kept ||= KEPT.has(result);
     },
     refused(reason: PersonRefusal) {
@@ -199,10 +202,18 @@ const evidenceAndHousehold = (
       ]),
 ];
 
-const reasonOf = (progress: Progress): RowReason | undefined => {
+const reasonOf = (
+  progress: Progress,
+  matched?: MatchedOutcome,
+  bindingSaved = false,
+): RowReason | undefined => {
   const { isLost, code } = progress.now();
 
-  return isLost ? "row_unfinished" : code;
+  if (isLost || (bindingSaved && matched === "not_filled_in")) {
+    return "row_unfinished";
+  }
+
+  return code ?? (matched === "not_filled_in" ? "nothing_written" : undefined);
 };
 
 const refusedStop = ({
@@ -296,6 +307,7 @@ export async function fillInRow(
   }
 
   let isRefused = false;
+  let bindingSaved = false;
 
   if (
     !stops.isLost &&
@@ -316,6 +328,7 @@ export async function fillInRow(
       isRefused = true;
     } else {
       if (
+        (answer.bindingSaved && bound.binding === undefined) ||
         !isEqualSet(
           answer.fields.map(({ field }) => field),
           additions.map(({ field }) => field),
@@ -323,6 +336,8 @@ export async function fillInRow(
       ) {
         throw new Error("unexpected_failure");
       }
+
+      bindingSaved = answer.bindingSaved;
 
       for (const { did } of answer.fields) {
         if (isResult(did)) {
@@ -362,9 +377,7 @@ export async function fillInRow(
         : {
             row: ordinal,
             matched,
-            reasonCode:
-              reasonOf(progress) ??
-              (matched === "not_filled_in" ? "nothing_written" : undefined),
+            reasonCode: reasonOf(progress, matched, bindingSaved),
           },
     isLost,
   };

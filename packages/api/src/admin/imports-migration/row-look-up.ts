@@ -4,7 +4,7 @@ import type { AccessSubject } from "./data-tools-access";
 import type { ImportChunkRows, RowOutcome } from "./import-job-records";
 import { ADDITION_RESULTS } from "./import-owners";
 import type { FoundWrite, ImportOwners } from "./import-owners";
-import { createProgress, matchedOutcome } from "./row-writer";
+import { createProgress, isAddition, matchedOutcome } from "./row-writer";
 import type { MatchedRow } from "./row-writer";
 import {
   needsFillIn,
@@ -21,6 +21,7 @@ const foundWrites: z.ZodType<readonly FoundWrite[]> = z.array(
     z.object({
       outcome: z.literal("written"),
       personId: z.guid(),
+      bindingSaved: z.boolean().optional(),
       did: z.array(z.enum(ADDITION_RESULTS)),
     }),
     z.object({ outcome: z.literal("not_written") }),
@@ -34,6 +35,7 @@ interface Part {
   readonly identity: string;
   readonly answers: number;
   readonly isNeeded: boolean;
+  readonly checksBinding?: boolean;
 }
 
 interface RowParts {
@@ -96,13 +98,29 @@ function partsOf(
       isNeeded: true,
     })),
     ...(needsFillIn(additions, writes, row.has_source_id)
-      ? [{ identity, answers: additions.length, isNeeded: true }]
+      ? [
+          {
+            identity,
+            answers: additions.length,
+            isNeeded: true,
+            checksBinding: row.has_source_id,
+          },
+        ]
       : []),
     ...evidenceAndHousehold(identity, writes),
   ];
 }
 
-const isWritten = ({ outcome }: FoundWrite) => outcome === "written";
+const savedEffect = ({ part, found }: Known) =>
+  found.outcome === "written" &&
+  ((part.checksBinding === true && found.bindingSaved === true) ||
+    found.did.some(isAddition));
+
+const uncertain = ({ part, found }: Known) =>
+  found.outcome === "unknown" ||
+  (part.checksBinding === true &&
+    found.outcome === "written" &&
+    found.bindingSaved === undefined);
 
 const isWhole = ({ part, found }: Known) =>
   found.outcome === "written" && found.did.length >= part.answers;
@@ -111,7 +129,11 @@ function foundMatched(
   { ordinal, planned }: MatchedRow,
   known: readonly Known[],
 ): RowOutcome | undefined {
-  if (known.some(({ part, found }) => part.isNeeded && !isWritten(found))) {
+  if (
+    known.some(
+      ({ part, found }) => part.isNeeded && found.outcome !== "written",
+    )
+  ) {
     return undefined;
   }
 
@@ -197,18 +219,28 @@ export async function lookUpRows(
       found: answerOf.get(part.identity) ?? { outcome: "unknown" as const },
     }));
 
-    if (known.some(({ found }) => found.outcome === "unknown")) {
-      isSure = false;
-      wrotePart ||= known.some(({ found }) => isWritten(found));
-    } else {
-      const outcome =
-        row.planned === "new" ? foundNew(row, known) : foundMatched(row, known);
+    const isUnknown = known.some(uncertain);
+    isSure &&= !isUnknown;
 
-      if (outcome === undefined) {
-        wrotePart ||= known.some(({ found }) => isWritten(found));
-      } else {
-        outcomes.push(outcome);
-      }
+    const addedPerson =
+      row.planned === "new" && known[0]?.found.outcome === "written";
+
+    if (!addedPerson && !known.some(savedEffect)) {
+      continue;
+    }
+
+    if (isUnknown) {
+      wrotePart = true;
+      continue;
+    }
+
+    const outcome =
+      row.planned === "new" ? foundNew(row, known) : foundMatched(row, known);
+
+    if (outcome === undefined) {
+      wrotePart = true;
+    } else {
+      outcomes.push(outcome);
     }
   }
 

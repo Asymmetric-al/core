@@ -1619,6 +1619,38 @@ export function describeEveryEnd(
       },
     );
 
+    it("keeps an acknowledged addition when authority is lost and its receipt becomes unreadable", async () => {
+      const all = setting();
+      const id = await confirmFile(all, SMALL);
+      all.s.answers.next = ({ origin }) =>
+        origin.row === 3 ? { outcome: "authority_lost" } : undefined;
+
+      const asked: string[] = [];
+      all.s.answers.wrote = (identity) => {
+        asked.push(identity);
+
+        return identity.endsWith("/row/2") ? { outcome: "unknown" } : undefined;
+      };
+
+      await drainAll(all);
+      expect(all.s.people.size).toBe(1);
+      await all.s.handToColleague();
+      await expect(endOf(all, id)).resolves.toEqual({
+        status: "needs_attention",
+        reason: "authority_lost",
+        written: 1,
+        refused: 0,
+        recorded: 1,
+      });
+      await expect(world.outcomes(id)).resolves.toMatchObject([
+        { row_number: 2, outcome: "added" },
+      ]);
+      expect(asked).not.toContain(`import/${id}/row/2`);
+      expect(asked).toContain(`import/${id}/row/3`);
+      const { notice } = await pageOf(all, id);
+      expect(notice).toContain("no longer has permission");
+    });
+
     it("keeps the owner stop reason through failure to record a proved write on the last attempt", async () => {
       const all = setting();
       const id = await confirmFile(all, SMALL);
