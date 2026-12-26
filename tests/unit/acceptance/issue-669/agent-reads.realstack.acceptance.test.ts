@@ -525,7 +525,9 @@ describe.skipIf(!ADMIN_URL)(
         return answer;
       };
 
+      const started = performance.now();
       await expect(take()).resolves.toMatchObject({ ok: false, code: "55P03" });
+      expect(performance.now() - started).toBeLessThan(6000);
       await person.query("ROLLBACK");
       const admitted = { ok: true, rows: [{ r: { outcome: "admitted" } }] };
       await expect(take()).resolves.toEqual(admitted);

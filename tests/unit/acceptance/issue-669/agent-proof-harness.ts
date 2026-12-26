@@ -101,6 +101,24 @@ export async function websiteOf(db: pg.Client, tenant: string, host: string) {
   return { site, host, generation };
 }
 
+export async function renameWebsite(
+  db: pg.Client,
+  { site, host }: Awaited<ReturnType<typeof websiteOf>>,
+) {
+  const next = `c-${randomUUID()}.example`;
+  await role(db, null);
+  await db.query("SET LOCAL session_replication_role = replica");
+  await db.query("UPDATE public.site_domains SET host = $2 WHERE host = $1", [
+    host,
+    next,
+  ]);
+  await db.query("UPDATE public.sites SET primary_domain = $2 WHERE id = $1", [
+    site,
+    next,
+  ]);
+  await db.query("SET LOCAL session_replication_role = origin");
+}
+
 export type World = Awaited<ReturnType<typeof books>>;
 
 export async function books(db: pg.Client) {
@@ -150,9 +168,11 @@ export async function issueToken(
   connection: string,
   expiresAt = inMinutes(15),
 ) {
-  const digest = createHash("sha256").update(randomBytes(32)).digest();
+  const secret = randomBytes(32).toString("base64url");
+  const digest = createHash("sha256").update(secret).digest();
 
   return {
+    secret,
     digest,
     token: readRowId(
       await addRow(db, "authz.agent_tokens", {

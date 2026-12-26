@@ -290,6 +290,21 @@ describe("AL-2898: the server's reads for an agent", () => {
     });
   });
 
+  it("keeps what the client itself throws to itself", async () => {
+    vi.stubGlobal(
+      "URL",
+      new Proxy(URL, {
+        construct() {
+          throw new Error(`lost ${TOKEN}`);
+        },
+      }),
+    );
+
+    const error = await thrownBy(() => readReportForAgent(REQUEST, {}));
+    expect(error).toBeInstanceOf(AgentReadsUnavailableError);
+    expect(everythingIn(error)).not.toContain(TOKEN);
+  });
+
   it("starts nothing when it is imported, and without a key fails with the same error", async () => {
     for (const name of ENVIRONMENT) {
       vi.stubEnv(name, undefined);

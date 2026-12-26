@@ -28,6 +28,7 @@ import {
   connect,
   issueToken,
   otherOrganization,
+  renameWebsite,
 } from "./agent-proof-harness";
 import {
   ADMITTED,
@@ -94,7 +95,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(waiting).toMatchObject({ outcome: "wait" });
         expect(waiting).toHaveProperty(
           "retry_after_seconds",
-          expect.toSatisfy((seconds: number) => seconds > 20 && seconds <= 40),
+          expect.toSatisfy((seconds: number) => seconds > 30 && seconds <= 40),
         );
         await expect(countsOf(db, world.agent.id)).resolves.toEqual([
           { bucket: "live", requests: LIMIT + 1 },
@@ -192,6 +193,10 @@ describe.skipIf(!ADMIN_URL)(
           full.push(await take(db, world, asked));
         }
 
+        await db.query("SAVEPOINT renamed");
+        await renameWebsite(db, world.website);
+        full.push(await take(db, world));
+        await db.query("ROLLBACK TO SAVEPOINT renamed");
         expect((await stopAgent(db, ben, agent.id)).ok).toBe(true);
         full.push(await take(db, world));
         expect(unknown[0]).toEqual(refusedFor("credential"));
@@ -265,6 +270,28 @@ describe.skipIf(!ADMIN_URL)(
         ).resolves.toMatchObject({ ok: false, code: "23503" });
         await role(db, null);
       }));
+
+    it.each([
+      [
+        "a third kind of count",
+        "agent_request_counts_bucket_check",
+        ["other", 1],
+      ],
+      [
+        "fewer than no requests",
+        "agent_request_counts_requests_check",
+        ["live", -1],
+      ],
+    ] as const)("refuses %s", (_name, constraint, [bucket, requests]) =>
+      withWorld(async (world) => {
+        await expect(
+          db.query(
+            "INSERT INTO private.agent_request_counts VALUES ($1, $2, $3, now(), $4, now())",
+            [world.tenant, world.agent.id, bucket, requests],
+          ),
+        ).rejects.toMatchObject({ code: "23514", constraint });
+      }),
+    );
 
     it("keeps two rows for each agent at most", () =>
       withWorld(async (world) => {
