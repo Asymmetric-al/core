@@ -101,3 +101,16 @@ describe("super admins on Home", () => {
     ).toEqual(["/settings", "/settings/teams"]);
   });
 });
+
+describe("Mobilize copy", () => {
+  it("does not describe Locations as a public map, which AL-2680 removed", async () => {
+    const { WORKFLOWS } = await import("@asym/lib/mission-control/tiles");
+    const mobilize = tiles.find((tile) => tile.id === "mobilize");
+    const workflow = WORKFLOWS.find((entry) => entry.id === "field-locations");
+
+    expect(mobilize?.purpose).toBeDefined();
+    expect(workflow?.description).toBeDefined();
+    expect(mobilize?.purpose).not.toMatch(/public map/i);
+    expect(workflow?.description).not.toMatch(/public map/i);
+  });
+});

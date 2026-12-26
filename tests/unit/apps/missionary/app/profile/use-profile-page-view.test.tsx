@@ -69,6 +69,19 @@ const apiProfile = {
   },
 };
 
+function notSetUpResponse(): Response {
+  return jsonResponse(409, {
+    error: "Not set up",
+    code: "WORKER_RECORD_NOT_SET_UP",
+  });
+}
+
+async function focusWindow() {
+  await act(async () => {
+    window.dispatchEvent(new Event("focus"));
+  });
+}
+
 // The app mounts the shared QueryProvider (a singleton client), so the test
 // does too and clears it between cases.
 function createWrapper() {
@@ -90,6 +103,7 @@ function profileToasts(type: "error" | "info" | "success") {
 beforeEach(() => {
   beforeProfile = toast.getHistory().length;
   getQueryClient().clear();
+  fetchMock.mockReset();
   vi.stubGlobal("fetch", fetchMock);
 });
 
@@ -357,6 +371,151 @@ describe("useProfilePageView", () => {
     expect(result.current.notSetUp).toBe(true);
     expect(profileToasts("error")).toHaveLength(0);
     expect(result.current.profile.location).toBe("Paris");
+  });
+
+  it("AL-3339: after a save refused as not set up, a focus finds the connected record and brings the editor back with what was typed", async () => {
+    fetchMock
+      .mockResolvedValueOnce(jsonResponse(200, apiProfile))
+      .mockResolvedValueOnce(notSetUpResponse())
+      .mockResolvedValueOnce(jsonResponse(200, apiProfile));
+
+    const { result } = renderHook(() => useProfilePageView(), {
+      wrapper: createWrapper(),
+    });
+
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+    act(() => {
+      result.current.updateProfile("location", "Paris");
+    });
+    await act(async () => {
+      await result.current.handleSave();
+    });
+    expect(result.current.notSetUp).toBe(true);
+
+    await focusWindow();
+
+    await waitFor(() => expect(result.current.notSetUp).toBe(false));
+    expect(result.current.profile.location).toBe("Paris");
+    expect(result.current.hasChanges).toBe(true);
+  });
+
+  it("AL-3339: after a withdraw refused as not set up, a focus brings the editor back with what was typed", async () => {
+    const submittedProfile = {
+      profile: {
+        ...apiProfile.profile,
+        public_revision: {
+          id: "50000000-0000-4000-8000-000000000001",
+          state: "submitted",
+        },
+      },
+    };
+
+    fetchMock
+      .mockResolvedValueOnce(jsonResponse(200, submittedProfile))
+      .mockResolvedValueOnce(notSetUpResponse())
+      .mockResolvedValueOnce(jsonResponse(200, submittedProfile));
+
+    const { result } = renderHook(() => useProfilePageView(), {
+      wrapper: createWrapper(),
+    });
+
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+    act(() => {
+      result.current.updateProfile("location", "Paris");
+    });
+    await act(async () => {
+      await result.current.handleWithdraw();
+    });
+    expect(result.current.notSetUp).toBe(true);
+
+    await focusWindow();
+
+    await waitFor(() => expect(result.current.notSetUp).toBe(false));
+    expect(result.current.profile.location).toBe("Paris");
+    expect(result.current.profile.reviewState).toBe("submitted");
+  });
+
+  it("AL-3339: after a first load refused as not set up, a focus finds the connected record and opens the editor", async () => {
+    fetchMock
+      .mockResolvedValueOnce(notSetUpResponse())
+      .mockResolvedValueOnce(jsonResponse(200, apiProfile));
+
+    const { result } = renderHook(() => useProfilePageView(), {
+      wrapper: createWrapper(),
+    });
+
+    await waitFor(() => expect(result.current.notSetUp).toBe(true));
+
+    await focusWindow();
+
+    await waitFor(() => expect(result.current.notSetUp).toBe(false));
+    expect(result.current.isLoading).toBe(false);
+    expect(result.current.fetchError).toBeNull();
+    expect(result.current.profile.location).toBe("London");
+  });
+
+  it("AL-3339: while a check after a refused first load is open or refused again, the notice stays with no skeleton and no toast", async () => {
+    const secondRead = Promise.withResolvers<Response>();
+    fetchMock
+      .mockResolvedValueOnce(notSetUpResponse())
+      .mockReturnValueOnce(secondRead.promise);
+
+    const { result } = renderHook(() => useProfilePageView(), {
+      wrapper: createWrapper(),
+    });
+
+    await waitFor(() => expect(result.current.notSetUp).toBe(true));
+    const readsBefore = fetchMock.mock.calls.length;
+
+    await focusWindow();
+
+    await waitFor(() => expect(result.current.isFetching).toBe(true));
+    expect(fetchMock).toHaveBeenCalledTimes(readsBefore + 1);
+    expect(result.current.notSetUp).toBe(true);
+    expect(result.current.isLoading).toBe(false);
+
+    await act(async () => {
+      secondRead.resolve(notSetUpResponse());
+    });
+    await waitFor(() => expect(result.current.isFetching).toBe(false));
+    expect(result.current.notSetUp).toBe(true);
+    expect(result.current.isLoading).toBe(false);
+    expect(profileToasts("error")).toHaveLength(0);
+  });
+
+  it("AL-3339: a 30-second check answered 403 after a refused save ends read access and the checks", async () => {
+    fetchMock
+      .mockResolvedValueOnce(jsonResponse(200, apiProfile))
+      .mockResolvedValueOnce(notSetUpResponse())
+      .mockResolvedValueOnce(jsonResponse(403, { error: "Forbidden" }));
+
+    const { result } = renderHook(() => useProfilePageView(), {
+      wrapper: createWrapper(),
+    });
+
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+    vi.useFakeTimers();
+    act(() => {
+      result.current.updateProfile("location", "Paris");
+    });
+    await act(async () => {
+      await result.current.handleSave();
+    });
+    expect(result.current.notSetUp).toBe(true);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(30_000);
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(result.current.readRevoked).toBe(true);
+    expect(result.current.notSetUp).toBe(false);
+
+    await focusWindow();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(60_000);
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(3);
   });
 
   it("persists a custody photo that is saved in the same tick as the upload", async () => {

@@ -117,7 +117,6 @@ export function DataTableToolbar<TData extends RowData>({
           })}
           {(isFiltered || (resetRequested && resetFocused)) && (
             <Button
-              aria-label="Reset filters"
               variant="ghost"
               onClick={() => {
                 setResetRequested(true);
@@ -129,7 +128,7 @@ export function DataTableToolbar<TData extends RowData>({
               focusableWhenDisabled={resetRequested && resetFocused}
               className="h-9 px-3 rounded-xl text-muted-foreground hover:text-foreground"
             >
-              Reset
+              Reset filters
               <X className="ml-2 size-4" aria-hidden="true" />
             </Button>
           )}

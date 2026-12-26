@@ -6,7 +6,10 @@ import type {
   LineBasedRefundApprovalBlock,
 } from "./action-availability";
 import type { ContributionProviderData } from "./answers";
-import { buildContributionDesignationSet } from "../contribution-shared/designation-set";
+import {
+  buildContributionDesignationSet,
+  namePostedDesignationLines,
+} from "../contribution-shared/designation-set";
 import type {
   DesignationAllocationInput,
   DesignationFundInput,
@@ -169,6 +172,8 @@ export interface ContributionDetailInput {
   commitmentLinked?: boolean;
   isLineBasedGift?: boolean;
   isPostedLineBasedGift?: boolean;
+  postedOnly?: boolean;
+  recordedOutsideAsym?: boolean;
   lineBasedRefundApprovalBlock?: LineBasedRefundApprovalBlock;
 }
 
@@ -259,6 +264,7 @@ export interface ContributionDetail {
   actionAvailability: ContributionActionAvailability[];
   isLineBasedGift: boolean;
   isPostedLineBasedGift: boolean;
+  postedOnly?: true;
   /** Original donation truth — never mutated by corrections (ADR-CD-004). */
   original: {
     amountCents: number;
@@ -582,14 +588,7 @@ export function buildContributionDetail(
     missionaries: designationMissionaries,
   });
 
-  for (const [index, posted] of (input.postedLines ?? []).entries()) {
-    const line = designations.lines[index];
-
-    if (line) {
-      line.fundName = posted.fund_name ?? line.fundName;
-      line.missionaryName = posted.worker_public_name;
-    }
-  }
+  namePostedDesignationLines(designations, input.postedLines);
 
   const isLineBasedGift =
     input.isLineBasedGift ?? donation.intakeFormat === "line_based";
@@ -608,6 +607,7 @@ export function buildContributionDetail(
     refundBasis,
     amountNetOfRefunds: Boolean(input.postedLines?.length),
     isPosted: isPostedLineBasedGift,
+    recordedOutsideAsym: input.recordedOutsideAsym,
     donation: {
       id: donation.id,
       donor_id: donation.donorId,
@@ -785,6 +785,7 @@ export function buildContributionDetail(
     }),
     isLineBasedGift,
     isPostedLineBasedGift,
+    ...(input.postedOnly && { postedOnly: true as const }),
     tasks: [],
     batches: [],
     donorVisible: {

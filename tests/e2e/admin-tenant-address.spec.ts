@@ -651,6 +651,10 @@ test.describe("production build", () => {
   test("a person who signs in through the form reaches Web Studio from Mission Control without an error page", async ({
     page,
   }) => {
+    test.skip(
+      !process.env.PAYLOAD_DATABASE_URI,
+      "Web Studio needs a Payload database (PAYLOAD_DATABASE_URI)",
+    );
     // Council round 1, A6. The form signs in with a soft navigation, so the
     // document stays the one loaded at /login; Mission Control then fixes the
     // document's scope, and Web Studio lies outside the tenant segment.

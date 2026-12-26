@@ -1,6 +1,10 @@
 import type { EvePolicyConsultResult } from "../approval-budget/types";
 import type { EveAuditStore, EveVerifiedAuditIdentity } from "../audit/types";
-import type { EveGovernanceStore } from "../governance/types";
+import type { EveGovernanceEvaluation } from "../governance/kernel";
+import type {
+  EveGovernanceBlockReason,
+  EveGovernanceStore,
+} from "../governance/types";
 
 export type EveGithubFindingSeverity = "blocker" | "high" | "medium" | "low";
 
@@ -48,6 +52,10 @@ export interface EveGithubReviewPublicationInput {
   runId: string;
 }
 
+export type EveGithubReviewPostOutcome =
+  | { posted: true }
+  | { posted: false; reason: EveGovernanceBlockReason };
+
 export interface EveGithubReviewPublicationDependencies {
   auditStore: EveAuditStore;
   consultPolicy: (input: {
@@ -55,7 +63,10 @@ export interface EveGithubReviewPublicationDependencies {
     targetKey: string;
   }) => Promise<EvePolicyConsultResult>;
   governanceStore: EveGovernanceStore;
-  postReview: (review: EveGithubPreparedReview) => Promise<void>;
+  postReview: (
+    review: EveGithubPreparedReview,
+    recheckGovernance: () => Promise<EveGovernanceEvaluation>,
+  ) => Promise<EveGithubReviewPostOutcome>;
 }
 
 export type EveGithubReviewPublicationResult =

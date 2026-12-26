@@ -5,6 +5,7 @@ import { z } from "zod";
 
 import { runCommand } from "../../shared/command-rpc";
 import { ApiHttpError, ensureJsonBody } from "../../shared/http-errors";
+import { readAllPages } from "../../shared/read-all-pages";
 import { withOperation } from "../../shared/with-operation";
 
 import type { RequestSessionClient } from "../../shared/request-session-client";
@@ -24,9 +25,6 @@ const locationSelect = `
   created_at,
   updated_at
 `;
-
-const DIRECTORY_PAGE = 200;
-const DIRECTORY_MAX_PAGES = 50;
 
 const locationMutationSchema = z.object({
   id: z.guid().optional(),
@@ -56,12 +54,16 @@ const directoryRowSchema = z.object({
 });
 
 async function readMissionaryNames(sessionClient: RequestSessionClient) {
-  const names: { id: string; full_name: string }[] = [];
+  const names = new Map<string, string>();
+  let offset = 0;
+  let known = -1;
 
-  for (let page = 0; page < DIRECTORY_MAX_PAGES; page += 1) {
+  while (names.size > known) {
+    known = names.size;
+
     const { data, error } = await sessionClient.rpc(
       "admin_missionary_directory_rows",
-      { p_limit: DIRECTORY_PAGE, p_offset: page * DIRECTORY_PAGE },
+      { p_limit: null, p_offset: offset },
     );
 
     if (error) {
@@ -69,42 +71,44 @@ async function readMissionaryNames(sessionClient: RequestSessionClient) {
     }
 
     const rows = z.array(directoryRowSchema).parse(data ?? []);
+    offset += rows.length;
 
     for (const row of rows) {
-      names.push({
-        id: row.id,
-        full_name:
-          row.full_name?.trim() ||
+      names.set(
+        row.id,
+        row.full_name?.trim() ||
           row.display_name?.trim() ||
           "Unnamed missionary",
-      });
-    }
-
-    if (rows.length < DIRECTORY_PAGE) {
-      break;
+      );
     }
   }
 
-  return names.sort((left, right) =>
-    left.full_name.localeCompare(right.full_name),
+  return Array.from(names, ([id, full_name]) => ({ id, full_name })).sort(
+    (left, right) => left.full_name.localeCompare(right.full_name),
   );
 }
 
 export const GET = withOperation(
   async ({ sessionClient, auth }) => {
-    const { data: locations, error } = await sessionClient
-      .from("locations")
-      .select(locationSelect)
-      .eq("tenant_id", auth.tenantId)
-      .order("sort_key", { ascending: true })
-      .order("title", { ascending: true });
+    const locations = await readAllPages(async (from, to) => {
+      const page = await sessionClient
+        .from("locations")
+        .select(locationSelect)
+        .eq("tenant_id", auth.tenantId)
+        .order("sort_key", { ascending: true })
+        .order("title", { ascending: true })
+        .order("id", { ascending: true })
+        .range(from, to);
 
-    if (error) {
-      throw new ApiHttpError(500, error.message);
-    }
+      if (page.error) {
+        throw new ApiHttpError(500, page.error.message);
+      }
+
+      return page;
+    });
 
     return NextResponse.json({
-      locations: locations ?? [],
+      locations,
       linkedEntities: {
         missionaries: await readMissionaryNames(sessionClient),
         projects: [],

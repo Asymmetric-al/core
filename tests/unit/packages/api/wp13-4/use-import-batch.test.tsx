@@ -360,4 +360,19 @@ describe("AL-2686 WP13 lane 4: the import screen's client of the imports route",
 
     expect(fetchMock).not.toHaveBeenCalled();
   });
+
+  it("carries the schema failure as the error's cause for an unreadable answer (ISM-04)", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => answer({ not: "the schema we expect" })),
+    );
+
+    const refusal = await importApi
+      .read_import_batch({ p_batch_id: BATCH_ID, p_after: 0 })
+      .catch((error: unknown) => error);
+
+    expect(refusal).toBeInstanceOf(ImportRequestError);
+    assert(refusal instanceof ImportRequestError);
+    expect(refusal.cause).toBeDefined();
+  });
 });

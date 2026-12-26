@@ -6,7 +6,7 @@ import type { Metadata } from "next";
 
 export const metadata: Metadata = {
   title: "Sign in",
-  description: "Sign in to the missionary portal.",
+  description: "Sign in to the Missionary Workspace.",
 };
 
 type LoginPageProps = {
@@ -25,8 +25,7 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
       nextPath={nextPath}
       endReason={endReason}
       demoOnly={Object.is(serverEnv.DEMO_ONLY_LOGIN, true)}
-      title="Sign In"
-      subtitle="Access the missionary portal"
+      subtitle="Access the Missionary Workspace"
       forgotPasswordHref="/forgot-password"
       showRegisterLink={false}
       accountNote="Missionary accounts are set up by invitation from your organization."

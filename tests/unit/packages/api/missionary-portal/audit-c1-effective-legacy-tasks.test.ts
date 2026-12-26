@@ -71,11 +71,17 @@ function createFakeClient(
         return strict.from("missionaries");
       }
 
-      if (name === "missionary_own_partners") {
-        return strict.from("donors");
+      if (name === "missionary_named_partners") {
+        return answer(
+          name,
+          (tables.donors ?? []).filter((row) => row.named_to_worker === true),
+        );
       }
 
-      if (name === "missionary_posted_gift_history") {
+      if (
+        name === "missionary_posted_gift_history" ||
+        name === "missionary_recent_gifts"
+      ) {
         return answer(name, []);
       }
 

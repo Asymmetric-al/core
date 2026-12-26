@@ -30,6 +30,24 @@ export function isRequestSessionClient(
   return requestSessions.has(client);
 }
 
+const refusedRequests = new WeakSet<Request>();
+
+export function databaseRefused(request: Request): boolean {
+  return refusedRequests.has(request);
+}
+
+function notingRefusals(request: Request): typeof fetch {
+  return async (input, init) => {
+    const answer = await fetch(input, init);
+
+    if (answer.status === 403) {
+      refusedRequests.add(request);
+    }
+
+    return answer;
+  };
+}
+
 /**
  * Whether the request carries a Supabase session the request's own client
  * could act as: a bearer token, or the session cookie. A request without one
@@ -86,6 +104,7 @@ export function createBearerSessionClient(
     createServerClient<Database>(url, key, {
       ...sessionCookieClient(policy, { getAll: () => [] }).options,
       global: {
+        fetch: notingRefusals(request),
         headers: {
           ...requestScopeHeaders(scope),
           Authorization: `Bearer ${bearerToken}`,
@@ -112,7 +131,11 @@ export async function createRequestSessionClient(
   return (
     createBearerSessionClient(request, scope) ??
     ofThisRequest(
-      await createClient(scope, {}, sessionCookiePolicyForRequest(request)),
+      await createClient(
+        scope,
+        { fetch: notingRefusals(request) },
+        sessionCookiePolicyForRequest(request),
+      ),
     )
   );
 }

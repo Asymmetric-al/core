@@ -437,8 +437,9 @@ for (const theme of ["light", "dark"]) {
           .getByRole("listitem"),
       ).toHaveCount(6);
       await expect(
-        pagination.getByRole("button", { name: "Go to next page" }),
-      ).toBeDisabled();
+        pagination.getByRole("button", { name: /^Go to .* page$/ }),
+      ).toHaveCount(0);
+      await expect(pagination.getByText(/^Page \d+ of \d+$/)).toHaveCount(0);
 
       const refresh = toolbar.getByRole("button", {
         name: "Refresh table",

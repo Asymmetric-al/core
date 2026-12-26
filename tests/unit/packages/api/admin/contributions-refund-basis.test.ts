@@ -67,7 +67,7 @@ function makeDatabase(amount: number, refunded: number) {
       return Response.json([]);
     }
 
-    if (pathname === "/rest/v1/rpc/staff_contribution_list") {
+    if (pathname === "/rest/v1/rpc/staff_gift_list") {
       return Response.json(contributionListRows(tables.donations));
     }
 

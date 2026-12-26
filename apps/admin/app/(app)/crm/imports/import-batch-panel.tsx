@@ -8,6 +8,8 @@ import {
   importApi,
   useActiveImport,
 } from "@asym/database/hooks";
+import { readKeptLoad } from "@asym/database/load-failure";
+import { DataGridRefreshNotice } from "@asym/ui/components/data-grid-panel";
 import {
   Alert,
   AlertDescription,
@@ -332,8 +334,9 @@ function RejectedRows({
 
 export function ActiveImportNotice({ batchId }: { batchId?: string }) {
   const active = useActiveImport();
+  const { data, loadError, refreshError } = readKeptLoad(active);
 
-  if (active.error) {
+  if (loadError) {
     return (
       <Alert variant="destructive">
         <AlertTitle>Could not check for an existing import</AlertTitle>
@@ -350,28 +353,59 @@ export function ActiveImportNotice({ batchId }: { batchId?: string }) {
     );
   }
 
-  const id = active.data?.batch_id;
+  const id = data?.batch_id;
 
   if (!id || id === batchId) {
+    if (refreshError) {
+      return (
+        <DataGridRefreshNotice
+          className="px-0"
+          error={{
+            title: "Couldn’t check for an existing import",
+            message:
+              "This is the last check. Any new import may be out of date.",
+            onRetry: () => {
+              runDetached(active.refetch());
+            },
+          }}
+        />
+      );
+    }
+
     return null;
   }
 
   return (
-    <Alert role="status">
-      <AlertTitle>An import is still open</AlertTitle>
-      <AlertDescription>
-        <p>
-          You can check a new file, but the current import or reversal must
-          finish before you can import or reverse another batch.
-        </p>
-        <ButtonLink
-          variant="outline"
-          render={<TenantLink href={`/crm/imports?batch=${id}`} />}
-        >
-          Open current import
-        </ButtonLink>
-      </AlertDescription>
-    </Alert>
+    <>
+      {refreshError ? (
+        <DataGridRefreshNotice
+          className="px-0"
+          error={{
+            title: "Couldn’t check for an existing import",
+            message:
+              "This is the last check. The open import below may be out of date.",
+            onRetry: () => {
+              runDetached(active.refetch());
+            },
+          }}
+        />
+      ) : null}
+      <Alert role="status">
+        <AlertTitle>An import is still open</AlertTitle>
+        <AlertDescription>
+          <p>
+            You can check a new file, but the current import or reversal must
+            finish before you can import or reverse another batch.
+          </p>
+          <ButtonLink
+            variant="outline"
+            render={<TenantLink href={`/crm/imports?batch=${id}`} />}
+          >
+            Open current import
+          </ButtonLink>
+        </AlertDescription>
+      </Alert>
+    </>
   );
 }
 

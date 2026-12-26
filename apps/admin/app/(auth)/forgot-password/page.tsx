@@ -3,7 +3,7 @@ import { ForgotPasswordScreen } from "@asym/ui/components/auth/ForgotPasswordScr
 import type { Metadata } from "next";
 
 export const metadata: Metadata = {
-  title: "Forgot password",
+  title: "Reset your password",
   description: "Reset your Mission Control password by email.",
 };
 

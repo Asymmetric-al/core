@@ -9,7 +9,11 @@ export type DeferredAction =
       readonly class: "decided_when_asked";
       readonly reason: string;
     }
-  | { readonly name: string; readonly class: "system" };
+  | {
+      readonly name: string;
+      readonly class: "system";
+      readonly reason?: string;
+    };
 
 export const DEFERRED_ACTIONS: readonly DeferredAction[] = [
   {
@@ -66,6 +70,12 @@ export const DEFERRED_ACTIONS: readonly DeferredAction[] = [
       "The facts, the file and the receiver of the receipt are fixed when the person asks. A request for a first receipt may name only the gift. Its receipt is sent only while it is still version 1.",
   },
   {
+    name: "workflows/chunk.requested/import_legal_hold",
+    class: "decided_when_asked",
+    reason:
+      "The hold or its release is recorded when the person asks. The job only tells storage which files a hold covers now.",
+  },
+  {
     name: "mail-schedule",
     class: "decided_when_asked",
     reason:
@@ -86,6 +96,13 @@ export const DEFERRED_ACTIONS: readonly DeferredAction[] = [
   { name: "workflow-dispatch-recovery-scan", class: "system" },
   { name: "website-recheck", class: "system" },
   { name: "receipt-file-schedule", class: "system" },
+  {
+    name: "settlement-schedule",
+    class: "system",
+    reason:
+      "It keeps what the payment provider says about payouts and balance movements, and no person asks for that work, so there is no person whose assignment could be proved.",
+  },
+  { name: "giving-contract-check", class: "system" },
   { name: "media-purge", class: "system" },
   { name: "file-cleanup", class: "system" },
   {

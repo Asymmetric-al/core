@@ -462,6 +462,34 @@ test("Support search keeps the query visible and shows full assignee options", a
   await expect(page.getByRole("menu")).toBeHidden();
 });
 
+test("Support settings show the first inbox control alongside the navigation and notice on a small phone", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 568 });
+  await page.goto(
+    new URL(demoTenantPath("/support/settings/inbox"), adminBaseURL).href,
+  );
+  const signature = page.getByRole("combobox", { name: "Default signature" });
+  await expect(signature).toBeVisible();
+  await page.evaluate(() => document.fonts.ready);
+
+  await expect(
+    page.getByRole("heading", { level: 1, name: "Inbox identity" }),
+  ).toBeInViewport();
+  const hub = page.getByRole("navigation", { name: "Support Hub section" });
+  await expect(hub.getByRole("link", { name: "Settings" })).toHaveAttribute(
+    "aria-current",
+    "page",
+  );
+  await expect(
+    page.getByRole("combobox", { name: "Support settings page" }),
+  ).toContainText("Inbox identity");
+  await expect(
+    page.getByRole("note").filter({ hasText: "Saved, not applied yet" }),
+  ).toBeInViewport({ ratio: 1 });
+  await expect(signature).toBeInViewport({ ratio: 1 });
+});
+
 test("Support settings fit the panel between the two navigation columns", async ({
   page,
 }) => {
@@ -524,6 +552,36 @@ test("Support settings fit the panel between the two navigation columns", async 
       ),
     )
     .toBe(true);
+});
+
+test("Administration shows each destination's full description on a phone", async ({
+  page,
+}) => {
+  await page.goto(new URL(demoTenantPath("/settings"), adminBaseURL).href);
+
+  const descriptions = page
+    .getByRole("main")
+    .getByRole("link")
+    .getByRole("paragraph");
+
+  await expect.poll(() => descriptions.count()).toBeGreaterThanOrEqual(5);
+  await page.evaluate(() => document.fonts.ready);
+
+  for (const width of [320, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+
+    const clipped = await descriptions.evaluateAll((nodes) =>
+      nodes
+        .filter(
+          (node) =>
+            node.scrollHeight > node.clientHeight + 1 ||
+            node.scrollWidth > node.clientWidth + 1,
+        )
+        .map((node) => node.textContent),
+    );
+
+    expect.soft(clipped, `Clipped descriptions at ${width}px`).toEqual([]);
+  }
 });
 
 test("long addresses stay inside the directory and pending invitation", async ({

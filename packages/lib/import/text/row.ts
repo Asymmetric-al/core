@@ -82,8 +82,13 @@ function warningCode(
     : null;
 }
 
+const differ = (readings: readonly (string | undefined)[]) =>
+  new Set(readings.filter((reading) => reading !== undefined)).size > 1;
+
 function conflicts(effects: readonly ImportPlanEffect[]): ImportPlanProblem[] {
-  return new Set(effects.map(({ value }) => value)).size > 1
+  return differ(effects.map(({ value }) => value)) ||
+    differ(effects.map(({ date }) => date)) ||
+    differ(effects.map(({ country }) => country))
     ? effects.map(({ field, column, value }) => ({
         code: "conflicting_value",
         field,

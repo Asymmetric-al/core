@@ -32,6 +32,7 @@ export interface FullLoginCardProps {
   password: string;
   isLoading?: boolean;
   error?: string | null;
+  invalidCredentials?: boolean;
   demoEnabled?: boolean;
   demoLoading?: boolean;
   /** Null hides the link where password reset is not offered. */
@@ -54,6 +55,7 @@ export function FullLoginCard({
   password,
   isLoading = false,
   error,
+  invalidCredentials = false,
   demoEnabled = false,
   demoLoading = false,
   forgotPasswordHref = "/forgot-password",
@@ -68,6 +70,7 @@ export function FullLoginCard({
 }: FullLoginCardProps) {
   const [showPassword, setShowPassword] = React.useState(false);
   const errorId = React.useId();
+  const fieldsInvalid = error && invalidCredentials ? true : undefined;
   const describedBy = error ? errorId : undefined;
   const emailRef = React.useRef<HTMLInputElement>(null);
   const submitRef = React.useRef<HTMLButtonElement>(null);
@@ -119,7 +122,7 @@ export function FullLoginCard({
                 value={email}
                 onChange={(event) => onEmailChange(event.target.value)}
                 placeholder="you@example.com"
-                aria-invalid={error ? true : undefined}
+                aria-invalid={fieldsInvalid}
                 aria-describedby={describedBy}
                 required
               />
@@ -146,7 +149,7 @@ export function FullLoginCard({
                   autoComplete="current-password"
                   value={password}
                   onChange={(event) => onPasswordChange(event.target.value)}
-                  aria-invalid={error ? true : undefined}
+                  aria-invalid={fieldsInvalid}
                   aria-describedby={describedBy}
                   required
                 />

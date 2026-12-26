@@ -20,6 +20,7 @@ import {
 } from "@asym/ui/components/shadcn/empty";
 import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
 import type { SealedCareCase } from "@asym/database/sealed-care";
+import { UnsavedNote } from "@/features/mission-control/unsaved-note";
 import { LockKeyhole } from "lucide-react";
 import { useState } from "react";
 import type { Dispatch, SetStateAction } from "react";
@@ -43,7 +44,6 @@ import type { NoteDraft } from "./case-notes";
 import { CasePeople } from "./case-people";
 import { EmergencyAccessBanner, EmergencyReviews } from "./emergency-access";
 import { runChange } from "./run-change";
-import { UnsavedNote } from "./unsaved-note";
 import { useEmergencyClock } from "./use-emergency-clock";
 
 const TITLE = "Sealed case";

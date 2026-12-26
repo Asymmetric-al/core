@@ -222,7 +222,7 @@ export function ChangePasswordForm({ className }: { className?: string }) {
           <LabeledField
             label="New password"
             error={errors.next}
-            description={`At least ${MIN_LENGTH} characters. A short phrase works well.`}
+            description={`At least ${MIN_LENGTH} characters.`}
           >
             <Input
               name={FIELD_NAMES.next}

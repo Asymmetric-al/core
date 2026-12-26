@@ -79,7 +79,7 @@ test.each([
   ["on", "1"],
   ["off", ""],
 ])(
-  "offers the change of sign-in e-mail with the switch %s (AL-2671 N4 2c, ruling D3)",
+  "offers the change of sign-in email with the switch %s (AL-2671 N4 2c, ruling D3)",
   (_mode, value) => {
     vi.stubEnv("CORE_SERVE_UNDER_PATHS", value);
 
@@ -89,7 +89,10 @@ test.each([
       expect(email.textContent).toContain("Change it below.");
       expect(email.textContent).not.toContain("administrator can change it");
       expect(
-        screen.getByRole("form", { name: "Change sign-in e-mail" }),
+        screen.getByRole("form", { name: "Change sign-in email" }),
+      ).toBeTruthy();
+      expect(
+        screen.getByRole("heading", { name: "Sign-in email" }),
       ).toBeTruthy();
     } finally {
       vi.unstubAllEnvs();

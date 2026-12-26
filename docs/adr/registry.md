@@ -149,7 +149,7 @@ lists as new, and the Stripe Connect topology record that ADR-0011 calls missing
 
 Authority, lanes and environments:
 
-- [0224: Human server work runs on the caller's token, and governed writes are SQL commands](0224-caller-token-server-lanes-and-sql-commands.md)
+- [0224: Human server work runs on the caller's token, and governed writes are SQL commands](0224-caller-token-server-lanes-and-sql-commands.md) (amended 2026-12-25 for agents outside the app)
 - [0225: One database role per runtime, and one migration owner per schema](0225-database-roles-per-runtime.md)
 - [0226: One release job per environment, an environment marker, and repair rather than reset](0226-one-release-job-environment-marker-and-repair-not-reset.md)
 - [0227: One policy pattern, one selected assignment, and how each surface carries the tenant](0227-one-policy-pattern-and-the-carried-tenant.md)
@@ -172,7 +172,7 @@ Money:
 
 The assistant and the person lifecycle:
 
-- [0238: An AI assistant has no lane of its own; it acts on the token and tenant of the person it serves](0238-ai-assistance-has-no-lane-of-its-own.md)
+- [0238: An AI assistant has no lane of its own; it acts on the token and tenant of the person it serves](0238-ai-assistance-has-no-lane-of-its-own.md) (amended 2026-12-25: an agent outside the app proves itself with its own credential)
 - [0239: A tenant's erasure of a person stops at that tenant; closing an account is the person's own act](0239-tenant-erasure-is-distinct-from-account-closure.md)
 
 The canonical directory ended at 0223 before allocation. Numbers 0224–0239 were
@@ -189,7 +189,7 @@ carries the work packages.
 
 ## Accepted Agent-First platform architecture record — AL-2898
 
-- [0240: Agents as First-Class Users — Remote MCP Server, Agent-Native CLI, Dual AI Provisioning, and Risk-Tiered Configurable Autonomy](0240-agents-as-first-class-users-mcp-cli-and-risk-tiered-autonomy.md) (amended 2026-11-30 for 100% tenant-owned home-domain routing and Ruling 9 fresh-proof / lean OAuth 2.1 alignment)
+- [0240: Agents as First-Class Users — Remote MCP Server, Agent-Native CLI, Dual AI Provisioning, and Risk-Tiered Configurable Autonomy](0240-agents-as-first-class-users-mcp-cli-and-risk-tiered-autonomy.md) (amended 2026-11-30 for 100% tenant-owned home-domain routing and Ruling 9 fresh-proof / lean OAuth 2.1 alignment, and 2026-12-25 for stored agent credentials)
 
 The canonical directory ended at 0239 before allocation. Number 0240 was absent
 from the directory, the pending-collision register, and the open pull requests

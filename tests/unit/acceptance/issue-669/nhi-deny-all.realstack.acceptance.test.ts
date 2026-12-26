@@ -22,16 +22,44 @@ import {
 
 const REQUEST_ROLES = ["anon", "authenticated", "service_role"] as const;
 
-const OUTSIDERS = [...REQUEST_ROLES, "tenant_guard"] as const;
+const ENTERED =
+  "(tenant_id = ( SELECT tenant_guard.current_tenant_id() AS current_tenant_id))";
 
-const STATEMENTS = TABLES.flatMap((table) => [
+const READS = TABLES.flatMap((table) => [
   `SELECT * FROM ${table}`,
   `SELECT id FROM ${table}`,
+]);
+
+const WRITES = TABLES.flatMap((table) => [
   `INSERT INTO ${table} (tenant_id) VALUES (gen_random_uuid())`,
   `UPDATE ${table} SET tenant_id = tenant_id`,
   `DELETE FROM ${table}`,
   `TRUNCATE ${table} CASCADE`,
 ]);
+
+const AGENT_FIELDS = [
+  "id",
+  "tenant_id",
+  "owner_membership_id",
+  "display_name",
+  "is_active",
+  "credential_epoch",
+  "sender_constraint",
+  "created_at",
+].map((column) => `UPDATE authz.service_accounts SET ${column} = ${column}`);
+
+const REFUSALS = [
+  ...REQUEST_ROLES.map((name) => [name, [...READS, ...WRITES]] as const),
+  [
+    "tenant_guard",
+    [
+      ...WRITES,
+      ...AGENT_FIELDS,
+      "UPDATE authz.service_account_capability_grants SET expires_at = NULL",
+      "SELECT id FROM authz.service_account_capability_grants FOR SHARE",
+    ],
+  ] as const,
+];
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "the migrate job sets TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
@@ -39,7 +67,7 @@ test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 );
 
 describe.skipIf(!ADMIN_URL)(
-  "AL-2310: nobody but the owner reaches the service account tables",
+  "AL-2310: nobody but the owner and the guard reaches the service account tables",
   () => {
     const db = new Client({ connectionString: ADMIN_URL });
 
@@ -48,18 +76,25 @@ describe.skipIf(!ADMIN_URL)(
     afterAll(() => db.end());
 
     it.each(TABLES)(
-      "%s forces row security, has no policy and gives nobody a privilege",
+      "%s forces row security and lets the guard read its own organization, and nobody else",
       async (table) => {
         await expect(
           one(
             db,
             `SELECT c.relowner::regrole::text AS owner, c.relrowsecurity AS rls,
                     c.relforcerowsecurity AS forced,
-                    (SELECT count(*)::int FROM pg_policy AS p WHERE p.polrelid = c.oid) AS policies,
+                    ARRAY(SELECT concat_ws(' ', p.polname, p.polcmd, p.polroles::regrole[], p.polpermissive,
+                                           pg_get_expr(p.polqual, p.polrelid), pg_get_expr(p.polwithcheck, p.polrelid))
+                            FROM pg_policy AS p WHERE p.polrelid = c.oid) AS policies,
                     ARRAY(SELECT DISTINCT a.grantee::regrole::text
-                            FROM aclexplode(coalesce(c.relacl, acldefault('r', c.relowner))) AS a) AS holders,
-                    (SELECT count(*)::int FROM pg_attribute AS a
-                      WHERE a.attrelid = c.oid AND a.attacl IS NOT NULL) AS column_grants
+                            FROM aclexplode(coalesce(c.relacl, acldefault('r', c.relowner))) AS a
+                           WHERE a.grantee <> c.relowner AND a.privilege_type <> 'SELECT') AS writers,
+                    ARRAY(SELECT DISTINCT a.grantee::regrole::text
+                            FROM aclexplode(coalesce(c.relacl, acldefault('r', c.relowner))) AS a
+                           WHERE a.grantee <> c.relowner) AS holders,
+                    ARRAY(SELECT concat_ws(' ', a.attname, g.grantee::regrole, g.privilege_type)
+                            FROM pg_attribute AS a, aclexplode(a.attacl) AS g
+                           WHERE a.attrelid = c.oid) AS column_grants
                FROM pg_class AS c WHERE c.oid = $1::regclass`,
             [table],
           ),
@@ -67,9 +102,15 @@ describe.skipIf(!ADMIN_URL)(
           owner: "postgres",
           rls: true,
           forced: true,
-          policies: 0,
-          holders: ["postgres"],
-          column_grants: 0,
+          policies: [
+            `tenant_guard_isolation * {tenant_guard} t ${ENTERED} ${ENTERED}`,
+          ],
+          writers: [],
+          holders: ["tenant_guard"],
+          column_grants:
+            table === "authz.service_accounts"
+              ? ["updated_at tenant_guard UPDATE"]
+              : [],
         });
       },
     );
@@ -111,18 +152,46 @@ describe.skipIf(!ADMIN_URL)(
       });
     });
 
-    it.each(OUTSIDERS)("answers 42501 to every statement of %s", (outsider) =>
-      inTx(db, async () => {
-        const { owner, admin } = await organization(db);
-        await grantTo(db, admin, await accountOf(db, owner));
-        await enterAs(db, outsider, owner.tenant);
+    it.each(REFUSALS)(
+      "answers 42501 to %s, for all it may not do",
+      (outsider, statements) =>
+        inTx(db, async () => {
+          const { owner, admin } = await organization(db);
+          await grantTo(db, admin, await accountOf(db, owner));
+          await enterAs(db, outsider, owner.tenant);
 
-        for (const sql of STATEMENTS) {
-          const { code } = await attempt(db, sql);
-          expect([sql, code]).toEqual([sql, "42501"]);
-        }
-      }),
+          for (const sql of statements) {
+            const { code } = await attempt(db, sql);
+            expect([sql, code]).toEqual([sql, "42501"]);
+          }
+        }),
     );
+
+    it("shows the guard the rows of the organization it entered, and none before it enters", () =>
+      inTx(db, async () => {
+        const [here, there] = [await organization(db), await organization(db)];
+
+        for (const { owner, admin } of [here, there]) {
+          await grantTo(db, admin, await accountOf(db, owner));
+        }
+
+        const seen = async () =>
+          await Promise.all(
+            TABLES.map(async (table) => {
+              const { rows } = await db.query(
+                `SELECT DISTINCT tenant_id FROM ${table}`,
+              );
+
+              return readRows(rows).map(({ tenant_id }) => tenant_id);
+            }),
+          );
+
+        await enterAs(db, "tenant_guard", here.tenant);
+        await expect(seen()).resolves.toEqual([[here.tenant], [here.tenant]]);
+
+        await db.query("SELECT set_config('app.current_tenant_id', '', true)");
+        await expect(seen()).resolves.toEqual([[], []]);
+      }));
 
     it("answers 42501 to the account's own owner and to an administrator", () =>
       inTx(db, async () => {

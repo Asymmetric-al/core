@@ -213,6 +213,47 @@ async function call(handler: Handler, ...args: Parameters<typeof makeReq>) {
 }
 
 describe("the media library's registration and removal under /web-studio/api (WP6 rest, pull request 2)", () => {
+  it("shows containment or deletion in the editor only for the selected organization's own library asset", async () => {
+    const { readMediaEditorStatus } =
+      await import("../../../apps/admin/src/cms/tenancy/core-session");
+
+    const req = await makeReq({});
+    const row = { id: ASSET, tenant_id: TENANT_A, status: "contained" };
+    store.rows = [row];
+    await expect(readMediaEditorStatus(req, ASSET)).resolves.toBe("contained");
+    store.rows = [{ ...row, status: "deleted" }];
+    await expect(readMediaEditorStatus(req, ASSET)).resolves.toBe("deleted");
+    store.rows = [{ ...row, tenant_id: TENANT_B }];
+    await expect(readMediaEditorStatus(req, ASSET)).resolves.toBeNull();
+    store.rows = [{ ...row, ministry: true }];
+    await expect(readMediaEditorStatus(req, ASSET)).resolves.toBeNull();
+    store.rows = [row];
+    store.readError = { message: "Unavailable" };
+    await expect(readMediaEditorStatus(req, ASSET)).resolves.toBeNull();
+    store.readError = null;
+    store.session = false;
+    await expect(readMediaEditorStatus(req, ASSET)).resolves.toBeNull();
+    expect(store.register).not.toHaveBeenCalled();
+    expect(store.remove).not.toHaveBeenCalled();
+  });
+
+  it("opens the editor with the state Core holds for the stored image", async () => {
+    const { MediaNativeEditViewServer } =
+      await import("../../../apps/admin/src/cms-ui/web-studio/media/document/MediaNativeEditViewServer");
+
+    store.rows = [{ id: ASSET, tenant_id: TENANT_A, status: "contained" }];
+
+    const view = await MediaNativeEditViewServer({
+      doc: { id: ASSET },
+      documentSubViewType: "default",
+      formState: {},
+      initPageResult: { req: await makeReq({}) },
+      viewType: "document",
+    });
+
+    expect(view).toHaveProperty("props.custody", "contained");
+  });
+
   it("are Payload root endpoints, so they answer under /web-studio/api where the cookie binds the organization", () => {
     expect(paths).toEqual([
       "post /web-studio/media/register",

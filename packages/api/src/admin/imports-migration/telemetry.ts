@@ -157,7 +157,13 @@ const jobSchema = z.strictObject({
   ]),
   tenantId: identifierSchema,
   subject: z.strictObject({
-    type: z.enum(["import", "import_plan", "import_reversal", "switch"]),
+    type: z.enum([
+      "import",
+      "import_legal_hold",
+      "import_plan",
+      "import_reversal",
+      "switch",
+    ]),
     id: identifierSchema,
   }),
   dispatchRequestId: identifierSchema.optional(),
@@ -197,7 +203,7 @@ const failureEvent = z.enum([
   "page_load_failed",
 ]);
 
-const systemJobs = z.enum(["import_sweep"]);
+const systemJobs = z.enum(["import_sweep", "import_legal_hold"]);
 
 export type SystemJob = z.output<typeof systemJobs>;
 

@@ -8,9 +8,15 @@ import {
 import { isString } from "../value-guards";
 
 import type {
+  EveGithubOperationOutcome,
   EveGithubOperatorInput,
   EveGithubOperatorRequest,
 } from "@asym/api/eve/github-operator";
+import type { EveGovernanceEvaluation } from "@asym/api/eve/governance";
+
+type RecheckGovernance = () => Promise<EveGovernanceEvaluation>;
+
+type GithubRequest = Parameters<typeof githubRequest>[0];
 
 const ignoredResponse = z.unknown();
 
@@ -75,6 +81,22 @@ const createdCommitResponse = z.object({
 
 const workflowRunResponse = z.object({ run_attempt: z.number().optional() });
 
+async function githubWrite<T>(
+  recheckGovernance: RecheckGovernance,
+  request: GithubRequest & { method: "PATCH" | "POST" },
+  schema: z.ZodType<T>,
+) {
+  const recheck = await recheckGovernance();
+
+  if (!recheck.allowed) {
+    return { performed: false, reason: recheck.reason } as const;
+  }
+
+  const { body } = await githubRequest(request, schema);
+
+  return { performed: true, body } as const;
+}
+
 async function verifyIssue(input: EveGithubOperatorInput, issueNumber: number) {
   const issue = await githubRequest(
     {
@@ -131,7 +153,8 @@ async function verifyPullRequestIssue(
 async function createIssue(
   input: EveGithubOperatorInput,
   request: Extract<EveGithubOperatorRequest, { operation: "create_issue" }>,
-) {
+  recheckGovernance: RecheckGovernance,
+): Promise<EveGithubOperationOutcome> {
   const marker = `<!-- eve:github-operation:create_issue:${input.runId} -->`;
 
   for (let page = 1; page <= 30; page += 1) {
@@ -147,7 +170,11 @@ async function createIssue(
     const match = existing.body.find((issue) => issue.body?.includes(marker));
 
     if (match?.number !== undefined && match.number > 0) {
-      return { resourceId: String(match.number), resourceUrl: match.html_url };
+      return {
+        performed: true,
+        resourceId: String(match.number),
+        resourceUrl: match.html_url,
+      };
     }
 
     if (existing.body.length < 100) {
@@ -155,7 +182,8 @@ async function createIssue(
     }
   }
 
-  const created = await githubRequest(
+  const created = await githubWrite(
+    recheckGovernance,
     {
       body: {
         title: request.title,
@@ -169,7 +197,12 @@ async function createIssue(
     createdResourceResponse,
   );
 
+  if (!created.performed) {
+    return created;
+  }
+
   return {
+    performed: true,
     resourceId: String(created.body.number),
     resourceUrl: created.body.html_url,
   };
@@ -178,7 +211,8 @@ async function createIssue(
 async function createBranch(
   input: EveGithubOperatorInput,
   request: Extract<EveGithubOperatorRequest, { operation: "create_branch" }>,
-) {
+  recheckGovernance: RecheckGovernance,
+): Promise<EveGithubOperationOutcome> {
   await verifyIssue(input, request.issueNumber);
   const root = `/repos/${pathPart(input.owner)}/${pathPart(input.repo)}/git/ref/heads`;
 
@@ -195,7 +229,7 @@ async function createBranch(
   );
 
   if (existing) {
-    return { resourceId: request.branch };
+    return { performed: true, resourceId: request.branch };
   }
 
   const base = await githubRequest(
@@ -207,7 +241,8 @@ async function createBranch(
     refResponse,
   );
 
-  await githubRequest(
+  const written = await githubWrite(
+    recheckGovernance,
     {
       body: { ref: `refs/heads/${request.branch}`, sha: base.body.object.sha },
       installationId: input.installationId,
@@ -217,7 +252,11 @@ async function createBranch(
     ignoredResponse,
   );
 
-  return { resourceId: request.branch };
+  if (!written.performed) {
+    return written;
+  }
+
+  return { performed: true, resourceId: request.branch };
 }
 
 async function* pullRequestsOnHead(
@@ -257,7 +296,8 @@ async function openPullRequest(
     EveGithubOperatorRequest,
     { operation: "open_pull_request" }
   >,
-) {
+  recheckGovernance: RecheckGovernance,
+): Promise<EveGithubOperationOutcome> {
   await verifyIssue(input, request.issueNumber);
   const pullsPath = `/repos/${pathPart(input.owner)}/${pathPart(input.repo)}/pulls`;
 
@@ -294,6 +334,7 @@ async function openPullRequest(
 
     if (toRequestedBase && pullRequest.state === "open") {
       return {
+        performed: true,
         resourceId: String(pullRequest.number),
         resourceUrl: pullRequest.html_url,
       };
@@ -320,7 +361,8 @@ async function openPullRequest(
     );
   }
 
-  const created = await githubRequest(
+  const created = await githubWrite(
+    recheckGovernance,
     {
       body: {
         base: request.baseBranch,
@@ -336,7 +378,12 @@ async function openPullRequest(
     createdResourceResponse,
   );
 
+  if (!created.performed) {
+    return created;
+  }
+
   return {
+    performed: true,
     resourceId: String(created.body.number),
     resourceUrl: created.body.html_url,
   };
@@ -374,7 +421,8 @@ async function findSafeFixCommit(
 async function pushSafeFix(
   input: EveGithubOperatorInput,
   request: Extract<EveGithubOperatorRequest, { operation: "push_safe_fix" }>,
-) {
+  recheckGovernance: RecheckGovernance,
+): Promise<EveGithubOperationOutcome> {
   const issue = await verifyIssue(input, request.issueNumber);
   const createdAt = z.iso.datetime().parse(issue.created_at);
 
@@ -403,7 +451,11 @@ async function pushSafeFix(
   );
 
   if (prior) {
-    return { resourceId: prior.sha, resourceUrl: prior.html_url };
+    return {
+      performed: true,
+      resourceId: prior.sha,
+      resourceUrl: prior.html_url,
+    };
   }
 
   const commit = await githubRequest(
@@ -415,7 +467,8 @@ async function pushSafeFix(
     commitTreeResponse,
   );
 
-  const tree = await githubRequest(
+  const tree = await githubWrite(
+    recheckGovernance,
     {
       body: {
         base_tree: commit.body.tree.sha,
@@ -434,7 +487,12 @@ async function pushSafeFix(
     treeResponse,
   );
 
-  const nextCommit = await githubRequest(
+  if (!tree.performed) {
+    return tree;
+  }
+
+  const nextCommit = await githubWrite(
+    recheckGovernance,
     {
       body: {
         message: `${request.commitMessage}\n\n${marker}`,
@@ -448,7 +506,12 @@ async function pushSafeFix(
     createdCommitResponse,
   );
 
-  await githubRequest(
+  if (!nextCommit.performed) {
+    return nextCommit;
+  }
+
+  const written = await githubWrite(
+    recheckGovernance,
     {
       body: { force: false, sha: nextCommit.body.sha },
       installationId: input.installationId,
@@ -458,31 +521,41 @@ async function pushSafeFix(
     ignoredResponse,
   );
 
+  if (!written.performed) {
+    return written;
+  }
+
   return {
+    performed: true,
     resourceId: nextCommit.body.sha,
     resourceUrl: nextCommit.body.html_url,
   };
 }
 
-export async function performEveGithubOperation(input: EveGithubOperatorInput) {
+export async function performEveGithubOperation(
+  input: EveGithubOperatorInput,
+  recheckGovernance: RecheckGovernance,
+): Promise<EveGithubOperationOutcome> {
   const request = input.request;
 
   switch (request.operation) {
     case "create_issue": {
-      return await createIssue(input, request);
+      return await createIssue(input, request, recheckGovernance);
     }
 
     case "create_branch": {
-      return await createBranch(input, request);
+      return await createBranch(input, request, recheckGovernance);
     }
 
     case "open_pull_request": {
-      return await openPullRequest(input, request);
+      return await openPullRequest(input, request, recheckGovernance);
     }
 
     case "add_labels": {
       await verifyIssue(input, request.issueNumber);
-      await githubRequest(
+
+      const written = await githubWrite(
+        recheckGovernance,
         {
           body: { labels: request.labels },
           installationId: input.installationId,
@@ -492,7 +565,11 @@ export async function performEveGithubOperation(input: EveGithubOperatorInput) {
         ignoredResponse,
       );
 
-      return { resourceId: String(request.targetNumber) };
+      if (!written.performed) {
+        return written;
+      }
+
+      return { performed: true, resourceId: String(request.targetNumber) };
     }
 
     case "rerun_failed_workflow": {
@@ -508,10 +585,11 @@ export async function performEveGithubOperation(input: EveGithubOperatorInput) {
       );
 
       if (workflow.body.run_attempt !== request.expectedRunAttempt) {
-        return { resourceId: String(request.workflowRunId) };
+        return { performed: true, resourceId: String(request.workflowRunId) };
       }
 
-      await githubRequest(
+      const written = await githubWrite(
+        recheckGovernance,
         {
           installationId: input.installationId,
           method: "POST",
@@ -520,7 +598,11 @@ export async function performEveGithubOperation(input: EveGithubOperatorInput) {
         ignoredResponse,
       );
 
-      return { resourceId: String(request.workflowRunId) };
+      if (!written.performed) {
+        return written;
+      }
+
+      return { performed: true, resourceId: String(request.workflowRunId) };
     }
 
     case "update_pull_request": {
@@ -530,7 +612,9 @@ export async function performEveGithubOperation(input: EveGithubOperatorInput) {
         request.issueNumber,
         request.pullRequestNumber,
       );
-      await githubRequest(
+
+      const written = await githubWrite(
+        recheckGovernance,
         {
           body: { state: request.state },
           installationId: input.installationId,
@@ -540,11 +624,15 @@ export async function performEveGithubOperation(input: EveGithubOperatorInput) {
         ignoredResponse,
       );
 
-      return { resourceId: String(request.pullRequestNumber) };
+      if (!written.performed) {
+        return written;
+      }
+
+      return { performed: true, resourceId: String(request.pullRequestNumber) };
     }
 
     case "push_safe_fix": {
-      return await pushSafeFix(input, request);
+      return await pushSafeFix(input, request, recheckGovernance);
     }
 
     default: {

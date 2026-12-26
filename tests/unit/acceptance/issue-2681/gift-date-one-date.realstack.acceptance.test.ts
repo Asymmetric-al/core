@@ -220,6 +220,19 @@ function rowsOf(a: Awaited<ReturnType<typeof attempt>>) {
   return readRows(a.rows);
 }
 
+async function donorStagedGift(db: Client, gift: Gift) {
+  return rowsOf(
+    await asCaller(
+      db,
+      gift.viewer,
+      `SELECT p.donation->'staged_gift' AS staged
+         FROM public.donor_own_gift_page('', 100) AS p
+        WHERE p.donation->>'id' = $1`,
+      [gift.donation],
+    ),
+  );
+}
+
 async function readersOf(
   db: Client,
   gift: Gift,
@@ -480,12 +493,18 @@ describe.skipIf(!ADMIN_URL)(
         const waiting = await storedDates(db, gift.donation);
         expect(waiting).toMatchObject({ staged: null, posted: null });
         expect(waiting.donation).toBe(JAN_1);
+        await expect(donorStagedGift(db, gift)).resolves.toEqual([
+          { staged: { status: "needs_review", gift_date: null } },
+        ]);
 
         await zoneSet(db, w.admin, w.A.entity, LA);
         await expect(storedDates(db, gift.donation)).resolves.toMatchObject({
           donation: DEC_31,
           staged: DEC_31,
         });
+        await expect(donorStagedGift(db, gift)).resolves.toEqual([
+          { staged: { status: "needs_review", gift_date: DEC_31 } },
+        ]);
 
         expect((await approve(db, w.admin, gift.staged)).ok).toBe(true);
         await expect(readersOf(db, gift, w.finance, 2026)).resolves.toEqual(

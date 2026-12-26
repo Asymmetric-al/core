@@ -132,7 +132,7 @@ function CreateFlows() {
       <h2 id={headingId} className="text-base font-semibold">
         Create
       </h2>
-      <ul className="grid grid-cols-1 gap-3 @lg:grid-cols-2 @5xl:grid-cols-4">
+      <ul className="grid grid-cols-1 gap-3 @2xl:grid-cols-3">
         {CREATE_FLOWS.map((flow) => (
           <li key={flow.href} className="flex">
             <Item

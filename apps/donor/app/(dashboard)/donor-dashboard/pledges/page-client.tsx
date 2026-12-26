@@ -328,6 +328,8 @@ export default function DonorPledgesPage() {
     activeCountSentence = `From ${activeCount} active gifts.`;
   }
 
+  const billingUnavailable = wallet.data?.status === "unavailable";
+
   let body: React.ReactNode;
 
   if (loading && !giftsRetry.retrying) {
@@ -429,25 +431,20 @@ export default function DonorPledgesPage() {
 
   const previous = (
     <>
-      <div className="grid text-sm text-muted-foreground">
-        <span aria-hidden="true" className="invisible col-start-1 row-start-1">
-          {BILLING_UNAVAILABLE_SENTENCE}
-        </span>
-        <p
-          role="status"
-          aria-label="Billing availability"
-          aria-atomic="true"
-          className="col-start-1 row-start-1"
-        >
-          {wallet.data?.status === "unavailable"
-            ? BILLING_UNAVAILABLE_SENTENCE
-            : null}
-        </p>
-      </div>
-
       {/* With nothing cached, a retry loads afresh; the error view stays so
           Try again keeps focus. */}
       {body}
+
+      <p
+        role="status"
+        aria-label="Billing availability"
+        aria-atomic="true"
+        className={
+          billingUnavailable ? "text-sm text-muted-foreground" : "sr-only"
+        }
+      >
+        {billingUnavailable ? BILLING_UNAVAILABLE_SENTENCE : null}
+      </p>
     </>
   );
 

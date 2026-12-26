@@ -266,7 +266,7 @@ describe.skipIf(!ready)(
           await insertRow(db, "audit_logs", {
             id: q(k),
             tenant_id: q(tenant),
-            action: "'acc2675b.safety'",
+            action: "'staged_gift_posted'",
             resource_type: "'acc2675b'",
           });
         }
