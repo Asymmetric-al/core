@@ -13,17 +13,6 @@
       "reference": "packages/api/tests/unit/workflow-ledger.test.ts"
     },
     {
-      "key": "src/workflows/ledger.ts#workflowDispatchRequestRowSchema:field-drop:export const workflowDispatchRequestRowSchema = z . object ( { id : z . string ( ) , tenant_id : z . string ( ) , product_area : z . string ( ) , workflow_name : z . string ( ) , subject_type : z . string ( ) , subject_id : z . string ( ) , idempotency_key : z . string ( ) , schema_version : z . number ( ) , status : workflowDispatchRequestStatusSchema , dispatch_attempts : z . number ( ) , next_attempt_at : z . string ( ) , last_error_code : z . string ( ) . nullable ( ) , last_error_message : z . string ( ) . nullable ( ) , event_ids : z . array ( z . string ( ) ) . nullish ( ) . transform ( ( value ) => value ?? [ ] ) , context : z . record ( z . string ( ) , z . json ( ) . optional ( ) ) . nullish ( ) . transform ( ( value ) : JsonObject => value ?? { } ) , dispatched_at : z . string ( ) . nullable ( ) , dead_letter_at : z . string ( ) . nullable ( ) , created_at : z . string ( ) , updated_at : z . string ( ) , } ) ;~11",
-      "operator": "field-drop",
-      "original": "next_attempt_at: z.string()",
-      "replacement": "",
-      "outcome": "not-judged",
-      "law": "workflow.ledger.recovers-eligible-requests",
-      "class": "outside-limits",
-      "reason": "Without this field the row schema strips next_attempt_at from every parsed row. The recovery scan then merges its two due queues by request id alone, and the returned request loses its retry instant. With room for every due row the same rows are sent; the recovery law leaves scan order open and its caller supplies sufficient batch capacity. With a limit below the due rows the order decides which rows are sent: the work-claims-recovery examples `takes the earliest instant across the two due queues before applying the limit` hold it, and the dispatch-ledger example `backs a refusal off by one minute for each attempt the row has stored, from the database's clock` holds the returned retry instant. The outcome command examples also reject a malformed next_attempt_at in the returned row.",
-      "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/work-claims-recovery.test.ts; tests/unit/packages/api/workflows/dispatch-ledger.test.ts; packages/api/tests/unit/workflow-ledger.test.ts"
-    },
-    {
       "key": "src/workflows/ledger.ts#workflowDispatchRequestRowSchema:field-drop:export const workflowDispatchRequestRowSchema = z . object ( { id : z . string ( ) , tenant_id : z . string ( ) , product_area : z . string ( ) , workflow_name : z . string ( ) , subject_type : z . string ( ) , subject_id : z . string ( ) , idempotency_key : z . string ( ) , schema_version : z . number ( ) , status : workflowDispatchRequestStatusSchema , dispatch_attempts : z . number ( ) , next_attempt_at : z . string ( ) , last_error_code : z . string ( ) . nullable ( ) , last_error_message : z . string ( ) . nullable ( ) , event_ids : z . array ( z . string ( ) ) . nullish ( ) . transform ( ( value ) => value ?? [ ] ) , context : z . record ( z . string ( ) , z . json ( ) . optional ( ) ) . nullish ( ) . transform ( ( value ) : JsonObject => value ?? { } ) , dispatched_at : z . string ( ) . nullable ( ) , dead_letter_at : z . string ( ) . nullable ( ) , created_at : z . string ( ) , updated_at : z . string ( ) , } ) ;~12",
       "operator": "field-drop",
       "original": "last_error_code: z.string().nullable()",
@@ -2276,50 +2265,6 @@
       "law": "workflow.ledger.recovers-eligible-requests",
       "class": "outside-limits",
       "reason": "Both due reads receive the same injected read fault. A fault confined to the inbound queue would distinguish the error combination. The probe changes `??` to `&&`.",
-      "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
-    },
-    {
-      "key": "src/workflows/recovery.ts#runDispatchRecoveryScan:binary-swap:const rows = [ ... z . array ( workflowDispatchRequestRowSchema ) . parse ( others . data ?? [ ] ) , ... z . array ( workflowDispatchRequestRowSchema ) . parse ( inbound . data ?? [ ] ) , ] . sort ( ( a , b ) => Date . parse ( a . next_attempt_at ) - Date . parse ( b . next_attempt_at ) || subMillisecondMicros ( a . next_attempt_at ) - subMillisecondMicros ( b . next_attempt_at ) || a . id . localeCompare ( b . id ) , ) . slice ( 0 , limit ) ;~3",
-      "operator": "binary-swap",
-      "original": "||",
-      "replacement": "&&",
-      "outcome": "not-judged",
-      "law": "workflow.ledger.recovers-eligible-requests",
-      "class": "outside-limits",
-      "reason": "The merged due queues are sorted before slicing to capacity. With room for all due rows, reordering them preserves the required send set. The report histories now merge an inbound request with others, so the probe changes the order of sends, which no law judges. The probe changes `||` to `&&`. The millisecond difference controls the first comparison. Under a limit of one the work-claims-recovery examples `takes the earliest instant across the two due queues before applying the limit` hold the order.",
-      "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
-    },
-    {
-      "key": "src/workflows/recovery.ts#runDispatchRecoveryScan:binary-swap:const rows = [ ... z . array ( workflowDispatchRequestRowSchema ) . parse ( others . data ?? [ ] ) , ... z . array ( workflowDispatchRequestRowSchema ) . parse ( inbound . data ?? [ ] ) , ] . sort ( ( a , b ) => Date . parse ( a . next_attempt_at ) - Date . parse ( b . next_attempt_at ) || subMillisecondMicros ( a . next_attempt_at ) - subMillisecondMicros ( b . next_attempt_at ) || a . id . localeCompare ( b . id ) , ) . slice ( 0 , limit ) ;~4",
-      "operator": "binary-swap",
-      "original": "||",
-      "replacement": "&&",
-      "outcome": "not-judged",
-      "law": "workflow.ledger.recovers-eligible-requests",
-      "class": "outside-limits",
-      "reason": "The merged due queues are sorted before slicing to capacity. With room for all due rows, reordering them preserves the required send set. The report histories now merge an inbound request with others, so the probe changes the order of sends, which no law judges. The probe changes `||` to `&&`. The fractional difference controls the ID tie break. Under a limit of one the work-claims-recovery examples `takes the earliest instant across the two due queues before applying the limit` hold the order.",
-      "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
-    },
-    {
-      "key": "src/workflows/recovery.ts#runDispatchRecoveryScan:value-undefined:const rows = [ ... z . array ( workflowDispatchRequestRowSchema ) . parse ( others . data ?? [ ] ) , ... z . array ( workflowDispatchRequestRowSchema ) . parse ( inbound . data ?? [ ] ) , ] . sort ( ( a , b ) => Date . parse ( a . next_attempt_at ) - Date . parse ( b . next_attempt_at ) || subMillisecondMicros ( a . next_attempt_at ) - subMillisecondMicros ( b . next_attempt_at ) || a . id . localeCompare ( b . id ) , ) . slice ( 0 , limit ) ;~4",
-      "operator": "value-undefined",
-      "original": "Date.parse(a.next_attempt_at)",
-      "replacement": "undefined",
-      "outcome": "not-judged",
-      "law": "workflow.ledger.recovers-eligible-requests",
-      "class": "outside-limits",
-      "reason": "The merged due queues are sorted before slicing to capacity. With room for all due rows, reordering them preserves the required send set. The report histories now merge an inbound request with others, so the probe changes the order of sends, which no law judges. The probe changes `Date.parse(a.next_attempt_at)` to `undefined`. Under a limit of one the work-claims-recovery examples `takes the earliest instant across the two due queues before applying the limit` hold the order.",
-      "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
-    },
-    {
-      "key": "src/workflows/recovery.ts#runDispatchRecoveryScan:value-undefined:const rows = [ ... z . array ( workflowDispatchRequestRowSchema ) . parse ( others . data ?? [ ] ) , ... z . array ( workflowDispatchRequestRowSchema ) . parse ( inbound . data ?? [ ] ) , ] . sort ( ( a , b ) => Date . parse ( a . next_attempt_at ) - Date . parse ( b . next_attempt_at ) || subMillisecondMicros ( a . next_attempt_at ) - subMillisecondMicros ( b . next_attempt_at ) || a . id . localeCompare ( b . id ) , ) . slice ( 0 , limit ) ;~5",
-      "operator": "value-undefined",
-      "original": "Date.parse(b.next_attempt_at)",
-      "replacement": "undefined",
-      "outcome": "not-judged",
-      "law": "workflow.ledger.recovers-eligible-requests",
-      "class": "outside-limits",
-      "reason": "The merged due queues are sorted before slicing to capacity. With room for all due rows, reordering them preserves the required send set. The report histories now merge an inbound request with others, so the probe changes the order of sends, which no law judges. The probe changes `Date.parse(b.next_attempt_at)` to `undefined`. Under a limit of one the work-claims-recovery examples `takes the earliest instant across the two due queues before applying the limit` hold the order.",
       "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/work-claims-recovery.test.ts"
     },
     {

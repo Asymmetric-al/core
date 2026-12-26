@@ -2602,6 +2602,32 @@ const reportHistories = {
   fixedSeeds: [20_261_204],
   fixed: [
     {
+      name: "reread a refused inbox handoff before the next send",
+      history: {
+        rows: ["disabled"],
+        scans: [
+          { send: "refuse", release: "none", messages: 1, deferred: 0 },
+          { send: "accept", release: "none", messages: 0, deferred: 0 },
+        ],
+      } satisfies Report,
+    },
+    {
+      name: "all failed steps survive a report longer than the error preview",
+      history: {
+        rows: ["refuse", "throw", "disabled"],
+        scans: [
+          {
+            send: "throw",
+            release: "both",
+            messages: 2,
+            deferred: 0,
+            retries: ["exhausted", "stranded", "exhausted"],
+            retryFault: "end",
+          },
+        ],
+      } satisfies Report,
+    },
+    {
       name: "a waiting message reaches a throwing sender without a new arrival",
       history: {
         rows: ["refuse"],
