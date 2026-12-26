@@ -170,8 +170,8 @@ Current workflow semantics:
 - `api-contract.yml` runs on all PR bases with no path filter and on `merge_group`. Its one job, `api-contract`, is a required check on `develop` in its own right, not through a gate; see [API Contract workflow](#api-contract-workflow-api-contractyml).
 - `local-supabase.yml` runs on all PR bases with no path filter and on `merge_group`. `local-supabase`, `local-supabase-auth-mail-a` and `local-supabase-auth-mail-b` are required checks on `develop`. The first two run their own tests. `local-supabase-auth-mail-b` is a gate over `local-supabase-auth-mail-b-1` and `local-supabase-auth-mail-b-2`; see [Local Supabase stack workflow](#local-supabase-stack-workflow-local-supabaseyml).
 - `shadscan-report` calls the reusable `.github/workflows/shadscan.yml`, which runs the locked workspace Shadscan audit once on the submitted head commit, uploads the raw report and its JSON summary from a read-only job, then publishes advisory scores from a separate job. It is not required: `ci-gate` does not need it, and no score, finding or scan failure blocks a merge. See [Shadscan](guides/development/shadscan.md) for reading and triaging the report.
-- `e2e-smoke-gate` needs all six database jobs, `smoke`, and `test-e2e-smoke` and passes
-  only when all eight succeeded; `integration-gate` summarizes `migrate`,
+- `e2e-smoke-gate` needs all eight database jobs, `smoke`, and `test-e2e-smoke` and passes
+  only when all ten succeeded. `integration-gate` summarizes `migrate`,
   `smoke`, and that gate. A skipped need never passes either gate (fail closed). Both gates are skipped with the long tests on a pull request that leaves them to the merge queue.
   On failure each gate logs one `Root cause: <job> (<result>)` line naming the
   first non-success need in dependency order, so an upstream `migrate` or
@@ -194,7 +194,7 @@ Current workflow semantics:
   false there, independently of `test-e2e`: with `always()`, a skipped
   `test-e2e` alone would not skip it. Required checks `ci-gate`,
   `migrate`, `smoke`, and `e2e-smoke-gate` still run and report on
-  merge-group commits; `e2e-smoke-gate` still needs all six database jobs, `smoke`, and
+  merge-group commits; `e2e-smoke-gate` still needs all eight database jobs, `smoke`, and
   `test-e2e-smoke` to succeed (fails closed). The required `api-contract`
   check and the three required `local-supabase*` checks, each from its own
   workflow, also run and report there.
@@ -884,11 +884,23 @@ Coverage uses `@vitest/coverage-v8` matching the exact Vitest release and runs u
 
 ### Parallel database jobs
 
-All six jobs start independently. Each rejects forks, builds the same Postgres service, applies SQL and Payload migrations, verifies their status and seeds its own database. After a successful seed every verification step runs even if an earlier proof failed. A failed proof fails its job. A failed setup or cancellation skips subsequent proofs.
+All eight jobs start independently. Each rejects forks, builds the same Postgres service, applies SQL and Payload migrations, verifies their status and seeds its own database. After a successful seed every verification step runs even if an earlier proof failed. A failed proof fails its job. A failed setup or cancellation skips subsequent proofs.
 
 - `migrate-release` runs the release database, schema fingerprint and CMS roles suites. It also runs `cms:qualify` on a disposable database on the same server.
-- Four jobs cover every `*.realstack.acceptance.test.ts` in issues 2670 through 2689 and the other feature-issue real-stack directories. Issue 2681 holds nearly half the test time, so it is divided. `migrate-program-1` runs the 2681 files that do not start with `w`. `migrate-program-2` runs issues 2674 through 2679. `migrate-program-3` runs issues 2670 through 2673 and the 2681 files that start with `w`. `migrate-program-4` runs issue 2680, issues 2682 through 2689 and the feature-issue directories (`669`, `694`, `1041`, `1047`, `1055`, `1086`, `1090`, `1133`, `2070`, `2145`, `2147`, `3581`, `3702`). The suite of issue 2683 there also starts Postgres containers: it restores the job's migrated and seeded database into a new server. A new file joins a job automatically. Files sharing one database run serially. The disk inventory test requires each real-database file in exactly one blocking step.
-- The split follows measured test time. On 25 December 2026, across six passing merge-queue runs, the three former shards took whole-job medians of 25.6, 30.2 and 22.9 minutes (max 32.8 in that six-run sample; 34.6 over 15 runs), making `migrate-program-2` the slowest required job in the queue. Per-file test medians totaled 68.4 minutes across all 494 files (plus about 3.4 minutes of setup and Vitest import overhead per job). Splitting into four shards projects 16.9, 17.4, 17.6 and 16.5 test minutes (roughly 20 to 21 minutes total per shard), moving the growing feature-issue directories off `migrate-program-2` onto `migrate-program-4`. When one job again takes far longer than the others, measure per file and move a whole pattern.
+- Six `migrate-program-*` jobs run the program suites. Each runs Vitest with `--no-file-parallelism`. The disk inventory test requires exactly one blocking step for each real-database file. Issue 2683 also restores the job's migrated and seeded database into a separate Postgres container.
+
+The last character **before** `.realstack.acceptance.test.ts` splits issue 2681 across four of the jobs. A new file in a listed directory joins its shard automatically.
+
+| Job                 | Whole issue directories                                                                                  | Issue 2681 ending                 |
+| ------------------- | -------------------------------------------------------------------------------------------------------- | --------------------------------- |
+| `migrate-program-1` | 2676                                                                                                     | `a` through `e`                   |
+| `migrate-program-2` | 2670–2674, 2677, 2678                                                                                    | —                                 |
+| `migrate-program-3` | 2680                                                                                                     | `f` through `r`                   |
+| `migrate-program-4` | 2675 and feature issues 669, 694, 1041, 1047, 1055, 1080, 1086, 1090, 1133, 2070, 2145, 2147, 3581, 3702 | —                                 |
+| `migrate-program-5` | 2679, 2686–2689                                                                                          | `s`                               |
+| `migrate-program-6` | 2682–2685                                                                                                | Everything else, including digits |
+
+Replaying 14 successful merge groups from 26 December 2026 projects a drop from 20:24 to 13:08 for the median slowest program job, excluding runner wait. The extra two databases cost about 5:12 of runner time per group. See [the comparison with eight shards](../openspec/changes/rebalance-ci-test-scope/design.md#12-balancing-the-program-database-jobs-al-3450). If one job starts taking much longer, measure per-file times again and move a whole pattern.
 
 ### `smoke` (needs: `migrate`)
 
@@ -904,7 +916,7 @@ All six jobs start independently. Each rejects forks, builds the same Postgres s
   them makes the required path its own length (about five minutes) instead of
   all three in series (about ten). When `migrate` fails it still runs, and the
   gate still blames `migrate` first.
-- _Branch behavior:_ Produces `e2e-smoke-gate`, which also needs all six database jobs and
+- _Branch behavior:_ Produces `e2e-smoke-gate`, which also needs all eight database jobs and
   `smoke`; `integration-gate` summarizes that gate. Both gates fail when any
   need is skipped, failed, or cancelled, and log one `Root cause:` line for
   the first non-success in the order of their dependencies. See § Branch protection for which contexts GitHub
@@ -991,7 +1003,7 @@ All six jobs start independently. Each rejects forks, builds the same Postgres s
 
 ### Service container images
 
-- Sixteen jobs run one `postgres` service each: the six database jobs, `smoke`, `test-e2e-smoke`,
+- Eighteen jobs run one `postgres` service each: the eight database jobs, `smoke`, `test-e2e-smoke`,
   `test-e2e` and `tenant-address-production` here, `affected-database` and `affected-cms` (`ci.yml`), `api-contract` (`api-contract.yml`), `local-supabase`
   (`local-supabase.yml`), `preview-database` (`qa-smoke-preview-deploy.yml`)
   and `release-database` (`release.yml`). Each pulls
@@ -1017,8 +1029,8 @@ All six jobs start independently. Each rejects forks, builds the same Postgres s
   runs the image with `--pull never` and stops if it is missing.
   `tests/unit/workflows/ci-image-pulls.test.ts` fails if that order or the
   logout changes, or if `stack.mjs` pulls.
-- _Fork pull requests:_ a job's services start before its first step. Nine of
-  the sixteen jobs can start for a fork's pull request: the six database jobs, `smoke`,
+- _Fork pull requests:_ a job's services start before its first step. Eleven of
+  the eighteen jobs can start for a fork's pull request: the eight database jobs, `smoke`,
   `local-supabase` and `api-contract`. Each pulls its service image and then
   fails at its first step, "Reject fork pull requests". `affected-database`, `affected-cms`, `test-e2e-smoke`,
   `test-e2e` and `tenant-address-production` skip forks in their job condition; `preview-database` needs the
@@ -1036,7 +1048,7 @@ All six jobs start independently. Each rejects forks, builds the same Postgres s
   workflow, or an image of `stack.mjs`, names a digest that
   `.github/ci-images.json` does not list, or names the public registry again.
 - _Bump:_ add the new digest to `.github/ci-images.json`, merge, and dispatch
-  the mirror (§ Mirror CI images workflow); then update the sixteen `image:`
+  the mirror (§ Mirror CI images workflow); then update the eighteen `image:`
   lines and `POSTGRES_IMAGE` (or `POSTGREST_IMAGE`) in `stack.mjs` together.
 - _Local runs:_ `bun run test:api-contract:up` does not pull. Run
   `docker pull` for the two mirrored images first, after `docker login ghcr.io`
