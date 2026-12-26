@@ -91,6 +91,7 @@ export const DEFERRED_ACTIONS: readonly DeferredAction[] = [
     reason:
       "It keeps what the payment provider says about payouts and balance movements, and no person asks for that work, so there is no person whose assignment could be proved.",
   },
+  { name: "giving-contract-check", class: "system" },
   { name: "media-purge", class: "system" },
   { name: "file-cleanup", class: "system" },
   {

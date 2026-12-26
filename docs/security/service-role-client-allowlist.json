@@ -301,6 +301,15 @@
       "follow_up": "#2261"
     },
     {
+      "file": "packages/api/src/workflows/functions/giving-contract-check.ts",
+      "kind": "workflow_admin_wrapper",
+      "count": 1,
+      "lines": [14],
+      "path_ref": "AL-695 giving contract check",
+      "reason": "Ruling W8-R47 of 25 December 2026, separate from the recovery scan. The hourly schedule has no input and calls only posted_gifts_contract_due, which answers with the identifiers of at most 500 Legal Entities, and check_posted_gifts_contract, which takes the organization from the entity's own row and answers with counts and the names of broken rules. It reads no table. The server log and the run's result hold counts, rule names, IDs of legal entities and database error codes, nothing else. Anywhere else, Sentry included, counts and rule names only. A second site, another family or a table access needs a new ruling.",
+      "follow_up": "#2261"
+    },
+    {
       "file": "packages/api/src/workflows/functions/import-schedule.ts",
       "kind": "workflow_admin_wrapper",
       "count": 1,
