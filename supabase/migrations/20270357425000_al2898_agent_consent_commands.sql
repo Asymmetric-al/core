@@ -176,6 +176,12 @@ BEGIN
       USING ERRCODE = '22004';
   END IF;
 
+  -- The host is what a person knows the program by, so a program without one can't ask.
+  IF private.agent_client_host(p_client_id) IS NULL THEN
+    RAISE EXCEPTION 'The program''s id must be an https address on the usual port'
+      USING ERRCODE = '22023';
+  END IF;
+
   IF pg_catalog.octet_length(pg_catalog.array_to_string(p_capabilities, ' ')) > 2000 THEN
     RAISE EXCEPTION 'The program asks for too many rights' USING ERRCODE = '22023';
   END IF;
@@ -188,6 +194,10 @@ BEGIN
     RAISE EXCEPTION 'This is not the address agents of this organization use'
       USING ERRCODE = '55000', HINT = 'AGENT_ADDRESS_CHANGED';
   END IF;
+
+  -- Two questions at once must not both count the same free place.
+  PERFORM pg_catalog.pg_advisory_xact_lock(
+    pg_catalog.hashtextextended('agent_requests:' || v_ctx.assignment_id::TEXT, 0));
 
   IF NOT EXISTS (
     SELECT 1
@@ -298,6 +308,10 @@ BEGIN
 
     IF p_client_name IS NULL THEN
       RAISE EXCEPTION 'The program''s name is required' USING ERRCODE = '22004';
+    END IF;
+
+    IF private.normalize_safety_text(p_client_name) IS NULL THEN
+      RAISE EXCEPTION 'The program''s name shows nothing' USING ERRCODE = '22023';
     END IF;
 
     UPDATE authz.agent_authorization_requests AS request
@@ -766,15 +780,30 @@ BEGIN
           ON person.tenant_id = connection.tenant_id
          AND person.id = connection.allowed_by_assignment_id
        CROSS JOIN LATERAL private.agent_connection_state(connection) AS state
-       CROSS JOIN LATERAL (
-         -- The proof names the connection's own end first. A person reads what ended it first.
-         SELECT CASE WHEN stopped.first THEN v_agent.stopped_at ELSE state.ended_at END AS ended_at,
-                CASE WHEN stopped.first THEN 'agent_' || v_agent.stop_cause ELSE state.cause END AS cause
+        LEFT JOIN LATERAL (
+         -- The proof stops at the first end it finds. A person reads which one came first.
+         SELECT possible.ended_at, possible.cause
            FROM (
-             SELECT (state.cause = 'expired'
-                     AND connection.credential_epoch <> v_agent.credential_epoch
-                     AND v_agent.stopped_at < connection.expires_at) IS TRUE AS first
-           ) AS stopped
+             SELECT connection.expires_at AS ended_at, 'expired' AS cause
+             UNION ALL
+             SELECT v_agent.stopped_at, 'agent_' || v_agent.stop_cause
+              WHERE connection.credential_epoch <> v_agent.credential_epoch
+             UNION ALL
+             SELECT token.refresh_expires_at, 'idle'
+               FROM authz.agent_tokens AS token
+              WHERE token.tenant_id = connection.tenant_id
+                AND token.connection_id = connection.id
+                AND token.refresh_used_at IS NULL
+           ) AS possible
+          WHERE connection.end_cause IS NULL
+            AND state.cause IS NOT NULL
+            AND possible.ended_at <= pg_catalog.clock_timestamp()
+          ORDER BY possible.ended_at, possible.cause = 'idle'
+          LIMIT 1
+       ) AS earliest ON TRUE
+       CROSS JOIN LATERAL (
+         SELECT COALESCE(earliest.ended_at, state.ended_at) AS ended_at,
+                COALESCE(earliest.cause, state.cause) AS cause
        ) AS over
        CROSS JOIN LATERAL (
          SELECT pg_catalog.max(token.created_at) AS refreshed_at

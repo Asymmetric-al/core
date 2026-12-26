@@ -47,7 +47,7 @@ const FIRST_LOCK =
   /\bfor\s+(?:no\s+key\s+)?(?:update|share)\b|\b(?:insert\s+into|update|delete\s+from|merge\s+into)\s+(?:only\s+)?[a-z_]+\.[a-z_]+|private\.share_lock_tenant\s*\(|tenant_guard\.lock_live_a(?:gent|ssignment)\s*\(|private\.lock_own_agent_request\s*\(|pg_advisory_xact_lock/i;
 
 const CHANGES_ADDRESS =
-  /\b(?:update|delete\s+from|merge\s+into)\s+(?:only\s+)?public\.(?:site_domains|sites)\b/i;
+  /\b(?:update|delete\s+from|merge\s+into)\s+(?:only\s+)?public\.(?:site_domains|sites)\b|\binsert\s+into\s+public\.(?:site_domains|sites)\b[^;]*?\bdo\s+update\b/i;
 
 const CHANGES_NO_LIVE_ADDRESS = {
   "platform.record_domain_attachment(uuid,text,text)":
@@ -402,7 +402,7 @@ describe.skipIf(!ADMIN_URL)(
       );
     });
 
-    it("knows every function that changes a Site or its names; one that takes an address away takes the agents' queue first", () => {
+    it("knows every function that changes a Site or its names, and why none of them takes an address away", () => {
       expect(named((body) => CHANGES_ADDRESS.test(body))).toEqual(
         Object.keys(CHANGES_NO_LIVE_ADDRESS).toSorted(),
       );

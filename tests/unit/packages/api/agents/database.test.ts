@@ -10,6 +10,7 @@ import {
   AgentAccessUnavailableError,
   readReportForAgent,
   readReportGapsForAgent,
+  trimAgentCredentials,
 } from "../../../../../packages/api/src/agents/database";
 import {
   ACCOUNTING_REPORT_GAPS_READ,
@@ -465,6 +466,24 @@ describe("AL-2898: the server's reads for an agent", () => {
     expect(error).toMatchObject({ reason: "no_client" });
     expect(everythingIn(error)).not.toContain(TOKEN);
     expect(calls).toEqual([]);
+  });
+
+  it("asks for old credentials to be removed a part at a time, and says why it can't", async () => {
+    const TRIM = "trim_agent_credentials";
+    replies.set(TRIM, says(12));
+    await expect(trimAgentCredentials()).resolves.toBe(12);
+    expect(calls).toEqual([[TRIM, { p_limit: 500 }]]);
+
+    replies.set(TRIM, fails("57014"));
+    await expect(thrownBy(trimAgentCredentials)).resolves.toMatchObject({
+      reason: "database_error",
+      code: "57014",
+    });
+
+    replies.set(TRIM, says(null));
+    await expect(thrownBy(trimAgentCredentials)).resolves.toMatchObject({
+      reason: "unknown_answer",
+    });
   });
 
   it("is imported only by the OAuth paths and the clean-up, and no package exports it", () => {

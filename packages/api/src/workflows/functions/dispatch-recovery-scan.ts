@@ -1,6 +1,7 @@
 import { sweepAgedPendingContributionRefunds } from "../../admin/contribution-operations/pending-refund-sweep";
 import { trimAgentCredentials } from "../../agents/database";
 import { trimSignInWindows } from "../../identity/sign-in-limits";
+import { logApiError } from "../../shared/http-errors";
 import { requireWorkflowAdminClient } from "../admin-client";
 import { CHUNK_RETRIES, runChunkEvent } from "../chunk-job";
 import { CHUNK_JOBS } from "../chunk-jobs";
@@ -46,8 +47,8 @@ async function trimOldAgentCredentials(
 ): Promise<void> {
   try {
     await trim();
-  } catch {
-    console.error("[agents] agent_credentials_trim_failed");
+  } catch (error) {
+    logApiError("agents.trim_credentials", error);
   }
 }
 

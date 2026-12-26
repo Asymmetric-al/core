@@ -208,6 +208,25 @@ describe("AL-2898: how a program finds Core and sends a person there", () => {
     expect(readPerson).not.toHaveBeenCalled();
   });
 
+  it("refuses a question that grows too long for the page to send back", async () => {
+    const long = `${CLIENT}?path=${"/".repeat(1900)}`;
+    const back = `${REDIRECT}?path=${"/".repeat(1900)}`;
+
+    const query = new URLSearchParams({ ...QUERY, state: "s" });
+    query.delete("client_id");
+    query.delete("redirect_uri");
+
+    const answer = await answerAuthorizeRequest(
+      new Request(
+        `${CORE}/oauth/authorize?client_id=${long}&redirect_uri=${back}&${query}`,
+      ),
+      ports,
+    );
+
+    expect(answer.status).toBe(400);
+    expect(readPerson).not.toHaveBeenCalled();
+  });
+
   it("asks for patience when a check can't be made", async () => {
     vi.spyOn(console, "error").mockReturnValue(undefined);
 

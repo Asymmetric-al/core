@@ -83,7 +83,9 @@ async function answer(
   search: string,
   ports: AuthorizePorts,
 ): Promise<Response> {
-  const parsed = parseAuthorizeRequest(search);
+  const query = new URLSearchParams(search);
+  query.delete(REQUEST_FIELD);
+  const parsed = parseAuthorizeRequest(query.toString());
 
   if (!parsed.ok) {
     return doorwayResponse(INCOMPLETE, { status: 400 });
@@ -97,7 +99,6 @@ async function answer(
       : doorwayResponse(REFUSED, { status: 403 });
   }
 
-  const query = new URLSearchParams(search);
   query.set(REQUEST_FIELD, randomUUID());
 
   return new Response(null, {
