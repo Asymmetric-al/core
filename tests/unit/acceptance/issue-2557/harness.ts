@@ -512,6 +512,7 @@ export function stage(
     commands,
     queries: createImportQueries(ports),
     caller,
+    permissions: module12,
     take,
     handToColleague,
   };

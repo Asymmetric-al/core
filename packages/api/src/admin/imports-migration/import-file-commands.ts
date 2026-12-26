@@ -14,6 +14,7 @@ import { acceptFile, brokenRule } from "./import-files";
 import { withJob } from "./import-job-request";
 import type { JobResult, JobSubject } from "./import-job-request";
 import { SEPARATORS } from "./import-records";
+import type { Saved } from "./import-records";
 import type { OutcomeCode } from "./outcome-codes";
 import { refuse } from "./source-binding-ports";
 import type { Refused } from "./source-binding-ports";
@@ -66,6 +67,19 @@ const uploadOf = ({ id, receivedBytes, state }: StoredFile) => ({
   finished: state !== "receiving",
 });
 
+const progressOf = ({
+  outcome,
+  import: record,
+  upload,
+}: Saved & {
+  readonly upload: StoredFile;
+}) => ({
+  outcome,
+  import: record,
+  upload: uploadOf(upload),
+  job: undefined,
+});
+
 const readOf = ({
   id,
   readRevision,
@@ -83,6 +97,7 @@ const readOf = ({
 export function createFileCommands(
   openImport: OpenImport,
   profiles: ImportProfiles,
+  checkPrepare: (caller: ImportCaller) => Promise<Refused | undefined>,
 ) {
   const filesOf = ({ client, subject }: ImportCaller) =>
     createFileRecords(client, subject.tenantId);
@@ -123,12 +138,7 @@ export function createFileCommands(
 
       return started.upload.state === "cancelled"
         ? refuse("changed_elsewhere")
-        : {
-            outcome: started.outcome,
-            import: started.import,
-            upload: uploadOf(started.upload),
-            job: undefined,
-          };
+        : progressOf(started);
     },
 
     async nextPart(caller: ImportCaller, given: Json): Promise<UploadResult> {
@@ -148,10 +158,19 @@ export function createFileCommands(
       const files = filesOf(caller);
       const held = { tenantId: caller.subject.tenantId, fileId: uploadId };
 
-      const count = async (from: number, to: number) =>
-        await files.recordPart(importId, uploadId, from, to);
+      const count = async (from = 0, to = 0) => {
+        const result = await files.recordPart(importId, uploadId, from, to);
+
+        return (await checkPrepare(caller)) ?? result;
+      };
 
       const giveUp = async (refused: Refused): Promise<Refused> => {
+        const denied = await checkPrepare(caller);
+
+        if (denied !== undefined) {
+          return denied;
+        }
+
         const cancelled = await files.cancel(importId, uploadId);
 
         if (cancelled.outcome !== "refused") {
@@ -166,6 +185,11 @@ export function createFileCommands(
 
       const seal = async (upload: StoredFile): Promise<UploadResult> => {
         const sealed = await custody.finish(held);
+        const denied = await checkPrepare(caller);
+
+        if (denied !== undefined) {
+          return denied;
+        }
 
         const accepted = acceptFile(
           upload.type,
@@ -196,7 +220,7 @@ export function createFileCommands(
       };
 
       const look = async (): Promise<Look> => {
-        const known = await count(0, 0);
+        const known = await count();
 
         if (known.outcome === "refused") {
           return await stop(known);
@@ -204,28 +228,28 @@ export function createFileCommands(
 
         const { receivedBytes: counted, sizeBytes, state } = known.upload;
 
-        const broken =
-          state === "receiving"
-            ? brokenRule(known.upload, profiles)
-            : undefined;
+        if (state !== "receiving") {
+          return settled(progressOf(known));
+        }
+
+        const broken = brokenRule(known.upload, profiles);
 
         if (broken !== undefined) {
           return settled(await giveUp(broken));
         }
 
-        const { receivedBytes } =
-          state === "receiving"
-            ? await custody.take(held)
-            : { receivedBytes: counted };
+        const { receivedBytes } = await custody.take(held);
+        const denied = await checkPrepare(caller);
+
+        if (denied !== undefined) {
+          return settled(denied);
+        }
 
         if (receivedBytes < counted || receivedBytes > sizeBytes) {
           return LOST;
         }
 
-        const sent =
-          receivedBytes === counted
-            ? known
-            : await count(counted, receivedBytes);
+        const sent = await count(counted, receivedBytes);
 
         if (sent.outcome === "refused") {
           return await stop(sent);
@@ -233,15 +257,8 @@ export function createFileCommands(
 
         const { upload } = sent;
 
-        const answer = {
-          outcome: sent.outcome,
-          import: sent.import,
-          upload: uploadOf(upload),
-          job: undefined,
-        };
-
         if (upload.state !== "receiving") {
-          return settled(answer);
+          return settled(progressOf(sent));
         }
 
         const from = upload.receivedBytes;
@@ -259,11 +276,24 @@ export function createFileCommands(
           byteLength,
         });
 
+        const current = await count();
+
+        if (current.outcome === "refused") {
+          return await stop(current);
+        }
+
+        const answer = progressOf(current);
+
+        if (answer.upload.finished) {
+          return settled(answer);
+        }
+
         if (place.state === "closed") {
           return LOST;
         }
 
-        return place.state === "arrived"
+        return place.state === "arrived" ||
+          current.upload.receivedBytes !== from
           ? { isSettled: false, answer }
           : settled({
               ...answer,

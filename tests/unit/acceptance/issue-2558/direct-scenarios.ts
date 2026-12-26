@@ -3,7 +3,9 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { PART_BYTES } from "../../../../packages/api/src/admin/imports-migration/import-answers";
 import { createImportCommands } from "../../../../packages/api/src/admin/imports-migration/import-commands";
 import type { UploadResult } from "../../../../packages/api/src/admin/imports-migration/import-file-commands";
+import { createFileRecords } from "../../../../packages/api/src/admin/imports-migration/import-file-records";
 import type { ImportOwners } from "../../../../packages/api/src/admin/imports-migration/import-owners";
+import { change } from "../issue-2552/harness";
 import { sendRest, stage, start, target, turnOn } from "../issue-2557/harness";
 import type { Stage, World } from "../issue-2557/harness";
 
@@ -97,12 +99,109 @@ export function describeDirectUpload(
         begun,
         place,
         held,
+        progress: async () =>
+          await createFileRecords(s.caller().client, world.A).recordPart(
+            draft.id,
+            begun.id,
+            0,
+            0,
+          ),
         askNext,
         cancel,
         fileIn,
         stored: () => s.files.get(`${world.A}/${begun.id}`),
       };
     };
+
+    describe("current permission after a wait", () => {
+      it("counts nothing after losing Prepare during take, then reconciles on an authorized request", async () => {
+        const { askNext, progress } = await begin();
+        expect(s.put(placeIn(await askNext()).address, FIRST)).toBe(200);
+        s.calls.length = 0;
+
+        const answer = await askNext({
+          take: async (file) => {
+            const taken = await s.owners.custody.take(file);
+            s.take("imports.prepare");
+
+            return taken;
+          },
+        });
+
+        expect(answer).toEqual(refused("access_refused"));
+        expect(s.calls).toEqual(["take"]);
+        await expect(progress()).resolves.toMatchObject({
+          upload: { state: "receiving", receivedBytes: 0 },
+        });
+        s.permissions.grant(world.personOf(world.A), "imports.prepare", {
+          tenantId: world.A,
+        });
+        expect(uploadIn(await askNext()).receivedBytes).toBe(PART_BYTES);
+      });
+
+      it.each([
+        ["revoked", "access_refused"],
+        ["unavailable", "temporarily_unavailable"],
+        ["switched off", "not_switched_on"],
+      ])(
+        "withholds a signed address when access is %s during signing",
+        async (reason, code) => {
+          const { askNext } = await begin();
+
+          const answer = await askNext({
+            place: async (asked) => {
+              const signed = await s.owners.custody.place(asked);
+              expect(signed.state).toBe("open");
+
+              if (reason === "revoked") {
+                s.take("imports.prepare");
+              } else if (reason === "unavailable") {
+                s.permissions.setState("unavailable");
+              } else {
+                await change(world, world.A, "people_import", false);
+              }
+
+              return signed;
+            },
+          });
+
+          expect(answer).toEqual(refused(code));
+          expect(s.calls).toEqual(["take", "place"]);
+        },
+      );
+
+      it("does not attach or request a read when Prepare expires during sealing", async () => {
+        const { askNext, fileIn, progress } = await begin(FIRST);
+        expect(s.put(placeIn(await askNext()).address, FIRST)).toBe(200);
+        s.take("imports.prepare");
+        const end = new Date(s.permissions.ports.now().getTime() + 1000);
+        s.permissions.grant(world.personOf(world.A), "imports.prepare", {
+          tenantId: world.A,
+          endsAt: end,
+        });
+
+        const answer = await askNext({
+          finish: async (file) => {
+            const sealed = await s.owners.custody.finish(file);
+            s.permissions.moveClockTo(end);
+
+            return sealed;
+          },
+        });
+
+        expect(answer).toEqual(refused("access_refused"));
+        await expect(progress()).resolves.toMatchObject({
+          upload: { state: "receiving", receivedBytes: PART_BYTES },
+        });
+        await expect(fileIn()).resolves.toBeUndefined();
+        await expect(world.work.requests()).resolves.toHaveLength(0);
+        s.permissions.grant(world.personOf(world.A), "imports.prepare", {
+          tenantId: world.A,
+        });
+        expect(uploadIn(await askNext()).finished).toBe(true);
+        await expect(world.work.requests()).resolves.toHaveLength(1);
+      });
+    });
 
     describe("the places it gives", () => {
       it("sends each part to a place of its own, and gives the file to the import only when it is whole", async () => {
