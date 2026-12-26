@@ -192,6 +192,24 @@ describe("the domain screens offer only website names (AL-2671 N5 part 2 PR 1b, 
     expect(view.queryByText(/designate/i)).toBeNull();
   });
 
+  it("Sites shows a legacy domain's state and read-only status without a Home badge", async () => {
+    const host = "legacy.hope-missions.org";
+
+    const view = showSection({
+      ...STATE,
+      home_primary_domain: host,
+      attempts: [],
+      domains: [
+        { ...domain(host, "active", ALL), is_home: true, reviewUrl: null },
+      ],
+    });
+
+    await view.findByText(host);
+    expect(view.getByText("active")).toBeTruthy();
+    expect(view.getByText("Read-only")).toBeTruthy();
+    expect(view.queryByText("Home")).toBeNull();
+  });
+
   it("Sites disables Check and Cancel for an attempt Core no longer supports, and keeps them for a website attempt", async () => {
     const view = showSection();
     await view.findByText("legacy.hope-missions.org");
@@ -362,8 +380,35 @@ describe("the domain screens offer only website names (AL-2671 N5 part 2 PR 1b, 
     });
     fireEvent.click(view.getByRole("button", { name: /load domains/i }));
     await view.findByText("home.hope-missions.org");
+    expect(view.getByText("Status: active")).toBeTruthy();
+    expect(view.queryByText(/^Home:/i)).toBeNull();
     expect(view.queryByText(/first home/i)).toBeNull();
     expect(view.queryByRole("button", { name: /designate/i })).toBeNull();
+  });
+
+  it("keeps the first challenge unavailable when a legacy home is omitted from the operator's domain list", async () => {
+    send.mockResolvedValueOnce(
+      jsonResponse({
+        ...STATE,
+        tenant_status: "active",
+        home_primary_domain: "legacy.hope-missions.org",
+        sites: [],
+        attempts: [],
+        domains: [],
+        omitted_rows: { domains: 1, attempts: 0 },
+      }),
+    );
+
+    const view = render(<OperatorDomainsPanel />);
+    fireEvent.change(view.getByLabelText(/organization id/i), {
+      target: { value: TENANT_A },
+    });
+    fireEvent.click(view.getByRole("button", { name: /load domains/i }));
+    await view.findByText("Status: active");
+    expect(
+      view.queryByRole("button", { name: /start first challenge/i }),
+    ).toBeNull();
+    expect(view.queryByText(/legacy\.hope-missions\.org/i)).toBeNull();
   });
 
   it("Mission Control's operator panel sends website-only surfaces when it starts the first challenge, and disables Check TXT for an unsupported attempt", async () => {
