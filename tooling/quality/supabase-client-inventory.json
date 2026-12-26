@@ -10164,6 +10164,15 @@
     "database": "generated"
   },
   {
+    "file": "tests/unit/acceptance/issue-2681/fair-mail-turns.realstack.acceptance.test.ts",
+    "scope": "test",
+    "line": 538,
+    "column": 24,
+    "kind": "call",
+    "name": "receiptClient",
+    "database": "generated"
+  },
+  {
     "file": "tests/unit/acceptance/issue-2681/fair-posting-and-receipt-queues.realstack.acceptance.test.ts",
     "scope": "test",
     "line": 371,
