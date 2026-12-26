@@ -101,6 +101,11 @@ of the rows reads the file twice more.
 | ------------------------- | ------- | -------- | ----------- | -------------- | ------------------- | -------------------------------- |
 | 100,000 rows × 20 columns | 9.6 MB  | 192 MB   | 84 seconds  | 40 seconds     | 275 MB              | 1.6 seconds                      |
 | 233,893 rows × 20 columns | 13.8 MB | 995 MB   | 211 seconds | 102 seconds    | 277 MB              | 1.5 seconds                      |
+| 235,066 rows × 20 columns | 13.9 MB | 1,000 MB | 237 seconds | 107 seconds    | 321 MB              | 1.5 seconds                      |
+
+The 235,066-row workbook expands to exactly 1,000,000,000 bytes. When the expanded
+size exceeded that limit by one byte, the reader refused the file in five seconds
+before reading a cell.
 
 The callback measures how often the job checks whether renewal is due. The production
 keeper renews after 60 seconds of the 120-second lease. The first measurement showed a

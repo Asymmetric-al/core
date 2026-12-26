@@ -39,7 +39,7 @@ that ministry.
   of the file first. It reads the whole file into memory, up to 50 MB, stops at the
   recorded size, and compares the digest. Only then does it give the bytes to the
   [XLSX reader](xlsx-reader.md). What the reader holds beside the file is limited by
-  `workbook.maxHeldBytes`, 268 MB. The read job as a whole took at most 280 MB
+  `workbook.maxHeldBytes`, 268 MB. The read job as a whole took at most 321 MB
   in our [measurement](parser-qualification.md#the-read-job-of-a-people-import).
 - While it reads a workbook it checks whether renewal is due after each group and
   about once a second while waiting for the next group or the sheet list. The keeper
