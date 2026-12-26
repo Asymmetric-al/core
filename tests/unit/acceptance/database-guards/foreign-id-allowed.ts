@@ -205,6 +205,8 @@ const UNREACHED_BY_REASON: [string, string[]][] = [
     "Works on the values it is given and reads no table",
     [
       "authz.ministry_update_asset_ids(text, jsonb)",
+      "authz.search_matches(text, text, text)",
+      "authz.search_term(text)",
       "public.worker_public_display_name(text, text, text)",
     ],
   ],

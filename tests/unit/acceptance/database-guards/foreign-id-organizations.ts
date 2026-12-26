@@ -1361,6 +1361,11 @@ const NAMED_ROWS: [string, string, (organization: Organization) => Row][] = [
     }),
   ],
   [
+    "first ticket",
+    "public.support_tickets",
+    ({ marker }) => ({ id: sortsFirst(), public_id: `${marker} first ticket` }),
+  ],
+  [
     "other task",
     "public.missionary_tasks",
     (organization) => ({

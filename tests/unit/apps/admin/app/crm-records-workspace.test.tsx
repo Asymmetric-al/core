@@ -645,7 +645,7 @@ describe("CRM records workspace", () => {
     await waitFor(() => expect(toolbar.textContent).toContain("60 records"));
   });
 
-  it("counts loaded records while more remain to load", async () => {
+  it("says that more records match while more remain to load (FR-76)", async () => {
     seed(gridState({ hasMore: true }));
     renderWorkspace();
     const region = await screen.findByRole("region", { name: "CRM records" });
@@ -656,7 +656,7 @@ describe("CRM records workspace", () => {
 
     assert.isNotNull(toolbar);
 
-    await waitFor(() => expect(toolbar.textContent).toContain("60 loaded"));
+    await waitFor(() => expect(toolbar.textContent).toContain("60+ records"));
   });
 
   it("says the count once when every record is loaded", async () => {
@@ -2419,7 +2419,7 @@ describe("CRM records workspace", () => {
     renderWorkspace();
     const board = await screen.findByRole("region", { name: "CRM board" });
     // The table's short count, so the actions fit beside the filters.
-    const count = await within(board).findByText("60 loaded");
+    const count = await within(board).findByText("60+ records");
     const actions = requiredParent(count);
     expect(actions.className.split(" ")).toContain("ms-auto");
 
@@ -2645,6 +2645,9 @@ describe("CRM records workspace", () => {
       route.search = `view=${view}`;
       seed(gridState({ hasMore: true }));
       renderWorkspace();
+      expect(
+        (await screen.findAllByText("60+ records")).length,
+      ).toBeGreaterThan(0);
       await waitFor(() =>
         expect(
           screen.getAllByRole("button", {
@@ -2699,7 +2702,9 @@ describe("CRM records workspace", () => {
 
       expect(statuses.length).toBeGreaterThan(0);
       expect(statuses[0]?.getAttribute("role")).toBe("status");
-      expect(screen.queryByText(/^60 loaded$/)).toBeNull();
+      expect(screen.queryAllByText(/^(60 loaded|60\+ records)$/)).toHaveLength(
+        0,
+      );
 
       const refreshButtons = screen.getAllByRole("button", {
         name: /Refresh$/,
