@@ -5,7 +5,7 @@
 | `private.accounting_program_fund(uuid, uuid, uuid, uuid)`      | INVOKER  | `postgres` (owner)       |
 | `private.accounting_fund_is_for(uuid, uuid, uuid, uuid, uuid)` | INVOKER  | `postgres` (owner)       |
 
-Migration `20270357366000_al3702_missionary_gifts.sql` adds no command and gives no role a new right. It takes one away: see the last paragraph. Only `postgres`-owned definers call the two functions. The first says which program Fund the mapping in force gives a missionary. The second is part of a check at commit.
+Migration `20270357365560_al3702_missionary_gifts.sql` adds no command and gives no role a new right. It takes one away: see the last paragraph. Only `postgres`-owned definers call the two functions. The first says which program Fund the mapping in force gives a missionary. The second is part of a check at commit.
 
 The migration adds `missionary_id` to `private.accounting_effect_lines` and `private.accounting_entry_lines`. The grants on both tables stay as they are: `tenant_guard` has `SELECT` and `INSERT`. The column says toward which missionary a gift line was given. No answer, audit row or error holds it, because a person who reads the books may not be allowed to know the worker. `private.native_entry_shown` answers `toward_missionary`, yes or no.
 

@@ -1,30 +1,248 @@
--- Rollback of 20270357366000_al3702_missionary_gifts.sql. Operator use only; the
--- migration runner never applies it. Run it only while that migration is the newest
--- applied and after the application that shows gifts toward missionaries is rolled back.
--- It refuses while an admitted gift, an entry or a decision on gifts toward missionaries
--- exists. It restores the bodies that 20270357311000, 20270357352660, 20270357352670, 20270357352690,
--- 20270357352695 and 20270357359000 gave the functions this migration replaced. Rules
--- that an organization confirmed as version 3 stay stored; the restored code answers
--- rules_unsupported for them until the organization confirms again, and the application
--- from before this change can't read them (POLICY_RULES_VERSIONS in
--- packages/api/src/admin/accounting/answer.ts).
+-- EXPAND-EXCEPTION: The function REVOKEs clear default PUBLIC grants on new functions, or restate the exclusions of functions this file replaces, whose callers are granted again in the same transaction. The check on private.accounting_terms_decisions.terms_key is replaced by a wider one in the same transaction, so every key that was allowed still is. SELECT on private.accounting_entries becomes SELECT on each of its twenty-two other columns for tenant_guard, its only reader besides the owner, so only the text and its random value are closed; the same transaction replaces every function of the guard that read the whole row. The REVOKE CREATE removes this transaction's temporary CREATE grant on the tenant_guard schema. issue=AL-3702
+-- LOCK-REVIEWED: issue=AL-3702 The columns with their checks go on private.accounting_effect_lines, private.accounting_entries and private.accounting_entry_lines while all three are empty: the same transaction refuses to go on when it finds an admitted gift or an entry, so nothing is scanned. No entity can have books in Asym yet, so nobody waits for the locks.
+-- AL-3702 (native fund accounting, tasks 2.2 and 5.1): a gift toward a missionary's
+-- support is reviewed, released and posted like any other gift, in the program Fund
+-- that Finance chose for the missionary (#1055), and its line names the missionary's
+-- support assignment.
+--
+-- 1. Which record "the support assignment" is. missionary_id, the key of
+--    public.missionaries: the ministry assignment. Giving freezes it on the gift line
+--    (ADR-0237), and the mapping of #1055 is written for it, so it is the only record
+--    that both the gift and its Fund name. The Support Assignment of Phase 21
+--    (private.field_support_assignments, #1136) names no missionary and no gift, and the
+--    dated link between the two (ADR-0136) isn't built. Once it is, the ministry
+--    assignment on the line and the date of the entry lead to it. A line can't name a
+--    record today that nothing connects to its gift.
+-- 2. private.accounting_effect_lines.missionary_id and
+--    private.accounting_entry_lines.missionary_id. Both tables refuse every change, so a
+--    missionary who moves to another Fund later leaves what is posted. The entry's text
+--    names it and is now native_entry.v4. No entry can exist yet, so this file refuses to
+--    run when it finds one, and there is one version of the text and not two.
+-- 3. The Fund of a line comes from private.accounting_mapping_resolution(...) and from
+--    nowhere else. private.accounting_gift_kind(...) asks it for a gift toward a
+--    missionary. Without a mapping, a choice for the missionary or an open Fund, the gift
+--    waits (fund_not_settled). A mapping that changed after the review makes the release
+--    stale, as before.
+-- 4. What the database proves at commit, for every role: a line that names a missionary
+--    is for a gift line given toward exactly that missionary, its Fund is the one that the
+--    mapping version of the release gives, the entry has the same missionary on the same
+--    line, and an entry that comes from no gift names none. The columns have no foreign
+--    key to public.missionaries on purpose: it would hold a lock on the worker's row until
+--    the release commits, and a worker command that takes that row FOR UPDATE would wait
+--    for the books (ADR-0246, section 4). The row can't disappear either way: the mapping
+--    row that the check asks for has that key, and no mapping row is ever removed.
+-- 5. How such a gift is booked is never guessed. A gift line toward a missionary belongs
+--    to a set of donor terms of its own: the program Fund and missionary:<key>, where
+--    the key is the digest of the words the donor was shown, or no_words_saved. Checkout
+--    shows a giver to a missionary no words yet (#695). So Finance decides once for each
+--    program Fund and set of words, with the command and the page that exist, and until
+--    then only these gifts wait (gift_with_undecided_terms). A decision for gifts to the
+--    Fund itself never answers for gifts toward its missionaries, and the reverse.
+--    A line that was given to a Fund keeps that Fund's set, also when the Fund became a
+--    missionary's later: what a donor accepted doesn't change with a setting.
+-- 6. The confirmed policy has the choice donor_preference. While it is not_decided, a
+--    gift toward a missionary waits (preference_choice_not_decided), as money held as an
+--    agent waits for gifts_held_as_agent. Its answer accepted_terms_decide says that a
+--    preference restricts only when the accepted terms say so. The decision of point 5
+--    says what those terms are.
+-- 7. Rules version 3 of the policy, for an organization that settles the choices for books
+--    in Asym. Version 2 says in its text that gifts toward a missionary are not covered
+--    yet, and people confirmed that text, so posting such a gift under it would contradict
+--    it. Under versions 1 and 2 these gifts wait as they did (gift_toward_missionary) and
+--    every other gift goes on. A policy without those choices keeps version 2 and its
+--    exact text: for other books no mapping gives a Fund, so nothing changes for them and
+--    nobody confirms anything again.
+-- 8. No answer names the missionary. An entry's line says toward_missionary, yes or no.
+--    The identifier is in private tables and in their private texts only, never in an
+--    answer, an audit row or an error.
+-- 9. No digest may identify the missionary either. So the text of every entry of
+--    native_entry.v4, with a missionary or without, holds a random value,
+--    accounting_entries.content_seal, that only the owner reads and nobody is ever given.
+--    The guard keeps SELECT on each column but that one and the text. The digest of a
+--    preview leaves the missionary out: nobody enters one by hand. The audit row of an
+--    entry no longer names the posting intent.
+--    private.accounting_entry_closed(), a trigger that nobody may call, reads the text and
+--    so runs as the owner now.
+-- 10. private.accounting_mapping_resolution(...) looks each missionary up by the key of the
+--    mapping, as UUID, so that a release takes no longer with a mapping of many missionaries.
+--    A text in a purpose snapshot that is no UUID answers missionary_not_assigned or
+--    missionary_unclear and never an error. The question what a gift is was asked three
+--    times for each gift of a release; the review and the admission ask it once each. The
+--    admission asks it under its locks and compares the revision after that, so a gift that
+--    changed in between is stale as before.
+-- 11. private.accounting_terms_sets(...) first picks the gifts that still wait and reads
+--    the donor's words only for them, and asks which environment this is once. It also
+--    counts a gift to a Fund that became a missionary's before anybody decided, among those
+--    that nobody can decide there.
+--
+-- A condition, money held as an agent, fee cover, a split that staff changed, refunds and
+-- disputes follow the rules they have. Giving reads none of this and waits for nothing.
+-- private.native_books_can_start still answers no, so no organization reaches this.
+--
+-- Locks. private.accounting_gift_admission(...) takes accounting_mapping:<tenant> shared
+-- after accounting_policy:<tenant>, at its place in the agreed order. A release already
+-- held it. Everything else keeps its locks. A decision on terms needs no new one: it holds
+-- accounting_policy exclusively, and a change of the mapping needs that shared.
+-- This file takes ACCESS EXCLUSIVE on private.accounting_posting_intents,
+-- private.accounting_entries, their line tables and private.accounting_terms_decisions.
+-- lock_timeout = '5s' stops rather than queue behind traffic.
+--
+-- Until the application of this change is live, the page of the application before it can't
+-- read version 3 of the rules, nor a set of terms toward missionaries: its sections "How
+-- your books record gifts" and "Donor terms" don't load for an organization that has them.
+-- Nothing is lost, and they load again with the new application. An application that is
+-- rolled back after somebody confirmed version 3 needs the reader of this change
+-- (POLICY_RULES_VERSIONS in packages/api/src/admin/accounting/answer.ts and termsKeySchema
+-- in terms-answer.ts).
+--
+-- Recovery. The whole file is one transaction, so a run that fails leaves nothing
+-- behind and can run again as it is. After a run that committed, a second run stops at
+-- ADD COLUMN missionary_id with SQLSTATE 42701 (duplicate_column), or earlier with 23514
+-- when an admitted gift exists, and changes nothing. Whether the file has committed:
+-- SELECT to_regprocedure('private.accounting_program_fund(uuid,uuid,uuid,uuid)') IS NOT NULL;
+-- Down: rollback_20270357365560_al3702_missionary_gifts.sql, which refuses while an
+-- admitted gift, an entry or a decision on gifts toward missionaries exists.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 
-LOCK TABLE private.accounting_posting_intents, private.accounting_entries,
-  private.accounting_terms_decisions IN ACCESS EXCLUSIVE MODE;
+LOCK TABLE private.accounting_posting_intents, private.accounting_entries IN ACCESS EXCLUSIVE MODE;
 DO $$
 BEGIN
   IF EXISTS (SELECT 1 FROM private.accounting_posting_intents)
-     OR EXISTS (SELECT 1 FROM private.accounting_entries)
-     OR EXISTS (SELECT 1 FROM private.accounting_terms_decisions AS d
-                 WHERE pg_catalog.starts_with(d.terms_key, 'missionary:')) THEN
-    RAISE EXCEPTION 'the books hold gifts, entries or decisions on gifts toward missionaries; repair forward instead'
+     OR EXISTS (SELECT 1 FROM private.accounting_entries) THEN
+    RAISE EXCEPTION 'the books hold gifts or entries without this name; add a second version of the text instead'
       USING ERRCODE = '23514';
   END IF;
 END;
 $$;
+
+ALTER TABLE private.accounting_effect_lines
+  ADD COLUMN missionary_id UUID,
+  ADD CONSTRAINT accounting_effect_lines_missionary_check
+    CHECK (missionary_id IS NULL OR (purpose = 'gift' AND credit_amount IS NOT NULL) IS TRUE);
+
+COMMENT ON COLUMN private.accounting_effect_lines.missionary_id IS
+  'The support assignment that a gift line was given toward, as Giving froze it: the ministry assignment, public.missionaries. NULL on every other line. Stored and never shown: a reader of the books may not be allowed to know the worker (AL-3702).';
+
+ALTER TABLE private.accounting_entry_lines
+  ADD COLUMN missionary_id UUID,
+  ADD CONSTRAINT accounting_entry_lines_missionary_check CHECK (
+    missionary_id IS NULL
+    OR account_role IN ('contribution_income', 'conditional_gift_liability', 'agent_gift_liability'));
+
+COMMENT ON COLUMN private.accounting_entry_lines.missionary_id IS
+  'The support assignment that this line books support for, from the stored effect of the gift: the ministry assignment, public.missionaries. NULL on every other line. Stored and never shown: a reader of the books may not be allowed to know the worker (AL-3702).';
+
+ALTER TABLE private.accounting_entries
+  ADD COLUMN content_seal UUID,
+  ADD CONSTRAINT accounting_entries_seal_check CHECK (
+    ((content_seal IS NULL) = (content::JSONB ->> 'format' IN (
+      'native_entry.v1', 'native_entry.v2', 'native_entry.v3'))) IS TRUE);
+
+COMMENT ON COLUMN private.accounting_entries.content_seal IS
+  'A random value in the text of the entry, so that its digest tells nothing about a value that is not shown, such as the missionary a gift was toward. Every entry from native_entry.v4 on has one. Only the owner reads it: it must never be in an answer, an audit row, a log line or an error (AL-3702).';
+
+REVOKE SELECT ON TABLE private.accounting_entries FROM tenant_guard;
+GRANT SELECT (
+  tenant_id,
+  id,
+  legal_entity_id,
+  native_preparation,
+  origin,
+  entry_kind,
+  entry_date,
+  currency,
+  amount,
+  reason,
+  reference,
+  correction,
+  corrects_entry_id,
+  policy_version,
+  policy_sha256,
+  request_sha256,
+  content_sha256,
+  command_id,
+  posted_at,
+  posted_by,
+  posted_by_assignment_id,
+  posting_intent_id
+) ON TABLE private.accounting_entries TO tenant_guard;
+
+ALTER TABLE private.accounting_terms_decisions
+  DROP CONSTRAINT accounting_terms_decisions_key_check,
+  ADD CONSTRAINT accounting_terms_decisions_key_check
+    CHECK (terms_key ~ '^(missionary:)?(no_words_saved|[0-9a-f]{64})$');
+
+COMMENT ON COLUMN private.accounting_terms_decisions.terms_key IS
+  'The set of terms: the digest of the words the donor was shown, or no_words_saved. With missionary: in front it is the set of the gifts toward the missionaries whose program Fund this is, and never of the gifts to the Fund itself (AL-3702).';
+
+CREATE FUNCTION private.accounting_program_fund(
+  p_tenant_id UUID,
+  p_legal_entity_id UUID,
+  p_missionary_id UUID,
+  p_fund_id UUID
+)
+RETURNS UUID
+LANGUAGE sql
+STABLE
+SECURITY INVOKER
+SET search_path = ''
+AS $$
+  SELECT a.fund_id
+    FROM private.accounting_mapping_in_force(
+           p_tenant_id, p_legal_entity_id, 'core_ledger', 'posted_contributions') AS v
+   CROSS JOIN LATERAL (
+     SELECT m.fund_id
+       FROM private.accounting_mapping_assignments AS m
+      WHERE m.tenant_id = v.tenant_id
+        AND m.legal_entity_id = v.legal_entity_id
+        AND m.destination = v.destination
+        AND m.source_family = v.source_family
+        AND m.version = v.version
+        AND m.missionary_id = COALESCE(p_missionary_id, (
+              SELECT f.missionary_id FROM public.funds AS f
+               WHERE f.tenant_id = p_tenant_id AND f.id = p_fund_id))
+     OFFSET 0
+   ) AS a;
+$$;
+
+ALTER FUNCTION private.accounting_program_fund(UUID, UUID, UUID, UUID) OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.accounting_program_fund(UUID, UUID, UUID, UUID)
+  FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION private.accounting_program_fund(UUID, UUID, UUID, UUID) TO postgres;
+
+COMMENT ON FUNCTION private.accounting_program_fund(UUID, UUID, UUID, UUID) IS
+  'The program Fund whose set of donor terms a gift line toward a missionary belongs to: the one the mapping in force gives the missionary, named by the line or by the Fund it was given to. NULL without one. It says nothing about whether a gift can be booked there; private.accounting_mapping_resolution does (AL-3702).';
+
+CREATE FUNCTION private.accounting_fund_is_for(
+  p_fund_id UUID,
+  p_missionary_id UUID,
+  p_tenant_id UUID,
+  p_given_fund_id UUID,
+  p_given_missionary_id UUID
+)
+RETURNS BOOLEAN
+LANGUAGE sql
+STABLE
+SECURITY INVOKER
+SET search_path = ''
+AS $$
+  SELECT CASE
+           WHEN p_missionary_id IS NULL THEN p_fund_id = p_given_fund_id
+           ELSE p_missionary_id = COALESCE(p_given_missionary_id, (
+                  SELECT f.missionary_id FROM public.funds AS f
+                   WHERE f.tenant_id = p_tenant_id AND f.id = p_given_fund_id))
+         END;
+$$;
+
+ALTER FUNCTION private.accounting_fund_is_for(UUID, UUID, UUID, UUID, UUID) OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.accounting_fund_is_for(UUID, UUID, UUID, UUID, UUID)
+  FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION private.accounting_fund_is_for(UUID, UUID, UUID, UUID, UUID) TO postgres;
+
+COMMENT ON FUNCTION private.accounting_fund_is_for(UUID, UUID, UUID, UUID, UUID) IS
+  'Whether the Fund and the missionary of an effect line fit what its gift line was given to: the same Fund, or exactly the missionary the gift line names. Which program Fund a missionary has is proved with the release, which pins the mapping version (AL-3702).';
 
 CREATE OR REPLACE FUNCTION private.accounting_line_terms(
   p_snapshot JSONB,
@@ -39,13 +257,18 @@ AS $$
 DECLARE
   v_monthly JSONB := p_snapshot -> 'monthly_signup_terms';
   v_terms JSONB := p_snapshot -> 'donor_terms';
+  v_kind TEXT := p_snapshot -> 'identity' ->> 'kind';
+  v_named_missionary BOOLEAN;
 BEGIN
   IF (p_snapshot -> 'allocation' ->> 'state' = 'as_intake'
-      AND p_snapshot -> 'identity' ->> 'kind' = 'fund'
-      AND p_snapshot -> 'identity' ->> 'fund_kind' <> 'missionary'
-      AND p_snapshot -> 'identity' ->> 'missionary_id' IS NULL) IS NOT TRUE THEN
+      AND (v_kind = 'ministry_assignment'
+           OR v_kind = 'fund' AND p_snapshot -> 'identity' ->> 'fund_kind' IS NOT NULL)) IS NOT TRUE THEN
     RETURN;
   END IF;
+
+  v_named_missionary := v_kind = 'ministry_assignment'
+    OR p_snapshot -> 'identity' ->> 'fund_kind' = 'missionary'
+    OR p_snapshot -> 'identity' ->> 'missionary_id' IS NOT NULL;
 
   IF v_terms ->> 'state' = 'not_captured' THEN
     IF v_monthly ->> 'state' = 'found' THEN
@@ -61,6 +284,10 @@ BEGIN
     words := v_terms ->> 'text';
   ELSIF v_terms ->> 'state' = 'not_captured' THEN
     terms_key := 'no_words_saved';
+  END IF;
+
+  IF v_named_missionary THEN
+    terms_key := 'missionary:' || terms_key;
   END IF;
 END;
 $$;
@@ -98,14 +325,21 @@ AS $$
          d.version
     FROM public.posted_gift_lines AS l
     LEFT JOIN LATERAL (
+      SELECT t.terms_key,
+             CASE WHEN pg_catalog.starts_with(t.terms_key, 'missionary:')
+                  THEN private.accounting_program_fund(
+                    l.tenant_id, l.legal_entity_id, l.missionary_id, l.fund_id)
+                  ELSE l.fund_id END AS fund_id
+        FROM private.accounting_line_terms(l.purpose_snapshot) AS t
+       WHERE NOT l.is_fee_cover
+    ) AS s ON true
+    LEFT JOIN LATERAL (
       SELECT v.donor_restriction, v.support_condition, v.held_as, v.terms_key, v.version
         FROM private.accounting_terms_decisions AS v
-       WHERE NOT l.is_fee_cover
-         AND l.missionary_id IS NULL
-         AND v.tenant_id = l.tenant_id
+       WHERE v.tenant_id = l.tenant_id
          AND v.legal_entity_id = l.legal_entity_id
-         AND v.fund_id = l.fund_id
-         AND v.terms_key = (SELECT t.terms_key FROM private.accounting_line_terms(l.purpose_snapshot) AS t)
+         AND v.fund_id = s.fund_id
+         AND v.terms_key = s.terms_key
        ORDER BY v.version DESC
        LIMIT 1
     ) AS d ON true
@@ -135,30 +369,22 @@ SECURITY DEFINER
 SET search_path = ''
 AS $$
 #variable_conflict use_column
+DECLARE
+  v_mapping BIGINT;
 BEGIN
   IF (p_tenant_id = NULLIF(pg_catalog.current_setting('app.current_tenant_id', true), '')::UUID) IS NOT TRUE THEN
     RAISE EXCEPTION 'accounting_tenant_not_entered'
       USING ERRCODE = '42501';
   END IF;
 
+  SELECT v.version INTO v_mapping
+    FROM private.accounting_mapping_in_force(
+      p_tenant_id, p_legal_entity_id, 'core_ledger', 'posted_contributions') AS v;
+
   RETURN QUERY
-  WITH held AS (
-    SELECT CASE WHEN t.terms_key IS NOT NULL THEN l.fund_id END AS fund_id,
-           t.terms_key, t.words, l.posted_gift_id, g.currency, l.amount + c.corrected AS amount
+  WITH waiting AS MATERIALIZED (
+    SELECT g.id, g.currency
       FROM public.posted_gifts AS g
-      JOIN public.posted_gift_lines AS l
-        ON l.tenant_id = g.tenant_id AND l.posted_gift_id = g.id
-      JOIN public.funds AS f
-        ON f.tenant_id = l.tenant_id AND f.id = l.fund_id
-     CROSS JOIN LATERAL private.accounting_line_terms(l.purpose_snapshot) AS t
-     CROSS JOIN LATERAL (
-       SELECT COALESCE(pg_catalog.sum(e.amount_delta_cents), 0) AS corrected
-         FROM public.posted_gift_entries AS e
-        WHERE e.tenant_id = l.tenant_id
-          AND e.posted_gift_id = l.posted_gift_id
-          AND e.posted_gift_line_id = l.id
-          AND e.entry_kind = 'correction_delta'
-     ) AS c
       LEFT JOIN public.payment_account_bindings AS b
         ON b.tenant_id = g.tenant_id AND b.id = g.payment_account_binding_id
      WHERE g.tenant_id = p_tenant_id
@@ -166,12 +392,12 @@ BEGIN
        AND g.posting_kind = 'online_intake'
        AND NOT g.recorded_outside_asym
        AND (p_from IS NULL OR g.gift_date >= p_from)
-       AND NOT l.is_fee_cover
-       AND l.missionary_id IS NULL
-       AND f.missionary_id IS NULL
-       AND l.amount + c.corrected > 0
        AND (b.livemode IS NOT FALSE
-            OR (private.accounting_environment() IN ('disposable', 'shared')) IS TRUE)
+            OR ((SELECT private.accounting_environment()) IN ('disposable', 'shared')) IS TRUE)
+       AND NOT EXISTS (
+         SELECT 1 FROM private.accounting_posting_intents AS i
+          WHERE i.tenant_id = g.tenant_id
+            AND i.posted_gift_id = g.id)
        AND NOT EXISTS (
          SELECT 1 FROM public.posted_gift_entries AS e
           WHERE e.tenant_id = g.tenant_id
@@ -182,6 +408,47 @@ BEGIN
           WHERE s.tenant_id = g.tenant_id
             AND s.posted_gift_id = g.id
             AND s.action = 'imported_void')
+  ), held AS (
+    SELECT s.fund_id, CASE WHEN s.fund_id IS NOT NULL THEN t.terms_key END AS terms_key,
+           CASE WHEN s.fund_id IS NOT NULL THEN t.words END AS words,
+           l.posted_gift_id, g.currency, l.amount + c.corrected AS amount
+      FROM waiting AS g
+      JOIN public.posted_gift_lines AS l
+        ON l.tenant_id = p_tenant_id AND l.posted_gift_id = g.id
+      LEFT JOIN public.funds AS f
+        ON f.tenant_id = l.tenant_id AND f.id = l.fund_id
+     CROSS JOIN LATERAL private.accounting_line_terms(l.purpose_snapshot) AS t
+      LEFT JOIN private.accounting_mapping_assignments AS a
+        ON a.tenant_id = l.tenant_id
+       AND a.legal_entity_id = l.legal_entity_id
+       AND a.destination = 'core_ledger'
+       AND a.source_family = 'posted_contributions'
+       AND a.version = v_mapping
+       AND a.missionary_id = COALESCE(l.missionary_id, f.missionary_id)
+     CROSS JOIN LATERAL (
+       SELECT CASE WHEN t.terms_key IS NULL THEN NULL
+                   WHEN pg_catalog.starts_with(t.terms_key, 'missionary:') THEN a.fund_id
+                   WHEN f.missionary_id IS NULL THEN l.fund_id END AS fund_id
+     ) AS s
+     CROSS JOIN LATERAL (
+       SELECT COALESCE(pg_catalog.sum(e.amount_delta_cents), 0) AS corrected
+         FROM public.posted_gift_entries AS e
+        WHERE e.tenant_id = l.tenant_id
+          AND e.posted_gift_id = l.posted_gift_id
+          AND e.posted_gift_line_id = l.id
+          AND e.entry_kind = 'correction_delta'
+     ) AS c
+     WHERE NOT l.is_fee_cover
+       AND CASE WHEN COALESCE(l.missionary_id, f.missionary_id) IS NULL THEN true
+                WHEN a.fund_id IS NULL THEN false
+                WHEN pg_catalog.starts_with(COALESCE(t.terms_key, 'missionary:'), 'missionary:') THEN true
+                ELSE NOT EXISTS (
+                  SELECT 1 FROM private.accounting_terms_decisions AS d
+                   WHERE d.tenant_id = l.tenant_id
+                     AND d.legal_entity_id = l.legal_entity_id
+                     AND d.fund_id = l.fund_id
+                     AND d.terms_key = t.terms_key) END
+       AND l.amount + c.corrected > 0
        AND NOT EXISTS (
          SELECT 1 FROM public.posted_gift_successors AS s
            JOIN private.posted_gift_line_targets AS n
@@ -190,11 +457,7 @@ BEGIN
             AND s.posted_gift_id = l.posted_gift_id
             AND s.posted_gift_line_id = l.id
             AND s.action = 'fund_correction'
-            AND n.missionary_id IS NOT NULL)
-       AND NOT EXISTS (
-         SELECT 1 FROM private.accounting_posting_intents AS i
-          WHERE i.tenant_id = g.tenant_id
-            AND i.posted_gift_id = g.id)
+            AND (n.missionary_id IS NOT NULL OR a.fund_id IS NOT NULL))
   ), summed AS (
     SELECT h.fund_id, h.terms_key, h.currency,
            pg_catalog.count(DISTINCT h.posted_gift_id) AS gifts,
@@ -253,19 +516,48 @@ STABLE
 SECURITY DEFINER
 SET search_path = ''
 AS $$
+DECLARE
+  v_missionaries UUID[];
 BEGIN
   IF (p_tenant_id = NULLIF(pg_catalog.current_setting('app.current_tenant_id', true), '')::UUID) IS NOT TRUE THEN
     RAISE EXCEPTION 'accounting_tenant_not_entered'
       USING ERRCODE = '42501';
   END IF;
 
-  SELECT l.id, p_terms_key = 'no_words_saved' OR t.words IS NOT NULL
+  IF pg_catalog.starts_with(p_terms_key, 'missionary:') THEN
+    v_missionaries := ARRAY(
+      SELECT a.missionary_id
+        FROM private.accounting_mapping_in_force(
+               p_tenant_id, p_legal_entity_id, 'core_ledger', 'posted_contributions') AS v
+        JOIN private.accounting_mapping_assignments AS a
+          ON a.tenant_id = v.tenant_id
+         AND a.legal_entity_id = v.legal_entity_id
+         AND a.destination = v.destination
+         AND a.source_family = v.source_family
+         AND a.version = v.version
+       WHERE a.fund_id = p_fund_id);
+  END IF;
+
+  SELECT l.id, p_terms_key ~ '^(missionary:)?no_words_saved$' OR t.words IS NOT NULL
     INTO line_id, can_be_read
-    FROM public.posted_gift_lines AS l
+    FROM (
+      SELECT o.* FROM public.posted_gift_lines AS o
+       WHERE v_missionaries IS NULL
+         AND o.tenant_id = p_tenant_id
+         AND o.fund_id = p_fund_id
+      UNION ALL
+      SELECT o.* FROM public.posted_gift_lines AS o
+       WHERE o.tenant_id = p_tenant_id
+         AND o.missionary_id = ANY (v_missionaries)
+      UNION ALL
+      SELECT o.* FROM public.funds AS f
+        JOIN public.posted_gift_lines AS o
+          ON o.tenant_id = f.tenant_id AND o.fund_id = f.id
+       WHERE f.tenant_id = p_tenant_id
+         AND f.missionary_id = ANY (v_missionaries)
+    ) AS l
    CROSS JOIN LATERAL private.accounting_line_terms(l.purpose_snapshot) AS t
-   WHERE l.tenant_id = p_tenant_id
-     AND l.legal_entity_id = p_legal_entity_id
-     AND l.fund_id = p_fund_id
+   WHERE l.legal_entity_id = p_legal_entity_id
      AND NOT l.is_fee_cover
      AND t.terms_key = p_terms_key
    LIMIT 1;
@@ -293,6 +585,7 @@ DECLARE
   v_contract INTEGER;
   v_refund_role TEXT;
   v_dispute_role TEXT;
+  v_native BOOLEAN := pg_catalog.jsonb_exists(p_choices, 'native_books');
 BEGIN
   SELECT c.contract_version
     INTO v_contract
@@ -417,8 +710,8 @@ BEGIN
   v_dispute_role := CASE p_choices ->> 'lost_disputes'
     WHEN 'separate_reduction_line' THEN 'dispute' ELSE 'contribution_income' END;
 
-  content := pg_catalog.jsonb_build_object(
-    'rules_version', 2,
+  content := (pg_catalog.jsonb_build_object(
+    'rules_version', CASE WHEN v_native THEN 3 ELSE 2 END,
     'source_family', p_source_family,
     'contract_version', v_contract,
     'choices', p_choices,
@@ -499,15 +792,21 @@ BEGIN
       'gift_toward_missionary', 'gift_in_kind', 'gift_outside_online_processor', 'gift_in_other_currency',
       'gift_dated_before_the_books', 'gift_dated_in_a_closed_period',
       'exchange_payment', 'processor_fee', 'dispute_fee', 'payout'
-    ),
-    'acceptance', CASE WHEN pg_catalog.jsonb_exists(p_choices, 'native_books')
+    ) OPERATOR(pg_catalog.-) CASE WHEN v_native THEN 'gift_toward_missionary' ELSE '' END,
+    'acceptance', CASE WHEN v_native
       THEN 'Our organization and its accountant decide how our books are kept. '
         'We confirm these rules for our gifts and for our books in Asym. '
         'Asym applies the rules and does not certify them.'
       ELSE 'Our organization and its accountant decide how our books are kept. '
         'We confirm these rules for our gifts. Asym applies the rules and does not certify them.'
       END
-  )::TEXT;
+  ) || CASE WHEN v_native
+         THEN pg_catalog.jsonb_build_object(
+           'gift_toward_missionary', pg_catalog.jsonb_build_object(
+             'fund', 'program_fund_of_the_mapping_version',
+             'line_names', 'support_assignment',
+             'donor_preference_alone', 'restricts_nothing'))
+         ELSE '{}'::JSONB END)::TEXT;
 END;
 $$;
 
@@ -541,6 +840,9 @@ DECLARE
   v_imported_void BOOLEAN;
   v_entry_kinds TEXT[];
   v_toward_missionary BOOLEAN;
+  v_missionaries_covered BOOLEAN := true;
+  v_mapping BIGINT;
+  v_fund_known BOOLEAN := true;
   v_terms_known BOOLEAN;
   v_scale INTEGER;
 BEGIN
@@ -671,6 +973,7 @@ BEGIN
              'amount', l.amount,
              'is_fee_cover', l.is_fee_cover,
              'fund_id', l.fund_id,
+             'missionary_id', NULL,
              'donor_restriction', t.donor_restriction,
              'support_condition', t.support_condition,
              'held_as', t.held_as,
@@ -690,6 +993,35 @@ BEGIN
    WHERE l.tenant_id = p_tenant_id
      AND l.posted_gift_id = p_posted_gift_id;
 
+  IF v_toward_missionary THEN
+    SELECT b.state = 'native'
+           AND (pg_catalog.jsonb_exists(v.content::JSONB -> 'not_covered_yet', 'gift_toward_missionary')) IS FALSE
+      INTO v_missionaries_covered
+      FROM private.accounting_books_state(p_tenant_id, v_gift.legal_entity_id) AS b
+      LEFT JOIN private.accounting_policy_in_force(
+        p_tenant_id, v_gift.legal_entity_id, 'posted_contributions') AS v ON true;
+
+    SELECT v.version INTO v_mapping
+      FROM private.accounting_mapping_in_force(
+        p_tenant_id, v_gift.legal_entity_id, 'core_ledger', 'posted_contributions') AS v;
+    v_fund_known := false;
+
+    IF v_missionaries_covered AND v_mapping IS NOT NULL THEN
+      SELECT pg_catalog.bool_and(r.outcome = 'resolved'),
+             pg_catalog.jsonb_agg(
+               n.line || pg_catalog.jsonb_build_object(
+                 'fund_id', r.fund_id, 'missionary_id', r.missionary_id)
+               ORDER BY n.place)
+        INTO v_fund_known, lines
+        FROM pg_catalog.jsonb_array_elements(lines) WITH ORDINALITY AS n(line, place)
+        LEFT JOIN private.accounting_mapping_resolution(
+          p_tenant_id, v_gift.legal_entity_id, 'core_ledger', 'posted_contributions', v_mapping,
+          ARRAY(SELECT (o.line ->> 'posted_gift_line_id')::UUID
+                  FROM pg_catalog.jsonb_array_elements(lines) AS o(line))) AS r
+          ON r.posted_gift_line_id = (n.line ->> 'posted_gift_line_id')::UUID;
+    END IF;
+  END IF;
+
   SELECT p.books_state, p.accounting_period, p.posting_owner, p.owned_from, p.owned_until
     INTO v_books
     FROM private.accounting_books_position(
@@ -708,11 +1040,12 @@ BEGIN
     WHEN v_dating.gift_method IN ('in_kind', 'securities') OR 'in_kind' = ANY (v_answers)
       THEN 'gift_in_kind'
     WHEN 'has_goods_services' = ANY (v_answers) THEN 'exchange_payment'
-    WHEN v_toward_missionary THEN 'gift_toward_missionary'
+    WHEN v_toward_missionary AND v_missionaries_covered IS NOT TRUE THEN 'gift_toward_missionary'
     WHEN v_gift.posting_kind <> 'online_intake' THEN 'gift_outside_online_processor'
     WHEN v_gift.currency <> v_gift.entity_currency OR v_scale IS NULL THEN 'gift_in_other_currency'
     WHEN v_answered IS NOT TRUE THEN 'contribution_not_confirmed'
     WHEN v_dating.delivery_basis IS DISTINCT FROM 'settlement' THEN 'gift_date_basis_not_recorded'
+    WHEN v_fund_known IS NOT TRUE THEN 'fund_not_settled'
     WHEN v_terms_known IS NOT TRUE THEN 'gift_with_undecided_terms'
     WHEN v_books.books_state = 'before_books' THEN 'gift_dated_before_the_books'
     WHEN v_books.books_state = 'closed' THEN 'gift_dated_in_a_closed_period'
@@ -809,8 +1142,8 @@ BEGIN
            (SELECT pg_catalog.array_agg(k.name ORDER BY k.name COLLATE "C")
               FROM pg_catalog.jsonb_object_keys(l.line) AS k(name)) = ARRAY[
              'amount', 'deductibility_policy', 'deductibility_source', 'donor_restriction', 'fund_id',
-             'held_as', 'is_fee_cover', 'line_number', 'posted_gift_line_id', 'support_condition',
-             'terms_key', 'terms_version']
+             'held_as', 'is_fee_cover', 'line_number', 'missionary_id', 'posted_gift_line_id',
+             'support_condition', 'terms_key', 'terms_version']
            AND l.line ->> 'posted_gift_line_id' IS NOT NULL
            AND l.line ->> 'fund_id' IS NOT NULL
            AND pg_catalog.jsonb_typeof(l.line -> 'line_number') = 'number'
@@ -823,14 +1156,16 @@ BEGIN
                    AND l.line ->> 'deductibility_source' = 'fee_cover'
                    AND l.line ->> 'terms_key' IS NULL
                    AND l.line ->> 'terms_version' IS NULL
+                   AND l.line ->> 'missionary_id' IS NULL
                  WHEN 'false'::JSONB THEN
                    l.line ->> 'donor_restriction' IN ('with_donor_restrictions', 'without_donor_restrictions')
                    AND l.line ->> 'support_condition' IN ('conditional', 'unconditional')
                    AND l.line ->> 'held_as' IN ('own', 'agent')
                    AND l.line ->> 'deductibility_policy' = 'fully_deductible'
                    AND l.line ->> 'deductibility_source' IN ('line', 'fund', 'legal_entity', 'tenant')
-                   AND l.line ->> 'terms_key' ~ '^(no_words_saved|[0-9a-f]{64})$'
+                   AND l.line ->> 'terms_key' ~ '^(missionary:)?(no_words_saved|[0-9a-f]{64})$'
                    AND l.line ->> 'terms_version' ~ '^[1-9][0-9]*$'
+                   AND (v_native OR l.line ->> 'missionary_id' IS NULL)
                END
            AND CASE WHEN pg_catalog.jsonb_typeof(l.line -> 'amount') = 'number'
                     THEN (l.line ->> 'amount')::NUMERIC > 0
@@ -880,6 +1215,7 @@ BEGIN
                'activity', NULL,
                'purpose', NULL,
                'fund_id', f.fund_id,
+               'missionary_id', NULL,
                'donor_restriction', NULL,
                'support_condition', NULL)
              ORDER BY f.ordinal)
@@ -915,6 +1251,9 @@ BEGIN
              'fund_id', o.line -> 'fund_id',
              'donor_restriction', o.donor_restriction,
              'support_condition', o.support_condition)
+           || CASE WHEN v_native
+                THEN pg_catalog.jsonb_build_object('missionary_id', o.line -> 'missionary_id')
+                ELSE '{}'::JSONB END
            ORDER BY o.ordinal),
          pg_catalog.jsonb_agg(
            pg_catalog.jsonb_build_object(
@@ -1054,6 +1393,7 @@ DECLARE
   v_books_state TEXT;
   v_not_covered TEXT;
   v_agent BOOLEAN;
+  v_toward_missionary BOOLEAN;
 BEGIN
   v_source_status := private.accounting_source_admission(
     p_tenant_id, p_legal_entity_id, 'posted_contributions', 1, 'posted_contribution');
@@ -1063,6 +1403,9 @@ BEGIN
   );
   PERFORM pg_catalog.pg_advisory_xact_lock_shared(
     pg_catalog.hashtextextended('accounting_policy:' || p_tenant_id::TEXT, 0)
+  );
+  PERFORM pg_catalog.pg_advisory_xact_lock_shared(
+    pg_catalog.hashtextextended('accounting_mapping:' || p_tenant_id::TEXT, 0)
   );
 
   SELECT k.kind, k.revision, k.facts, k.lines
@@ -1105,7 +1448,7 @@ BEGIN
 
   v_rule := v_policy.content -> 'events' -> 'gift_posted';
 
-  IF ((v_policy.content ->> 'rules_version') IN ('1', '2')
+  IF ((v_policy.content ->> 'rules_version') IN ('1', '2', '3')
       AND v_rule ->> 'source_date' = 'gift_date_as_giving_decides'
       AND v_rule ->> 'accounting_date' = 'source_date') IS NOT TRUE THEN
     outcome := 'policy_not_ready';
@@ -1118,8 +1461,9 @@ BEGIN
 
   SELECT pg_catalog.min(c.event) FILTER (
            WHERE NOT pg_catalog.jsonb_exists(v_policy.content -> 'events', c.event)),
-         pg_catalog.bool_or(c.event = 'gift_held_as_agent')
-    INTO v_not_covered, v_agent
+         pg_catalog.bool_or(c.event = 'gift_held_as_agent'),
+         pg_catalog.bool_or(l.line ->> 'missionary_id' IS NOT NULL)
+    INTO v_not_covered, v_agent, v_toward_missionary
     FROM pg_catalog.jsonb_array_elements(lines) AS l(line),
          LATERAL private.accounting_gift_line_credit(
            (l.line ->> 'is_fee_cover')::BOOLEAN, l.line ->> 'donor_restriction',
@@ -1130,6 +1474,9 @@ BEGIN
   ELSIF v_agent AND v_books_state = 'native'
      AND 'gifts_held_as_agent' = ANY (private.native_policy_undecided(v_policy.content)) THEN
     v_not_covered := 'agent_choice_not_decided';
+  ELSIF v_toward_missionary
+     AND 'donor_preference' = ANY (private.native_policy_undecided(v_policy.content)) THEN
+    v_not_covered := 'preference_choice_not_decided';
   END IF;
 
   IF v_not_covered IS NOT NULL THEN
@@ -1208,6 +1555,9 @@ BEGIN
              'fund_id', l.fund_id,
              'donor_restriction', l.donor_restriction,
              'support_condition', l.support_condition)
+           || CASE WHEN pg_catalog.jsonb_exists(v_effect, 'destination')
+                THEN pg_catalog.jsonb_build_object('missionary_id', l.missionary_id)
+                ELSE '{}'::JSONB END
            ORDER BY l.ordinal)
     INTO v_balanced, v_lines
     FROM private.accounting_effect_lines AS l
@@ -1259,8 +1609,8 @@ BEGIN
                 SELECT 1 FROM private.accounting_effect_lines AS l
                  WHERE l.tenant_id = NEW.tenant_id
                    AND l.posting_intent_id = NEW.id
-                   AND l.debit_amount IS NOT NULL
-                   AND l.fund_id IS NOT NULL)
+                   AND (l.debit_amount IS NOT NULL AND l.fund_id IS NOT NULL
+                        OR l.missionary_id IS NOT NULL))
           END
       AND v_intent -> 'intent_version' = '2'::JSONB
       AND pg_catalog.jsonb_array_length(v_intent #> '{eligibility,lines}')
@@ -1276,7 +1626,7 @@ BEGIN
                 AND CASE WHEN g.is_fee_cover
                       THEN a.answer ->> 'terms_key' IS NULL
                         AND a.answer ->> 'terms_version' IS NULL
-                      ELSE a.answer ->> 'terms_key' ~ '^(no_words_saved|[0-9a-f]{64})$'
+                      ELSE a.answer ->> 'terms_key' ~ '^(missionary:)?(no_words_saved|[0-9a-f]{64})$'
                         AND a.answer ->> 'terms_version' ~ '^[1-9][0-9]*$'
                     END) IS NOT TRUE
       )
@@ -1313,7 +1663,8 @@ BEGIN
            AND l.posting_intent_id = NEW.id
            AND l.credit_amount IS NOT NULL
            AND (l.credit_amount = g.amount
-                AND l.fund_id = g.fund_id
+                AND private.accounting_fund_is_for(
+                  l.fund_id, l.missionary_id, g.tenant_id, g.fund_id, g.missionary_id)
                 AND (l.purpose = 'fee_cover') = g.is_fee_cover) IS NOT TRUE
       )
       AND NOT EXISTS (
@@ -1332,7 +1683,8 @@ BEGIN
            AND (u.disposition = 'included'
                 AND u.amount = g.amount
                 AND l.credit_amount = g.amount
-                AND l.fund_id = g.fund_id
+                AND private.accounting_fund_is_for(
+                  l.fund_id, l.missionary_id, g.tenant_id, g.fund_id, g.missionary_id)
                 AND (l.purpose = 'fee_cover') = g.is_fee_cover) IS NOT TRUE
       )) IS NOT TRUE THEN
     RAISE EXCEPTION 'accounting_effect_incomplete'
@@ -1365,7 +1717,7 @@ DECLARE
   v_stored private.accounting_posting_intents;
   v_outcome TEXT := 'applied';
   v_present JSONB := '{}';
-  v_gift RECORD;
+  v_revision INTEGER;
   v_content RECORD;
 BEGIN
   IF pg_catalog.current_setting('transaction_isolation') <> 'read committed' THEN
@@ -1396,22 +1748,19 @@ BEGIN
 
     v_outcome := 'exact_replay';
   ELSE
-    SELECT k.kind, k.revision, k.facts, k.lines
-      INTO v_gift
-      FROM private.accounting_gift_kind(p_tenant_id, p_posted_gift_id) AS k;
-
-    IF v_gift.kind IS NULL OR v_gift.facts ->> 'legal_entity_id' <> p_legal_entity_id::TEXT THEN
-      RETURN pg_catalog.jsonb_build_object('outcome', 'not_found');
-    END IF;
-
     IF NOT EXISTS (
+      SELECT 1 FROM public.posted_gifts AS g
+       WHERE g.tenant_id = p_tenant_id
+         AND g.id = p_posted_gift_id
+         AND g.legal_entity_id = p_legal_entity_id
+    ) THEN
+      RETURN pg_catalog.jsonb_build_object('outcome', 'not_found');
+    ELSIF NOT EXISTS (
       SELECT 1 FROM public.accounting_roots AS r
        WHERE r.tenant_id = p_tenant_id
          AND r.legal_entity_id = p_legal_entity_id
     ) THEN
       RETURN pg_catalog.jsonb_build_object('outcome', 'setup_not_started');
-    ELSIF v_gift.revision <> p_expected_revision THEN
-      RETURN pg_catalog.jsonb_build_object('outcome', 'stale', 'revision', v_gift.revision);
     END IF;
 
     SELECT * INTO v_stored
@@ -1421,8 +1770,15 @@ BEGIN
        AND i.source_event = 'gift_posted';
 
     IF FOUND THEN
+      SELECT k.revision INTO v_revision
+        FROM private.accounting_gift_kind(p_tenant_id, p_posted_gift_id) AS k;
+
+      IF v_revision <> p_expected_revision THEN
+        RETURN pg_catalog.jsonb_build_object('outcome', 'stale', 'revision', v_revision);
+      END IF;
+
       v_outcome := 'already_admitted';
-      v_present := pg_catalog.jsonb_build_object('revision', v_gift.revision);
+      v_present := pg_catalog.jsonb_build_object('revision', v_revision);
     END IF;
   END IF;
 
@@ -1430,11 +1786,7 @@ BEGIN
     SELECT * INTO v_content
       FROM private.accounting_gift_admission(p_tenant_id, p_legal_entity_id, p_posted_gift_id);
 
-    IF v_content.outcome = 'source_not_ready' THEN
-      RETURN pg_catalog.jsonb_build_object(
-        'outcome', v_content.outcome, 'reason', v_content.reason);
-    ELSIF (v_content.kind, v_content.revision, v_content.facts, v_content.lines)
-          IS DISTINCT FROM (v_gift.kind, v_gift.revision, v_gift.facts, v_gift.lines) THEN
+    IF v_content.revision IS DISTINCT FROM p_expected_revision THEN
       RETURN pg_catalog.jsonb_build_object('outcome', 'stale', 'revision', v_content.revision);
     ELSIF v_content.outcome IN ('excluded', 'waits') THEN
       RETURN pg_catalog.jsonb_build_object(
@@ -1453,8 +1805,8 @@ BEGIN
     )
     VALUES (
       p_tenant_id, p_legal_entity_id, 'posted_contributions', 1, 'gift_posted', p_posted_gift_id,
-      v_gift.revision, v_gift.facts ->> 'currency', (v_gift.facts ->> 'amount')::BIGINT,
-      (v_gift.facts ->> 'accounting_date')::DATE, v_content.policy_version, v_content.policy_sha256,
+      v_content.revision, v_content.facts ->> 'currency', (v_content.facts ->> 'amount')::BIGINT,
+      (v_content.facts ->> 'accounting_date')::DATE, v_content.policy_version, v_content.policy_sha256,
       v_content.intent,
       pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to(v_content.intent, 'UTF8')), 'hex'),
       v_content.effect,
@@ -1467,15 +1819,16 @@ BEGIN
 
     INSERT INTO private.accounting_effect_lines (
       tenant_id, posting_intent_id, ordinal, line_key, currency, account_role, debit_amount,
-      credit_amount, activity, purpose, fund_id, donor_restriction, support_condition
+      credit_amount, activity, purpose, fund_id, missionary_id, donor_restriction, support_condition
     )
     SELECT p_tenant_id, v_stored.id, l.ordinal, l.line_key, v_stored.currency, l.account_role,
            CASE WHEN l.side = 'debit' THEN l.amount END,
            CASE WHEN l.side = 'credit' THEN l.amount END,
-           l.activity, l.purpose, l.fund_id, l.donor_restriction, l.support_condition
+           l.activity, l.purpose, l.fund_id, l.missionary_id, l.donor_restriction, l.support_condition
       FROM pg_catalog.jsonb_to_recordset(v_content.effect::JSONB -> 'lines') AS l(
         ordinal INTEGER, line_key TEXT, side TEXT, amount BIGINT, account_role TEXT, activity TEXT,
-        purpose TEXT, fund_id UUID, donor_restriction TEXT, support_condition TEXT);
+        purpose TEXT, fund_id UUID, missionary_id UUID, donor_restriction TEXT,
+        support_condition TEXT);
 
     INSERT INTO private.accounting_coverage_units (
       tenant_id, posting_intent_id, posted_gift_id, legal_entity_id, currency,
@@ -1542,9 +1895,6 @@ DECLARE
   v_gift RECORD;
   v_state TEXT;
   v_reason TEXT;
-  v_lines UUID[];
-  v_mapping_problem TEXT;
-  v_wrong_fund BOOLEAN;
   v_in_order JSONB;
   v_sides JSONB;
   v_currency TEXT;
@@ -1667,24 +2017,6 @@ BEGIN
       v_reason := 'gift_in_another_period';
     ELSIF v_state = 'in' AND v_mapping.version IS NULL THEN
       v_state := 'held';
-    ELSIF v_state = 'in' THEN
-      SELECT pg_catalog.array_agg((l.line ->> 'posted_gift_line_id')::UUID)
-        INTO v_lines
-        FROM pg_catalog.jsonb_array_elements(v_gift.lines) AS l(line);
-
-      SELECT pg_catalog.min(r.reason),
-             pg_catalog.bool_or(r.fund_id::TEXT IS DISTINCT FROM l.line ->> 'fund_id')
-        INTO v_mapping_problem, v_wrong_fund
-        FROM private.accounting_mapping_resolution(
-               p_tenant_id, p_legal_entity_id, 'core_ledger', 'posted_contributions',
-               v_mapping.version, v_lines) AS r
-        JOIN pg_catalog.jsonb_array_elements(v_gift.lines) AS l(line)
-          ON l.line ->> 'posted_gift_line_id' = r.posted_gift_line_id::TEXT;
-
-      IF v_mapping_problem IS NOT NULL OR v_wrong_fund THEN
-        v_state := 'waits';
-        v_reason := 'fund_not_settled';
-      END IF;
     END IF;
 
     v_gifts := v_gifts || pg_catalog.jsonb_build_array(
@@ -1877,7 +2209,7 @@ BEGIN
   END IF;
 
   RETURN QUERY
-  WITH line AS (
+  WITH line AS MATERIALIZED (
     SELECT asked.id AS asked_id, l.id, l.amount, l.currency, l.legal_entity_id, l.fund_id,
            l.missionary_id IS NOT NULL
              OR COALESCE(f.missionary_id IS NOT NULL OR f.fund_kind = 'missionary', false)
@@ -1898,8 +2230,14 @@ BEGIN
         ON l.tenant_id = p_tenant_id AND l.id = asked.id
       LEFT JOIN public.funds AS f
         ON f.tenant_id = l.tenant_id AND f.id = l.fund_id
+  ), named AS MATERIALIZED (
+    SELECT l.*,
+           CASE WHEN pg_catalog.cardinality(l.missionaries) = 1
+                     AND pg_catalog.pg_input_is_valid(l.missionaries[1], 'uuid')
+                THEN l.missionaries[1]::UUID END AS missionary
+      FROM line AS l
   ), answered AS (
-    SELECT n.*, a.missionary_id AS assigned_missionary, a.fund_id AS assigned_fund,
+    SELECT n.*, a.fund_id AS assigned_fund,
            CASE
              WHEN n.id IS NULL THEN 'line_unknown'
              WHEN n.legal_entity_id <> p_legal_entity_id THEN 'outside_entity'
@@ -1908,18 +2246,21 @@ BEGIN
              WHEN a.fund_id IS NULL THEN 'missionary_not_assigned'
              WHEN t.is_active IS NOT TRUE THEN 'fund_closed'
            END AS problem
-      FROM line AS n
-      LEFT JOIN private.accounting_mapping_assignments AS a
-        ON a.tenant_id = p_tenant_id
-       AND a.legal_entity_id = p_legal_entity_id
-       AND a.destination = p_destination
-       AND a.source_family = p_source_family
-       AND a.version = p_version
-       AND n.toward_missionary
-       AND pg_catalog.cardinality(n.missionaries) = 1
-       AND a.missionary_id::TEXT = n.missionaries[1]
+      FROM named AS n
+      LEFT JOIN LATERAL (
+        SELECT m.fund_id
+          FROM private.accounting_mapping_assignments AS m
+         WHERE n.toward_missionary
+           AND m.tenant_id = p_tenant_id
+           AND m.legal_entity_id = p_legal_entity_id
+           AND m.destination = p_destination
+           AND m.source_family = p_source_family
+           AND m.version = p_version
+           AND m.missionary_id = n.missionary
+        OFFSET 0
+      ) AS a ON true
       LEFT JOIN public.funds AS t
-        ON t.tenant_id = a.tenant_id AND t.id = a.fund_id
+        ON t.tenant_id = p_tenant_id AND t.id = a.fund_id
   )
   SELECT r.asked_id,
          r.amount,
@@ -1932,9 +2273,7 @@ BEGIN
               WHEN r.toward_missionary THEN 'assignment'
               ELSE 'fixed_rule' END,
          r.problem,
-         CASE WHEN r.problem IS DISTINCT FROM 'outside_entity'
-                   AND pg_catalog.cardinality(r.missionaries) = 1
-              THEN r.missionaries[1]::UUID END
+         CASE WHEN r.problem IS DISTINCT FROM 'outside_entity' THEN r.missionary END
     FROM answered AS r
    ORDER BY r.asked_id;
 END;
@@ -1956,7 +2295,8 @@ SECURITY INVOKER
 SET search_path = ''
 AS $$
   SELECT pg_catalog.jsonb_build_object(
-    'format', 'native_entry.v3',
+    'format', 'native_entry.v4',
+    'content_seal', (p_entry).content_seal,
     'tenant_id', (p_entry).tenant_id,
     'id', (p_entry).id,
     'legal_entity_id', (p_entry).legal_entity_id,
@@ -1988,13 +2328,14 @@ AS $$
                  'debit_amount', l.debit_amount,
                  'credit_amount', l.credit_amount,
                  'fund_id', l.fund_id,
+                 'missionary_id', l.missionary_id,
                  'donor_restriction', l.donor_restriction,
                  'expense_function', l.expense_function,
                  'activity_region', l.activity_region)
                ORDER BY l.ordinal)
         FROM pg_catalog.jsonb_to_recordset(p_lines) AS l(
           ordinal INTEGER, account_id UUID, account_role TEXT, debit_amount BIGINT,
-          credit_amount BIGINT, fund_id UUID, donor_restriction TEXT,
+          credit_amount BIGINT, fund_id UUID, missionary_id UUID, donor_restriction TEXT,
           expense_function TEXT, activity_region TEXT)
     )
   )::TEXT;
@@ -2020,6 +2361,7 @@ AS $$
              'debit_amount', l.credit_amount,
              'credit_amount', l.debit_amount,
              'fund_id', l.fund_id,
+             'missionary_id', l.missionary_id,
              'donor_restriction', l.donor_restriction,
              'expense_function', l.expense_function,
              'activity_region', l.activity_region)
@@ -2077,11 +2419,12 @@ BEGIN
           FROM pg_catalog.jsonb_array_elements(p_entry -> 'lines') AS l(line)
          WHERE (CASE WHEN pg_catalog.jsonb_typeof(l.line) = 'object' THEN
                   l.line - ARRAY['account_id', 'account_role', 'debit_amount', 'credit_amount',
-                                 'fund_id', 'donor_restriction', 'expense_function',
-                                 'activity_region'] = '{}'::JSONB
+                                 'fund_id', 'missionary_id', 'donor_restriction',
+                                 'expense_function', 'activity_region'] = '{}'::JSONB
                   AND (l.line ->> 'account_id' ~ c_uuid) IS NOT FALSE
                   AND COALESCE(l.line ->> 'account_id', l.line ->> 'account_role') IS NOT NULL
                   AND l.line ->> 'fund_id' ~ c_uuid
+                  AND (l.line ->> 'missionary_id' ~ c_uuid) IS NOT FALSE
                   AND (l.line ->> 'debit_amount' ~ c_cents) IS NOT FALSE
                   AND (l.line ->> 'credit_amount' ~ c_cents) IS NOT FALSE
                   AND pg_catalog.num_nonnulls(
@@ -2123,6 +2466,7 @@ BEGIN
                  'debit_amount', (l.line ->> 'debit_amount')::BIGINT,
                  'credit_amount', (l.line ->> 'credit_amount')::BIGINT,
                  'fund_id', l.line ->> 'fund_id',
+                 'missionary_id', l.line ->> 'missionary_id',
                  'donor_restriction', l.line ->> 'donor_restriction',
                  'expense_function', l.line ->> 'expense_function',
                  'activity_region', l.line ->> 'activity_region')
@@ -2178,7 +2522,9 @@ BEGIN
   lines := '[]'::JSONB;
 
   IF (p_origin = 'by_hand' AND p_request ->> 'entry_kind' = 'release')
-     OR (p_origin <> 'source_fact' AND p_request ->> 'posting_intent_id' IS NOT NULL) THEN
+     OR (p_origin <> 'source_fact' AND p_request ->> 'posting_intent_id' IS NOT NULL)
+     OR (p_origin <> 'source_fact'
+         AND pg_catalog.jsonb_path_exists(p_request, '$.lines[*].missionary_id ? (@ != null)')) THEN
     RAISE EXCEPTION 'accounting_entry_invalid'
       USING ERRCODE = '22023';
   END IF;
@@ -2250,7 +2596,8 @@ BEGIN
     v_found, pg_catalog.jsonb_build_object('reason', v_problem));
 
   IF entry.corrects_entry_id IS NOT NULL THEN
-    SELECT * INTO v_original
+    SELECT e.id, e.origin, e.entry_date
+      INTO v_original.id, v_original.origin, v_original.entry_date
       FROM private.accounting_entries AS e
      WHERE e.tenant_id = p_tenant_id
        AND e.legal_entity_id = p_legal_entity_id
@@ -2281,7 +2628,7 @@ BEGIN
   FOR v_line IN
     SELECT l.*
       FROM pg_catalog.jsonb_to_recordset(v_asked) AS l(ordinal INTEGER, account_id UUID, account_role TEXT, debit_amount BIGINT,
-             credit_amount BIGINT, fund_id UUID, donor_restriction TEXT,
+             credit_amount BIGINT, fund_id UUID, missionary_id UUID, donor_restriction TEXT,
              expense_function TEXT, activity_region TEXT)
      ORDER BY l.ordinal
   LOOP
@@ -2426,6 +2773,7 @@ BEGIN
       'debit_amount', v_line.debit_amount,
       'credit_amount', v_line.credit_amount,
       'fund_id', v_line.fund_id,
+      'missionary_id', v_line.missionary_id,
       'donor_restriction', v_restriction,
       'expense_function', v_line.expense_function,
       'activity_region', v_line.activity_region);
@@ -2472,7 +2820,9 @@ BEGIN
 
   basis_sha256 := pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to(
     pg_catalog.jsonb_build_object(
-      'content', private.native_entry_content(entry, lines),
+      'content', private.native_entry_content(entry, (
+        SELECT pg_catalog.jsonb_agg(l.line OPERATOR(pg_catalog.-) 'missionary_id' ORDER BY l.place)
+          FROM pg_catalog.jsonb_array_elements(lines) WITH ORDINALITY AS l(line, place))),
       'period_state', v_gate.period_state,
       'period_change', (
         SELECT pg_catalog.max(c.sequence)
@@ -2530,6 +2880,7 @@ DECLARE
   v_request JSONB := private.native_entry_request_within(
     p_entry, CASE WHEN p_origin = 'opening' THEN 500 ELSE 200 END);
   v_check RECORD;
+  v_held RECORD;
   v_entry private.accounting_entries;
 BEGIN
   IF p_command_id IS NULL
@@ -2546,16 +2897,17 @@ BEGIN
     pg_catalog.hashtextextended('accounting_books:' || p_tenant_id::TEXT, 0)
   );
 
-  SELECT * INTO v_entry
+  SELECT e.id, e.legal_entity_id, e.origin, e.posted_by, e.request_sha256
+    INTO v_held
     FROM private.accounting_entries AS e
    WHERE e.tenant_id = p_tenant_id
      AND e.command_id = p_command_id;
 
   IF FOUND THEN
-    IF v_entry.legal_entity_id <> p_legal_entity_id
-       OR v_entry.origin <> p_origin
-       OR v_entry.posted_by IS DISTINCT FROM (p_person).actor_id
-       OR v_entry.request_sha256 <> pg_catalog.encode(
+    IF v_held.legal_entity_id <> p_legal_entity_id
+       OR v_held.origin <> p_origin
+       OR v_held.posted_by IS DISTINCT FROM (p_person).actor_id
+       OR v_held.request_sha256 <> pg_catalog.encode(
             pg_catalog.sha256(pg_catalog.convert_to(v_request::TEXT, 'UTF8')), 'hex') THEN
       RETURN pg_catalog.jsonb_build_object('outcome', 'semantic_conflict');
     END IF;
@@ -2564,17 +2916,17 @@ BEGIN
       'outcome', 'exact_replay',
       'tenant_id', p_tenant_id,
       'legal_entity_id', p_legal_entity_id,
-      'entry_id', v_entry.id
+      'entry_id', v_held.id
     );
   END IF;
 
-  SELECT * INTO v_entry
+  SELECT e.id INTO v_held
     FROM private.accounting_entries AS e
    WHERE e.tenant_id = p_tenant_id
      AND e.posting_intent_id = (v_request ->> 'posting_intent_id')::UUID;
 
   IF FOUND THEN
-    RETURN pg_catalog.jsonb_build_object('outcome', 'already_posted', 'entry_id', v_entry.id);
+    RETURN pg_catalog.jsonb_build_object('outcome', 'already_posted', 'entry_id', v_held.id);
   END IF;
 
   SELECT * INTO v_check
@@ -2593,6 +2945,7 @@ BEGIN
 
   v_entry := v_check.entry;
   v_entry.id := pg_catalog.gen_random_uuid();
+  v_entry.content_seal := pg_catalog.gen_random_uuid();
   v_entry.command_id := p_command_id;
   v_entry.posted_at := pg_catalog.clock_timestamp();
   v_entry.posted_by := (p_person).actor_id;
@@ -2605,15 +2958,15 @@ BEGIN
 
   INSERT INTO private.accounting_entry_lines (
     tenant_id, entry_id, ordinal, account_id, account_role, debit_amount,
-    credit_amount, fund_id, donor_restriction, expense_function, activity_region
+    credit_amount, fund_id, missionary_id, donor_restriction, expense_function, activity_region
   )
   SELECT p_tenant_id, v_entry.id, l.ordinal, l.account_id, l.account_role, l.debit_amount,
-         l.credit_amount, l.fund_id, l.donor_restriction, l.expense_function,
+         l.credit_amount, l.fund_id, l.missionary_id, l.donor_restriction, l.expense_function,
          l.activity_region
     FROM pg_catalog.jsonb_to_recordset(v_check.lines) AS l(
       ordinal INTEGER, account_id UUID, account_role TEXT, debit_amount BIGINT,
-      credit_amount BIGINT, fund_id UUID, donor_restriction TEXT, expense_function TEXT,
-      activity_region TEXT);
+      credit_amount BIGINT, fund_id UUID, missionary_id UUID, donor_restriction TEXT,
+      expense_function TEXT, activity_region TEXT);
 
   INSERT INTO public.audit_logs (
     tenant_id, user_id, action, resource_type, resource_id, details
@@ -2631,7 +2984,6 @@ BEGIN
       'amount', v_entry.amount,
       'correction', v_entry.correction,
       'corrects_entry_id', v_entry.corrects_entry_id,
-      'posting_intent_id', v_entry.posting_intent_id,
       'content_sha256', v_entry.content_sha256,
       'command_id', p_command_id,
       'correlation_id', p_correlation_id
@@ -2655,7 +3007,7 @@ GRANT EXECUTE ON FUNCTION private.post_native_entry(UUID, UUID, TEXT, tenant_gua
 CREATE OR REPLACE FUNCTION private.accounting_entry_closed()
 RETURNS TRIGGER
 LANGUAGE plpgsql
-SECURITY INVOKER
+SECURITY DEFINER
 SET search_path = ''
 AS $$
 BEGIN
@@ -2789,7 +3141,8 @@ BEGIN
       JOIN private.accounting_account_roles() AS r ON r.account_role = l.account_role
      WHERE l.tenant_id = NEW.tenant_id AND l.entry_id = NEW.id
        AND (private.native_entry_role_problem(l.account_role, NEW.origin) IS NOT NULL
-            OR l.donor_restriction <> ALL (r.donor_restrictions))
+            OR l.donor_restriction <> ALL (r.donor_restrictions)
+            OR (l.missionary_id IS NOT NULL AND NEW.origin <> 'source_fact'))
   ) THEN
     RAISE EXCEPTION 'accounting_entry_role_refused'
       USING ERRCODE = '23514';
@@ -2889,7 +3242,16 @@ BEGIN
 
   SELECT pg_catalog.count(*) = pg_catalog.jsonb_array_length(v_mapping -> 'units')
          AND pg_catalog.bool_and(
-           (m.fund_id = l.fund_id AND m.amount = c.amount) IS TRUE)
+           (m.fund_id = l.fund_id AND m.amount = c.amount
+            AND (l.missionary_id IS NULL OR EXISTS (
+              SELECT 1 FROM private.accounting_mapping_assignments AS a
+               WHERE a.tenant_id = NEW.tenant_id
+                 AND a.legal_entity_id = NEW.legal_entity_id
+                 AND a.destination = NEW.destination
+                 AND a.source_family = NEW.source_family
+                 AND a.version = NEW.mapping_version
+                 AND a.missionary_id = l.missionary_id
+                 AND a.fund_id = l.fund_id))) IS TRUE)
     INTO v_funds_agree
     FROM private.accounting_release_gifts AS g
     JOIN private.accounting_coverage_units AS c
@@ -3014,14 +3376,15 @@ BEGIN
        SELECT 1
          FROM (
            SELECT l.ordinal, v_accounts ->> l.account_role AS account_id, l.account_role,
-                  l.debit_amount, l.credit_amount, l.fund_id,
+                  l.debit_amount, l.credit_amount, l.fund_id, l.missionary_id,
                   COALESCE(l.donor_restriction, 'not_applicable') AS donor_restriction
              FROM private.accounting_effect_lines AS l
             WHERE l.tenant_id = i.tenant_id AND l.posting_intent_id = i.id
          ) AS asked
          FULL JOIN (
            SELECT n.ordinal, n.account_id::TEXT AS account_id, n.account_role,
-                  n.debit_amount, n.credit_amount, n.fund_id, n.donor_restriction
+                  n.debit_amount, n.credit_amount, n.fund_id, n.missionary_id,
+                  n.donor_restriction
              FROM private.accounting_entry_lines AS n
             WHERE n.tenant_id = e.tenant_id AND n.entry_id = e.id
          ) AS booked
@@ -3051,10 +3414,13 @@ SECURITY INVOKER
 SET search_path = ''
 AS $$
   WITH line AS (
-    SELECT l.*, a.number AS account_number, a.name AS account_name, f.name AS fund_name
+    SELECT l.ordinal, l.account_id, l.account_role, l.debit_amount, l.credit_amount, l.fund_id,
+           l.donor_restriction, l.expense_function, l.activity_region,
+           l.missionary_id IS NOT NULL AS toward_missionary,
+           a.number AS account_number, a.name AS account_name, f.name AS fund_name
       FROM pg_catalog.jsonb_to_recordset(p_lines) AS l(
         ordinal INTEGER, account_id UUID, account_role TEXT, debit_amount BIGINT,
-        credit_amount BIGINT, fund_id UUID, donor_restriction TEXT,
+        credit_amount BIGINT, fund_id UUID, missionary_id UUID, donor_restriction TEXT,
         expense_function TEXT, activity_region TEXT)
       LEFT JOIN private.accounting_accounts AS a
         ON a.tenant_id = (p_entry).tenant_id
@@ -3097,10 +3463,10 @@ GRANT EXECUTE ON FUNCTION private.native_entry_shown(private.accounting_entries,
   TO tenant_guard;
 
 COMMENT ON FUNCTION private.accounting_line_terms(JSONB) IS
-  'The set of donor terms a posted gift line belongs to: the digest of the words the donor was shown, no_words_saved, or NULL when nobody can say from the line alone. The words are NULL once they were taken off the line (AL-3702).';
+  'The set of donor terms a posted gift line belongs to: the digest of the words the donor was shown, no_words_saved, or NULL when nobody can say from the line alone. With missionary: in front when the donor gave toward a missionary. The words are NULL once they were taken off the line (AL-3702).';
 
 COMMENT ON FUNCTION private.native_entry_shown(private.accounting_entries, JSONB) IS
-  'Lines of an entry with the present number and name of each account and the name of each Fund, and the totals of each Fund. An account or a Fund that is not of the books of the entry has no number and no name (AL-3702).';
+  'Lines of an entry with the present number and name of each account and the name of each Fund, and the totals of each Fund. An account or a Fund that is not of the books of the entry has no number and no name. A line given toward a missionary says so and never which one (AL-3702).';
 
 GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
 SET LOCAL ROLE tenant_guard;
@@ -3322,6 +3688,7 @@ BEGIN
                           'debit_amount', l.debit_amount,
                           'credit_amount', l.credit_amount,
                           'fund_id', l.fund_id,
+                          'missionary_id', l.missionary_id,
                           'donor_restriction', l.donor_restriction)
                         ORDER BY l.ordinal)
                  FROM private.accounting_effect_lines AS l
@@ -3423,7 +3790,13 @@ BEGIN
     RETURN pg_catalog.jsonb_build_object('outcome', v_problem);
   END IF;
 
-  SELECT * INTO v_entry
+  SELECT e.tenant_id, e.id, e.legal_entity_id, e.native_preparation, e.origin, e.entry_kind,
+         e.entry_date, e.amount, e.reason, e.reference, e.correction, e.corrects_entry_id,
+         e.posting_intent_id, e.content_sha256, e.posted_at, e.posted_by
+    INTO v_entry.tenant_id, v_entry.id, v_entry.legal_entity_id, v_entry.native_preparation,
+         v_entry.origin, v_entry.entry_kind, v_entry.entry_date, v_entry.amount, v_entry.reason,
+         v_entry.reference, v_entry.correction, v_entry.corrects_entry_id,
+         v_entry.posting_intent_id, v_entry.content_sha256, v_entry.posted_at, v_entry.posted_by
     FROM private.accounting_entries AS e
    WHERE e.tenant_id = v_ctx.tenant_id
      AND e.legal_entity_id = v_entity
@@ -3516,7 +3889,8 @@ BEGIN
     FROM private.accounting_books_state(v_ctx.tenant_id, v_entity);
 
   IF p_after_entry_id IS NOT NULL THEN
-    SELECT * INTO v_after
+    SELECT e.entry_date, e.posted_at, e.id
+      INTO v_after.entry_date, v_after.posted_at, v_after.id
       FROM private.accounting_entries AS e
      WHERE e.tenant_id = v_ctx.tenant_id
        AND e.legal_entity_id = v_entity
@@ -3558,7 +3932,9 @@ BEGIN
            ) ORDER BY s.entry_date DESC, s.posted_at DESC, s.id DESC), '[]'::JSONB)
     INTO v_entries
     FROM (
-      SELECT e.*
+      SELECT e.tenant_id, e.id, e.entry_date, e.entry_kind, e.origin, e.amount, e.reason,
+             e.reference, e.correction, e.corrects_entry_id, e.posting_intent_id, e.posted_at,
+             e.posted_by
         FROM private.accounting_entries AS e
        WHERE e.tenant_id = v_ctx.tenant_id
          AND e.legal_entity_id = v_entity
@@ -3659,14 +4035,16 @@ BEGIN
              'fund_name', l.fund_name,
              'fund_state', l.fund_state,
              'terms_key', l.terms_key,
+             'toward_missionaries', pg_catalog.starts_with(l.terms_key, 'missionary:'),
              'words', l.words,
-             'words_state', CASE WHEN l.terms_key = 'no_words_saved' THEN 'none_saved'
+             'words_state', CASE WHEN l.terms_key ~ '^(missionary:)?no_words_saved$' THEN 'none_saved'
                                  WHEN l.words IS NULL THEN 'removed'
                                  ELSE 'shown' END,
              'waiting', l.waiting,
              'decisions', l.decisions)
            ORDER BY l.decisions <> '[]'::JSONB, pg_catalog.lower(l.fund_name) NULLS LAST,
-                    l.fund_id, l.terms_key = 'no_words_saved', l.terms_key)
+                    l.fund_id, pg_catalog.starts_with(l.terms_key, 'missionary:'),
+                    l.terms_key ~ 'no_words_saved$', l.terms_key)
              FILTER (WHERE l.terms_key IS NOT NULL), '[]'::JSONB),
          COALESCE((pg_catalog.jsonb_agg(l.waiting)
              FILTER (WHERE l.terms_key IS NULL)) -> 0, '[]'::JSONB)
@@ -3753,7 +4131,7 @@ BEGIN
   END IF;
 
   IF (p_fund_id IS NOT NULL
-      AND (p_terms_key = 'no_words_saved' OR p_terms_key ~ '^[0-9a-f]{64}$')
+      AND p_terms_key ~ '^(missionary:)?(no_words_saved|[0-9a-f]{64})$'
       AND p_expected_version >= 0
       AND p_donor_restriction IN ('with_donor_restrictions', 'without_donor_restrictions')
       AND p_support_condition IN ('conditional', 'unconditional')
@@ -3919,28 +4297,5 @@ GRANT EXECUTE ON FUNCTION tenant_guard.decide_accounting_donor_terms(UUID, UUID,
 
 RESET ROLE;
 REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
-
-DROP FUNCTION private.accounting_fund_is_for(UUID, UUID, UUID, UUID, UUID);
-DROP FUNCTION private.accounting_program_fund(UUID, UUID, UUID, UUID);
-
-COMMENT ON COLUMN private.accounting_terms_decisions.terms_key IS NULL;
-ALTER TABLE private.accounting_terms_decisions
-  DROP CONSTRAINT accounting_terms_decisions_key_check,
-  ADD CONSTRAINT accounting_terms_decisions_key_check
-    CHECK (terms_key = 'no_words_saved' OR terms_key ~ '^[0-9a-f]{64}$');
-
-REVOKE SELECT ON TABLE private.accounting_entries FROM tenant_guard;
-ALTER TABLE private.accounting_entries
-  DROP CONSTRAINT accounting_entries_seal_check,
-  DROP COLUMN content_seal;
-GRANT SELECT ON TABLE private.accounting_entries TO tenant_guard;
-
-ALTER TABLE private.accounting_entry_lines
-  DROP CONSTRAINT accounting_entry_lines_missionary_check,
-  DROP COLUMN missionary_id;
-
-ALTER TABLE private.accounting_effect_lines
-  DROP CONSTRAINT accounting_effect_lines_missionary_check,
-  DROP COLUMN missionary_id;
 
 COMMIT;
