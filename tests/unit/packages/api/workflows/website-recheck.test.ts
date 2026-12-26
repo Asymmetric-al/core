@@ -338,6 +338,41 @@ test("never contacts HTTP-only services or treats them as proven", async () => {
   );
 });
 
+test.each(["https://", "https://contact@org.fixture.invalid/"])(
+  "keeps the result unknown when the first HTTPS service is unusable (%s)",
+  async (first) => {
+    const read = vi.fn(async (url: string, init: RequestInit) => {
+      if (url !== bootstrapUrl) {
+        return await readRdap(url, init);
+      }
+
+      const endpoints = [
+        "http://org.fixture/",
+        first,
+        "https://alternate.fixture/",
+      ];
+
+      return Response.json({ services: [[["org"], endpoints]] });
+    });
+
+    const saved = await recheck(fiveHosts, read);
+
+    const direct = await registrationExpiry(
+      "one.org",
+      Date.parse(observedAt),
+      read,
+    );
+
+    expect(saved.map((row) => [row.p_registration, row.p_expires_at])).toEqual(
+      fiveHosts.map(() => ["unknown", null]),
+    );
+    expect(direct).toEqual({ status: "unknown", expiresAt: null });
+    expect(read.mock.calls.map(([url]) => url)).toEqual(
+      Array.from({ length: 6 }, () => bootstrapUrl),
+    );
+  },
+);
+
 test.each([
   ["malformed JSON", 5, () => new Response("{")],
   ["invalid service", 5, () => Response.json({ services: [["org"]] })],

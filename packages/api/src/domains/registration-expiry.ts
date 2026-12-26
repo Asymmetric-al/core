@@ -1,16 +1,6 @@
 import { getDomain } from "tldts";
 import { z } from "zod";
 
-function isServiceUrl(url: string) {
-  const parsed = URL.parse(url);
-
-  return (
-    url.startsWith("https://") &&
-    parsed?.username === "" &&
-    parsed.password === ""
-  );
-}
-
 const registry = z.object({
   services: z.array(z.tuple([z.array(z.string()), z.array(z.string())])).min(1),
 });
@@ -140,9 +130,17 @@ async function findService(
 
   const bootstrap = registry.parse(JSON.parse(directory));
 
-  return bootstrap.services
+  const service = bootstrap.services
     .find(([names]) => names.includes(tld))?.[1]
-    .find(isServiceUrl);
+    .find((url) => url.startsWith("https://"));
+
+  if (!service) {
+    return null;
+  }
+
+  const parsed = URL.parse(service);
+
+  return parsed?.username === "" && parsed.password === "" ? service : null;
 }
 
 async function lookupExpiry(

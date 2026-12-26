@@ -14,7 +14,9 @@ Each host gets eight seconds for its own directory and domain requests
 combined. Hosts run in batches of four. A host without a proven URL for its
 exact top-level domain reads the directory immediately, even when a peer is
 already reading it. Both requests reject redirects and limit the response
-body to 256 KiB. The chosen service must use HTTPS without credentials.
+body to 256 KiB. The worker selects the first HTTPS entry, as before.
+If that entry is malformed or includes credentials, the result stays
+unknown. The worker never tries a different service from that list.
 
 Only a successful domain response with a matching name and a usable
 expiration establishes the URL for its own top-level domain. Each
