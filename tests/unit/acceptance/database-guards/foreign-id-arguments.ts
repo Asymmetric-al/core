@@ -374,6 +374,7 @@ const NEW_ROW_ID = new Map(
       "public.contribution_correction_requests:request_command_id",
     "request_gift_refund.command":
       "private.posted_refund_reservations:command_id",
+    "save_check_in_draft.expected_revision": "private.check_in_drafts:revision",
     "save_workspace_guide_draft.command_id":
       "public.workspace_guides:draft_command_id",
     "save_workspace_resource_draft.command_id":

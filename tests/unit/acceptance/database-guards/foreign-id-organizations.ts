@@ -347,6 +347,9 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
       name: "Bank account",
       revision: 1,
     }),
+    "private.check_in_drafts": ({ missionary }) => ({
+      user_id: missionary.user,
+    }),
     "private.field_support_sources": ({ rows }) => ({
       target_kind: "fund",
       fund_id: rows.get("closed fund")?.id,
@@ -2197,6 +2200,9 @@ async function seedOrganization(
 export async function seedOrganizations(db: pg.Client) {
   const tables = await readTenantTables(db);
   const sides = await seedTwoTenants(db);
+  await db.query(
+    "INSERT INTO private.check_in_draft_period (days) VALUES (90)",
+  );
 
   const organizations = {
     north: await seedOrganization(

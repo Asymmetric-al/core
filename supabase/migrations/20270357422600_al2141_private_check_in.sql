@@ -9,6 +9,8 @@
 --    'not_offered'. AC28-C33-05 asks for a finite period before activation and
 --    names no number, so this file sets none. A later migration adds the row once
 --    the period is accepted and the daily job of point 4 runs.
+--    A stored check-in keeps the date it was given: a later change or removal of
+--    the period never hides it before that date and never keeps it longer.
 -- 2. private.check_in_drafts, new: the one private check-in of a person in one
 --    organization. Only that person's own commands reach the row: tenant_guard is
 --    the only role with a grant, and its policy admits the caller's own row. No
@@ -67,7 +69,7 @@ CREATE POLICY check_in_draft_period_read ON private.check_in_draft_period
   USING (TRUE);
 
 COMMENT ON TABLE private.check_in_draft_period IS
-  'How many days of 24 hours a private check-in is kept after its last change (AL-2141). One row or none; without a row no check-in can be written.';
+  'How many days of 24 hours a private check-in is kept after its last change (AL-2141). One row or none; without a row no check-in can be written. A change here counts from the next change of a check-in on: a stored one keeps its date.';
 
 CREATE TABLE private.check_in_drafts (
   tenant_id UUID NOT NULL REFERENCES public.tenants (id) ON DELETE RESTRICT,
@@ -75,11 +77,12 @@ CREATE TABLE private.check_in_drafts (
   body TEXT NOT NULL,
   revision UUID NOT NULL,
   saved_at TIMESTAMPTZ NOT NULL,
+  kept_until TIMESTAMPTZ NOT NULL,
   CONSTRAINT check_in_drafts_pkey PRIMARY KEY (user_id, tenant_id)
 );
 
 CREATE INDEX check_in_drafts_tenant_idx ON private.check_in_drafts (tenant_id);
-CREATE INDEX check_in_drafts_saved_at_idx ON private.check_in_drafts (saved_at);
+CREATE INDEX check_in_drafts_kept_until_idx ON private.check_in_drafts (kept_until);
 
 ALTER TABLE private.check_in_drafts OWNER TO postgres;
 ALTER TABLE private.check_in_drafts ENABLE ROW LEVEL SECURITY;
@@ -138,7 +141,6 @@ SET search_path = ''
 AS $$
 DECLARE
   v_ctx tenant_guard.command_context;
-  v_kept INTERVAL;
 BEGIN
   v_ctx := tenant_guard.begin_human_command(p_tenant_id, NULL);
 
@@ -147,11 +149,7 @@ BEGIN
       USING ERRCODE = '42501';
   END IF;
 
-  SELECT pg_catalog.make_interval(hours => 24 * period.days)
-    INTO v_kept
-    FROM private.check_in_draft_period AS period;
-
-  IF v_kept IS NULL THEN
+  IF NOT EXISTS (SELECT 1 FROM private.check_in_draft_period) THEN
     RETURN pg_catalog.jsonb_build_object('outcome', 'not_offered');
   END IF;
 
@@ -162,12 +160,12 @@ BEGIN
                'body', draft.body,
                'revision', draft.revision,
                'saved_at', draft.saved_at,
-               'kept_until', draft.saved_at + v_kept
+               'kept_until', draft.kept_until
              )
         FROM private.check_in_drafts AS draft
        WHERE draft.tenant_id = v_ctx.tenant_id
          AND draft.user_id = v_ctx.actor_id
-         AND draft.saved_at + v_kept > pg_catalog.clock_timestamp()
+         AND draft.kept_until > pg_catalog.clock_timestamp()
     )
   );
 END;
@@ -227,7 +225,7 @@ BEGIN
     FROM private.check_in_drafts AS draft
    WHERE draft.tenant_id = v_ctx.tenant_id
      AND draft.user_id = v_ctx.actor_id
-     AND draft.saved_at + v_kept > v_now;
+     AND draft.kept_until > v_now;
 
   IF v_draft.body IS DISTINCT FROM NULLIF(p_body, '') THEN
     IF v_draft.revision IS DISTINCT FROM p_expected_revision THEN
@@ -238,12 +236,17 @@ BEGIN
          AND draft.user_id = v_ctx.actor_id;
       v_draft := NULL;
     ELSE
-      INSERT INTO private.check_in_drafts AS draft (tenant_id, user_id, body, revision, saved_at)
-      VALUES (v_ctx.tenant_id, v_ctx.actor_id, p_body, pg_catalog.gen_random_uuid(), v_now)
+      INSERT INTO private.check_in_drafts AS draft
+        (tenant_id, user_id, body, revision, saved_at, kept_until)
+      VALUES (
+        v_ctx.tenant_id, v_ctx.actor_id, p_body, pg_catalog.gen_random_uuid(),
+        v_now, v_now + v_kept
+      )
       ON CONFLICT (user_id, tenant_id) DO UPDATE
         SET body = EXCLUDED.body,
             revision = EXCLUDED.revision,
-            saved_at = EXCLUDED.saved_at
+            saved_at = EXCLUDED.saved_at,
+            kept_until = EXCLUDED.kept_until
       RETURNING draft.* INTO v_draft;
     END IF;
   END IF;
@@ -255,7 +258,7 @@ BEGIN
         'body', v_draft.body,
         'revision', v_draft.revision,
         'saved_at', v_draft.saved_at,
-        'kept_until', v_draft.saved_at + v_kept
+        'kept_until', v_draft.kept_until
       )
     END
   );
@@ -325,9 +328,7 @@ SET search_path = ''
 AS $$
   WITH ended AS (
     DELETE FROM private.check_in_drafts AS draft
-     USING private.check_in_draft_period AS period
-     WHERE draft.saved_at
-           <= pg_catalog.clock_timestamp() - pg_catalog.make_interval(hours => 24 * period.days)
+     WHERE draft.kept_until <= pg_catalog.clock_timestamp()
     RETURNING 1
   )
   SELECT pg_catalog.count(*)::INTEGER FROM ended;

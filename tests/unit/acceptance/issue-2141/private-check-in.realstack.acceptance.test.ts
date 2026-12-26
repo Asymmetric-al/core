@@ -113,7 +113,9 @@ async function rows(db: Client, tenant: string) {
 async function age(db: Client, who: Staff, interval: string) {
   await role(db, null);
   await db.query(
-    `update ${TABLE} set saved_at = clock_timestamp() - $3::interval
+    `update ${TABLE}
+        set saved_at = saved_at - $3::interval,
+            kept_until = kept_until - $3::interval
       where tenant_id = $1 and user_id = $2`,
     [who.tenant, who.user, interval],
   );
@@ -515,12 +517,34 @@ describe.skipIf(!ADMIN_URL)(
           { user_id: peer.user, body: "Nearly" },
         ]);
         await expect(rows(db, other.tenant)).resolves.toHaveLength(1);
-
-        await setPeriod(db, null);
-        await role(db, "service_role");
-        expect((await attempt(db, DELETE_EXPIRED)).rows).toEqual([{ r: 0 }]);
       });
     });
+
+    it.each([1, 3660, null])(
+      "keeps the date a check-in was given when the period becomes %s, and deletes it on that date",
+      async (days) => {
+        await inTx(db, async () => {
+          const { missionary, tenant } = await guideOrg(db);
+          await setPeriod(db, DAYS);
+          await first(db, missionary, "Promised");
+          await age(db, missionary, "2 days");
+          await setPeriod(db, days);
+          await role(db, "service_role");
+          expect((await attempt(db, DELETE_EXPIRED)).rows).toEqual([{ r: 0 }]);
+
+          await setPeriod(db, days ?? DAYS);
+          await expect(read(db, missionary)).resolves.toMatchObject({
+            draft: { body: "Promised" },
+          });
+
+          await setPeriod(db, days);
+          await age(db, missionary, `${DAYS - 2} days`);
+          await role(db, "service_role");
+          expect((await attempt(db, DELETE_EXPIRED)).rows).toEqual([{ r: 1 }]);
+          await expect(rows(db, tenant)).resolves.toEqual([]);
+        });
+      },
+    );
 
     it("starts a new check-in in place of an ended one that the job hasn't deleted yet", async () => {
       await inTx(db, async () => {
