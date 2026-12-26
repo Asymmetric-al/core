@@ -131,6 +131,7 @@ describeLive(
       const claims = await claimsOfUser(db, tenant.userId);
       const token = mintToken(claims, stack.jwtSecret);
       const send = fetch;
+      let reads = 0;
 
       vi.stubGlobal(
         "fetch",
@@ -143,6 +144,12 @@ describeLive(
           }
 
           assert.isTrue(url.pathname.startsWith("/rest/v1/"), url.pathname);
+
+          if (
+            url.pathname === "/rest/v1/rpc/missionary_own_follower_requests"
+          ) {
+            reads += 1;
+          }
 
           return await send(
             url.href.replace(`${url.origin}/rest/v1`, stack.postgrestUrl),
@@ -165,14 +172,15 @@ describeLive(
 
       expect(response.status).toBe(200);
 
-      return listed.parse(await response.json()).requests;
+      return { requests: listed.parse(await response.json()).requests, reads };
     }
 
     test("lists every waiting request, newest first and then by id, each redacted as the function says", async () => {
       expect(expected).toHaveLength(over);
 
-      const requests = await list("pending");
+      const { requests, reads } = await list("pending");
 
+      expect(reads).toBe(2);
       expect(requests.map((row) => row.id)).toEqual(
         expected.map((row) => row.id),
       );
@@ -191,8 +199,9 @@ describeLive(
     });
 
     test("keeps the status filter", async () => {
-      const requests = await list("approved");
+      const { requests, reads } = await list("approved");
 
+      expect(reads).toBe(1);
       expect(requests).toHaveLength(5);
       expect(new Set(requests.map((row) => row.status))).toEqual(
         new Set(["approved"]),

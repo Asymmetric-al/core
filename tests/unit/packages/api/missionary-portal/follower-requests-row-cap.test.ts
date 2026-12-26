@@ -10,7 +10,7 @@ type RequestRow = {
   donor_id: string | null;
   status: string;
   access_level: string;
-  created_at: string;
+  created_at: string | null;
   updated_at: string;
   donor_name: string | null;
   donor_avatar_url: string | null;
@@ -23,7 +23,7 @@ const caller = "00000000-0000-4000-8000-0000000000c2";
 const assignment = "00000000-0000-4000-8000-0000000000c3";
 
 const NOT_SET_UP_ERROR = {
-  code: "55000",
+  code: "42501",
   message:
     "Your sign-in isn't connected to a worker record in this organization yet.",
   hint: "worker_record_not_set_up",
@@ -50,9 +50,13 @@ const db: Database = {
 
 const rejected: unknown[] = [];
 
-function compareValues(left: string, right: string) {
+function compareValues(left: string | null, right: string | null) {
   if (left === right) {
     return 0;
+  }
+
+  if (left === null || right === null) {
+    return left === null ? 1 : -1;
   }
 
   return left < right ? -1 : 1;
@@ -79,7 +83,7 @@ function answer(query: URLSearchParams, counted: boolean) {
     if (filter.startsWith("eq.")) {
       rows = rows.filter((row) => row[key] === value);
     } else if (filter.startsWith("gt.")) {
-      rows = rows.filter((row) => row[key] > value);
+      rows = rows.filter((row) => row[key] !== null && row[key] > value);
     } else {
       throw new Error(`Unexpected filter ${column}=${filter}`);
     }
@@ -152,7 +156,7 @@ const send = callerFetch(
     if (db.failOnCall === call) {
       db.calls.push({ query: url.searchParams, counted, answered: 0 });
 
-      return Response.json(NOT_SET_UP_ERROR, { status: 400 });
+      return Response.json(NOT_SET_UP_ERROR, { status: 403 });
     }
 
     const { page, headers } = answer(url.searchParams, counted);
@@ -268,6 +272,30 @@ describe("AL-3339 ISM-44: a missionary's follow requests are read past the Data 
     );
   });
 
+  it("keeps the database order for undated requests and sub-millisecond ties across pages", async () => {
+    const times = [
+      null,
+      "2026-01-01T10:10:10.000001+00:00",
+      "2026-01-01T10:10:10.000002+00:00",
+      null,
+    ];
+
+    db.cap = 2;
+    db.rows = requestRows(4).map((row, index) => ({
+      ...row,
+      created_at: times[index] ?? null,
+    }));
+
+    const response = await list();
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toMatchObject({
+      requests: [0, 3, 2, 1].map((index) => ({
+        id: db.rows[index]?.id,
+        created_at: times[index],
+      })),
+    });
+  });
+
   it("keeps each request's redaction when it reads past the cap", async () => {
     const pending = requestRows(1001);
     db.rows = pending;
@@ -341,6 +369,22 @@ describe("AL-3339 ISM-44: a missionary's follow requests are read past the Data 
     expect(requests.map((row) => row.id)).toEqual(
       expectedOrder(pending.filter((row) => row.id !== deleted)),
     );
+  });
+
+  it("stops when all pending requests after the first page have been decided", async () => {
+    const pending = requestRows(4);
+    db.rows = pending;
+    db.cap = 2;
+
+    db.afterCall = () => {
+      db.rows = pending.slice(0, 2);
+    };
+
+    const requests = await listIds();
+    expect(requests.map((row) => row.id)).toEqual(
+      expectedOrder(pending.slice(0, 2)),
+    );
+    expect(db.calls.map((call) => call.answered)).toEqual([2, 0]);
   });
 
   it("reads an ordinary list in one database call, as before (no second pass of the requesters' giving figures)", async () => {

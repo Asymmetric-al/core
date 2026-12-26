@@ -15,7 +15,7 @@ export type FollowerRequestRow = {
   donor_id: string | null;
   status: string;
   access_level: string | null;
-  created_at: string;
+  created_at: string | null;
   updated_at: string | null;
   donor_name: string | null;
   donor_avatar_url: string | null;

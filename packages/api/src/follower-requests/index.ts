@@ -22,21 +22,17 @@ function getInitials(name: string): string {
 const DATA_API_MAX_ROWS = 1000;
 
 function byNewestFirst(left: FollowerRequestRow, right: FollowerRequestRow) {
+  if (left.created_at === right.created_at) {
+    return left.id.localeCompare(right.id);
+  }
+
+  if (left.created_at === null || right.created_at === null) {
+    return left.created_at === null ? -1 : 1;
+  }
+
   const byCreated = Date.parse(right.created_at) - Date.parse(left.created_at);
 
-  if (byCreated !== 0 && !Number.isNaN(byCreated)) {
-    return byCreated;
-  }
-
-  if (left.created_at !== right.created_at) {
-    return left.created_at < right.created_at ? 1 : -1;
-  }
-
-  if (left.id === right.id) {
-    return 0;
-  }
-
-  return left.id < right.id ? -1 : 1;
+  return byCreated || (left.created_at < right.created_at ? 1 : -1);
 }
 
 async function readFollowerRequests(
