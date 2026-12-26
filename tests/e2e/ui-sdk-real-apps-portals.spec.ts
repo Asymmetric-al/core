@@ -2807,7 +2807,8 @@ test.describe("Missionary workspace keyboard and focus in the running app", () =
       const title = page.getByRole("textbox", { name: "Title" });
 
       const editor = page.getByRole("textbox", {
-        name: "Ministry post content",
+        name: "Update content",
+        exact: true,
       });
 
       await hydrated(page, chip("Update"));
