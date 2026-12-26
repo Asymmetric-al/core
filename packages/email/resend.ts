@@ -15,6 +15,12 @@ export {
   listReceivedEmails,
 } from "./resend/inbound";
 
+export {
+  prepareEmail,
+  preparedEmailSchema,
+  sendPreparedEmail,
+} from "./resend/prepared";
+
 export { sendEmail, sendTestEmail, testEmailContent } from "./resend/send";
 
 export {
@@ -28,5 +34,11 @@ export {
   parseResendWebhookEnvelope,
   verifyResendWebhookSignature,
 } from "./resend/webhook";
+
+export type {
+  PreparedEmail,
+  PreparedSendAnswer,
+  PrepareEmailInput,
+} from "./resend/prepared";
 
 export type { ResendValidationResult, SendEmailOptions } from "./resend/types";
