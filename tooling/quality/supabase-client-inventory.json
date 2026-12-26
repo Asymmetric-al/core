@@ -17238,7 +17238,7 @@
   {
     "file": "tests/unit/packages/api/donor-portal/snapshot-gift-cap.test.ts",
     "scope": "test",
-    "line": 199,
+    "line": 223,
     "column": 24,
     "kind": "call",
     "name": "fakeAdmin",
@@ -17247,7 +17247,7 @@
   {
     "file": "tests/unit/packages/api/donor-portal/snapshot-gift-cap.test.ts",
     "scope": "test",
-    "line": 213,
+    "line": 256,
     "column": 24,
     "kind": "call",
     "name": "fakeAdmin",
@@ -17256,7 +17256,25 @@
   {
     "file": "tests/unit/packages/api/donor-portal/snapshot-gift-cap.test.ts",
     "scope": "test",
-    "line": 233,
+    "line": 282,
+    "column": 24,
+    "kind": "call",
+    "name": "fakeAdmin",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/donor-portal/snapshot-gift-cap.test.ts",
+    "scope": "test",
+    "line": 296,
+    "column": 24,
+    "kind": "call",
+    "name": "fakeAdmin",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/donor-portal/snapshot-gift-cap.test.ts",
+    "scope": "test",
+    "line": 316,
     "column": 26,
     "kind": "call",
     "name": "fakeAdmin",
@@ -17265,7 +17283,7 @@
   {
     "file": "tests/unit/packages/api/donor-portal/snapshot-gift-cap.test.ts",
     "scope": "test",
-    "line": 250,
+    "line": 333,
     "column": 24,
     "kind": "call",
     "name": "fakeAdmin",
@@ -17274,7 +17292,7 @@
   {
     "file": "tests/unit/packages/api/donor-portal/snapshot-gift-cap.test.ts",
     "scope": "test",
-    "line": 271,
+    "line": 354,
     "column": 30,
     "kind": "call",
     "name": "fakeAdmin",
@@ -17283,7 +17301,7 @@
   {
     "file": "tests/unit/packages/api/donor-portal/snapshot-gift-cap.test.ts",
     "scope": "test",
-    "line": 294,
+    "line": 377,
     "column": 24,
     "kind": "wrapper",
     "name": "makeClient",
@@ -17292,7 +17310,7 @@
   {
     "file": "tests/unit/packages/api/donor-portal/snapshot-gift-cap.test.ts",
     "scope": "test",
-    "line": 300,
+    "line": 383,
     "column": 7,
     "kind": "call",
     "name": "portalClient",
@@ -17301,7 +17319,7 @@
   {
     "file": "tests/unit/packages/api/donor-portal/snapshot-gift-cap.test.ts",
     "scope": "test",
-    "line": 403,
+    "line": 486,
     "column": 22,
     "kind": "call",
     "name": "makeClient",
@@ -17310,7 +17328,7 @@
   {
     "file": "tests/unit/packages/api/donor-portal/snapshot-gift-cap.test.ts",
     "scope": "test",
-    "line": 410,
+    "line": 493,
     "column": 22,
     "kind": "call",
     "name": "makeClient",
@@ -17319,7 +17337,7 @@
   {
     "file": "tests/unit/packages/api/donor-portal/snapshot-gift-cap.test.ts",
     "scope": "test",
-    "line": 423,
+    "line": 506,
     "column": 22,
     "kind": "call",
     "name": "makeClient",
@@ -17328,7 +17346,7 @@
   {
     "file": "tests/unit/packages/api/donor-portal/snapshot-gift-cap.test.ts",
     "scope": "test",
-    "line": 430,
+    "line": 513,
     "column": 22,
     "kind": "call",
     "name": "makeClient",
@@ -17337,7 +17355,7 @@
   {
     "file": "tests/unit/packages/api/donor-portal/snapshot-gift-cap.test.ts",
     "scope": "test",
-    "line": 472,
+    "line": 555,
     "column": 24,
     "kind": "call",
     "name": "fakeAdmin",
@@ -17346,7 +17364,7 @@
   {
     "file": "tests/unit/packages/api/donor-portal/snapshot-gift-cap.test.ts",
     "scope": "test",
-    "line": 512,
+    "line": 595,
     "column": 24,
     "kind": "call",
     "name": "fakeAdmin",
@@ -17355,7 +17373,7 @@
   {
     "file": "tests/unit/packages/api/donor-portal/snapshot-gift-cap.test.ts",
     "scope": "test",
-    "line": 552,
+    "line": 635,
     "column": 24,
     "kind": "call",
     "name": "fakeAdmin",
@@ -17364,7 +17382,7 @@
   {
     "file": "tests/unit/packages/api/donor-portal/snapshot-gift-cap.test.ts",
     "scope": "test",
-    "line": 617,
+    "line": 700,
     "column": 22,
     "kind": "call",
     "name": "fakeAdmin",
