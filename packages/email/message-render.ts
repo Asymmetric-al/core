@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 
-import { escapeHtmlValue } from "./merge-tag-render";
+import { escapeHtmlValue } from "./escape-html";
 import {
   canonicalMessageDocument,
   hasVisibleText,

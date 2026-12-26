@@ -1,3 +1,4 @@
+import { escapeHtmlValue } from "./escape-html";
 import {
   DEFAULT_MERGE_TAG_REGISTRY,
   getMergeTagDefinition,
@@ -77,15 +78,6 @@ function stringifyValue(value: MergeTagValue): string {
   }
 
   return JSON.stringify(value);
-}
-
-export function escapeHtmlValue(value: string): string {
-  return value
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;")
-    .replaceAll("'", "&#39;");
 }
 
 function isSafeUrl(value: string): boolean {
