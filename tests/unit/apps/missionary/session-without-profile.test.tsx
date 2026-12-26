@@ -13,6 +13,7 @@ import {
   renderHook,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import {
   afterAll,
@@ -35,6 +36,7 @@ import { ProfilePageClient } from "../../../../apps/missionary/app/profile/profi
 import TasksPage from "../../../../apps/missionary/app/tasks/page-client";
 import { getQueryClient } from "../../../../packages/database/providers/query-client";
 import { QueryProvider } from "../../../../packages/database/providers/query-provider";
+import { DashboardHome } from "../../../../packages/missionary/components/dashboard-home";
 import {
   givingLastYear,
   metricsPath,
@@ -68,12 +70,12 @@ function noProfile() {
   });
 }
 
-function withProfile() {
+function withProfile(userId = "user-1", profileId = "m-1") {
   return Response.json({
-    user: { id: "user-1", email: null },
+    user: { id: userId, email: null },
     profile: {
-      id: "m-1",
-      user_id: "user-1",
+      id: profileId,
+      user_id: userId,
       email: null,
       first_name: null,
       last_name: null,
@@ -336,6 +338,159 @@ describe.each(pages)("$name (UI-010)", (page) => {
     expect(shown(/We couldn’t load/)).toEqual([]);
     expectNoFalseEmpty(page);
   });
+});
+
+describe("Home with a working portal and a separate session read", () => {
+  beforeEach(() => {
+    domainAnswer = (path) => {
+      if (path === "/api/missionary/portal") {
+        return Response.json({
+          portal: {
+            profile: { id: "m-1", displayName: "Sam Carter" },
+            support: {
+              monthlyPartnerCount: 1,
+              recurringMonthlyCents: 2500,
+              recurringCurrency: "USD",
+            },
+          },
+        });
+      }
+
+      if (path === "/api/follower-requests?status=pending") {
+        return Response.json({ requests: [] });
+      }
+
+      return path === metricsPath("m-1")
+        ? noGifts()
+        : answerTaskRead(path, "GET", []);
+    };
+  });
+
+  const metricsReads = () =>
+    domainReads.filter((path) => path.includes("/metrics"));
+
+  it.each([
+    ["Monthly support", failedReads["a 503 answer"]],
+    ["Giving by month", failedReads["a network failure"]],
+  ] as const)(
+    "retries the session from %s and recovers both giving cards in place",
+    async (name, answer) => {
+      const session = serveSession(answer);
+      await settle(inWorkspace("/", <DashboardHome />));
+
+      const support = within(
+        await screen.findByRole("region", { name: "Monthly support" }),
+      );
+
+      const chart = within(
+        screen.getByRole("region", { name: "Giving by month" }),
+      );
+
+      expect(support.getByText("$25.00")).toBeTruthy();
+      expect(support.getByRole("alert").textContent).toBe(
+        "We couldn’t load your giving totals.",
+      );
+      expect(chart.getByRole("alert").textContent).toBe(
+        "We couldn’t load your giving chart.",
+      );
+      expect(screen.queryByText("This month so far")).toBeNull();
+      expect(screen.queryByText(/No gifts/)).toBeNull();
+      expect(metricsReads()).toEqual([]);
+
+      session.mockClear();
+      const totalsRetry = support.getByRole("button", { name: "Try again" });
+      totalsRetry.focus();
+      fireEvent.click(totalsRetry);
+      await waitFor(() => expect(totalsRetry.textContent).toBe("Try again"));
+      expect(document.activeElement).toBe(totalsRetry);
+      expect(metricsReads()).toEqual([]);
+
+      const target = within(screen.getByRole("region", { name }));
+      const retry = target.getByRole("button", { name: "Try again" });
+      const heading = target.getByRole("heading");
+      session.mockImplementation(withProfile);
+      retry.focus();
+      fireEvent.click(retry);
+      await chart.findByText("No gifts in the last 13 months yet.");
+      await waitFor(() => expect(document.activeElement).toBe(heading));
+      expect(
+        support.getByText("This month so far").nextElementSibling?.textContent,
+      ).toBe("$0.00");
+      expect(screen.queryByRole("alert")).toBeNull();
+      expect(metricsReads()).toEqual([`GET ${metricsPath("m-1")}`]);
+      expect(session).toHaveBeenCalledTimes(2);
+    },
+  );
+
+  it("shows skeletons only until a signed-in session answers without a profile", async () => {
+    const pending = Promise.withResolvers<Response>();
+    serveSession(() => pending.promise);
+    await settle(inWorkspace("/", <DashboardHome />));
+
+    const support = await screen.findByRole("region", {
+      name: "Monthly support",
+    });
+
+    const chart = screen.getByRole("region", { name: "Giving by month" });
+
+    for (const card of [support, chart]) {
+      expect(card.querySelector('[data-slot="skeleton"]')).toBeTruthy();
+      expect(card.textContent).not.toMatch(
+        /couldn’t load|unavailable in this account|No gifts/,
+      );
+    }
+
+    await act(async () => pending.resolve(noProfile()));
+    expect(support.textContent).toContain(
+      "Your giving totals are unavailable in this account.",
+    );
+    expect(chart.textContent).toContain(
+      "Your giving chart is unavailable in this account.",
+    );
+
+    for (const card of [support, chart]) {
+      expect(card.querySelector('[data-slot="skeleton"]')).toBeNull();
+      expect(
+        within(card).queryByRole("button", { name: "Try again" }),
+      ).toBeNull();
+    }
+
+    expect(metricsReads()).toEqual([]);
+  });
+
+  it.each([
+    ["another person", () => withProfile("user-2", "m-2")],
+    ["a different profile", () => withProfile("user-1", "m-2")],
+    [
+      "a signed-out session",
+      () => Response.json({ user: null, profile: null }, { status: 401 }),
+    ],
+  ] as const)(
+    "withdraws Home when a retry finds %s",
+    async (_outcome, answer) => {
+      const session = serveSession(failedReads["a 503 answer"]);
+      await settle(inWorkspace("/", <DashboardHome />));
+
+      const support = await screen.findByRole("region", {
+        name: "Monthly support",
+      });
+
+      expect(within(support).getByText("$25.00")).toBeTruthy();
+      session.mockImplementation(answer);
+      await act(async () => {
+        fireEvent.click(
+          within(support).getByRole("button", { name: "Try again" }),
+        );
+      });
+      expect(metricsReads()).toEqual([]);
+      expect(screen.queryByText("Welcome back, Sam")).toBeNull();
+      expect(screen.queryByText("$25.00")).toBeNull();
+      expect(screen.queryByRole("link", { name: "Add partner" })).toBeNull();
+      expect(screen.getByRole("alert").textContent).toBe(
+        "Your home page is unavailable in this account.",
+      );
+    },
+  );
 });
 
 describe("Try again after a failed session read (UI-010)", () => {

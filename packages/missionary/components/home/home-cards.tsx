@@ -125,6 +125,17 @@ export function LoadOrRetry({
     return children;
   }
 
+  if (!onRetry) {
+    return (
+      <p
+        role="status"
+        className={cn("text-sm text-muted-foreground", className)}
+      >
+        {message}
+      </p>
+    );
+  }
+
   return (
     <div
       key="failure"
@@ -208,7 +219,7 @@ export function SupportCard({
   notIncluded?: string | null;
   metricsLoading: boolean;
   metricsFailed?: boolean;
-  onRetryMetrics?: () => void;
+  onRetryMetrics?: RetryPart;
 }) {
   const progress = moneyProgress(
     committedCents,
@@ -296,7 +307,11 @@ export function SupportCard({
         <LoadOrRetry
           failed={metricsFailed}
           loading={metricsLoading}
-          message="We couldn’t load your giving totals."
+          message={
+            onRetryMetrics
+              ? "We couldn’t load your giving totals."
+              : "Your giving totals are unavailable in this account."
+          }
           onRetry={onRetryMetrics}
           className="border-t border-border pt-4"
         >
