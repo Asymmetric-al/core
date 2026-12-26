@@ -152,6 +152,13 @@ export function withoutFrontHeaders(
   return changed ? cloneNextRequest(request, headers) : request;
 }
 
+export function withoutCookies(request: NextRequest): NextRequest {
+  const headers = new Headers(request.headers);
+  headers.delete("cookie");
+
+  return cloneNextRequest(request, headers);
+}
+
 const DASHBOARD_PREFIXES = [
   APP_BASE_PATHS.admin,
   APP_BASE_PATHS.missionary,
