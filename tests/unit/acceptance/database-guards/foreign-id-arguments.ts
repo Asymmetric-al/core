@@ -223,7 +223,7 @@ const NAMED_ROW = new Map<string, string | null>(
     "refuse_agent_connection.request_id": "authz.agent_authorization_requests",
     "start_agent_connection.address": "public.sites:primary_domain",
     "start_agent_connection.client_id": null,
-    "end_program_connections.client_id": null,
+    "end_program_connections.client_id": "authz.agent_connections:client_id",
     "issue_operator_handoff.target_id": "public.membership_invitations",
     "operator_handoff_target.target_id": "public.membership_invitations",
     "run_local_giving_reconciliation.after": "public.donations",
