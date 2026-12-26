@@ -1,5 +1,6 @@
 "use client";
 
+import { useListLoadOptions } from "@asym/database/load-failure";
 import { useConfig } from "@payloadcms/ui";
 import { useQuery } from "@tanstack/react-query";
 import { z } from "zod";
@@ -62,6 +63,7 @@ export function useStudioSites() {
   const apiURL = `${serverURL}${routes.api}`;
 
   return useQuery({
+    ...useListLoadOptions(["web-studio", "sites"]),
     queryKey: ["web-studio", "sites", apiURL],
     queryFn: ({ signal }) => fetchStudioSites({ apiURL, signal }),
   });

@@ -7,6 +7,7 @@ import { ownApiFetch } from "@asym/database/own-api";
 
 import { runDetached } from "../detached";
 import { parseJsonResponse } from "../http/parse-json-response";
+import { useListLoadOptions } from "../load-failure";
 import { jsonObjectSchema } from "../types/json";
 
 import type { JsonObject } from "../types/json";
@@ -543,6 +544,7 @@ export async function fetchDonorPortalSnapshot(
 
 export function useDonorPortalSnapshot() {
   return useQuery({
+    ...useListLoadOptions(DONOR_PORTAL_QUERY_KEY),
     queryKey: DONOR_PORTAL_QUERY_KEY,
     queryFn: async ({ client: queryClient, signal }) => {
       const generationAtStart = getDonorPortalMutationGeneration(queryClient);
@@ -737,6 +739,7 @@ const DONOR_WALLET_QUERY_KEY = ["donor", "wallet"] as const;
 /** The donor's saved payment methods. Changes happen in Stripe's portal. */
 export function useDonorWallet() {
   return useQuery({
+    ...useListLoadOptions(DONOR_WALLET_QUERY_KEY),
     queryKey: DONOR_WALLET_QUERY_KEY,
     queryFn: fetchDonorWallet,
   });

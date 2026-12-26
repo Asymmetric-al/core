@@ -16,6 +16,7 @@ import {
 import { afterEach, assert, beforeAll, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
+import { getQueryClient, QueryProvider } from "@asym/database/providers";
 import {
   QueryClient,
   QueryClientProvider,
@@ -584,5 +585,128 @@ describe("New page from a starter (D-18: WP6 part 2b replaces the page-templates
     );
     expect(combo.hasAttribute("disabled")).toBe(false);
     client.clear();
+  });
+
+  it("withdraws refused Sites and missionary directory data so a later 500 never restores them", async () => {
+    fixture.search = "template=missionary-giving";
+
+    let sitesPhase: "ok" | "forbidden" | "transient" = "ok";
+    let missionariesPhase: "ok" | "forbidden" | "transient" = "ok";
+
+    const twoSites = [
+      { id: SITE, label: "Site 1" },
+      { id: "second", label: "Site 2" },
+    ];
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) => {
+        if (url === "/api/cms/web-studio/sites") {
+          if (sitesPhase === "ok") {
+            return Response.json({ sites: twoSites });
+          }
+
+          return Response.json(
+            { error: sitesPhase === "forbidden" ? "Forbidden" : "Down" },
+            { status: sitesPhase === "forbidden" ? 403 : 500 },
+          );
+        }
+
+        if (url.startsWith("/api/admin/missionaries")) {
+          if (missionariesPhase === "ok") {
+            return Response.json({
+              missionaries: [{ id: "m1", profile: { full_name: "Avery" } }],
+            });
+          }
+
+          return Response.json(
+            {
+              error: missionariesPhase === "forbidden" ? "Forbidden" : "Down",
+            },
+            { status: missionariesPhase === "forbidden" ? 403 : 500 },
+          );
+        }
+
+        return Response.json({});
+      }),
+    );
+
+    const client = getQueryClient();
+    const previousDefaults = client.getDefaultOptions();
+    client.clear();
+    client.setDefaultOptions({
+      ...previousDefaults,
+      queries: { ...previousDefaults.queries, retry: false },
+    });
+
+    try {
+      render(
+        <QueryProvider>
+          <AppRouterContext value={router}>
+            <PathnameContext value="/web-studio/pages/new-from-template">
+              <SearchParamsContext
+                value={new URLSearchParams("template=missionary-giving")}
+              >
+                <StandardPageFromTemplateView />
+              </SearchParamsContext>
+            </PathnameContext>
+          </AppRouterContext>
+        </QueryProvider>,
+      );
+
+      const siteCombo = await screen.findByRole("combobox", { name: "Site" });
+
+      const missionaryCombo = await screen.findByRole("combobox", {
+        name: "Missionary",
+      });
+
+      await waitFor(() => {
+        expect(siteCombo.hasAttribute("disabled")).toBe(false);
+        expect(missionaryCombo.hasAttribute("disabled")).toBe(false);
+      });
+
+      missionariesPhase = "forbidden";
+      sitesPhase = "forbidden";
+
+      await act(async () => {
+        await client.refetchQueries({
+          queryKey: ["web-studio", "admin-missionaries"],
+        });
+        await client.refetchQueries({ queryKey: ["web-studio", "sites"] });
+      });
+
+      await waitFor(() => {
+        expect(missionaryCombo.hasAttribute("disabled")).toBe(true);
+        expect(siteCombo.hasAttribute("disabled")).toBe(true);
+      });
+
+      missionariesPhase = "transient";
+      sitesPhase = "transient";
+
+      await act(async () => {
+        await client.refetchQueries({
+          queryKey: ["web-studio", "admin-missionaries"],
+        });
+        await client.refetchQueries({ queryKey: ["web-studio", "sites"] });
+      });
+
+      await waitFor(() => {
+        expect(missionaryCombo.hasAttribute("disabled")).toBe(true);
+        expect(siteCombo.hasAttribute("disabled")).toBe(true);
+      });
+      expect(
+        screen.queryByText(
+          "Couldn't refresh the missionary directory. The choices shown may be out of date.",
+        ),
+      ).toBeNull();
+      expect(
+        screen.queryByText(
+          "Couldn't refresh Sites. The choices shown may be out of date.",
+        ),
+      ).toBeNull();
+    } finally {
+      client.setDefaultOptions(previousDefaults);
+      client.clear();
+    }
   });
 });

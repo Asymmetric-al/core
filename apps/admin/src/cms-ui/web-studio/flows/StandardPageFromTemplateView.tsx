@@ -1,7 +1,10 @@
 "use client";
 
 import { appPathname } from "@asym/database/document-reload";
-import { readLoadFailure } from "@asym/database/load-failure";
+import {
+  readLoadFailure,
+  useListLoadOptions,
+} from "@asym/database/load-failure";
 import { readJsonBody } from "@asym/lib/http/fetch-result";
 import {
   Field,
@@ -157,12 +160,14 @@ function StandardPageFromTemplateViewContent() {
   const noSite = sitesData !== undefined && sitesData.length === 0;
 
   const missionaries = useQuery({
+    ...useListLoadOptions(["web-studio", "admin-missionaries"]),
     queryKey: ["web-studio", "admin-missionaries"],
     queryFn: ({ signal }) => fetchStudioMissionaries(signal),
     enabled: family === "missionary",
   });
 
   const funds = useQuery({
+    ...useListLoadOptions(["web-studio", "admin-funds"]),
     queryKey: ["web-studio", "admin-funds"],
     queryFn: ({ signal }) => fetchStudioFunds(signal),
     enabled: family === "project",

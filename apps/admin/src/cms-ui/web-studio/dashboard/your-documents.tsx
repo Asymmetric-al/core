@@ -32,7 +32,10 @@ import {
   TabsList,
   TabsTrigger,
 } from "@asym/ui/components/shadcn/tabs";
-import { readLoadFailure } from "@asym/database/load-failure";
+import {
+  readLoadFailure,
+  useListLoadOptions,
+} from "@asym/database/load-failure";
 import { useAuth, useConfig, useServerFunctions } from "@payloadcms/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -143,6 +146,7 @@ function useDashboardDocuments(
   const { user } = useAuth();
 
   return useQuery({
+    ...useListLoadOptions(QUERY_KEY),
     queryKey: [...QUERY_KEY, tab, page],
     enabled: Boolean(user),
     initialData: page === 1 ? initialData : undefined,

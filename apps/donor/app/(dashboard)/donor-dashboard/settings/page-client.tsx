@@ -734,7 +734,7 @@ function ProfileTab() {
   }
 
   if (
-    !snapshot.data?.profile ||
+    (!snapshot.data?.profile && !(signInEnded && retained.dirty)) ||
     (snapshot.error && !keepFormOnRefreshError && !signInEnded) ||
     retry.retrying
   ) {

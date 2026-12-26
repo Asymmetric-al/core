@@ -1,6 +1,9 @@
 "use client";
 
-import { readLoadFailure } from "@asym/database/load-failure";
+import {
+  readLoadFailure,
+  useListLoadOptions,
+} from "@asym/database/load-failure";
 import { Button } from "@asym/ui/components/shadcn/button";
 import {
   Tooltip,
@@ -42,6 +45,7 @@ export function DocumentPinToggle({
   const url = pinnedDocumentsURL({ apiRoute: routes.api, serverURL });
 
   const pins = useQuery({
+    ...useListLoadOptions(PINNED_DOCUMENTS_QUERY_KEY),
     queryKey: [...PINNED_DOCUMENTS_QUERY_KEY, url],
     queryFn: () => readPinnedDocuments(url),
   });
