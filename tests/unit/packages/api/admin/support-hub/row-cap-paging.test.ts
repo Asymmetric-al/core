@@ -39,7 +39,11 @@ function field(row: Row, column: string): string {
   return String(scalar.parse(value));
 }
 
-type BeforeRead = (table: string, read: number) => Promise<void> | void;
+type BeforeRead = (
+  table: string,
+  read: number,
+  searchParams: URLSearchParams,
+) => Promise<void> | void;
 
 function dataApiFetch(
   tables: Record<string, Row[]>,
@@ -62,7 +66,7 @@ function dataApiFetch(
 
     const read = (readsByTable.get(table) ?? 0) + 1;
     readsByTable.set(table, read);
-    await beforeRead?.(table, read);
+    await beforeRead?.(table, read, searchParams);
 
     let out = read % 2 === 0 ? rows.toReversed() : [...rows];
     const orders: [string, boolean][] = [];
@@ -135,7 +139,7 @@ function strictDataApiFetch(
 
     const read = (readsByTable.get(table) ?? 0) + 1;
     readsByTable.set(table, read);
-    await beforeRead?.(table, read);
+    await beforeRead?.(table, read, searchParams);
 
     const combined = [...(foreignTables[table] ?? []), ...rows];
 
@@ -506,6 +510,51 @@ describe("ISM-37: Support Hub reads past the Data API row cap", () => {
     expect(warn).toHaveBeenCalledOnce();
   });
 
+  it.each(["listWindow", "get"] as const)(
+    "%s reads the tenant's label pages once and preserves join order",
+    async (load) => {
+      const pages: URLSearchParams[] = [];
+      const { conversations } = supabaseSupportHubAdapter;
+
+      const loaded = await inTenant(
+        {
+          support_conversations: [conversation(0)],
+          support_conversation_labels: [
+            labelJoin(0, 1),
+            { ...labelJoin(0, 1099), created_at: "2025-01-01T00:00:00.000Z" },
+          ],
+          support_labels: upTo(1100, label),
+        },
+        async () =>
+          load === "get"
+            ? await conversations.get("conv-00000")
+            : (await conversations.listWindow({})).conversations[0],
+        (table, _read, searchParams) => {
+          if (table === "support_labels") {
+            pages.push(searchParams);
+          }
+        },
+      );
+
+      expect(loaded?.labels.map(({ id }) => id)).toEqual([
+        "label-01099",
+        "label-00001",
+      ]);
+
+      for (const page of pages) {
+        expect(page.get("tenant_id")).toBe(`eq.${TENANT}`);
+        expect(page.get("order")).toBe("created_at.asc,id.asc");
+      }
+
+      expect(pages.map((page) => page.get("offset"))).toEqual([
+        "0",
+        "500",
+        "1000",
+        "1100",
+      ]);
+    },
+  );
+
   it("shows a label added between two pages without repeating another label", async () => {
     const joins = upTo(1200, (index) => labelJoin(index, 0));
 
@@ -615,44 +664,56 @@ describe("ISM-37: Support Hub reads past the Data API row cap", () => {
     },
   );
 
-  it("keeps the database error code when a later page of labels is refused", async () => {
-    const answer = strictDataApiFetch({
-      support_labels: [
-        ...upTo(1100, label),
-        { ...label(0), tenant_id: OTHER_TENANT, id: "other-label-00000" },
-      ],
-    });
+  it.each(["labels", "conversations"] as const)(
+    "%s keeps the database error code when a later page of labels is refused",
+    async (resource) => {
+      const answer = strictDataApiFetch(
+        supportTables({
+          support_conversations: [conversation(0)],
+          support_labels: upTo(1100, label),
+        }),
+        undefined,
+        foreignSupportTables(),
+      );
 
-    let reads = 0;
+      let reads = 0;
 
-    const sessionClient = createFakeSupabaseClient(async (input, init) => {
-      reads += 1;
+      const sessionClient = createFakeSupabaseClient(async (input, init) => {
+        if (postgrestRequestUrl(input).pathname !== "/rest/v1/support_labels") {
+          return await answer(input, init);
+        }
 
-      return reads === 2
-        ? Response.json(
-            {
-              code: "42501",
-              message: "permission denied for table support_labels",
-              details: null,
-              hint: null,
-            },
-            { status: 403 },
-          )
-        : await answer(input, init);
-    });
+        reads += 1;
 
-    await expect(
-      runWithSupportHubRequestContext({ tenantId: TENANT, sessionClient }, () =>
-        supabaseSupportHubAdapter.labels.list(),
-      ),
-    ).rejects.toMatchObject({
-      name: "SupportHubDbError",
-      code: "42501",
-      message:
-        "support_labels.select: permission denied for table support_labels",
-    });
-    expect(reads).toBe(2);
-  });
+        return reads === 2
+          ? Response.json(
+              {
+                code: "42501",
+                message: "permission denied for table support_labels",
+                details: null,
+                hint: null,
+              },
+              { status: 403 },
+            )
+          : await answer(input, init);
+      });
+
+      await expect(
+        runWithSupportHubRequestContext(
+          { tenantId: TENANT, sessionClient },
+          async () => {
+            await supabaseSupportHubAdapter[resource].list({});
+          },
+        ),
+      ).rejects.toMatchObject({
+        name: "SupportHubDbError",
+        code: "42501",
+        message:
+          "support_labels.select: permission denied for table support_labels",
+      });
+      expect(reads).toBe(2);
+    },
+  );
 
   it("keeps every attachment and attachment status on a thread past the cap", async () => {
     const messages = upTo(1100, (index) => supportMessage(index));
