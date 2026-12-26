@@ -247,7 +247,7 @@
   {
     "file": "apps/admin/src/cms/tenancy/tenant-scoped.ts",
     "scope": "production",
-    "line": 247,
+    "line": 252,
     "column": 25,
     "kind": "call",
     "name": "openCoreSession",
@@ -3290,6 +3290,15 @@
     "column": 19,
     "kind": "call",
     "name": "workflowClient",
+    "database": "generated"
+  },
+  {
+    "file": "packages/api/src/workflows/functions/giving-contract-check.ts",
+    "scope": "production",
+    "line": 14,
+    "column": 18,
+    "kind": "call",
+    "name": "requireWorkflowAdminClient",
     "database": "generated"
   },
   {
@@ -19303,7 +19312,7 @@
   {
     "file": "tests/unit/packages/api/missionary-portal/donor-mutations.test.ts",
     "scope": "test",
-    "line": 87,
+    "line": 88,
     "column": 22,
     "kind": "call",
     "name": "entryClient",
@@ -19312,7 +19321,7 @@
   {
     "file": "tests/unit/packages/api/missionary-portal/home-read-failures.test.ts",
     "scope": "test",
-    "line": 113,
+    "line": 114,
     "column": 25,
     "kind": "call",
     "name": "createFakeSupabaseClient",

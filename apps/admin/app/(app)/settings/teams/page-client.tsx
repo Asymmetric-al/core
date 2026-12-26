@@ -10,11 +10,13 @@ import type { InvitationAnswerReason } from "@asym/api/admin/members/invitation-
 import { useRoutePathname } from "@asym/auth/tenant-navigation";
 import { loadDocument, withAppBasePath } from "@asym/database/document-reload";
 import { useDocumentScope } from "@asym/database/document-scope";
+import { readKeptLoad, useListLoadOptions } from "@asym/database/load-failure";
 import { ownApiFetch } from "@asym/database/own-api";
 import { useMC } from "@asym/lib/mission-control/context";
 import { foldForSearch } from "@asym/lib/search-text";
 import {
   DataGridPanel,
+  DataGridRefreshNotice,
   DataGridSearch,
   DataGridSortSelect,
   dataGridFeatures,
@@ -1454,13 +1456,16 @@ function MembersDirectory({
   const queryClient = useQueryClient();
 
   const people = useQuery({
+    ...useListLoadOptions(MEMBERS_QUERY_KEY, 0),
     queryKey: MEMBERS_QUERY_KEY,
     queryFn: ({ signal }) => loadStaffAccounts(signal),
     staleTime: 60_000,
-    retry: false,
   });
 
+  const peopleKept = readKeptLoad(people);
+
   const invitations = useQuery({
+    ...useListLoadOptions(INVITATIONS_QUERY_KEY, 0),
     queryKey: INVITATIONS_QUERY_KEY,
     enabled: canManage,
     queryFn: ({ signal }) => loadPendingInvitations(signal),
@@ -1472,8 +1477,9 @@ function MembersDirectory({
         ? 10_000
         : false,
     staleTime: 30_000,
-    retry: false,
   });
+
+  const invitationsKept = readKeptLoad(invitations);
 
   const [careStep, setCareStep] = useState<MemberCareStep | null>(null);
   const documentPrefix = useDocumentScope()?.addressPrefix;
@@ -1500,7 +1506,7 @@ function MembersDirectory({
   const isOwnStaffRow = (account: StaffAccount) =>
     isOwnRow(account) && isStaffRow(account);
 
-  const ownStaffRows = (people.data ?? []).filter(isOwnStaffRow);
+  const ownStaffRows = (peopleKept.data ?? []).filter(isOwnStaffRow);
   const currentStaffRole = ownStaffRows.find(isCurrentRow)?.staff_role;
 
   const administratorRole = isStaffSubrole(currentStaffRole)
@@ -1650,7 +1656,7 @@ function MembersDirectory({
 
   const term = foldForSearch(search);
 
-  const rows = (people.data ?? []).filter((account) =>
+  const rows = (peopleKept.data ?? []).filter((account) =>
     foldForSearch(
       `${staffName(account)} ${account.email ?? ""} ${staffRoleLabel(account)} ${account.staff_role ? staffSubroleLabel(account.staff_role) : ""}`,
     ).includes(term),
@@ -1667,14 +1673,13 @@ function MembersDirectory({
   });
 
   const noPendingInvitations =
-    invitations.isSuccess &&
-    !invitations.isFetching &&
+    invitationsKept.data !== undefined &&
     !invitationsReread.unavailable &&
     pendingInvitations.length === 0;
 
   let pendingInvitationsContent: ReactNode;
 
-  if (invitations.isError) {
+  if (invitationsKept.loadError) {
     pendingInvitationsContent = (
       <Alert variant="destructive">
         <AlertTitle>Could not load invitations</AlertTitle>
@@ -1773,7 +1778,7 @@ function MembersDirectory({
               onReadAgain={people.isError ? undefined : peopleReread.readAgain}
             />
           )}
-          {people.isError ? (
+          {peopleKept.loadError ? (
             <Alert variant="destructive">
               <AlertTitle>Could not load members</AlertTitle>
               <AlertDescription>
@@ -1791,164 +1796,177 @@ function MembersDirectory({
               </AlertDescription>
             </Alert>
           ) : (
-            <DataGridPanel
-              table={table}
-              view="auto"
-              label="Active memberships"
-              labelledBy={headingId}
-              recordCount={rows.length}
-              isLoading={people.isPending}
-              pagination={rows.length > 10}
-              toolbar={
-                <>
-                  <DataGridSearch
-                    label="Search members"
-                    placeholder="Search members…"
-                    value={search}
-                    onValueChange={(value) => {
-                      setSearch(value);
-                      setPagination((previous) => ({
-                        ...previous,
-                        pageIndex: 0,
-                      }));
-                    }}
-                  />
-                  <DataGridSortSelect
-                    whenCards
-                    label="Sort members"
-                    sorting={sorting}
-                    onSortingChange={setSorting}
-                    fallback="name:asc"
-                    options={{
-                      "name:asc": "Name: A–Z",
-                      "name:desc": "Name: Z–A",
-                      "role:asc": "Role: A–Z",
-                      "role:desc": "Role: Z–A",
-                    }}
-                  />
-                </>
-              }
-              renderMobileRow={({ original }) => {
-                const self = isOwnRow(original);
+            <>
+              {peopleKept.refreshError ? (
+                <DataGridRefreshNotice
+                  className="px-0"
+                  error={{
+                    title: "Members list may be out of date",
+                    message:
+                      "The member directory couldn’t be refreshed. Showing the last known list.",
+                    onRetry: peopleReread.readAgain,
+                  }}
+                />
+              ) : null}
+              <DataGridPanel
+                table={table}
+                view="auto"
+                label="Active memberships"
+                labelledBy={headingId}
+                recordCount={rows.length}
+                isLoading={people.isPending}
+                pagination={rows.length > 10}
+                toolbar={
+                  <>
+                    <DataGridSearch
+                      label="Search members"
+                      placeholder="Search members…"
+                      value={search}
+                      onValueChange={(value) => {
+                        setSearch(value);
+                        setPagination((previous) => ({
+                          ...previous,
+                          pageIndex: 0,
+                        }));
+                      }}
+                    />
+                    <DataGridSortSelect
+                      whenCards
+                      label="Sort members"
+                      sorting={sorting}
+                      onSortingChange={setSorting}
+                      fallback="name:asc"
+                      options={{
+                        "name:asc": "Name: A–Z",
+                        "name:desc": "Name: Z–A",
+                        "role:asc": "Role: A–Z",
+                        "role:desc": "Role: Z–A",
+                      }}
+                    />
+                  </>
+                }
+                renderMobileRow={({ original }) => {
+                  const self = isOwnRow(original);
 
-                const isStaff =
-                  original.role === "staff" || original.role === "admin";
+                  const isStaff =
+                    original.role === "staff" || original.role === "admin";
 
-                const isAdmin =
-                  Boolean(original.is_tenant_admin) ||
-                  original.role === "admin";
+                  const isAdmin =
+                    Boolean(original.is_tenant_admin) ||
+                    original.role === "admin";
 
-                const canGiveUpAdmin =
-                  isStaff && isCurrentRow(original) && isAdmin;
+                  const canGiveUpAdmin =
+                    isStaff && isCurrentRow(original) && isAdmin;
 
-                const canGiveUpCare = canGiveUpMemberCare(original, self);
+                  const canGiveUpCare = canGiveUpMemberCare(original, self);
 
-                return (
-                  <Item variant="outline" render={<div />}>
-                    <ItemContent className="min-w-0 basis-48">
-                      <ItemTitle className="max-w-full">
-                        <MemberName account={original} self={self} />
-                      </ItemTitle>
-                      <ItemDescription className="line-clamp-none text-wrap">
-                        <span className="wrap-anywhere">
-                          {original.email || "No email on file"}
-                        </span>
-                      </ItemDescription>
-                      <ItemDescription>
-                        {Object.hasOwn(
-                          memberHolds,
-                          original.membership_id ?? "",
-                        )
-                          ? NOT_CONFIRMED
-                          : `${staffRoleLabel(original)}${
-                              isAdmin && original.staff_role
-                                ? ` · ${staffSubroleLabel(original.staff_role)}`
-                                : ""
-                            }`}
-                      </ItemDescription>
-                    </ItemContent>
-                    {canManage ? (
-                      <ItemActions className="max-w-full flex-wrap">
-                        {isStaff && !self ? (
-                          <Button
-                            type="button"
-                            variant="outline"
-                            size="sm"
-                            disabled={membersHeld}
-                            onClick={() =>
-                              setRoleTargetKey(memberRowKey(original))
-                            }
-                          >
-                            Change role
-                          </Button>
-                        ) : null}
-                        {canGiveUpAdmin ? (
-                          <Button
-                            type="button"
-                            variant="outline"
-                            size="sm"
-                            disabled={membersHeld}
-                            onClick={() =>
-                              setRoleTargetKey(memberRowKey(original))
-                            }
-                          >
-                            Give up admin
-                          </Button>
-                        ) : null}
-                        {canGiveUpCare ? (
-                          <Button
-                            type="button"
-                            variant="outline"
-                            size="sm"
-                            disabled={membersHeld}
-                            onClick={() => setCareStep("give-up")}
-                          >
-                            Give up Member Care
-                          </Button>
-                        ) : null}
-                        {self && !canGiveUpAdmin && !canGiveUpCare ? (
-                          <OwnMembershipNotice />
-                        ) : null}
-                        {self ? null : (
-                          <Button
-                            type="button"
-                            variant="outline"
-                            size="sm"
-                            disabled={membersHeld}
-                            onClick={() =>
-                              setRevokeTargetKey(memberRowKey(original))
-                            }
-                          >
-                            Revoke
-                          </Button>
-                        )}
-                      </ItemActions>
-                    ) : null}
-                  </Item>
-                );
-              }}
-              empty={
-                <Empty>
-                  <EmptyHeader>
-                    <EmptyTitle>
-                      {search ? "No matching members" : "No members found"}
-                    </EmptyTitle>
-                    <EmptyDescription>
-                      {search
-                        ? "Try a different name, email or role."
-                        : "Members appear here once people hold a staff or missionary membership."}
-                    </EmptyDescription>
-                  </EmptyHeader>
-                </Empty>
-              }
-            />
+                  return (
+                    <Item variant="outline" render={<div />}>
+                      <ItemContent className="min-w-0 basis-48">
+                        <ItemTitle className="max-w-full">
+                          <MemberName account={original} self={self} />
+                        </ItemTitle>
+                        <ItemDescription className="line-clamp-none text-wrap">
+                          <span className="wrap-anywhere">
+                            {original.email || "No email on file"}
+                          </span>
+                        </ItemDescription>
+                        <ItemDescription>
+                          {Object.hasOwn(
+                            memberHolds,
+                            original.membership_id ?? "",
+                          )
+                            ? NOT_CONFIRMED
+                            : `${staffRoleLabel(original)}${
+                                isAdmin && original.staff_role
+                                  ? ` · ${staffSubroleLabel(original.staff_role)}`
+                                  : ""
+                              }`}
+                        </ItemDescription>
+                      </ItemContent>
+                      {canManage ? (
+                        <ItemActions className="max-w-full flex-wrap">
+                          {isStaff && !self ? (
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              disabled={membersHeld}
+                              onClick={() =>
+                                setRoleTargetKey(memberRowKey(original))
+                              }
+                            >
+                              Change role
+                            </Button>
+                          ) : null}
+                          {canGiveUpAdmin ? (
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              disabled={membersHeld}
+                              onClick={() =>
+                                setRoleTargetKey(memberRowKey(original))
+                              }
+                            >
+                              Give up admin
+                            </Button>
+                          ) : null}
+                          {canGiveUpCare ? (
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              disabled={membersHeld}
+                              onClick={() => setCareStep("give-up")}
+                            >
+                              Give up Member Care
+                            </Button>
+                          ) : null}
+                          {self && !canGiveUpAdmin && !canGiveUpCare ? (
+                            <OwnMembershipNotice />
+                          ) : null}
+                          {self ? null : (
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              disabled={membersHeld}
+                              onClick={() =>
+                                setRevokeTargetKey(memberRowKey(original))
+                              }
+                            >
+                              Revoke
+                            </Button>
+                          )}
+                        </ItemActions>
+                      ) : null}
+                    </Item>
+                  );
+                }}
+                empty={
+                  <Empty>
+                    <EmptyHeader>
+                      <EmptyTitle>
+                        {search ? "No matching members" : "No members found"}
+                      </EmptyTitle>
+                      <EmptyDescription>
+                        {search
+                          ? "Try a different name, email or role."
+                          : "Members appear here once people hold a staff or missionary membership."}
+                      </EmptyDescription>
+                    </EmptyHeader>
+                  </Empty>
+                }
+              />
+            </>
           )}
         </section>
 
         {canManage ? (
           <MemberCareAccessSection
-            accounts={people.data}
-            failed={people.isError}
+            accounts={peopleKept.data}
+            failed={peopleKept.loadError !== null}
             held={membersHeld}
             isOwnRow={isOwnRow}
             onGive={() => setCareStep("give")}
@@ -1978,11 +1996,24 @@ function MembersDirectory({
                 }
               />
             )}
+            {invitationsKept.refreshError && !invitationsKept.loadError ? (
+              <DataGridRefreshNotice
+                className="px-0"
+                error={{
+                  title: "Invitations may be out of date",
+                  message:
+                    "The invitations list couldn’t be refreshed. Showing the last known list.",
+                  onRetry: invitationsReread.readAgain,
+                }}
+              />
+            ) : null}
             {pendingInvitationsContent}
           </section>
         ) : null}
 
-        {canManage && !invitations.isError && revokedInvitations.length > 0 ? (
+        {canManage &&
+        !invitationsKept.loadError &&
+        revokedInvitations.length > 0 ? (
           <section
             aria-labelledby={revokedInvitationsHeadingId}
             className="flex flex-col gap-3"

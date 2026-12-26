@@ -105,9 +105,13 @@ function FundLabel({ fund }: { fund: FundRow }) {
   );
 }
 
+function groupTitle(singular: string): string {
+  return singular.charAt(0).toUpperCase() + singular.slice(1);
+}
+
 /** The first column names the grouping: Fund, Missionary or Donor. */
 function labelColumn(singular: string): DataGridColumnDef<FundRow> {
-  const title = singular.charAt(0).toUpperCase() + singular.slice(1);
+  const title = groupTitle(singular);
 
   return {
     accessorKey: "label",
@@ -240,11 +244,17 @@ function FundMobileRow({ fund }: { fund: FundRow }) {
 }
 
 /** Phone sort choices; cards have no sortable column headers. */
-const FUND_SORT_LABELS = {
-  "amountCents:desc": "Giving: largest",
-  "amountCents:asc": "Giving: smallest",
-  "label:asc": "Fund: A–Z",
-  "label:desc": "Fund: Z–A",
+function fundSortLabels(title: string) {
+  return {
+    "amountCents:desc": "Giving: largest",
+    "amountCents:asc": "Giving: smallest",
+    "label:asc": `${title}: A–Z`,
+    "label:desc": `${title}: Z–A`,
+    ...FUND_VALUE_SORT_LABELS,
+  } satisfies Record<string, string>;
+}
+
+const FUND_VALUE_SORT_LABELS = {
   "giftCount:desc": "Gifts: most",
   "giftCount:asc": "Gifts: fewest",
   "donorCount:desc": "Donors: most",
@@ -376,7 +386,7 @@ export function FundsGrid({
             <DataGridSortSelect
               whenCards
               label={`Sort ${group.plural}`}
-              options={FUND_SORT_LABELS}
+              options={fundSortLabels(groupTitle(group.singular))}
               extraOptions={FUND_EXTRA_SORT_LABELS}
               fallback="amountCents:desc"
               sorting={sorting}

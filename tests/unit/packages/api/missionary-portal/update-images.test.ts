@@ -38,6 +38,7 @@ const base = {
   } satisfies Input["missionary"] & { profile_id: string },
   donations: [],
   donors: [],
+  giftHistoryComplete: true,
   tasks: [],
 };
 
