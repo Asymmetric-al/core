@@ -18,6 +18,8 @@ import { role } from "../issue-2681/wp8a-rest2a-harness";
 export const POSTING_MIGRATION =
   "20270357359000_al3702_post_released_gifts.sql";
 
+export const OPENINGS_MIGRATION = "20270357366130_al3702_openings.sql";
+
 const MIGRATIONS = new URL("../../../../supabase/migrations/", import.meta.url);
 
 export const sqlOf = (name: string) =>
