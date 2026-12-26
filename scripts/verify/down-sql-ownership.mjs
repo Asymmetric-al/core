@@ -473,6 +473,81 @@ function restoreOwnership(ledger, state) {
   ledger.sessionGuardRole = state.sessionGuardRole;
 }
 
+function walkOwnership(owners) {
+  const ledger = {
+    owners: new Map(owners),
+    inTenantGuardRole: false,
+    sessionGuardRole: false,
+  };
+
+  const savepoints = [];
+  let transactionStart = null;
+
+  const apply = (trimmed) => {
+    if (/^(?:BEGIN|START\s+TRANSACTION)\b/i.test(trimmed)) {
+      transactionStart ??= snapshotOwnership(ledger);
+
+      return;
+    }
+
+    const savepoint = SAVEPOINT_OPERATION.exec(trimmed);
+
+    if (savepoint) {
+      const name = normalizeQualifiedName(savepoint[2]);
+
+      if (/^SAVEPOINT$/i.test(savepoint[1])) {
+        savepoints.push({ name, state: snapshotOwnership(ledger) });
+      } else {
+        const index = savepoints.findLastIndex((entry) => entry.name === name);
+
+        if (index !== -1 && /^ROLLBACK/i.test(savepoint[1])) {
+          restoreOwnership(ledger, savepoints[index].state);
+          savepoints.length = index + 1;
+        } else if (index !== -1) {
+          savepoints.length = index;
+        }
+      }
+
+      return;
+    }
+
+    if (
+      /^(?:COMMIT|END|ROLLBACK|ABORT)(?:\s+(?:WORK|TRANSACTION))?(?:\s+AND\s+(?:NO\s+)?CHAIN)?$/i.test(
+        trimmed,
+      )
+    ) {
+      if (transactionStart && /^(?:ROLLBACK|ABORT)/i.test(trimmed)) {
+        restoreOwnership(ledger, transactionStart);
+      }
+
+      ledger.inTenantGuardRole = ledger.sessionGuardRole;
+      transactionStart = /\bAND\s+CHAIN$/i.test(trimmed)
+        ? snapshotOwnership(ledger)
+        : null;
+      savepoints.length = 0;
+
+      return;
+    }
+
+    const setRole = /^SET\s+(?:(LOCAL|SESSION)\s+)?ROLE\s+(.+)$/i.exec(trimmed);
+
+    if (setRole || /^RESET\s+ROLE$/i.test(trimmed)) {
+      ledger.inTenantGuardRole =
+        !!setRole && normalizeQualifiedName(setRole[2]) === "tenant_guard";
+
+      if (setRole?.[1]?.toUpperCase() !== "LOCAL") {
+        ledger.sessionGuardRole = ledger.inTenantGuardRole;
+      }
+
+      return;
+    }
+
+    applyForwardStatement(ledger.owners, trimmed, ledger.inTenantGuardRole);
+  };
+
+  return { ledger, apply };
+}
+
 export function collectTenantGuardOwnershipTimeline(
   migrationsDir = defaultMigrationsDir,
 ) {
@@ -480,114 +555,36 @@ export function collectTenantGuardOwnershipTimeline(
     .filter((file) => FORWARD_MIGRATION_RE.test(file))
     .sort();
 
-  const ledger = {
-    owners: new Map(),
-    inTenantGuardRole: false,
-    sessionGuardRole: false,
-  };
-
   const afterFile = new Map();
-  const aroundFile = new Map();
+  let owners = new Map();
 
   for (const file of files) {
     const raw = readFileSync(path.join(migrationsDir, file), "utf-8");
     const stripped = stripNonCodeFromSql(raw, { stripLineComments: true });
-    const ownersBefore = new Map(ledger.owners);
-    ledger.inTenantGuardRole = false;
-    ledger.sessionGuardRole = false;
-
-    let transactionStart = null;
-    const savepoints = [];
+    const { ledger, apply } = walkOwnership(owners);
 
     for (const { text } of splitStatementsWithLines(stripped, 1)) {
-      const trimmed = text.trim();
-
-      if (/^(?:BEGIN|START\s+TRANSACTION)\b/i.test(trimmed)) {
-        transactionStart ??= snapshotOwnership(ledger);
-        continue;
-      }
-
-      const savepoint = SAVEPOINT_OPERATION.exec(trimmed);
-
-      if (savepoint) {
-        const name = normalizeQualifiedName(savepoint[2]);
-
-        if (/^SAVEPOINT$/i.test(savepoint[1])) {
-          savepoints.push({ name, state: snapshotOwnership(ledger) });
-        } else {
-          const index = savepoints.findLastIndex(
-            (entry) => entry.name === name,
-          );
-
-          if (index !== -1 && /^ROLLBACK/i.test(savepoint[1])) {
-            restoreOwnership(ledger, savepoints[index].state);
-            savepoints.length = index + 1;
-          } else if (index !== -1) {
-            savepoints.length = index;
-          }
-        }
-
-        continue;
-      }
-
-      if (
-        /^(?:COMMIT|END|ROLLBACK|ABORT)(?:\s+(?:WORK|TRANSACTION))?(?:\s+AND\s+(?:NO\s+)?CHAIN)?$/i.test(
-          trimmed,
-        )
-      ) {
-        if (transactionStart && /^(?:ROLLBACK|ABORT)/i.test(trimmed)) {
-          restoreOwnership(ledger, transactionStart);
-        }
-
-        ledger.inTenantGuardRole = ledger.sessionGuardRole;
-        transactionStart = /\bAND\s+CHAIN$/i.test(trimmed)
-          ? snapshotOwnership(ledger)
-          : null;
-        savepoints.length = 0;
-        continue;
-      }
-
-      const setRole = /^SET\s+(?:(LOCAL|SESSION)\s+)?ROLE\s+(.+)$/i.exec(
-        trimmed,
-      );
-
-      if (setRole || /^RESET\s+ROLE$/i.test(trimmed)) {
-        ledger.inTenantGuardRole =
-          !!setRole && normalizeQualifiedName(setRole[2]) === "tenant_guard";
-
-        if (setRole?.[1]?.toUpperCase() !== "LOCAL") {
-          ledger.sessionGuardRole = ledger.inTenantGuardRole;
-        }
-
-        continue;
-      }
-
-      applyForwardStatement(ledger.owners, trimmed, ledger.inTenantGuardRole);
+      apply(text.trim());
     }
 
-    afterFile.set(file, postgresOwnedSet(ledger.owners));
-    aroundFile.set(
-      file,
-      postgresOwnedSet(new Map([...ownersBefore, ...ledger.owners])),
-    );
+    owners = ledger.owners;
+    afterFile.set(file, owners);
   }
 
-  return { afterFile, aroundFile, final: postgresOwnedSet(ledger.owners) };
+  return { afterFile, final: owners };
 }
 
 export function findDownOwnershipViolations(
   sql,
-  {
-    file = "<inline>",
-    isRollbackFile = false,
-    postgresOwnedFunctions = new Set(),
-  } = {},
+  { file = "<inline>", isRollbackFile = false, owners = new Map() } = {},
 ) {
   const segments = isRollbackFile
     ? [{ text: sql, startLine: 1 }]
     : extractInlineDownSegments(sql);
 
   const violations = [];
+  const { ledger, apply } = walkOwnership(owners);
+  const isPostgresOwned = (fn) => ledger.owners.get(fn) === "postgres";
 
   for (const segment of segments) {
     const cleaned = stripNonCodeFromSql(segment.text, {
@@ -599,14 +596,21 @@ export function findDownOwnershipViolations(
 
     let inTenantGuardRole = false;
     let roleStartLine = segment.startLine;
+    let judged;
 
     for (const stmt of statements) {
+      if (judged !== undefined) {
+        apply(judged);
+      }
+
       const trimmed = stmt.text.trim();
 
       const withoutProsePrefix = trimmed
         .replace(/^(?:Down|Rollback)\b[^:]*:\s*/i, "")
         .replace(/^(?:then|and)\s+/i, "")
         .trim();
+
+      judged = withoutProsePrefix;
 
       if (
         /^SET\s+(?:LOCAL\s+)?ROLE\s+"?tenant_guard"?$/i.test(withoutProsePrefix)
@@ -653,7 +657,7 @@ export function findDownOwnershipViolations(
         const listPart = match[1];
 
         for (const fn of extractTenantGuardFunctionsFromList(listPart)) {
-          if (postgresOwnedFunctions.has(fn)) {
+          if (isPostgresOwned(fn)) {
             continue;
           }
 
@@ -672,7 +676,7 @@ export function findDownOwnershipViolations(
 
       for (const match of trimmed.matchAll(revokeRe)) {
         for (const fn of extractTenantGuardFunctionsFromList(match[1])) {
-          if (postgresOwnedFunctions.has(fn)) {
+          if (isPostgresOwned(fn)) {
             continue;
           }
 
@@ -690,7 +694,7 @@ export function findDownOwnershipViolations(
 
       for (const match of trimmed.matchAll(grantRe)) {
         for (const fn of extractTenantGuardFunctionsFromList(match[1])) {
-          if (postgresOwnedFunctions.has(fn)) {
+          if (isPostgresOwned(fn)) {
             continue;
           }
 
@@ -724,7 +728,7 @@ export function findDownOwnershipViolations(
           }
         }
 
-        if (postgresOwnedFunctions.has(fn)) {
+        if (isPostgresOwned(fn)) {
           continue;
         }
 
@@ -758,11 +762,8 @@ export function verifyDownSqlOwnership({
   log = console.log,
   error = console.error,
 } = {}) {
-  const {
-    afterFile,
-    aroundFile,
-    final: postgresOwnedFunctions,
-  } = collectTenantGuardOwnershipTimeline(migrationsDir);
+  const { afterFile, final } =
+    collectTenantGuardOwnershipTimeline(migrationsDir);
 
   const files = readdirSync(migrationsDir)
     .filter(
@@ -779,10 +780,7 @@ export function verifyDownSqlOwnership({
       ...findDownOwnershipViolations(sql, {
         file,
         isRollbackFile,
-        postgresOwnedFunctions:
-          (isRollbackFile
-            ? aroundFile.get(file.slice("rollback_".length))
-            : afterFile.get(file)) ?? postgresOwnedFunctions,
+        owners: afterFile.get(file.replace(/^rollback_/, "")) ?? final,
       }),
     );
   }
@@ -800,7 +798,7 @@ export function verifyDownSqlOwnership({
   }
 
   log(
-    `down-sql-ownership: verified ${files.length} migration/rollback files (${postgresOwnedFunctions.size} postgres-owned tenant_guard helper(s) excluded); 0 violations.`,
+    `down-sql-ownership: verified ${files.length} migration/rollback files (${postgresOwnedSet(final).size} postgres-owned tenant_guard helper(s) excluded); 0 violations.`,
   );
 
   return { ok: true, checkedFiles: files.length, violations: [] };

@@ -430,6 +430,117 @@ describe("AL-2671 lane A3: migration gate hardening (Down ownership)", () => {
     ]);
   });
 
+  describe("a rollback file is judged by what its own statements did so far", () => {
+    const HELPER =
+      "CREATE FUNCTION tenant_guard.h(p UUID) RETURNS void LANGUAGE sql AS $$ SELECT 1 $$;";
+
+    const OVERLOAD =
+      "CREATE FUNCTION tenant_guard.h(p UUID, q TEXT) RETURNS void LANGUAGE sql AS $$ SELECT 1 $$;";
+
+    const DROP = "DROP FUNCTION tenant_guard.h(uuid);";
+    const REVOKE = "REVOKE ALL ON FUNCTION tenant_guard.h(uuid) FROM PUBLIC;";
+
+    const owner = (name: string) =>
+      `ALTER FUNCTION tenant_guard.h(uuid) OWNER TO ${name};`;
+
+    const asGuard = (...statements: readonly string[]) => [
+      "SET LOCAL ROLE tenant_guard;",
+      ...statements,
+      "RESET ROLE;",
+    ];
+
+    const cases: readonly {
+      readonly name: string;
+      readonly before: readonly string[];
+      readonly change: readonly string[];
+      readonly rollback: readonly string[];
+      readonly refused: readonly string[];
+    }[] = [
+      {
+        name: "A: restores a dropped helper as the guard's",
+        before: [HELPER],
+        change: [DROP],
+        rollback: [...asGuard(HELPER), REVOKE],
+        refused: ["REVOKE ON FUNCTION tenant_guard.h(uuid)"],
+      },
+      {
+        name: "B: restores it and hands it to the guard",
+        before: [HELPER],
+        change: [DROP],
+        rollback: [HELPER, owner("tenant_guard"), REVOKE],
+        refused: ["REVOKE ON FUNCTION tenant_guard.h(uuid)"],
+      },
+      {
+        name: "C: gives back what the migration took from the guard",
+        before: asGuard(HELPER),
+        change: [owner("postgres")],
+        rollback: [REVOKE, owner("tenant_guard"), REVOKE],
+        refused: ["REVOKE ON FUNCTION tenant_guard.h(uuid)"],
+      },
+      {
+        name: "takes from the guard outside its role what the migration gave to it",
+        before: [HELPER],
+        change: [owner("tenant_guard")],
+        rollback: [owner("postgres"), REVOKE],
+        refused: ["ALTER FUNCTION tenant_guard.h(uuid)"],
+      },
+      {
+        name: "swaps an overload back outside the role",
+        before: [HELPER],
+        change: [DROP, ...asGuard(OVERLOAD)],
+        rollback: ["DROP FUNCTION tenant_guard.h(uuid, text);", HELPER, REVOKE],
+        refused: ["DROP FUNCTION tenant_guard.h(uuid,text)"],
+      },
+      {
+        name: "undoes a helper that was made again as the guard's, in the right roles",
+        before: [HELPER],
+        change: [DROP, ...asGuard(HELPER)],
+        rollback: [...asGuard(DROP), HELPER, REVOKE],
+        refused: [],
+      },
+      {
+        name: "drops outside the role what was made again as the guard's",
+        before: [HELPER],
+        change: [DROP, ...asGuard(HELPER)],
+        rollback: [DROP, HELPER, REVOKE],
+        refused: ["DROP FUNCTION tenant_guard.h(uuid)"],
+      },
+      {
+        name: "takes back to a savepoint what it had restored",
+        before: asGuard(HELPER),
+        change: asGuard(DROP),
+        rollback: [
+          "SAVEPOINT s;",
+          HELPER,
+          REVOKE,
+          "ROLLBACK TO SAVEPOINT s;",
+          ...asGuard(HELPER),
+          REVOKE,
+        ],
+        refused: ["REVOKE ON FUNCTION tenant_guard.h(uuid)"],
+      },
+    ];
+
+    it.each(cases)("$name", ({ before, change, rollback, refused }) => {
+      const inTransaction = (statements: readonly string[]) =>
+        ["BEGIN;", ...statements, "COMMIT;"].join("\n");
+
+      const { violations } = verifyDownSqlOwnership({
+        migrationsDir: makeMigrationsDir({
+          "20270401010000_before.sql": inTransaction(before),
+          "20270402010000_change.sql": inTransaction(change),
+          "rollback_20270402010000_change.sql": inTransaction(rollback),
+        }),
+        log: () => {},
+        error: () => {},
+      });
+
+      expect(violations.map(({ kind, fn }) => `${kind} ${fn}`)).toEqual(
+        refused,
+      );
+    });
+  });
+
   it('item 8: folds only unquoted identifier parts, so tenant_guard."F" and tenant_guard.f keep separate owners', () => {
     const dir = makeMigrationsDir({
       "20261024150000_quoted.sql": [
