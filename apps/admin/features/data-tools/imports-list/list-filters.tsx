@@ -1,8 +1,8 @@
 import type { ListAnswer } from "@asym/api/admin/imports-migration/import-list-answer";
 import { LIST_WORDS } from "@asym/api/admin/imports-migration/import-list-words";
 import { Button } from "@asym/ui/components/shadcn/button";
-import { Field, FieldLabel } from "@asym/ui/components/shadcn/field";
 import { Input } from "@asym/ui/components/shadcn/input";
+import { Label } from "@asym/ui/components/shadcn/label";
 import {
   Select,
   SelectContent,
@@ -77,15 +77,12 @@ function DayFilter({
   const [typed, setTyped] = useState({ over: value, text: value ?? "" });
 
   return (
-    <Field className="min-w-0 gap-2">
-      <FieldLabel htmlFor={id} className="leading-none">
-        {label}
-      </FieldLabel>
+    <div className="flex min-w-0 flex-col gap-2">
+      <Label htmlFor={id}>{label}</Label>
       <Input
         id={id}
         type="date"
         max={LAST_DAY}
-        className="h-auto py-2"
         value={typed.over === value ? typed.text : (value ?? "")}
         onChange={({ target }) => {
           const day = target.value;
@@ -99,7 +96,7 @@ function DayFilter({
           }
         }}
       />
-    </Field>
+    </div>
   );
 }
 
@@ -120,7 +117,7 @@ export function ListFilters({
     <div
       role="group"
       aria-label={LIST_WORDS.filters}
-      className="flex flex-col gap-4"
+      className="@container flex flex-col gap-4"
     >
       <div className="flex flex-wrap items-center gap-2">
         <Toggle
@@ -139,7 +136,7 @@ export function ListFilters({
           </Button>
         ) : null}
       </div>
-      <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,11rem),1fr))] gap-4">
+      <div className="grid gap-4 @sm:grid-cols-2 @xl:grid-cols-3 @4xl:grid-cols-5">
         <ChoiceFilter
           label={LIST_WORDS.kind}
           every={LIST_WORDS.everyKind}
