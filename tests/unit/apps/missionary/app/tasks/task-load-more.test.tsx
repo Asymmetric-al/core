@@ -1,10 +1,17 @@
 // @vitest-environment jsdom
 
-import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import type { Task } from "@asym/lib/hooks/use-tasks";
 
+import { DonorTasks } from "../../../../../../apps/missionary/app/donors/donor-tasks";
 import TasksPage from "../../../../../../apps/missionary/app/tasks/page-client";
 import { renderLoaded } from "../../task-server";
 import { serveTasks, taskList } from "./task-requests";
@@ -41,6 +48,66 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+});
+
+test("retrying a partner's completed tasks focuses the first added checkbox and keeps active tasks", async () => {
+  const donorId = "donor-anna";
+
+  const tasks = open(7).map<Task>((task, index) => ({
+    ...task,
+    donor_id: donorId,
+    status: index === 0 ? task.status : "completed",
+  }));
+
+  const page = Promise.withResolvers<Response>();
+  let first = true;
+
+  serveTasks((path) => {
+    if (path.includes("cursor=") && first) {
+      first = false;
+
+      return page.promise;
+    }
+
+    return tasks;
+  });
+  await renderLoaded(<DonorTasks donorId={donorId} donorName="Anna" />);
+  const active = screen.getByRole("checkbox", { checked: false });
+  expect(screen.getByText("Completed (6)")).toBeTruthy();
+  expect(isShown("Visit 7")).toBe(false);
+
+  const more = screen.getByRole("button", {
+    name: "Load more tasks: Completed",
+  });
+
+  more.focus();
+  fireEvent.click(more);
+  await screen.findByRole("button", { name: "Loading tasks: Completed" });
+  expect(more.getAttribute("aria-disabled")).toBe("true");
+  await act(async () =>
+    page.resolve(Response.json({ error: "Busy" }, { status: 503 })),
+  );
+
+  const retry = await screen.findByRole("button", {
+    name: "Try again: Completed",
+  });
+
+  expect(document.activeElement).toBe(retry);
+  expect(screen.getByRole("alert").textContent).toContain(
+    "Couldn’t load more tasks",
+  );
+  expect(screen.getAllByRole("checkbox", { checked: true })).toHaveLength(5);
+  fireEvent.click(retry);
+
+  const added = await screen.findByRole("checkbox", {
+    name: "Mark Visit 7 complete",
+    checked: true,
+  });
+
+  expect(document.activeElement).toBe(added);
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(screen.queryByRole("button", { name: /^Load more tasks/ })).toBeNull();
+  expect(screen.getByRole("checkbox", { checked: false })).toBe(active);
 });
 
 test("the list shows 50 tasks, then the rest below them with focus on the first new one", async () => {

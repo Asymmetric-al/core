@@ -4,7 +4,7 @@ import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { QueryProvider } from "@asym/database/providers";
-import { useTasks } from "@asym/lib/hooks/use-tasks";
+import { useDonorTasks, useTasks } from "@asym/lib/hooks/use-tasks";
 import type { Task, TaskQuery } from "@asym/lib/hooks/use-tasks";
 
 import { makeTask, serveTaskApi, WORKER_REFUSED } from "./task-api-server";
@@ -40,9 +40,101 @@ async function show(query: TaskQuery, tasks: readonly Task[]) {
   return { server, result };
 }
 
+async function showPartner(donorId: string, tasks: readonly Task[]) {
+  const server = serveTaskApi(tasks);
+
+  const { result, rerender } = renderHook(
+    (id: string) => useDonorTasks({ donorId: id }),
+    { initialProps: donorId, wrapper: QueryProvider },
+  );
+
+  await waitFor(() => expect(result.current.loading).toBe(false));
+
+  return { server, result, rerender };
+}
+
 const ids = (tasks: readonly Task[]) => tasks.map(({ id }) => id);
 
 describe("loading more tasks", () => {
+  it("pages only the partner's completed tasks while the active list has its own cursor", async () => {
+    const donorId = "donor-anna";
+    const active = many(51, { donor_id: donorId });
+    const done = many(56, { donor_id: donorId, status: "completed" }, "done");
+
+    const { result, server } = await showPartner(donorId, [
+      ...active,
+      ...done,
+      ...many(10, { donor_id: "donor-ben", status: "completed" }, "other"),
+    ]);
+
+    const open = result.current.open;
+    expect(open?.next).toBe("after-50");
+    expect(ids(result.current.completed?.tasks ?? [])).toEqual(
+      ids(done.slice(0, 5)),
+    );
+    const initialReads = server.reads.length;
+
+    await act(() => result.current.loadMoreCompleted());
+    await waitFor(() =>
+      expect(result.current.completed?.next).toBe("after-55"),
+    );
+    expect(ids(result.current.completed?.tasks ?? [])).toEqual(
+      ids(done.slice(0, 55)),
+    );
+    await act(() => result.current.loadMoreCompleted());
+    await waitFor(() => expect(result.current.completed?.next).toBeNull());
+    expect(ids(result.current.completed?.tasks ?? [])).toEqual(ids(done));
+    expect(result.current.open).toEqual(open);
+    expect(server.reads.slice(initialReads)).toEqual([
+      "/api/missionary/tasks?view=completed&limit=50&donorId=donor-anna&cursor=after-5",
+      "/api/missionary/tasks?view=completed&limit=50&donorId=donor-anna&cursor=after-55",
+    ]);
+  });
+
+  it("refresh keeps the completed pages the missionary opened for this partner", async () => {
+    const donorId = "donor-anna";
+    const done = many(105, { donor_id: donorId, status: "completed" });
+    const { result } = await showPartner(donorId, done);
+    await act(() => result.current.loadMoreCompleted());
+    await act(() => result.current.loadMoreCompleted());
+    await waitFor(() =>
+      expect(result.current.completed?.tasks).toHaveLength(105),
+    );
+    await act(() => result.current.refresh());
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    expect(ids(result.current.completed?.tasks ?? [])).toEqual(ids(done));
+  });
+
+  it("a late completed page stays out of the next partner's tasks", async () => {
+    const anna = many(6, { donor_id: "donor-anna", status: "completed" }, "a");
+    const ben = many(6, { donor_id: "donor-ben", status: "completed" }, "b");
+
+    const { server, result, rerender } = await showPartner("donor-anna", [
+      ...anna,
+      ...ben,
+    ]);
+
+    server.holdReads = true;
+    let pending = Promise.resolve();
+    act(() => {
+      pending = result.current.loadMoreCompleted();
+    });
+    await waitFor(() => expect(server.heldReads).toHaveLength(1));
+    server.holdReads = false;
+    rerender("donor-ben");
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    await act(async () => {
+      server.heldReads[0]?.answer();
+      await pending;
+    });
+    expect(ids(result.current.completed?.tasks ?? [])).toEqual(
+      ids(ben.slice(0, 5)),
+    );
+    await act(() => result.current.loadMoreCompleted());
+    await waitFor(() => expect(result.current.completed?.next).toBeNull());
+    expect(ids(result.current.completed?.tasks ?? [])).toEqual(ids(ben));
+  });
+
   it("the list opens with 50 tasks and adds the next 50 below them, each once", async () => {
     const all = many(130);
     const { server, result } = await show({ view: "open" }, all);

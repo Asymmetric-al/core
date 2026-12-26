@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from "react";
+import { useState, useSyncExternalStore } from "react";
 
 import {
   loadedTasks,
@@ -50,11 +50,24 @@ interface TaskSnapshot {
   signedIn: boolean;
 }
 
+const params = new URLSearchParams(globalThis.location?.search);
+
+const completedTasks = params.has("paged")
+  ? Array.from({ length: 56 }, (_, index): Task => ({
+      ...task,
+      id: `done-${index + 1}`,
+      title: `Visit ${index + 1}`,
+      status: "completed",
+      sort_key: index,
+    }))
+  : [];
+
 let snapshot: TaskSnapshot = {
-  tasks:
-    new URLSearchParams(globalThis.location?.search).get("duplicates") === "1"
-      ? [task, ...sameTitledPartnerTasks()]
-      : [task],
+  tasks: [
+    task,
+    ...(params.get("duplicates") === "1" ? sameTitledPartnerTasks() : []),
+    ...completedTasks,
+  ],
   loading: false,
   deleteMode: "success",
   deletePending: false,
@@ -245,10 +258,17 @@ export function useTasks({
 
 export function useDonorTasks(): ReturnType<typeof ownDonorTasks> {
   const { tasks } = useTaskDeleteFixtureState();
+  const [shown, setShown] = useState(5);
+  const completed = viewOfFullList({ view: "completed" }, 1, tasks).lanes.list;
 
   return {
     ...useFixtureSource(),
     open: viewOfFullList({ view: "open" }, 1, tasks).lanes.list,
-    completed: viewOfFullList({ view: "completed" }, 1, tasks).lanes.list,
+    completed: completed && {
+      ...completed,
+      tasks: completed.tasks.slice(0, shown),
+      next: completed.tasks.length > shown ? `after-${shown}` : null,
+    },
+    loadMoreCompleted: async () => setShown((count) => count + 50),
   };
 }

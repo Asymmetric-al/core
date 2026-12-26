@@ -50,6 +50,15 @@ async function fixtureState(page: Page) {
   );
 }
 
+async function showTaskList(page: Page) {
+  await page
+    .getByRole("button", { name: "List view", exact: true })
+    .press("Enter");
+  await expect(
+    page.getByRole("button", { name: "Select tasks", exact: true }),
+  ).toBeVisible();
+}
+
 async function openFromKeyboard(page: Page) {
   const actions = page.getByRole("button", {
     name: "Actions for Call partner",
@@ -92,9 +101,7 @@ for (const viewport of [
       page.getByRole("heading", { name: "Tasks", exact: true, level: 1 }),
     ).toBeVisible();
     await expect(page.locator("html")).toHaveClass(/light/);
-    await page
-      .getByRole("button", { name: "List view", exact: true })
-      .press("Enter");
+    await showTaskList(page);
 
     const actions = page.getByRole("button", {
       name: "Actions for Call partner",
@@ -262,9 +269,7 @@ for (const viewport of [
     });
 
     await page.goto("/task-toolbar.html");
-    await page
-      .getByRole("button", { name: "List view", exact: true })
-      .press("Enter");
+    await showTaskList(page);
     ({ dialog } = await openFromKeyboard(page));
     await control(page, { command: "complete-from-refresh" });
     await expect(

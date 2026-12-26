@@ -169,13 +169,14 @@ async function readTaskView(
   latestRead += 1;
   const read = latestRead;
 
-  const shown = (lane: TaskLane) =>
-    client.getQueryData<LoadedTaskView>(viewKey(request))?.lanes[lane]?.tasks
-      .length ?? 0;
+  const current = (lane: TaskLane) =>
+    client.getQueryData<LoadedTaskView>(viewKey(request))?.lanes[lane];
+
+  const shown = (lane: TaskLane) => current(lane)?.tasks.length ?? 0;
 
   let view = await readFirstPages(request, read, shown("list"), signal);
 
-  if (request.limit !== undefined) {
+  if (request.limit !== undefined && !current("list")?.hasLoadedMore) {
     return view;
   }
 
