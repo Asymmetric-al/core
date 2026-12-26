@@ -1,22 +1,6 @@
--- AL-3339 ISM-03. A new menu may only list pages that allow discovery.
--- Check under the Site publish lock after worker, fund and name screening.
--- A paired page replaces its own live head with the intent's resolved
--- reach, including a pinned organization default.
--- A page published alone leaves earlier menu snapshots alone (ADR-0145).
---
--- Replace only the relevant part of the command from 20270316010000.
--- Catalog locks only. The old app reports a generic invalid publish payload.
--- Grants: docs/security/function-execute-grants/al-3339-menu-page-reach.md.
--- Down: rollback_20270357369030_al3339_menu_page_reach.sql.
---
--- Recovery. This file runs in one transaction. A second run fails at the
--- definition check in the DO block. Confirm the change with this read-only
--- check before repairing a missing ledger entry for 20270357369030.
--- Check begins
--- SELECT pg_catalog.strpos(prosrc, 'navigation_page_link_only') > 0 AS committed
---   FROM pg_catalog.pg_proc
---  WHERE oid = 'tenant_guard.fulfil_site_publish(uuid, uuid, uuid, uuid, text, jsonb, uuid[], uuid[], uuid[], uuid, timestamptz, jsonb, text, uuid[], uuid[], text[], text[], timestamptz)'::regprocedure;
--- Check ends
+-- Rollback of 20270357366462_al3339_menu_page_reach.sql. This permits
+-- publishing a new menu with a Shared by link page again. No stored release,
+-- head or grant changes. Both app versions work with either definition.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';
@@ -29,10 +13,6 @@ DO $patch$
 DECLARE
   target CONSTANT regprocedure := 'tenant_guard.fulfil_site_publish(uuid, uuid, uuid, uuid, text, jsonb, uuid[], uuid[], uuid[], uuid, timestamptz, jsonb, text, uuid[], uuid[], text[], text[], timestamptz)'::regprocedure;
   definition CONSTANT text := pg_catalog.pg_get_functiondef(target);
-  anchor CONSTANT text := $anchor$
-      USING ERRCODE = '42501', HINT = 'withheld_name_in_content';
-  END IF;
-$anchor$;
   guard CONSTANT text := $guard$
   IF v_intent.navigation_doc_id IS NOT NULL THEN
     DECLARE
@@ -95,11 +75,10 @@ $anchor$;
   END IF;
 $guard$;
 BEGIN
-  IF pg_catalog.cardinality(pg_catalog.string_to_array(definition, anchor)) <> 2
-     OR pg_catalog.strpos(definition, 'navigation_page_link_only') > 0 THEN
+  IF pg_catalog.cardinality(pg_catalog.string_to_array(definition, guard)) <> 2 THEN
     RAISE EXCEPTION 'Unexpected definition of %', target;
   END IF;
-  EXECUTE pg_catalog.replace(definition, anchor, anchor || guard);
+  EXECUTE pg_catalog.replace(definition, guard, '');
 END
 $patch$;
 
