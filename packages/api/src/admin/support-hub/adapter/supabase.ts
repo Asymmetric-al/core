@@ -737,6 +737,140 @@ function toConversation(
   };
 }
 
+const DETAIL_FILTER_BUDGET = 5500;
+const ENCODED_COMMA_LENGTH = 3;
+
+function detailIdBatches(ids: readonly string[]) {
+  const [single] = ids;
+
+  if (ids.length === 1 && single !== undefined) {
+    return single.length <= DETAIL_FILTER_BUDGET &&
+      new URLSearchParams({ id: single }).toString().length <=
+        DETAIL_FILTER_BUDGET
+      ? [ids]
+      : null;
+  }
+
+  const batches: string[][] = [];
+  let batch: string[] = [];
+  let remaining = DETAIL_FILTER_BUDGET;
+
+  for (const id of ids) {
+    if (!/^[\w.-]{1,256}$/.test(id)) {
+      return null;
+    }
+
+    const size = id.length + ENCODED_COMMA_LENGTH;
+
+    if (size > remaining) {
+      batches.push(batch);
+      batch = [];
+      remaining = DETAIL_FILTER_BUDGET;
+    }
+
+    batch.push(id);
+    remaining -= size;
+  }
+
+  batches.push(batch);
+
+  return batches;
+}
+
+type DetailTable = "support_agents" | "support_teams" | "support_labels";
+
+function readDetailRows<T extends DetailTable>(
+  table: T,
+  ids: readonly string[],
+): Promise<{ rows: Tables<T>[]; fullDirectory: boolean }>;
+async function readDetailRows(table: DetailTable, ids: readonly string[]) {
+  if (ids.length === 0) {
+    return { rows: [], fullDirectory: false };
+  }
+
+  const { scope, supabase } = tenantScope();
+  const select = () => supabase.from(table).select("*").eq("tenant_id", scope);
+  const operation = `${table}.select`;
+  const batches = detailIdBatches(ids);
+
+  if (!batches) {
+    const rows = await readEveryRow(
+      (from, to) => select().order("id").range(from, to),
+      operation,
+    );
+
+    return { rows, fullDirectory: true };
+  }
+
+  const readBatch = (batch: readonly string[]) =>
+    readAllPages(async (from, to) => {
+      if (from >= batch.length) {
+        return { data: [], error: null };
+      }
+
+      const query =
+        batch.length === 1 && batch[0] !== undefined
+          ? select().eq("id", batch[0])
+          : select().in("id", batch);
+
+      const data = await readList(query.order("id").range(from, to), operation);
+
+      return { data, error: null };
+    });
+
+  const pages = [];
+
+  for (let i = 0; i < batches.length; i += 2) {
+    const pair = await Promise.all(batches.slice(i, i + 2).map(readBatch));
+    pages.push(...pair);
+  }
+
+  return { rows: pages.flat(), fullDirectory: false };
+}
+
+async function readDetailLabels(conversationId: string) {
+  const { scope, supabase } = tenantScope();
+  const ids = new Set<string>();
+  const labels = new Map<string, SupportLabel>();
+  let pending: string[] | null = [];
+
+  await readAllPages(async (from, to) => {
+    const [data, batch] = await Promise.all([
+      readList(
+        supabase
+          .from("support_conversation_labels")
+          .select("label_id")
+          .eq("tenant_id", scope)
+          .eq("conversation_id", conversationId)
+          .order("created_at")
+          .order("label_id")
+          .range(from, to),
+        "support_conversation_labels.select",
+      ),
+      pending && readDetailRows("support_labels", pending),
+    ]);
+
+    if (batch) {
+      for (const label of batch.rows) {
+        labels.set(label.id, toLabel(label));
+      }
+
+      pending = batch.fullDirectory ? null : [];
+    }
+
+    for (const { label_id: id } of data) {
+      if (!ids.has(id)) {
+        ids.add(id);
+        pending?.push(id);
+      }
+    }
+
+    return { data, error: null };
+  });
+
+  return { ids, labels };
+}
+
 async function hydrateConversation(
   row: Tables<"support_conversations"> | null,
 ): Promise<SupportConversation | null> {
@@ -744,14 +878,24 @@ async function hydrateConversation(
     return null;
   }
 
-  const [snapshot, joins] = await Promise.all([
-    tenantSnapshot(),
-    readConversationLabelJoins(row.id),
+  const [agents, teams, { ids, labels }] = await Promise.all([
+    readDetailRows(
+      "support_agents",
+      row.assignee_agent_id ? [row.assignee_agent_id] : [],
+    ),
+    readDetailRows("support_teams", row.team_id ? [row.team_id] : []),
+    readDetailLabels(row.id),
   ]);
 
-  const labelsById = groupConversationLabels(joins, snapshot.labels);
+  const snapshot = {
+    labels,
+    agents: new Map(agents.rows.map((agent) => [agent.id, toAgent(agent)])),
+    teams: new Map(teams.rows.map((team) => [team.id, toTeam(team)])),
+  };
 
-  return toConversation(row, snapshot, labelsById.get(row.id) ?? []);
+  const orderedLabels = [...ids].flatMap((id) => labels.get(id) ?? []);
+
+  return toConversation(row, snapshot, orderedLabels);
 }
 
 async function getConversationOrThrow(
