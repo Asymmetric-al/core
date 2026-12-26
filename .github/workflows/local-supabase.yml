@@ -436,6 +436,7 @@ jobs:
           tests/e2e/auth-resource-library.spec.ts
           tests/e2e/auth-starting-guide.spec.ts
           tests/e2e/auth-two-organizations.spec.ts
+          tests/e2e/auth-without-accounting.spec.ts
       - *auth-logs
       - name: Upload artifact on failure
         if: failure()

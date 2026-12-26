@@ -21746,6 +21746,17 @@ export type Database = {
         };
         Returns: Json;
       };
+      keep_opening_file: {
+        Args: {
+          p_correlation_id: string | null;
+          p_file_id: string | null;
+          p_label: string | null;
+          p_legal_entity_id: string | null;
+          p_shows: string | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
       lift_worker_restriction: {
         Args: {
           p_clear_do_not_publish: boolean | null;
@@ -22961,6 +22972,7 @@ export type Database = {
         Args: { p_ttl_seconds?: number | null };
         Returns: Json;
       };
+      open_opening_file: { Args: { p_file_id: string | null }; Returns: Json };
       open_protected_landing: {
         Args: {
           p_kind: string | null;
@@ -23030,6 +23042,10 @@ export type Database = {
         Returns: Json;
       };
       pending_bank_statement_file: {
+        Args: { p_file_id: string | null };
+        Returns: Json;
+      };
+      pending_opening_file: {
         Args: { p_file_id: string | null };
         Returns: Json;
       };
@@ -23817,6 +23833,14 @@ export type Database = {
       };
       read_offered_starting_guide: {
         Args: { p_tenant_id: string };
+        Returns: Json;
+      };
+      read_opening_package: {
+        Args: {
+          p_legal_entity_id: string | null;
+          p_preparation: number | null;
+          p_tenant_id: string;
+        };
         Returns: Json;
       };
       read_operator_domain_onboarding: {
@@ -26105,6 +26129,14 @@ export type Database = {
           p_byte_size: number | null;
           p_mime_type: string | null;
           p_tenant_id: string;
+        };
+        Returns: Json;
+      };
+      start_opening_file: {
+        Args: {
+          p_byte_size: number | null;
+          p_content_type: string | null;
+          p_file_name: string | null;
         };
         Returns: Json;
       };
