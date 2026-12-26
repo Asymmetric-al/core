@@ -12197,6 +12197,24 @@
     "database": "generated"
   },
   {
+    "file": "tests/unit/acceptance/issue-2682/card-replaced.realstack.acceptance.test.ts",
+    "scope": "test",
+    "line": 201,
+    "column": 5,
+    "kind": "call",
+    "name": "serviceClient",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-2682/donor-screen.ts",
+    "scope": "test",
+    "line": 10,
+    "column": 20,
+    "kind": "call",
+    "name": "supabaseOver",
+    "database": "generated"
+  },
+  {
     "file": "tests/unit/acceptance/issue-2682/receipt-worker.ts",
     "scope": "test",
     "line": 20,
@@ -12208,10 +12226,28 @@
   {
     "file": "tests/unit/acceptance/issue-2682/renewal-twice.realstack.acceptance.test.ts",
     "scope": "test",
-    "line": 72,
+    "line": 56,
     "column": 5,
     "kind": "call",
     "name": "serviceClient",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-2682/supabase-client.ts",
+    "scope": "test",
+    "line": 58,
+    "column": 1,
+    "kind": "wrapper",
+    "name": "supabaseOver",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-2682/supabase-client.ts",
+    "scope": "test",
+    "line": 68,
+    "column": 10,
+    "kind": "call",
+    "name": "createFakeSupabaseClient",
     "database": "generated"
   },
   {
