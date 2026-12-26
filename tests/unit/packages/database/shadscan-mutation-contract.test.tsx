@@ -9,6 +9,7 @@ import {
   ADMIN_CRM_RECORDS_QUERY_KEY,
   useCreateLinkedCrmNote,
 } from "../../../../packages/database/hooks/admin-crm-detail";
+import { isCrmNoteOutcomeUnknown } from "../../../../packages/database/hooks/crm-note-submission";
 import { getQueryClient } from "../../../../packages/database/providers/query-client";
 import { QueryProvider } from "../../../../packages/database/providers/query-provider";
 
@@ -134,15 +135,39 @@ test("keeps a failed note receipt out of the success and invalidation path", asy
     wrapper: Wrapper,
   });
 
+  const errors: Error[] = [];
+
   await act(async () => {
-    await expect(
-      result.current.mutateAsync({
+    try {
+      await result.current.mutateAsync({
         body: "Private",
         title: "Note",
         linkedRecordId: "r1",
         linkedRecordType: "donor_profile",
-      }),
-    ).rejects.toThrow(/id/);
+      });
+    } catch (error) {
+      if (!(error instanceof Error)) {
+        throw new TypeError("Expected an Error", { cause: error });
+      }
+
+      errors.push(error);
+    }
   });
+
+  const [caught] = errors;
+
+  if (!caught) {
+    throw new TypeError("Expected note mutation to reject");
+  }
+
+  expect(isCrmNoteOutcomeUnknown(caught)).toBe(true);
+  const { cause } = caught;
+  expect(cause).toBeInstanceOf(Error);
+
+  if (!(cause instanceof Error)) {
+    throw new TypeError("Expected a schema Error cause");
+  }
+
+  expect(cause.message).toMatch(/id/);
   expect(client.getQueryState(key)?.isInvalidated).toBe(false);
 });
