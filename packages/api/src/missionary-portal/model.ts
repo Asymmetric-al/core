@@ -36,8 +36,6 @@ export type MissionaryPortalMissionaryRow = {
   worker_public_profile?: RawProfileForPublic | null;
   bio?: string | null;
   mission_field: string | null;
-  funding_goal: number | null;
-  current_funding: number | null;
   tagline?: string | null;
   location: string | null;
   phone: string | null;

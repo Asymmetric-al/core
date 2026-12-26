@@ -208,6 +208,47 @@ describe("one failed read on Home", () => {
     expect(logged).not.toHaveBeenCalled();
   });
 
+  it("keeps gift history without reading legacy fundraising figures or using gifts to replace missing support", async () => {
+    const selections: string[] = [];
+
+    const snapshot = await homeWith(
+      new Map<string, Answer>([
+        [
+          "missionary_own_workspace_record",
+          (params) => {
+            selections.push(defined(params.get("select")));
+
+            return Response.json({
+              id: "worker",
+              tenant_id: "tenant",
+              current_funding: 93_157,
+              funding_goal: 145_219,
+            });
+          },
+        ],
+        ["missionary_monthly_support", timeout],
+      ]),
+      ASSIGNMENT,
+    );
+
+    expect(selections).toHaveLength(1);
+    expect(selections[0]).not.toMatch(/current_funding|funding_goal|\*/iu);
+    expect(snapshot.recentGifts).toMatchObject([
+      { id: GIFT, amountCents: 4200, currency: "USD" },
+    ]);
+    expect(snapshot.support).toStrictEqual({
+      goalCents: null,
+      goalCurrency: null,
+      raisedCents: null,
+      recurringMonthlyCents: null,
+      recurringCurrency: null,
+      monthlyPartnerCount: null,
+      percentFunded: null,
+      giftCount: 1,
+      lastGiftAt: "2026-03-01",
+    });
+  });
+
   it.each([
     ["missionary_own_legacy_gifts", { gifts: null, partners: null }],
     ["missionary_recent_gifts", { gifts: null, partners: null }],

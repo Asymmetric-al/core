@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { readFileSync, readdirSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 
 import { describe, expect, it } from "vitest";
@@ -9,6 +9,8 @@ const ROOT = path.resolve(import.meta.dirname, "../../../..");
 const API = "packages/api/src/field-accounts";
 
 const PAGE = "apps/admin/app/(app)/field-accounts";
+
+const DASHBOARD = "packages/missionary/components";
 
 const MIGRATION =
   "supabase/migrations/20270313036000_al1134_field_accounts_doorway.sql";
@@ -138,6 +140,47 @@ describe("AL-1134 and AL-1136: one way in to Field Accounts", () => {
     expect(
       new Set(sourcesOf(PAGE).match(/@asym\/api\/[a-z/-]+/gu)),
     ).toStrictEqual(new Set(["@asym/api/field-accounts/answer"]));
+  });
+
+  it("keeps portal, giving analytics and checkout projections out of Field Accounts (AL-1135)", () => {
+    for (const folder of [API, PAGE]) {
+      expect(sourcesOf(folder), folder).not.toMatch(
+        /missionary-portal|missionary\/portal|missionaries\/metrics|useMissionaryPortal|useDonationMetrics|analytics-model|giving-summary|dashboard-view|checkout-words|recipientLine|raisedCents/iu,
+      );
+    }
+  });
+
+  it("keeps the retired wallet and direct gift promises out of the money views (AL-1135)", () => {
+    expect(existsSync(path.join(ROOT, DASHBOARD, "balance-card.tsx"))).toBe(
+      false,
+    );
+
+    const views = [
+      [API, sourcesOf(API)],
+      [PAGE, sourcesOf(PAGE)],
+      ["Workspace", read("packages/api/src/missionary-portal/service.ts")],
+      ["Snapshot", read("packages/api/src/missionary-portal/model.ts")],
+      ["Portal", read("packages/database/hooks/missionary-portal.ts")],
+      ["Gift metrics", read("packages/lib/hooks/use-donation-metrics.ts")],
+      ["Analytics", sourcesOf("apps/missionary/app/analytics")],
+      ["Home", sourcesOf(`${DASHBOARD}/home`)],
+      ["Dashboard", read(`${DASHBOARD}/dashboard-home.tsx`)],
+      ["Support", read(`${DASHBOARD}/dashboard-view.ts`)],
+      ["Giving", read(`${DASHBOARD}/giving-breakdown-chart.tsx`)],
+      [
+        "Chart",
+        read("packages/missionary/internal/charts/giving-breakdown-view.tsx"),
+      ],
+    ] as const;
+
+    for (const [name, source] of views) {
+      expect(source, name).not.toMatch(
+        /current_?funding|current_?amount|available\s+funds|\bwithdraw(?:able)?\b|\bwallet\b|\byour\s+money\b/iu,
+      );
+      expect(source, name).not.toMatch(
+        /100%\s+direct|full\s+control|(?:directly|(?:gift|donation)s?\s+go(?:es)?)\s+(?:to|into)\s+(?:(?:the|a|your)\s+)?(?:\$\{|(?:worker|missionary|field account|you)\b)/iu,
+      );
+    }
   });
 
   it("leaves no trace in the missionary and donor apps", () => {

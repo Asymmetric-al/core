@@ -471,12 +471,27 @@ describe("missionary analytics", () => {
       { currency: "USD", donations: [] },
       200,
     ],
+    [
+      "legacy figures without a giving summary",
+      {
+        currency: "USD",
+        donations: [],
+        current_funding: 93_157,
+        raisedCents: 61_283,
+        last12Cents: 74_319,
+      },
+      200,
+    ],
   ])("reports %s with a way forward", async (_label, answer, status) => {
     metrics = Promise.resolve(Response.json(answer, { status }));
     await showAnalytics();
     expect(screen.getByRole("alert").textContent).toContain(
       "We couldn’t load your giving history.",
     );
+    expect(
+      screen.queryByRole("region", { name: "Given in the last 12 months" }),
+    ).toBeNull();
+    expect(document.body.textContent).not.toMatch(/\$[0-9]/u);
   });
 });
 
