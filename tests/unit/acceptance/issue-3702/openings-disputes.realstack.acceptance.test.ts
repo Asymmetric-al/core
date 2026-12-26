@@ -795,6 +795,34 @@ describe.skipIf(!ADMIN_URL)(
       });
     });
 
+    it("counts each requested gift once and only before the opening day", async () => {
+      await inTx(db, async () => {
+        const org = await ready();
+        await role(db, null);
+        await db.query("SELECT set_config('app.current_tenant_id', $1, true)", [
+          org.tenant,
+        ]);
+        const gift = await giftToFund(db, org, org.fund, GIFT_DATE);
+        const onTheDay = await giftToFund(db, org, org.fund, "2026-01-01");
+        await giftToFund(db, org, org.fund, GIFT_DATE);
+
+        const balances = async (ids: string[]) => {
+          const { rows } = await db.query(
+            `SELECT posted_gift_id, amount::int AS cents
+               FROM private.accounting_gifts_left($1, $2, DATE '2026-01-01', $3)`,
+            [org.tenant, org.entity, ids],
+          );
+
+          return rowsIn(rows);
+        };
+
+        await expect(balances([])).resolves.toEqual([]);
+        await expect(balances([gift, gift, onTheDay])).resolves.toEqual([
+          { posted_gift_id: gift, cents: 5000 },
+        ]);
+      });
+    });
+
     it("reads no more rows for the gifts that have no dispute, beside 50 that have one", async () => {
       await inTx(db, async () => {
         const { org, gift } = await disputedGift(7500);
@@ -873,7 +901,16 @@ describe.skipIf(!ADMIN_URL)(
           };
         };
 
+        const genericRead = async () => {
+          await db.query("SET LOCAL plan_cache_mode = force_generic_plan");
+          const result = await read();
+          await db.query("SET LOCAL plan_cache_mode = DEFAULT");
+
+          return result;
+        };
+
         const few = await read();
+        const genericFew = await genericRead();
         const model = await giftToFund(db, org, org.fund, GIFT_DATE);
         await db.query(
           `WITH gift AS (
@@ -894,12 +931,19 @@ describe.skipIf(!ADMIN_URL)(
         );
         await db.query("ANALYZE public.posted_gifts, public.posted_gift_lines");
         const many = await read();
+        const genericMany = await genericRead();
         process.stdout.write(
           `rows read ${few.rows} and ${many.rows}, ${Math.round(few.took)} and ${Math.round(many.took)} ms\n`,
+        );
+        process.stdout.write(
+          `generic plan read ${genericFew.rows} and ${genericMany.rows} rows in ${Math.round(genericFew.took)} and ${Math.round(genericMany.took)} ms\n`,
         );
         expect(few.rows).toBeGreaterThan(0);
         expect(many.rows).toBeLessThanOrEqual(few.rows + 10);
         expect(many.took).toBeLessThan(2000);
+        expect(genericFew.rows).toBeGreaterThan(0);
+        expect(genericMany.rows).toBeLessThanOrEqual(genericFew.rows + 10);
+        expect(genericMany.took).toBeLessThan(2000);
       });
     }, 60_000);
   },
