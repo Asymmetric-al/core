@@ -2,7 +2,7 @@
 -- the comparisons of public.missionary_task_page back as 20270357313000 wrote
 -- them. No stored row changes in either direction.
 --
--- Run it before the rollback of 20270357365600, which drops the two functions
+-- Run it before the rollback of 20270357366401, which drops the two functions
 -- the changed text calls. That rollback refuses to remove them while this
 -- reader depends on them. Any release works with either text.
 

@@ -4,7 +4,7 @@
 --
 -- public.missionary_task_page compares a task's title, its description and the
 -- name of its partner with the term through authz.search_term and
--- authz.search_matches (20270357365600), as the staff searches do. Refuse terms
+-- authz.search_matches (20270357366401), as the staff searches do. Refuse terms
 -- over 500 characters before preparing the pattern. Check permission before
 -- comparing a stored partner name. Hidden partners match only the label
 -- shown. Deleted tasks stay out. Apply the filter before counting and paging
@@ -30,7 +30,7 @@
 -- Check ends
 --
 -- Down: the rollback_ file of the same name. Run it BEFORE the rollback of
--- 20270357365600, which refuses to drop the shared search functions while
+-- 20270357366401, which refuses to drop the shared search functions while
 -- the task reader still uses them.
 
 BEGIN;

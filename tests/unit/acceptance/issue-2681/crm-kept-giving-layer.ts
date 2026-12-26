@@ -19,7 +19,7 @@ export const KEPT_GIVING = {
   down: transactionOf(`rollback_${NAME}`),
   laterDown: [
     "rollback_20270357366405_al2671_r36b_task_search_without_accents.sql",
-    "rollback_20270357365600_al2671_search_without_accents.sql",
+    "rollback_20270357366401_al2671_search_without_accents.sql",
   ]
     .map(transactionOf)
     .join("\n"),
