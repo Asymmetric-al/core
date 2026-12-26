@@ -412,6 +412,7 @@ describe.skipIf(!ADMIN_URL)(
         const ours =
           /crm_donor_giving|crm_donor_rows|crm_donors_by_giving|crm_donor_last_designated_on|donors_crm_giving|donor_giving_crm_giving/;
 
+        await db.query(KEPT_GIVING.laterDown);
         const applied = await catalog();
         expect(applied.filter((x) => ours.test(x)).length).toBeGreaterThan(20);
         await db.query(KEPT_GIVING.down);

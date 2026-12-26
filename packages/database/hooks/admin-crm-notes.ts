@@ -235,13 +235,16 @@ export function useAdminCrmNotesGrid() {
 
   const { fetchNextPage, hasNextPage, isFetchingNextPage } = notesQuery;
 
+  const isUpdating = notesQuery.isPlaceholderData || search !== debouncedSearch;
+
   const loadMore = React.useCallback(() => {
-    if (hasNextPage && !isFetchingNextPage) {
+    if (hasNextPage && !isFetchingNextPage && !isUpdating) {
       runDetached(fetchNextPage());
     }
-  }, [fetchNextPage, hasNextPage, isFetchingNextPage]);
+  }, [fetchNextPage, hasNextPage, isFetchingNextPage, isUpdating]);
 
   return {
+    clearPendingNote: createMutation.clearPending,
     configured: firstPage?.configured ?? true,
     createNote: createMutation.mutateAsync,
     createNoteError:
@@ -251,6 +254,7 @@ export function useAdminCrmNotesGrid() {
     hasMore: hasNextPage,
     isFetchingMore: isFetchingNextPage,
     isLoading: notesQuery.isPending,
+    isUpdating,
     listKey,
     loadMore,
     missing: firstPage?.missing ?? [],

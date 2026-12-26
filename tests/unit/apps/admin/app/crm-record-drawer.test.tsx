@@ -305,6 +305,7 @@ function detailWith(
     giftHistory: [],
     giftHistoryTruncated: false,
     timelineActivityTruncated: false,
+    timelineCommunicationTruncated: false,
     timeline: [],
     duplicateWarnings: [],
     support: {
@@ -1698,6 +1699,7 @@ describe("CRM record owner", () => {
       isError: false,
       isLoading: false,
       isFetchingMore: false,
+      isUpdating: false,
       hasMore: false,
       tableError: null,
       columnFilters: [],

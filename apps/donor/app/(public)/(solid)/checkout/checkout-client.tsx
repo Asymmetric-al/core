@@ -1231,6 +1231,16 @@ function GiveForm(props: {
 
   const shown = isPastGift ? otherGift : last;
 
+  const alertRef = useRef<HTMLDivElement>(null);
+  const alertOutcome = isPastGift ? null : outcome;
+  useEffect(() => {
+    const node = alertRef.current;
+
+    if (alertOutcome && node && supportsScrollIntoView(node)) {
+      node.scrollIntoView({ block: "nearest" });
+    }
+  }, [alertOutcome]);
+
   const stopRepeat = () => {
     if (!repeat || giving.current) {
       return;
@@ -2256,7 +2266,12 @@ function GiveForm(props: {
           ? `Give ${formatCurrency(total / 100)}${props.monthly ? " monthly" : ""}`
           : "Give"}
       </Button>
-      <div role="alert" aria-atomic="true" className="min-h-24">
+      <div
+        ref={alertRef}
+        role="alert"
+        aria-atomic="true"
+        className="min-h-24 scroll-mt-28 scroll-mb-4"
+      >
         {shown ? (
           <Alert
             variant={shown.notice.tone === "error" ? "destructive" : "default"}

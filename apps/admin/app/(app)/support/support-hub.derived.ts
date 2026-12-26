@@ -1,3 +1,5 @@
+import { foldForSearch } from "@asym/lib/search-text";
+
 import type {
   SupportContact,
   SupportHubReadModel,
@@ -47,7 +49,7 @@ export function filterSupportTickets(
   filter: SupportTicketFilter,
   contacts: SupportContact[] = [],
 ): SupportTicket[] {
-  const search = filter.search?.trim().toLowerCase();
+  const search = foldForSearch(filter.search?.trim() ?? "");
   const contactById = new Map(contacts.map((contact) => [contact.id, contact]));
 
   return tickets.filter((ticket) => {
@@ -80,11 +82,9 @@ export function filterSupportTickets(
         contact?.organization ?? "",
         contact?.relationship ?? "",
         ...ticket.tags,
-      ]
-        .join(" ")
-        .toLowerCase();
+      ].join(" ");
 
-      return searchable.includes(search);
+      return foldForSearch(searchable).includes(search);
     }
 
     return true;

@@ -94,9 +94,11 @@ describe("private import files", () => {
       }),
     ).rejects.toThrow(/object_key/);
     expect(db.issue_import_upload).not.toHaveBeenCalled();
+    const onStarted = vi.fn<() => void>();
     await expect(
-      changeImport(db, signImportUpload, { method, args }),
+      changeImport(db, signImportUpload, { method, args }, onStarted),
     ).resolves.toEqual({ batch_id, signedUrl: "upload" });
+    expect(onStarted).not.toHaveBeenCalled();
     expect(bucket.createSignedUploadUrl).toHaveBeenCalledExactlyOnceWith(
       object_key,
       {

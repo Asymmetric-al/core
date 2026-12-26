@@ -1462,7 +1462,7 @@ function ContributionResultsGrid({
         aria-controls={moreFiltersId}
         onClick={() => setMoreFiltersOpen((open) => !open)}
       >
-        <ListFilter aria-hidden="true" />
+        <ListFilter aria-hidden="true" className="hidden sm:block" />
         Source and more filters{" "}
         {moreFilterCount > 0 ? (
           <Badge variant="secondary">

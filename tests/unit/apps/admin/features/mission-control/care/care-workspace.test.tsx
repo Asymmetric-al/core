@@ -252,6 +252,22 @@ describe("Care directory", () => {
     expect(screen.queryByRole("link", { name: /Grace Mwangi/ })).toBeNull();
     expect(screen.getByRole("link", { name: /Samuel Osei/ })).toBeTruthy();
   });
+
+  it("finds a worker's name without its accents (FR-76)", () => {
+    const [worker, ...others] = PEOPLE;
+
+    renderCare(
+      <CarePersonnelGrid
+        personnel={[{ ...worker, name: "Ana Quiñones" }, ...others]}
+      />,
+    );
+    fireEvent.change(
+      screen.getByRole("searchbox", { name: "Search workers" }),
+      { target: { value: "quinones" } },
+    );
+    expect(screen.getByRole("link", { name: /Ana Quiñones/ })).toBeTruthy();
+    expect(screen.queryByRole("link", { name: /Samuel Osei/ })).toBeNull();
+  });
 });
 
 describe("Member Care overview", () => {

@@ -1,7 +1,10 @@
 "use client";
 
 import { TenantLink as Link } from "@asym/auth/tenant-navigation";
-import { useAdminCrmNotesGrid } from "@asym/database/hooks";
+import {
+  isCrmNoteOutcomeUnknown,
+  useAdminCrmNotesGrid,
+} from "@asym/database/hooks";
 import { useIsMobile } from "@asym/lib/hooks/use-mobile";
 import {
   DataGridPanel,
@@ -57,6 +60,7 @@ import {
 import { Spinner } from "@asym/ui/components/shadcn/spinner";
 import { Textarea } from "@asym/ui/components/shadcn/textarea";
 import {
+  AlertTriangle,
   ArrowLeft,
   FileText,
   Network,
@@ -168,10 +172,20 @@ function CrmNoteMobileRow({
 function CrmNotesCount({
   count,
   searching,
+  updating,
 }: {
   count: number;
   searching: boolean;
+  updating: boolean;
 }) {
+  if (updating) {
+    return (
+      <p role="status" className="text-xs text-muted-foreground">
+        Updating notes…
+      </p>
+    );
+  }
+
   if (count === 0) {
     return null;
   }
@@ -321,29 +335,65 @@ function crmNoteInputBlocker(title: string, body: string): string | null {
   return body.trim() ? null : "Add the note body to save.";
 }
 
+function isRefreshError(
+  result: { isError?: boolean } | null | undefined,
+): boolean {
+  return Boolean(result?.isError);
+}
+
 function CrmNoteComposer({
+  clearPendingNote,
   createNote,
   isCreatingNote,
+  onRefresh,
   writeBlocker,
 }: {
+  clearPendingNote?: () => void;
   createNote: ReturnType<typeof useAdminCrmNotesGrid>["createNote"];
   isCreatingNote: boolean;
+  onRefresh: ReturnType<typeof useAdminCrmNotesGrid>["onRefresh"];
   writeBlocker: string | null;
 }) {
   const [title, setTitle] = useState("");
   const [body, setBody] = useState("");
+
+  const [unconfirmed, setUnconfirmed] = useState<{
+    message: string;
+    readFailed: boolean;
+  } | null>(null);
+
+  const [isRefreshingAfterUnconfirmed, setIsRefreshingAfterUnconfirmed] =
+    useState(false);
+
   const saveBlocker = writeBlocker ?? crmNoteInputBlocker(title, body);
   const saveHintId = useId();
+  const locked = isCreatingNote || unconfirmed !== null;
 
   const saveHint =
     saveBlocker ??
-    "Staff with CRM access in your organization can read this note as soon as you save it.";
+    (unconfirmed
+      ? "Check the notes list before trying again or clearing this draft."
+      : "Staff with CRM access in your organization can read this note as soon as you save it.");
 
   const formRef = useRef<HTMLFormElement>(null);
   const titleRef = useRef<HTMLInputElement>(null);
   const saveRef = useRef<HTMLButtonElement>(null);
+  const refreshButtonRef = useRef<HTMLButtonElement>(null);
+  const clearButtonRef = useRef<HTMLButtonElement>(null);
   const parkedRef = useRef(false);
+  const unconfirmedRef = useRef(unconfirmed);
+  const refreshSeqRef = useRef(0);
+  const restoreRefreshFocusRef = useRef(false);
   const saveDisabled = !!saveBlocker || isCreatingNote;
+
+  let submitLabel = "Save note";
+
+  if (isCreatingNote) {
+    submitLabel = "Saving...";
+  } else if (unconfirmed) {
+    submitLabel = "Try again";
+  }
+
   // A disabled submit button drops focus to the page, so focus waits on the
   // busy form, then goes to Save, or to Title once a saved note clears it.
   // Only parked focus moves on: Safari focuses the form on a button click.
@@ -375,6 +425,72 @@ function CrmNoteComposer({
     (saveDisabled ? titleRef.current : save)?.focus();
   }, [isCreatingNote, saveDisabled, writeBlocker]);
 
+  useLayoutEffect(() => {
+    if (
+      !restoreRefreshFocusRef.current ||
+      !unconfirmed ||
+      unconfirmed.readFailed
+    ) {
+      return;
+    }
+
+    restoreRefreshFocusRef.current = false;
+
+    if (isCreatingNote) {
+      formRef.current?.focus({ preventScroll: true });
+
+      return;
+    }
+
+    (saveDisabled ? clearButtonRef.current : saveRef.current)?.focus();
+  }, [isCreatingNote, saveDisabled, unconfirmed]);
+
+  async function refreshAfterUnconfirmed() {
+    const seq = refreshSeqRef.current + 1;
+    refreshSeqRef.current = seq;
+    setIsRefreshingAfterUnconfirmed(true);
+
+    try {
+      const failed = isRefreshError(await onRefresh());
+
+      if (refreshSeqRef.current !== seq) {
+        return;
+      }
+
+      setIsRefreshingAfterUnconfirmed(false);
+
+      if (!failed && document.activeElement === refreshButtonRef.current) {
+        restoreRefreshFocusRef.current = true;
+      }
+
+      setUnconfirmed((prev) => (prev ? { ...prev, readFailed: failed } : prev));
+    } catch {
+      if (refreshSeqRef.current !== seq) {
+        return;
+      }
+
+      setIsRefreshingAfterUnconfirmed(false);
+      setUnconfirmed((prev) => (prev ? { ...prev, readFailed: true } : prev));
+    }
+  }
+
+  function clearAfterCheck() {
+    if (isCreatingNote) {
+      return;
+    }
+
+    refreshSeqRef.current += 1;
+    restoreRefreshFocusRef.current = false;
+    setIsRefreshingAfterUnconfirmed(false);
+    unconfirmedRef.current = null;
+    setUnconfirmed(null);
+    clearPendingNote?.();
+    setTitle("");
+    setBody("");
+    toast.dismiss(NOTE_SAVE_TOAST_ID);
+    (writeBlocker ? formRef.current : titleRef.current)?.focus();
+  }
+
   async function submitNote() {
     if (saveDisabled) {
       return;
@@ -385,6 +501,11 @@ function CrmNoteComposer({
         body,
         title,
       });
+      refreshSeqRef.current += 1;
+      restoreRefreshFocusRef.current = false;
+      setIsRefreshingAfterUnconfirmed(false);
+      unconfirmedRef.current = null;
+      setUnconfirmed(null);
       setBody("");
       setTitle("");
       toast.success("CRM note saved", {
@@ -392,6 +513,29 @@ function CrmNoteComposer({
         description: "Everyone with CRM access can read it now.",
       });
     } catch (error) {
+      if (isCrmNoteOutcomeUnknown(error)) {
+        const nextUnconfirmed = { message: error.message, readFailed: false };
+        unconfirmedRef.current = nextUnconfirmed;
+        setUnconfirmed(nextUnconfirmed);
+        runDetached(refreshAfterUnconfirmed());
+        toast.error("CRM note may have been saved", {
+          id: NOTE_SAVE_TOAST_ID,
+          description: error.message,
+        });
+
+        return;
+      }
+
+      if (unconfirmedRef.current !== null) {
+        toast.error("CRM note may have been saved", {
+          id: NOTE_SAVE_TOAST_ID,
+          description:
+            error instanceof Error ? error.message : "Unexpected CRM error.",
+        });
+
+        return;
+      }
+
       toast.error("CRM note was not saved", {
         id: NOTE_SAVE_TOAST_ID,
         description:
@@ -420,6 +564,49 @@ function CrmNoteComposer({
           className="flex flex-col gap-4 outline-none"
           onSubmit={handleSubmit}
         >
+          {unconfirmed ? (
+            <Alert variant="destructive">
+              <AlertTriangle aria-hidden="true" className="size-4" />
+              <AlertTitle>CRM note may have been saved</AlertTitle>
+              <AlertDescription>
+                <p>{unconfirmed.message}</p>
+                {unconfirmed.readFailed ? (
+                  <p>
+                    The notes list couldn’t be refreshed either, so this note is
+                    still not confirmed.
+                  </p>
+                ) : null}
+                <div className="mt-2 flex flex-wrap gap-2">
+                  {unconfirmed.readFailed ? (
+                    <Button
+                      ref={refreshButtonRef}
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      disabled={isRefreshingAfterUnconfirmed}
+                      focusableWhenDisabled={isRefreshingAfterUnconfirmed}
+                      onClick={() => runDetached(refreshAfterUnconfirmed())}
+                    >
+                      {isRefreshingAfterUnconfirmed ? <Spinner /> : null}
+                      {isRefreshingAfterUnconfirmed
+                        ? "Refreshing..."
+                        : "Refresh notes"}
+                    </Button>
+                  ) : null}
+                  <Button
+                    ref={clearButtonRef}
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={isCreatingNote}
+                    onClick={clearAfterCheck}
+                  >
+                    Clear draft
+                  </Button>
+                </div>
+              </AlertDescription>
+            </Alert>
+          ) : null}
           <FieldGroup>
             <Field data-disabled={writeBlocker ? true : undefined}>
               <FieldLabel htmlFor={NOTE_TITLE_FIELD_ID}>
@@ -429,12 +616,16 @@ function CrmNoteComposer({
                 ref={titleRef}
                 id={NOTE_TITLE_FIELD_ID}
                 required
-                readOnly={isCreatingNote}
+                readOnly={locked}
                 disabled={!!writeBlocker}
                 maxLength={TITLE_MAX}
                 aria-describedby="crm-note-title-count"
                 value={title}
-                onChange={(event) => setTitle(event.target.value)}
+                onChange={(event) => {
+                  if (!locked) {
+                    setTitle(event.target.value);
+                  }
+                }}
               />
               <FieldDescription id="crm-note-title-count">
                 {title.length.toLocaleString()} / {TITLE_MAX.toLocaleString()}{" "}
@@ -448,13 +639,17 @@ function CrmNoteComposer({
               <Textarea
                 id="crm-note-body"
                 required
-                readOnly={isCreatingNote}
+                readOnly={locked}
                 disabled={!!writeBlocker}
                 rows={6}
                 maxLength={BODY_MAX}
                 aria-describedby="crm-note-body-count"
                 value={body}
-                onChange={(event) => setBody(event.target.value)}
+                onChange={(event) => {
+                  if (!locked) {
+                    setBody(event.target.value);
+                  }
+                }}
               />
               <FieldDescription id="crm-note-body-count">
                 {body.length.toLocaleString()} / {BODY_MAX.toLocaleString()}{" "}
@@ -472,7 +667,7 @@ function CrmNoteComposer({
               aria-describedby={saveHintId}
             >
               {isCreatingNote ? <Spinner /> : null}
-              {isCreatingNote ? "Saving..." : "Save note"}
+              {submitLabel}
             </Button>
             <p id={saveHintId} className="text-sm text-muted-foreground">
               {saveHint}
@@ -492,6 +687,7 @@ export function CrmNotesWorkspace({
   grid: ReturnType<typeof useAdminCrmNotesGrid>;
 }) {
   const {
+    clearPendingNote,
     configured,
     createNote,
     dataUpdatedAt,
@@ -499,6 +695,7 @@ export function CrmNotesWorkspace({
     isCreatingNote,
     isFetchingMore,
     isLoading,
+    isUpdating,
     listKey,
     loadMore,
     missing,
@@ -653,7 +850,7 @@ export function CrmNotesWorkspace({
               table={table}
               recordCount={notes.length}
               label="CRM notes"
-              isLoading={isLoading}
+              isLoading={isLoading || (isUpdating && notes.length === 0)}
               tableLayout={{ width: "fixed" }}
               // Long lists scroll inside the panel and load the next page
               // near the end; phones get a "Load more" button.
@@ -710,7 +907,7 @@ export function CrmNotesWorkspace({
                       {searchBox}
                       <CrmRefreshButton
                         compact
-                        refreshing={isLoading}
+                        refreshing={isLoading || isUpdating}
                         onRefresh={onRefresh}
                       />
                     </div>
@@ -728,7 +925,7 @@ export function CrmNotesWorkspace({
                     <DataGridToolbarSpacer />
                     <div className="ms-auto flex items-center gap-2">
                       <CrmRefreshButton
-                        refreshing={isLoading}
+                        refreshing={isLoading || isUpdating}
                         onRefresh={onRefresh}
                       />
                       {/* Columns only exist in the table layout. */}
@@ -745,6 +942,7 @@ export function CrmNotesWorkspace({
                     <CrmNotesCount
                       count={totalCount ?? notes.length}
                       searching={searching}
+                      updating={isUpdating}
                     />
                     {/* Provenance only when it needs attention. */}
                     {configured ? null : (
@@ -759,8 +957,10 @@ export function CrmNotesWorkspace({
 
         <aside aria-label="New note" className="min-w-0">
           <CrmNoteComposer
+            clearPendingNote={clearPendingNote}
             createNote={createNote}
             isCreatingNote={isCreatingNote}
+            onRefresh={onRefresh}
             writeBlocker={writeBlocker}
           />
         </aside>

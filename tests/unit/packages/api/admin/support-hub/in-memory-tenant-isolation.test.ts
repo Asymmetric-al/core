@@ -29,6 +29,14 @@ describe("support-hub in-memory tenant isolation", () => {
     expect(again).toHaveLength(seeded.length);
   });
 
+  it("finds a conversation whose contact is typed with an accent (FR-76)", async () => {
+    const found = await inMemorySupportHubAdapter.conversations.list({
+      q: "Jóhn ANDERSON",
+    });
+
+    expect(found.map(({ id }) => id)).toEqual(["conv-failed-receipt"]);
+  });
+
   it("rejects mutations when the request tenant is not the demo seed tenant", async () => {
     await expect(
       runWithSupportHubTenant("other-tenant", () =>

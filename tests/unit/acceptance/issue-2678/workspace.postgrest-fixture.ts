@@ -67,6 +67,10 @@ export function workspaceFixture() {
     postXB: randomUUID(),
     postY: randomUUID(),
     postYB: randomUUID(),
+    pubXA: randomUUID(),
+    pubXB: randomUUID(),
+    pubY: randomUUID(),
+    pubYB: randomUUID(),
   };
 
   const user: Partial<Record<Person, string>> = {};
@@ -264,8 +268,18 @@ export function workspaceFixture() {
           (${q("postXA")}, ${q("TA")}, ${q("wXA")}, ${u("X")}, 'X in A', '<p>A</p>', 'draft', 'public'),
           (${q("postXB")}, ${q("TB")}, ${q("wXB")}, ${u("X")}, 'X in B', '<p>B</p>', 'draft', 'public'),
           (${q("postY")}, ${q("TA")}, ${u("X")}, ${u("Y")}, 'Y', '<p>Y</p>', 'draft', 'public'),
-          (${q("postYB")}, ${q("TB")}, ${q("wYB")}, ${u("Y")}, 'Y in B', '<p>YB</p>', 'draft', 'public');
+          (${q("postYB")}, ${q("TB")}, ${q("wYB")}, ${u("Y")}, 'Y in B', '<p>YB</p>', 'draft', 'public'),
+          (${q("pubXA")}, ${q("TA")}, ${q("wXA")}, ${u("X")}, 'X to partners in A', '<p>A</p>', 'published', 'public'),
+          (${q("pubXB")}, ${q("TB")}, ${q("wXB")}, ${u("X")}, 'X to partners in B', '<p>B</p>', 'published', 'public'),
+          (${q("pubY")}, ${q("TA")}, ${u("X")}, ${u("Y")}, 'Y to partners', '<p>Y</p>', 'published', 'public'),
+          (${q("pubYB")}, ${q("TB")}, ${q("wYB")}, ${u("Y")}, 'Y to partners in B', '<p>YB</p>', 'published', 'public');
       `);
+      await db.query("set local session_replication_role = replica");
+      await db.query(
+        "update public.posts set review_state = 'approved' where id = any($1::uuid[])",
+        [[id.pubXA, id.pubXB, id.pubY, id.pubYB]],
+      );
+      await db.query("set local session_replication_role = origin");
       await db.query(
         "insert into public.missionary_tasks (id, tenant_id, missionary_id, title, ministry_assignment_id) values ($1, $2, $3, 'No key', null)",
         [id.tNull, id.TA, user.X],

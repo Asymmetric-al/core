@@ -357,6 +357,7 @@ describe("Mission Control reads", () => {
         ],
         giftHistoryTruncated: true,
         timelineActivityTruncated: false,
+        timelineCommunicationTruncated: false,
         timeline: [
           {
             id: "t",
