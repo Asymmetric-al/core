@@ -54,7 +54,7 @@ export const CRM_PEOPLE_FIELDS: readonly PeopleField[] = [
   field("address_country", "Country", "address", PART),
 ];
 
-export const CRM_PEOPLE_RULES = "crm-people-rules-2";
+export const CRM_PEOPLE_RULES = "crm-people-rules-3";
 
 const CATALOG = {
   catalogRevision: `crm-people-${createHash("sha256")
@@ -81,6 +81,7 @@ const foundSchema = answeredSchema.extend({
       id: z.guid(),
       revision: z.string().min(1),
       agrees: z.boolean(),
+      shares: z.literal(true).optional(),
     }),
   ),
 });
@@ -96,6 +97,7 @@ const checkedSchema = answeredSchema.extend({
       row_number: index,
       refused: z.array(z.string()),
       changes: z.array(changeSchema),
+      left_out: z.array(z.string()).nonempty().optional(),
     }),
   ),
 });
@@ -183,6 +185,41 @@ async function askFromFirst<Answer>(
   return undefined;
 }
 
+interface AtAddress {
+  readonly record: FoundRecord;
+  readonly isSharer: boolean;
+}
+
+function foundAt(people: readonly AtAddress[]): PersonFound {
+  const records = people.map(({ record }) => record);
+  const [first, ...others] = records;
+
+  if (first === undefined) {
+    return { found: "nobody" };
+  }
+
+  const [holder, ...otherHolders] = people.flatMap(({ record, isSharer }) =>
+    isSharer ? [] : [record],
+  );
+
+  if (people.some(({ isSharer }) => isSharer)) {
+    const [agreeing, ...alsoAgreeing] = records.filter(
+      ({ firstName }) => firstName === "agrees",
+    );
+
+    return holder !== undefined &&
+      holder === agreeing &&
+      otherHolders.length === 0 &&
+      alsoAgreeing.length === 0
+      ? { found: "one_person", record: holder }
+      : { found: "shared_mailbox", records };
+  }
+
+  return others.length === 0
+    ? { found: "one_person", record: first }
+    : { found: "several_people", records };
+}
+
 export function createCrmPeopleOwner(client: RpcClient): CrmPeopleOwner {
   return {
     peopleFields: async () => await Promise.resolve(CATALOG),
@@ -212,30 +249,19 @@ export function createCrmPeopleOwner(client: RpcClient): CrmPeopleOwner {
         ),
       );
 
-      const byRow = new Map<number, FoundRecord[]>();
+      const byRow = new Map<number, AtAddress[]>();
 
-      for (const { row_number: row, id, revision, agrees } of found) {
-        const records = byRow.get(row) ?? [];
+      for (const { row_number: row, id, revision, agrees, shares } of found) {
+        const atAddress = byRow.get(row) ?? [];
 
-        records.push({
-          id,
-          revision,
-          firstName: agrees ? "agrees" : "differs",
+        atAddress.push({
+          record: { id, revision, firstName: agrees ? "agrees" : "differs" },
+          isSharer: shares === true,
         });
-        byRow.set(row, records);
+        byRow.set(row, atAddress);
       }
 
-      return people.map((_, position): PersonFound => {
-        const [record, ...others] = byRow.get(position) ?? [];
-
-        if (record === undefined) {
-          return { found: "nobody" };
-        }
-
-        return others.length === 0
-          ? { found: "one_person", record }
-          : { found: "several_people", records: [record, ...others] };
-      });
+      return people.map((_, position) => foundAt(byRow.get(position) ?? []));
     },
 
     revisionsOf: async ({ tenantId, recordIds }) => {
@@ -270,16 +296,19 @@ export function createCrmPeopleOwner(client: RpcClient): CrmPeopleOwner {
             rpcArgs("check_crm_people", {
               p_expected_tenant_id: tenantId,
               p_import_id: importId,
-              p_rows: people.map(({ values, record }, position) => ({
-                row_number: position,
-                record_id: record?.id ?? null,
-                given: values.map(({ field: key, value, country, date }) => ({
-                  field: key,
-                  value,
-                  ...(country !== undefined && { country }),
-                  ...(date !== undefined && { date }),
-                })),
-              })),
+              p_rows: people.map(
+                ({ values, record, separateFrom }, position) => ({
+                  row_number: position,
+                  record_id: record?.id ?? null,
+                  separate_from: [...(separateFrom ?? [])],
+                  given: values.map(({ field: key, value, country, date }) => ({
+                    field: key,
+                    value,
+                    ...(country !== undefined && { country }),
+                    ...(date !== undefined && { date }),
+                  })),
+                }),
+              ),
             }),
           ),
         ),
@@ -296,9 +325,15 @@ export function createCrmPeopleOwner(client: RpcClient): CrmPeopleOwner {
           throw new Error("crm_people_failed");
         }
 
-        return answer.refused.length > 0
-          ? { outcome: "refused", fields: answer.refused }
-          : { outcome: "accepted", changes: answer.changes };
+        const { refused, changes, left_out: leftOut } = answer;
+
+        return refused.length > 0
+          ? { outcome: "refused", fields: refused }
+          : {
+              outcome: "accepted",
+              changes,
+              ...(leftOut !== undefined && { leftOut }),
+            };
       });
     },
 

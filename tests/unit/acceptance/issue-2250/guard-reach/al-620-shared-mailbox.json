@@ -1,0 +1,14 @@
+{
+  "reasons": [
+    "AL-620 meets AL-2569: public.crm_shared_mailboxes says who uses an e-mail address that another person holds. The guard may read it and add to it, for the entered organization only. It cannot change or delete a row.",
+    "AL-620 meets AL-2569: private.crm_address_now(uuid,text,text,text,uuid[]), a postgres-owned definer, says what an address means for a new person of the entered organization: free, left out, taken or changed since the check. It names nobody. It refuses (42501) a transaction that did not enter the organization.",
+    "AL-620 meets AL-2569: private.crm_person_values(jsonb) is the one rule for the values of a person, for the command and for the check of an import, and private.crm_typed_email(jsonb) gives the address before it was cleaned. Both are postgres-owned invokers that read nothing."
+  ],
+  "entries": [
+    "private.crm_address_now(uuid,text,text,text,uuid[]) EXECUTE",
+    "private.crm_person_values(jsonb) EXECUTE",
+    "private.crm_typed_email(jsonb) EXECUTE",
+    "public.crm_shared_mailboxes INSERT",
+    "public.crm_shared_mailboxes SELECT"
+  ]
+}

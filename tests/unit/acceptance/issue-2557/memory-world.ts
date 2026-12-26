@@ -44,6 +44,10 @@ const heldSchema = z.object({
         ]),
         reason_code: text.nullable(),
         added_record_id: text.nullable(),
+        left_out_fields: z
+          .array(text)
+          .nullish()
+          .transform((fields) => fields ?? null),
       }),
     )
     .default([]),
@@ -842,6 +846,10 @@ export function memoryWorld(
 
     if (
       row.status !== "importing" ||
+      held.p_outcomes.some(
+        ({ outcome, left_out_fields: leftOut }) =>
+          leftOut !== null && outcome !== "added",
+      ) ||
       !held.p_outcomes.every(({ row_number: wanted, outcome }) =>
         planned.some(
           (staged) =>

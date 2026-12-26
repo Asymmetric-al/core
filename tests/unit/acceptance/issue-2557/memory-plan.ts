@@ -74,6 +74,10 @@ const recordedSchema = z.array(
     changes: z.array(z.json()).nullable(),
     refused_choice: text.nullable(),
     refused_fields: z.array(text).nullable(),
+    left_out_fields: z
+      .array(text)
+      .nullish()
+      .transform((fields) => fields ?? null),
     problems: contentSchema.shape.problems.nullable(),
     held_record_id: text.nullish().transform((id) => id ?? null),
     held_record_revision: text
@@ -171,7 +175,11 @@ export interface Reviewed {
   readonly decisions: Decision[];
   readonly outcomes: ReadonlyMap<
     number,
-    { readonly outcome: string; readonly reason_code: string | null }
+    {
+      readonly outcome: string;
+      readonly reason_code: string | null;
+      readonly left_out_fields: readonly string[] | null;
+    }
   >;
 }
 
@@ -185,6 +193,7 @@ const NO_MATCH: Match = {
   changes: null,
   refused_choice: null,
   refused_fields: null,
+  left_out_fields: null,
 };
 
 const changeSchema = z.looseObject({ kept: z.boolean() });
@@ -393,6 +402,8 @@ export function rowsOf(
         staged.content.ordinal,
       );
 
+      const outcome = outcomes.get(staged.content.ordinal);
+
       return {
         row: staged.content.ordinal,
         group: groupOf(reviewed, staged),
@@ -405,11 +416,12 @@ export function rowsOf(
         changes: staged.changes,
         refused_choice: staged.refused_choice,
         refused_fields: staged.refused_fields,
+        left_out_fields: (outcome ?? staged).left_out_fields,
         address_from_service: staged.content.address_from_service,
         decision: staged.decision,
         decision_id: last?.revision ?? null,
         decided_by_viewer: last === undefined ? null : last.actor_id === viewer,
-        outcome_code: outcomes.get(staged.content.ordinal)?.reason_code ?? null,
+        outcome_code: outcome?.reason_code ?? null,
         household_rows: householdRows({ rows }, staged),
       };
     }),
@@ -549,6 +561,11 @@ function recordRows(
       ({ reason_code: reason, record_id: id, fitted_record_ids: fitted }) =>
         (reason !== null) !== (fitted !== null) ||
         (id !== null && fitted !== null && !fitted.includes(id)),
+    ) ||
+    given.some(
+      ({ reason_code: reason, refused_choice: refusedChoice, ...row }) =>
+        row.left_out_fields !== null &&
+        (reason === null || refusedChoice === "add_as_new"),
     )
   ) {
     return false;

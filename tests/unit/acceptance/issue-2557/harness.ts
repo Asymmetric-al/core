@@ -99,6 +99,7 @@ export interface StoredOutcome {
     | "kept";
   readonly reason_code: string | null;
   readonly added_record_id: string | null;
+  readonly left_out_fields: readonly string[] | null;
 }
 
 export interface StoredHold {
@@ -147,6 +148,7 @@ export async function* bodyOf(content: string | Uint8Array) {
 interface OwnerAnswers {
   next?: ((person: ImportedPerson) => PersonAnswer | undefined) | undefined;
   matchesNow?: ((person: ImportedPerson) => readonly string[]) | undefined;
+  holdersNow?: ((person: ImportedPerson) => readonly string[]) | undefined;
   match?: ((person: PersonToMatch) => MatchAnswer) | undefined;
   find?: ((person: PersonToFind) => PersonFound) | undefined;
   revision?: ((recordId: string) => string | null) | undefined;
@@ -179,6 +181,7 @@ export function ownerDoubles(bound?: OwnerPorts) {
   const asked: ImportedPerson[] = [];
   const people = new Map<string, string>();
   const cameFrom = new Map<string, ImportedPerson>();
+  const addedWithout = new Map<string, readonly string[]>();
   const broken: boolean[] = [];
   const unrestricted: boolean[] = [];
   const erased = new Set<string>();
@@ -269,6 +272,16 @@ export function ownerDoubles(bound?: OwnerPorts) {
       (id) => !person.separateFrom.includes(id) && !isAnotherRow(person, id),
     );
 
+  const addedAs = (personId: string): PersonAnswer => {
+    const leftOut = addedWithout.get(personId);
+
+    return {
+      outcome: "added",
+      personId,
+      ...(leftOut !== undefined && { leftOut }),
+    };
+  };
+
   const writePerson = async (person: ImportedPerson): Promise<PersonAnswer> => {
     asked.push(person);
 
@@ -283,9 +296,7 @@ export function ownerDoubles(bound?: OwnerPorts) {
     const before = people.get(known);
 
     if (before !== undefined) {
-      return erased.has(before)
-        ? CHANGED
-        : { outcome: "added", personId: before };
+      return erased.has(before) ? CHANGED : addedAs(before);
     }
 
     if (
@@ -301,6 +312,14 @@ export function ownerDoubles(bound?: OwnerPorts) {
 
     if (person.restrictions.length > 0 && unrestricted.shift() === true) {
       return { outcome: "refused", code: "restriction_not_saved" };
+    }
+
+    const holders = (answers.holdersNow?.(person) ?? []).filter(
+      (id) => !isAnotherRow(person, id),
+    );
+
+    if (holders.some((id) => !person.separateFrom.includes(id))) {
+      return { outcome: "refused", code: "email_taken" };
     }
 
     const personId = randomUUID();
@@ -320,7 +339,11 @@ export function ownerDoubles(bound?: OwnerPorts) {
     cameFrom.set(personId, person);
     crm.add(personId, person);
 
-    return { outcome: "added", personId };
+    if (holders.length > 0) {
+      addedWithout.set(personId, ["email"]);
+    }
+
+    return addedAs(personId);
   };
 
   const owners: ImportOwners = {
@@ -439,6 +462,7 @@ export function ownerDoubles(bound?: OwnerPorts) {
     match: matchDouble,
     calls,
     asked,
+    addedWithout,
     matched,
     searched,
     filed,

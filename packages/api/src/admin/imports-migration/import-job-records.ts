@@ -149,6 +149,7 @@ export type RowOutcome =
   | {
       readonly row: number;
       readonly addedRecordId: string;
+      readonly leftOut?: readonly string[] | undefined;
       readonly reasonCode?: RowReason | undefined;
     }
   | { readonly row: number; readonly reasonCode: RowReason }
@@ -163,6 +164,7 @@ const storedOutcome = (outcome: RowOutcome) => {
     row_number: outcome.row,
     reason_code: outcome.reasonCode ?? null,
     added_record_id: null,
+    left_out_fields: null,
   };
 
   if ("matched" in outcome) {
@@ -174,6 +176,8 @@ const storedOutcome = (outcome: RowOutcome) => {
         ...stored,
         outcome: "added",
         added_record_id: outcome.addedRecordId,
+        left_out_fields:
+          outcome.leftOut === undefined ? null : [...outcome.leftOut],
       }
     : { ...stored, outcome: "not_added" };
 };

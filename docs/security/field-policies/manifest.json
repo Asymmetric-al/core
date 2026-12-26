@@ -13587,6 +13587,16 @@
         "missionary": "---",
         "public": "---",
         "export": "---"
+      },
+      "left_out_fields": {
+        "type": "jsonb",
+        "nullable": true,
+        "category": "internal",
+        "mission_control": "---",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
       }
     },
     "imports_migration_staged_rows": {
@@ -13802,6 +13812,16 @@
       },
       "fitted_record_ids": {
         "type": "uuid[]",
+        "nullable": true,
+        "category": "internal",
+        "mission_control": "---",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
+      "left_out_fields": {
+        "type": "jsonb",
         "nullable": true,
         "category": "internal",
         "mission_control": "---",
@@ -14050,6 +14070,58 @@
         "type": "jsonb",
         "nullable": true,
         "category": "contact",
+        "mission_control": "---",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
+      "created_at": {
+        "type": "timestamp with time zone",
+        "nullable": false,
+        "category": "internal",
+        "mission_control": "---",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      }
+    },
+    "crm_shared_mailboxes": {
+      "tenant_id": {
+        "type": "uuid",
+        "nullable": false,
+        "category": "internal",
+        "mission_control": "---",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
+      "party_id": {
+        "type": "uuid",
+        "nullable": false,
+        "category": "internal",
+        "mission_control": "---",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
+      "email_normalized": {
+        "type": "text",
+        "nullable": false,
+        "category": "contact",
+        "mission_control": "---",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
+      },
+      "identity": {
+        "type": "text",
+        "nullable": false,
+        "category": "internal",
         "mission_control": "---",
         "donor": "---",
         "missionary": "---",

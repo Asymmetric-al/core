@@ -122,6 +122,7 @@ function storedRow({ staged, group }: RecordedRow): Json {
   const matched = "matched" in group ? group.matched : undefined;
   const record = "record" in group ? group.record : matched?.record;
   const refused = "refused" in group ? group.refused : undefined;
+  const leftOut = "leftOut" in group ? group.leftOut : undefined;
   const heldFor = group.planned === "held" ? group.heldFor : undefined;
 
   return {
@@ -136,6 +137,7 @@ function storedRow({ staged, group }: RecordedRow): Json {
     changes: matched?.changes.map((change) => ({ ...change })) ?? null,
     refused_choice: refused?.choice ?? null,
     refused_fields: refused === undefined ? null : [...refused.fields],
+    left_out_fields: leftOut === undefined ? null : [...leftOut],
     problems:
       group.planned === "needs_fixing"
         ? [...problemsOf(staged, group.fields)]

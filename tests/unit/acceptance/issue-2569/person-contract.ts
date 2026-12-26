@@ -340,10 +340,26 @@ export function describePersonContract(
         await addsNobody({ email });
       });
 
-      it("add the person when only the first name differs", async () => {
+      it("add nobody when somebody with another first name has the email", async () => {
         await world.addKnown("Ben", email);
+        const before = await kept();
 
-        await expect(added({ email })).resolves.toEqual(expect.any(String));
+        await expect(add({ email })).resolves.toEqual({
+          outcome: "refused",
+          code: "email_taken",
+        });
+        await expect(kept()).resolves.toEqual(before);
+      });
+
+      it("leave the email with the person a member decided to add them beside, and say so each time", async () => {
+        const separateFrom = [await world.addKnown("Ben", email)];
+        const answer = await add({ email, separateFrom });
+
+        expect(answer).toMatchObject({ outcome: "added", leftOut: ["email"] });
+        await expect(add({ email, separateFrom })).resolves.toEqual(answer);
+        await expect(
+          add({ row: 3, email: "ben@example.org", separateFrom }),
+        ).resolves.not.toHaveProperty("leftOut");
       });
 
       it("add a person a member decided to add beside everybody who fitted", async () => {

@@ -623,6 +623,11 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
       values_digest: "a".repeat(64),
       party_id: rows.get("public.parties")?.id,
     }),
+    "public.crm_shared_mailboxes": ({ marker, rows }) => ({
+      party_id: rows.get("public.parties")?.id,
+      email_normalized: `${marker.toLowerCase()}-home@example.test`,
+      identity: `crm/${randomUUID()}`,
+    }),
     "public.crm_command_logs": () => ({
       idempotency_key: randomUUID(),
       request_id: randomUUID(),

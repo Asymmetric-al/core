@@ -59,7 +59,11 @@ const identityOf = (importId: string, row: number) =>
   `import/${importId}/row/${row}`;
 
 const personAnswer = z.discriminatedUnion("outcome", [
-  z.object({ outcome: z.literal("added"), personId: z.guid() }),
+  z.object({
+    outcome: z.literal("added"),
+    personId: z.guid(),
+    leftOut: z.array(z.string()).nonempty().optional(),
+  }),
   z.object({
     outcome: z.literal("refused"),
     code: z.enum(PERSON_REFUSALS).catch("changed_since_check"),
@@ -222,7 +226,7 @@ export function createPeopleImportJob({
         }
 
         return answer.outcome === "added"
-          ? await finishAddedRow(owners, write, chunk, row, answer.personId)
+          ? await finishAddedRow(owners, write, chunk, row, answer)
           : {
               outcome: { row: ordinal, reasonCode: answer.code },
               isLost: false,

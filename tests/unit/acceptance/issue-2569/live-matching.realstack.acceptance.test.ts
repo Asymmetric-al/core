@@ -118,7 +118,11 @@ describe.skipIf(!ADMIN_URL)("#2569 live matching on a real database", () => {
         })),
       });
 
-    const check = async (values: Values, recordId?: string) => {
+    const check = async (
+      values: Values,
+      recordId?: string,
+      separateFrom?: readonly string[],
+    ) => {
       const [answer] = await live.owner.validate({
         actingPerson: live.acting,
         importId: live.importId,
@@ -130,11 +134,20 @@ describe.skipIf(!ADMIN_URL)("#2569 live matching on a real database", () => {
               recordId === undefined
                 ? undefined
                 : { id: recordId, revision: "r" },
+            separateFrom,
           },
         ],
       });
 
       return answer;
+    };
+
+    const share = async (person: string, email: string) => {
+      await db.query(
+        `insert into public.crm_shared_mailboxes (tenant_id, party_id, email_normalized, identity)
+         values ($1, $2, $3, 'test')`,
+        [live.tenant, person, email],
+      );
     };
 
     const revision = async (id: string) => {
@@ -427,9 +440,15 @@ describe.skipIf(!ADMIN_URL)("#2569 live matching on a real database", () => {
         expect((found === undefined ? [] : idsIn(found)).toSorted()).toEqual(
           ids.toSorted(),
         );
-        await expect(check(mary)).resolves.toEqual({
+        await expect(check(mary)).rejects.toThrow("crm_people_moved");
+        await expect(check(mary, undefined, ids.slice(0, 1))).resolves.toEqual({
           outcome: "refused",
           fields: ["email"],
+        });
+        await expect(check(mary, undefined, ids)).resolves.toEqual({
+          outcome: "accepted",
+          changes: [],
+          leftOut: ["email"],
         });
 
         await mergeInto(db, live.tenant, ids[1] ?? "", ids[0] ?? "");
@@ -688,6 +707,134 @@ describe.skipIf(!ADMIN_URL)("#2569 live matching on a real database", () => {
           email: "A@example.org",
         }),
       ).resolves.toEqual({ outcome: "refused", fields: ["email"] });
+    });
+
+    describe("an email that several people use", () => {
+      const email = "home@example.org";
+      const mary = { first_name: "Mary", last_name: "Smith", email };
+      const john = { ...mary, first_name: "John" };
+      let holder: string;
+      let sharer: string;
+
+      beforeEach(async () => {
+        holder = await add({ name: "Mary Smith", email });
+        sharer = await add({ name: "John Smith" });
+        await share(sharer, email);
+      });
+
+      it("leads to its holder and to whoever shares it, and says who shares it", async () => {
+        const [found, holders, nobody] = await find([
+          john,
+          mary,
+          { ...john, first_name: "Luis" },
+        ]);
+
+        expect(found).toMatchObject({
+          found: "shared_mailbox",
+          records: [
+            { id: holder, firstName: "differs" },
+            { id: sharer, firstName: "agrees" },
+          ],
+        });
+        expect(holders).toMatchObject({
+          found: "one_person",
+          record: { id: holder },
+        });
+        expect(nobody).toMatchObject({
+          found: "shared_mailbox",
+          records: [{ firstName: "differs" }, { firstName: "differs" }],
+        });
+      });
+
+      it("is found by whoever shares it when nobody holds it any more", async () => {
+        await db.query(
+          "update public.donors set email = null where party_id = $1",
+          [holder],
+        );
+
+        const [found] = await find([john]);
+
+        expect(found).toMatchObject({
+          found: "shared_mailbox",
+          records: [{ id: sharer, firstName: "agrees" }],
+        });
+      });
+
+      it("leads to the person who took over the record of a sharer, and once only", async () => {
+        const last = await add({ name: "John Smith" });
+        await share(last, email);
+        await mergeInto(db, live.tenant, sharer, last);
+
+        const [found] = await find([john]);
+
+        expect(found === undefined ? [] : idsIn(found)).toEqual([holder, last]);
+
+        await mergeInto(db, live.tenant, last, holder);
+
+        await expect(find([mary])).resolves.toMatchObject([
+          { found: "one_person", record: { id: holder } },
+        ]);
+      });
+
+      it("is neither refused, kept nor filled in for a person who shares it", async () => {
+        await expect(check(john, sharer)).resolves.toEqual({
+          outcome: "accepted",
+          changes: [],
+        });
+
+        await db.query(
+          "update public.donors set email = 'own@example.org' where party_id = $1",
+          [sharer],
+        );
+        await expect(check(john, sharer)).resolves.toEqual({
+          outcome: "accepted",
+          changes: [],
+        });
+      });
+
+      it("sends the job back only for somebody who agrees and whom the search did not name", async () => {
+        await expect(check(john, undefined, [holder])).rejects.toThrow(
+          "crm_people_moved",
+        );
+        await expect(check(john, undefined, [holder, sharer])).resolves.toEqual(
+          { outcome: "accepted", changes: [], leftOut: ["email"] },
+        );
+        await expect(
+          check({ ...john, first_name: "Luis" }, undefined, [sharer]),
+        ).resolves.toEqual({ outcome: "refused", fields: ["email"] });
+      });
+
+      it("is not told to another organization", async () => {
+        const foreign = await live.owner.findPeople({
+          actingPerson: live.otherActing,
+          importId: live.otherImportId,
+          people: [{ row: 2, values: row(john) }],
+        });
+
+        expect(foreign).toEqual([{ found: "nobody" }]);
+      });
+
+      it("ends in a decision on the first run of the check, also when its holder agrees by name with a second one", async () => {
+        const second = await add({ name: "Mary Smith" });
+        await share(second, email);
+        const s = await ready();
+
+        const id = await begin(s, [
+          `Mary,Smith,${email},`,
+          `John,Smith,${email},`,
+        ]);
+
+        await run(s);
+
+        await expect(planned(id)).resolves.toMatchObject([
+          { planned: "needs_decision", left_out_fields: ["email"] },
+          {
+            planned: "needs_decision",
+            record_id: sharer,
+            left_out_fields: ["email"],
+          },
+        ]);
+      });
     });
 
     it("refuses to fill in the email of somebody else", async () => {
@@ -1035,6 +1182,8 @@ describe.skipIf(!ADMIN_URL)("#2569 live matching on a real database", () => {
         "private.crm_person_revisions($1, '{}')",
         "private.crm_somebody_agrees_now($1, 'a@example.org', 'A', 'B', '{}')",
         "private.check_crm_people($1, '[]')",
+        "private.crm_address_now($1, 'a@example.org', 'A', 'B', '{}')",
+        "private.crm_address_now($1, 'a@example.org', 'A', 'B', null)",
         "private.file_crm_duplicate($1, $1, 'i', $1, $1, 'r')",
         "private.crm_duplicate_donors($1, $1, '{}')",
       ]) {
@@ -1384,8 +1533,9 @@ describe.skipIf(!ADMIN_URL)("#2569 live matching on a real database", () => {
         readonly planned: string;
         readonly record_id: string | null;
         readonly changes: unknown;
+        readonly left_out_fields: unknown;
       }>(
-        `select planned, record_id, changes
+        `select planned, record_id, changes, left_out_fields
            from public.imports_migration_staged_rows
           where tenant_id = $1 and import_id = $2 order by row_number`,
         [live.tenant, importId],

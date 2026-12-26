@@ -2339,6 +2339,46 @@ export type Database = {
           },
         ];
       };
+      crm_shared_mailboxes: {
+        Row: {
+          created_at: string;
+          email_normalized: string;
+          identity: string;
+          party_id: string;
+          tenant_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          created_at?: string;
+          email_normalized: string;
+          identity: string;
+          party_id: string;
+          tenant_id: string;
+        };
+        Update: {
+          created_at?: string;
+          email_normalized?: string;
+          identity?: string;
+          party_id?: string;
+          tenant_id?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "crm_shared_mailboxes_party_fkey";
+            columns: ["tenant_id", "party_id"];
+            isOneToOne: false;
+            referencedRelation: "parties";
+            referencedColumns: ["tenant_id", "id"];
+          },
+          {
+            foreignKeyName: "crm_shared_mailboxes_tenant_id_fkey";
+            columns: ["tenant_id"];
+            isOneToOne: false;
+            referencedRelation: "tenants";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
       crm_table_named_views: {
         Row: {
           created_at: string;
@@ -8900,6 +8940,7 @@ export type Database = {
           added_record_id: string | null;
           environment: string;
           import_id: string;
+          left_out_fields: Json | null;
           outcome: string;
           reason_code: string | null;
           recorded_at: string;
@@ -8912,6 +8953,7 @@ export type Database = {
           added_record_id?: string | null;
           environment: string;
           import_id: string;
+          left_out_fields?: Json | null;
           outcome: string;
           reason_code?: string | null;
           recorded_at?: string;
@@ -8923,6 +8965,7 @@ export type Database = {
           added_record_id?: string | null;
           environment?: string;
           import_id?: string;
+          left_out_fields?: Json | null;
           outcome?: string;
           reason_code?: string | null;
           recorded_at?: string;
@@ -9003,6 +9046,7 @@ export type Database = {
           fitted_record_ids: string[] | null;
           household_key: string | null;
           import_id: string;
+          left_out_fields: Json | null;
           match_planned: string | null;
           matched_by: string | null;
           plan_revision: number;
@@ -9028,6 +9072,7 @@ export type Database = {
           fitted_record_ids?: string[] | null;
           household_key?: string | null;
           import_id: string;
+          left_out_fields?: Json | null;
           match_planned?: string | null;
           matched_by?: string | null;
           plan_revision: number;
@@ -9052,6 +9097,7 @@ export type Database = {
           fitted_record_ids?: string[] | null;
           household_key?: string | null;
           import_id?: string;
+          left_out_fields?: Json | null;
           match_planned?: string | null;
           matched_by?: string | null;
           plan_revision?: number;

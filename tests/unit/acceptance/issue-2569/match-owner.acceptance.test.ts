@@ -17,7 +17,7 @@ describeMatchOwnerContract(
     const doubles = ownerDoubles();
     const known = directory(doubles);
     const tenantId = identifier(randomUUID());
-    const mailboxes = new Set<string>();
+    const mailboxes = new Map<string, string>();
     const archived = new Set<string>();
     const acting = { tenantId, personId: identifier(randomUUID()) };
     const stranger = { tenantId, personId: identifier(randomUUID()) };
@@ -33,7 +33,7 @@ describeMatchOwnerContract(
         ? { sight: "hidden" }
         : { sight: "seen", path: `/duplicates/${id}` };
 
-    doubles.answers.validate = ({ values, record }) => {
+    doubles.answers.validate = ({ values, record, separateFrom = [] }) => {
       const phone = valueIn(values, "phone");
 
       if (record !== undefined) {
@@ -46,9 +46,12 @@ describeMatchOwnerContract(
         };
       }
 
+      const holder = mailboxes.get(valueIn(values, "email") ?? "");
+      const isLeftOut = holder !== undefined && separateFrom.includes(holder);
+
       const fields = [
         ...values.flatMap(({ field }) => (FIELDS.has(field) ? [] : [field])),
-        ...(mailboxes.has(valueIn(values, "email") ?? "") ? ["email"] : []),
+        ...(holder !== undefined && !isLeftOut ? ["email"] : []),
         ...(valueIn(values, "first_name") === undefined &&
         valueIn(values, "last_name") === undefined
           ? ["first_name", "last_name"]
@@ -56,7 +59,11 @@ describeMatchOwnerContract(
       ];
 
       return fields.length === 0
-        ? { outcome: "accepted", changes: [] }
+        ? {
+            outcome: "accepted",
+            changes: [],
+            ...(isLeftOut && { leftOut: ["email"] }),
+          }
         : { outcome: "refused", fields };
     };
 
@@ -66,9 +73,10 @@ describeMatchOwnerContract(
       stranger,
       importId: randomUUID(),
       add: async ({ first, email }) => {
-        mailboxes.add(email);
+        const id = known.add(first, email);
+        mailboxes.set(email, id);
 
-        return await Promise.resolve(known.add(first, email));
+        return await Promise.resolve(id);
       },
       archive: async (personId) => {
         await Promise.resolve();

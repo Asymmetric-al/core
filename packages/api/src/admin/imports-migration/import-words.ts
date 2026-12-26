@@ -178,6 +178,13 @@ export const ADDITION_WORDS = {
   doNotContact: "This person asked not to be contacted. That stays as it is.",
 } as const;
 
+export const EMAIL_LEFT_OUT_WORDS = {
+  beforeConfirm:
+    "The email address stays with the person who has it now. This person is added without it.",
+  inResults:
+    "Added without the email address, which belongs to somebody already in Asym.",
+} as const;
+
 export const CORRECT_FOR_CHOICE =
   "To use this choice, correct the row in your file.";
 

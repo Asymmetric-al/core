@@ -13,11 +13,14 @@ import type {
   HouseholdMember,
   ImportOwners,
   ImportWrite,
+  PersonAnswer,
   PersonRefusal,
   RowReason,
 } from "./import-owners";
 import { ownPortWrites, personAdditions } from "./row-writes";
 import type { RowWrites } from "./row-writes";
+
+type PersonAdded = Extract<PersonAnswer, { readonly outcome: "added" }>;
 
 type AdditionOwners = Pick<
   ImportOwners,
@@ -216,7 +219,7 @@ export async function finishAddedRow(
   write: ImportWrite,
   { use }: ImportChunkRows,
   { ordinal, effects, household_rows: householdRows }: ChunkRow,
-  personId: string,
+  { personId, leftOut }: PersonAdded,
 ): Promise<WrittenRow> {
   const progress = createProgress();
   const writes = ownPortWrites(use, { effects, householdRows });
@@ -235,6 +238,7 @@ export async function finishAddedRow(
     outcome: {
       row: ordinal,
       addedRecordId: personId,
+      leftOut,
       reasonCode: reasonOf(progress),
     },
     isLost: progress.now().isLost,

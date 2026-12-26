@@ -335,6 +335,7 @@ export function describeImportJob(
           outcome: "added",
           reason_code: null,
           added_record_id: s.people.get(`${world.A}/import/${s.id}/row/${row}`),
+          left_out_fields: null,
         })),
       );
     });

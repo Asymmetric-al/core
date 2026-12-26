@@ -1,0 +1,755 @@
+-- EXPAND-EXCEPTION: The REVOKE statements clear the default grants of the table and functions this file creates. issue=AL-620
+-- AL-620 meets AL-2569. Somebody can be added beside the person who has their e-mail address. One
+-- address keeps one holder: the second person is added without it, and Asym knows that they share it.
+--
+-- 1. public.crm_shared_mailboxes: who shares which address, and which call added them. It names no
+--    holder; who has the address now is read from public.donors. Nothing changes or deletes a row.
+--    An erasure of a person has to delete their rows here, as the owner of the table.
+-- 2. tenant_guard.create_person asks private.crm_address_now under the lock donor_email_writer:
+--      nobody has the address                        -> added with it
+--      everybody who has it is in p_separate_from    -> added without it, leftOut: ["email"]
+--      somebody else at the address agrees by name   -> changed_since_check, for an import
+--      somebody else has it                          -> email_taken
+--    A person who took over a merged record counts for that record. Staff send no list (NULL), and
+--    their answer is email_taken whatever the name is, so it says nothing about the other person.
+--    The audit event has the values that were written and left_out: ["email"], never the address.
+--    The same call gets the same answer again, with leftOut, whoever has the address by then.
+--    typed_email in p_person is the address before it was cleaned: the older importer stored some with a hidden
+--    sign, and private.crm_people_by_email looks for both.
+-- 3. private.find_crm_people also names the people who share an address, marked "shares". For an
+--    address that nobody shares, the answer stays what it was.
+-- 4. private.check_crm_people gets the people that the search named (separate_from). An address whose
+--    holder is one of them is left_out, not refused. It stops with CRM01 only for somebody who agrees
+--    and whom the search did not name. A person who shares the address of a row has no change to it.
+-- 5. private.crm_person_values is the one rule for the values of a person. It names the fields it
+--    refuses. The command and the check of an import both ask it.
+--
+-- No page, route or job calls the entries yet.
+--
+-- Lock order: as in 20270357365575. crm_somebody_agrees_now takes the address's lock again, which the
+-- same transaction holds already.
+--
+-- Locks of this file: the foreign keys of the new table take SHARE ROW EXCLUSIVE on public.tenants
+-- and public.parties until COMMIT. Each lock waits at most five seconds. The new table is empty, so no
+-- row is scanned. The field policy insert takes ROW EXCLUSIVE.
+--
+-- Recovery. A second run stops at CREATE TABLE (42P07) and changes nothing. This file has
+-- committed when this read-only check is true:
+--   SELECT to_regclass('public.crm_shared_mailboxes') IS NOT NULL;
+-- Between this file and 20270357408001 the entry of an import has no command to call and fails.
+-- Down: rollback_20270357408001_al620_shared_mailbox_import.sql first, then
+-- rollback_20270357408000_al620_shared_mailbox.sql, only while nobody shares an address. After the
+-- first one, repair forward.
+
+BEGIN;
+SET LOCAL lock_timeout = '5s';
+SET LOCAL search_path = '';
+
+CREATE TABLE public.crm_shared_mailboxes (
+  tenant_id uuid NOT NULL,
+  party_id uuid NOT NULL,
+  email_normalized text NOT NULL,
+  identity text NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT pg_catalog.clock_timestamp(),
+  CONSTRAINT crm_shared_mailboxes_pkey PRIMARY KEY (tenant_id, party_id, email_normalized),
+  CONSTRAINT crm_shared_mailboxes_tenant_id_fkey
+    FOREIGN KEY (tenant_id) REFERENCES public.tenants (id) ON DELETE RESTRICT,
+  CONSTRAINT crm_shared_mailboxes_party_fkey
+    FOREIGN KEY (tenant_id, party_id) REFERENCES public.parties (tenant_id, id) ON DELETE RESTRICT,
+  CONSTRAINT crm_shared_mailboxes_email_check
+    CHECK (email_normalized <> '' AND email_normalized = public.normalize_email(email_normalized)),
+  CONSTRAINT crm_shared_mailboxes_identity_check
+    CHECK (pg_catalog.char_length(identity) BETWEEN 1 AND 200)
+);
+
+CREATE INDEX crm_shared_mailboxes_email_idx
+  ON public.crm_shared_mailboxes (tenant_id, email_normalized);
+
+COMMENT ON TABLE public.crm_shared_mailboxes IS
+  'Who uses an e-mail address that another person holds (AL-620). An erasure of a person deletes their rows. tenant_guard grants: SELECT, INSERT on public.crm_shared_mailboxes';
+
+ALTER TABLE public.crm_shared_mailboxes ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.crm_shared_mailboxes FORCE ROW LEVEL SECURITY;
+REVOKE ALL ON TABLE public.crm_shared_mailboxes FROM PUBLIC, anon, authenticated, service_role;
+GRANT SELECT, INSERT ON TABLE public.crm_shared_mailboxes TO tenant_guard;
+CREATE POLICY tenant_guard_isolation ON public.crm_shared_mailboxes
+  FOR ALL TO tenant_guard
+  USING (tenant_id = (SELECT tenant_guard.current_tenant_id()))
+  WITH CHECK (tenant_id = (SELECT tenant_guard.current_tenant_id()));
+
+CREATE TRIGGER crm_shared_mailboxes_no_update
+  BEFORE UPDATE ON public.crm_shared_mailboxes
+  FOR EACH ROW EXECUTE FUNCTION private.refuse_posted_fact_mutation();
+ALTER TABLE public.crm_shared_mailboxes ENABLE ALWAYS TRIGGER crm_shared_mailboxes_no_update;
+CREATE TRIGGER crm_shared_mailboxes_no_truncate
+  BEFORE TRUNCATE ON public.crm_shared_mailboxes
+  FOR EACH STATEMENT EXECUTE FUNCTION private.refuse_posted_fact_mutation();
+ALTER TABLE public.crm_shared_mailboxes ENABLE ALWAYS TRIGGER crm_shared_mailboxes_no_truncate;
+
+INSERT INTO public.field_policies
+  (record_type, field_key, surface, visible, editable, exportable, sensitivity_category)
+SELECT 'crm_shared_mailboxes', field.field_key, surfaces.surface, false, false, false,
+       (CASE field.field_key WHEN 'email_normalized' THEN 'contact' ELSE 'internal' END)::public.field_sensitivity_category
+  FROM unnest(ARRAY['tenant_id', 'party_id', 'email_normalized', 'identity', 'created_at']) AS field (field_key)
+ CROSS JOIN unnest(ARRAY['mission_control', 'donor', 'missionary', 'public', 'export']) AS surfaces (surface)
+ON CONFLICT ON CONSTRAINT field_policies_lookup_key DO NOTHING;
+
+-- {"person": the cleaned values, "refused": the fields that cannot be accepted}, or NULL when the
+-- list or one of its items has another form. An empty text is a value that was not given. An address is
+-- kept in the form NFKC, because mail cannot go to a full-width at sign. Its domain may hold letters of
+-- any script, but of ASCII only letters, digits and hyphens.
+CREATE FUNCTION private.crm_person_values(p_values jsonb)
+RETURNS jsonb
+LANGUAGE plpgsql
+IMMUTABLE
+SECURITY INVOKER
+SET search_path = ''
+AS $$
+DECLARE
+  v_item jsonb;
+  v_field text;
+  v_limit integer;
+  v_text text;
+  v_refused text[] := ARRAY[]::text[];
+  v_seen text[] := ARRAY[]::text[];
+  v_person jsonb := '{}'::jsonb;
+BEGIN
+  IF pg_catalog.jsonb_typeof(p_values) IS DISTINCT FROM 'array' THEN
+    RETURN NULL;
+  END IF;
+
+  FOR v_item IN SELECT item.value FROM pg_catalog.jsonb_array_elements(p_values) AS item (value) LOOP
+    IF pg_catalog.jsonb_typeof(v_item) <> 'object'
+       OR pg_catalog.jsonb_typeof(v_item -> 'field') IS DISTINCT FROM 'string' THEN
+      RETURN NULL;
+    END IF;
+
+    v_field := v_item ->> 'field';
+    v_limit := CASE v_field
+      WHEN 'first_name' THEN 100
+      WHEN 'last_name' THEN 100
+      WHEN 'email' THEN 254
+      WHEN 'phone' THEN 50
+      WHEN 'address_street' THEN 200
+      WHEN 'address_street2' THEN 200
+      WHEN 'address_city' THEN 200
+      WHEN 'address_state' THEN 200
+      WHEN 'address_zip' THEN 200
+      WHEN 'address_country' THEN 200
+    END;
+
+    IF v_limit IS NULL
+       OR v_field = ANY (v_seen)
+       OR v_item - ARRAY['field', 'value', 'country'] <> '{}'::jsonb
+       OR (v_item ? 'country' AND (v_field = 'phone' AND v_item ->> 'country' ~ '^[A-Z]{2}$') IS NOT TRUE)
+       OR pg_catalog.jsonb_typeof(v_item -> 'value') IS DISTINCT FROM 'string' THEN
+      v_refused := v_refused || v_field;
+      CONTINUE;
+    END IF;
+
+    v_seen := v_seen || v_field;
+    v_text := CASE
+      WHEN v_field IN ('first_name', 'last_name') THEN private.crm_name_text(v_item ->> 'value')
+      WHEN v_field = 'phone' THEN private.crm_phone_text(v_item ->> 'value')
+      WHEN v_field = 'email' THEN pg_catalog.normalize(private.normalize_safety_text(v_item ->> 'value'), 'NFKC')
+      ELSE private.normalize_safety_text(v_item ->> 'value')
+    END;
+
+    IF pg_catalog.char_length(v_text) > v_limit
+       OR (v_field = 'email'
+           AND v_text IS NOT NULL
+           AND (private.crm_email_key(v_text)
+                ~ '^[^[:space:]@<>,;:"()\[\]\\]+@([a-z0-9-]|[^\u0001-\u007F])+(\.([a-z0-9-]|[^\u0001-\u007F])+)+$') IS NOT TRUE) THEN
+      v_refused := v_refused || v_field;
+      CONTINUE;
+    END IF;
+
+    IF v_text IS NOT NULL THEN
+      v_person := v_person || pg_catalog.jsonb_build_object(v_field, v_text);
+
+      IF v_item ? 'country' THEN
+        v_person := v_person || pg_catalog.jsonb_build_object('phone_country', v_item -> 'country');
+      END IF;
+    END IF;
+  END LOOP;
+
+  RETURN pg_catalog.jsonb_build_object('person', v_person, 'refused', pg_catalog.to_jsonb(v_refused));
+END;
+$$;
+
+-- The address of a list of values as it was typed.
+CREATE FUNCTION private.crm_typed_email(p_values jsonb)
+RETURNS text
+LANGUAGE sql
+IMMUTABLE
+PARALLEL SAFE
+SECURITY INVOKER
+SET search_path = ''
+AS $$
+  SELECT item.value ->> 'value'
+    FROM pg_catalog.jsonb_array_elements(p_values) WITH ORDINALITY AS item (value, place)
+   WHERE item.value ->> 'field' = 'email'
+   ORDER BY item.place
+   LIMIT 1;
+$$;
+
+ALTER FUNCTION private.crm_person_values(jsonb) OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.crm_person_values(jsonb)
+  FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION private.crm_person_values(jsonb) TO tenant_guard;
+ALTER FUNCTION private.crm_typed_email(jsonb) OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.crm_typed_email(jsonb)
+  FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION private.crm_typed_email(jsonb) TO tenant_guard;
+
+-- The people who hold an address and, marked "shares", those who only share it. Somebody who took over
+-- a merged record stands for it. A person who holds the address is no longer one who shares it.
+CREATE FUNCTION private.crm_people_at_email(p_tenant_id uuid, p_email text)
+RETURNS TABLE (person public.donors, shares boolean)
+LANGUAGE plpgsql
+STABLE
+SECURITY INVOKER
+SET search_path = ''
+AS $$
+BEGIN
+  RETURN QUERY
+  SELECT holder, false
+    FROM private.crm_people_by_email(p_tenant_id, p_email) AS holder;
+
+  RETURN QUERY
+  SELECT sharer, true
+    FROM (SELECT DISTINCT private.crm_surviving_donor(p_tenant_id, d.id) AS id
+            FROM public.crm_shared_mailboxes AS m
+            JOIN public.donors AS d
+              ON d.tenant_id = p_tenant_id
+             AND d.party_id = m.party_id
+           WHERE m.tenant_id = p_tenant_id
+             AND m.email_normalized = private.crm_email_key(p_email)) AS known
+    JOIN public.donors AS sharer
+      ON sharer.tenant_id = p_tenant_id
+     AND sharer.id = known.id
+   WHERE NOT EXISTS (
+     SELECT FROM private.crm_people_by_email(p_tenant_id, p_email) AS holder
+      WHERE holder.id = known.id);
+END;
+$$;
+
+-- The people who stand today for the given ones: themselves, or whoever took over their record.
+CREATE FUNCTION private.crm_surviving_people(p_tenant_id uuid, p_party_ids uuid[])
+RETURNS uuid[]
+LANGUAGE plpgsql
+STABLE
+SECURITY INVOKER
+SET search_path = ''
+AS $$
+BEGIN
+  RETURN ARRAY(
+    SELECT DISTINCT survivor.party_id
+      FROM public.donors AS d
+      JOIN public.donors AS survivor
+        ON survivor.tenant_id = p_tenant_id
+       AND survivor.id = private.crm_surviving_donor(p_tenant_id, d.id)
+     WHERE d.tenant_id = p_tenant_id
+       AND d.party_id = ANY (p_party_ids));
+END;
+$$;
+
+ALTER FUNCTION private.crm_people_at_email(uuid, text) OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.crm_people_at_email(uuid, text)
+  FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
+ALTER FUNCTION private.crm_surviving_people(uuid, uuid[]) OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.crm_surviving_people(uuid, uuid[])
+  FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
+
+CREATE OR REPLACE FUNCTION private.find_crm_people(p_tenant_id uuid, p_rows jsonb)
+RETURNS jsonb
+LANGUAGE plpgsql
+VOLATILE
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_people jsonb;
+BEGIN
+  PERFORM private.require_entered_crm(p_tenant_id);
+
+  v_people := (
+    SELECT coalesce(pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
+             'row_number', asked.row_number,
+             'id', person.party_id,
+             'revision', private.crm_person_revision(person),
+             'agrees', private.crm_first_name_agrees(
+               person.type, private.crm_present_name(person), asked.first_name, asked.last_name))
+             ORDER BY asked.row_number, person.party_id), '[]'::jsonb)
+      FROM pg_catalog.jsonb_to_recordset(p_rows)
+             AS asked (row_number integer, email text, first_name text, last_name text)
+     CROSS JOIN LATERAL private.crm_people_by_email(p_tenant_id, asked.email) AS person);
+
+  -- The sharers of an address are looked up for the rows whose address somebody shares, and for no other.
+  RETURN v_people || (
+    SELECT coalesce(pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
+             'row_number', asked.row_number,
+             'id', person.party_id,
+             'revision', private.crm_person_revision(person),
+             'agrees', private.crm_first_name_agrees(
+               person.type, private.crm_present_name(person), asked.first_name, asked.last_name),
+             'shares', true)
+             ORDER BY asked.row_number, person.party_id), '[]'::jsonb)
+      FROM (SELECT given.row_number, given.email, given.first_name, given.last_name
+              FROM pg_catalog.jsonb_to_recordset(p_rows)
+                     AS given (row_number integer, email text, first_name text, last_name text)
+             WHERE EXISTS (
+               SELECT FROM public.crm_shared_mailboxes AS m
+                WHERE m.tenant_id = p_tenant_id
+                  AND m.email_normalized = public.normalize_email(private.normalize_safety_text(given.email)))
+            OFFSET 0) AS asked
+     CROSS JOIN LATERAL private.crm_people_at_email(p_tenant_id, asked.email) AS known
+     CROSS JOIN LATERAL (SELECT (known.person).*) AS person
+     WHERE known.shares);
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION private.check_crm_people(p_tenant_id uuid, p_rows jsonb)
+RETURNS jsonb
+LANGUAGE plpgsql
+VOLATILE
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_row record;
+  v_item record;
+  v_values jsonb;
+  v_text text;
+  v_refused text[];
+  v_given jsonb;
+  v_person public.donors%ROWTYPE;
+  v_archived boolean;
+  v_holders uuid[];
+  v_sharers uuid[];
+  v_agreeing uuid[];
+  v_beside uuid[];
+  v_left_out boolean;
+  v_email text;
+  v_name text;
+  v_has_address boolean;
+  v_same_address boolean;
+  v_now text;
+  v_kept boolean;
+  v_changes jsonb;
+  v_answers jsonb := '[]'::jsonb;
+BEGIN
+  PERFORM private.require_entered_crm(p_tenant_id);
+
+  FOR v_row IN
+    SELECT asked.row_number, asked.record_id, asked.given, asked.separate_from
+      FROM pg_catalog.jsonb_to_recordset(p_rows)
+             AS asked (row_number integer, record_id uuid, given jsonb, separate_from uuid[])
+  LOOP
+    v_values := private.crm_person_values(v_row.given);
+
+    IF v_values IS NULL THEN
+      RAISE EXCEPTION 'crm: the values are not a list of fields' USING ERRCODE = '22023';
+    END IF;
+
+    v_given := v_values -> 'person';
+    v_refused := ARRAY(SELECT pg_catalog.jsonb_array_elements_text(v_values -> 'refused'));
+    v_changes := '[]'::jsonb;
+    v_left_out := false;
+    v_email := NULL;
+
+    IF v_given ? 'email' THEN
+      v_email := private.crm_typed_email(v_row.given);
+    END IF;
+
+    SELECT coalesce(pg_catalog.array_agg((known.person).party_id) FILTER (WHERE NOT known.shares), '{}'),
+           coalesce(pg_catalog.array_agg((known.person).party_id) FILTER (WHERE known.shares), '{}'),
+           coalesce(pg_catalog.array_agg((known.person).party_id) FILTER (WHERE v_row.record_id IS NULL
+             AND private.crm_first_name_agrees(
+                   (known.person).type, private.crm_present_name(known.person),
+                   v_given ->> 'first_name', v_given ->> 'last_name')), '{}')
+      INTO v_holders, v_sharers, v_agreeing
+      FROM private.crm_people_at_email(p_tenant_id, v_email) AS known;
+
+    IF v_row.record_id IS NULL THEN
+      v_beside := private.crm_surviving_people(p_tenant_id, v_row.separate_from);
+
+      -- The search names everybody at this address, so somebody who agrees and is not in its list came
+      -- later. With another value to correct, a second search would change nothing for the row.
+      IF pg_catalog.cardinality(v_refused) = 0 AND NOT v_agreeing <@ v_beside THEN
+        RAISE EXCEPTION 'crm: a person moved after the search' USING ERRCODE = 'CRM01';
+      END IF;
+
+      -- One person of an organization holds an address. Beside a holder whom the search named, the new
+      -- person comes without it; the address of anybody else is refused.
+      IF pg_catalog.cardinality(v_holders) > 0 THEN
+        IF v_holders <@ v_beside THEN
+          v_left_out := true;
+        ELSE
+          v_refused := v_refused || 'email'::text;
+        END IF;
+      END IF;
+
+      IF NOT (v_given ? 'first_name' OR v_given ? 'last_name') THEN
+        v_refused := v_refused || ARRAY['first_name', 'last_name'];
+      END IF;
+    ELSE
+      SELECT d.* INTO v_person
+        FROM public.donors AS d
+       WHERE d.tenant_id = p_tenant_id
+         AND d.party_id = v_row.record_id
+         AND NOT EXISTS (
+           SELECT FROM public.donor_merge_redirects AS m
+            WHERE m.tenant_id = p_tenant_id AND m.merged_donor_id = d.id);
+
+      IF NOT FOUND THEN
+        RAISE EXCEPTION 'crm: a person moved after the search' USING ERRCODE = 'CRM01';
+      END IF;
+
+      v_archived := v_person.status IS NOT DISTINCT FROM 'archived' OR EXISTS (
+        SELECT FROM public.parties AS p
+         WHERE p.tenant_id = p_tenant_id
+           AND p.id = v_person.party_id
+           AND p.import_archived_at IS NOT NULL);
+
+      IF pg_catalog.cardinality(v_holders) > 0
+         AND v_person.email_normalized IS NULL
+         AND NOT v_archived
+         AND v_person.party_id <> ALL (v_holders || v_sharers) THEN
+        v_refused := v_refused || 'email'::text;
+      END IF;
+
+      v_name := private.crm_folded_text(private.crm_present_name(v_person));
+
+      SELECT pg_catalog.bool_or(private.normalize_safety_text(part.value) IS NOT NULL),
+             pg_catalog.bool_and(
+               private.crm_folded_text(part.value)
+               IS NOT DISTINCT FROM private.crm_folded_text(v_given ->> ('address_' || part.key)))
+        INTO v_has_address, v_same_address
+        FROM (SELECT keys.key, v_person.address ->> keys.key AS value
+                FROM pg_catalog.unnest(ARRAY['street', 'street2', 'city', 'state', 'zip', 'country']) AS keys (key)) AS part;
+
+      FOR v_item IN
+        SELECT given.value ->> 'field' AS field, v_given ->> (given.value ->> 'field') AS value
+          FROM pg_catalog.jsonb_array_elements(v_row.given) WITH ORDINALITY AS given (value, place)
+         WHERE v_given ? (given.value ->> 'field')
+           AND given.value ->> 'field' <> ALL (v_refused)
+         ORDER BY given.place
+      LOOP
+        v_kept := NULL;
+        v_text := private.crm_folded_text(v_item.value);
+
+        IF v_item.field = 'first_name' THEN
+          IF v_name IS NULL THEN
+            v_kept := false;
+          ELSIF v_name <> v_text AND NOT pg_catalog.starts_with(v_name, v_text || ' ') THEN
+            v_kept := true;
+          END IF;
+        ELSIF v_item.field = 'last_name' THEN
+          IF v_name IS NULL THEN
+            v_kept := false;
+          ELSIF v_name <> v_text
+                AND pg_catalog.right(v_name, pg_catalog.char_length(v_text) + 1) <> ' ' || v_text THEN
+            v_kept := true;
+          END IF;
+        ELSIF v_item.field = 'email' THEN
+          -- An address that the person's own merged record holds is this person's address, and one that
+          -- the person shares with its holder is known already.
+          IF v_person.party_id <> ALL (v_holders || v_sharers) THEN
+            v_kept := v_person.email_normalized IS NOT NULL;
+          END IF;
+        ELSIF v_item.field = 'phone' THEN
+          v_now := private.crm_folded_text(v_person.phone);
+
+          IF v_now IS NULL THEN
+            v_kept := false;
+          ELSIF v_now <> v_text THEN
+            v_kept := true;
+          END IF;
+        ELSIF NOT v_has_address THEN
+          v_kept := false;
+        ELSIF NOT v_same_address THEN
+          v_kept := true;
+        END IF;
+
+        IF v_kept THEN
+          v_changes := v_changes || pg_catalog.jsonb_build_object('field', v_item.field, 'kept', true);
+        ELSIF NOT v_kept AND NOT v_archived THEN
+          v_changes := v_changes
+            || pg_catalog.jsonb_build_object('field', v_item.field, 'kept', false, 'result', v_item.value);
+        END IF;
+      END LOOP;
+    END IF;
+
+    v_answers := v_answers || (pg_catalog.jsonb_build_object(
+      'row_number', v_row.row_number,
+      'refused', (SELECT coalesce(pg_catalog.jsonb_agg(DISTINCT r.field), '[]'::jsonb)
+                    FROM pg_catalog.unnest(v_refused) AS r (field)),
+      'changes', v_changes)
+      || CASE WHEN v_left_out THEN '{"left_out": ["email"]}'::jsonb ELSE '{}'::jsonb END);
+  END LOOP;
+
+  RETURN v_answers;
+END;
+$$;
+
+-- For the command that adds a person, under the lock of the address: free, left_out,
+-- changed_since_check or email_taken. Without a list (staff) nobody is asked about the name.
+CREATE FUNCTION private.crm_address_now(
+  p_tenant_id uuid,
+  p_email text,
+  p_first_name text,
+  p_last_name text,
+  p_separate_from uuid[]
+)
+RETURNS text
+LANGUAGE plpgsql
+VOLATILE
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_beside uuid[];
+  v_holders uuid[];
+BEGIN
+  PERFORM private.require_entered_crm(p_tenant_id);
+
+  IF p_separate_from IS NOT NULL THEN
+    v_beside := private.crm_surviving_people(p_tenant_id, p_separate_from);
+
+    IF private.crm_somebody_agrees_now(p_tenant_id, p_email, p_first_name, p_last_name, v_beside) THEN
+      RETURN 'changed_since_check';
+    END IF;
+  END IF;
+
+  v_holders := ARRAY(SELECT h.party_id FROM private.crm_people_by_email(p_tenant_id, p_email) AS h);
+
+  RETURN CASE
+    WHEN pg_catalog.cardinality(v_holders) = 0 THEN 'free'
+    WHEN v_holders <@ v_beside THEN 'left_out'
+    ELSE 'email_taken'
+  END;
+END;
+$$;
+
+ALTER FUNCTION private.crm_address_now(uuid, text, text, text, uuid[]) OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.crm_address_now(uuid, text, text, text, uuid[])
+  FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION private.crm_address_now(uuid, text, text, text, uuid[]) TO tenant_guard;
+
+-- The cleaned values, or NULL when one of them cannot be accepted or the person has no name.
+CREATE OR REPLACE FUNCTION tenant_guard.person_values(p_values jsonb)
+RETURNS jsonb
+LANGUAGE plpgsql
+IMMUTABLE
+SECURITY INVOKER
+SET search_path = ''
+AS $$
+DECLARE
+  v_values jsonb := private.crm_person_values(p_values);
+BEGIN
+  IF (v_values -> 'refused' = '[]'::jsonb
+      AND (v_values -> 'person' ? 'first_name' OR v_values -> 'person' ? 'last_name')) IS NOT TRUE THEN
+    RETURN NULL;
+  END IF;
+
+  RETURN v_values -> 'person';
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION tenant_guard.person_receipt_answer(p_tenant_id uuid, p_identity text, p_person jsonb)
+RETURNS jsonb
+LANGUAGE plpgsql
+VOLATILE
+SECURITY INVOKER
+SET search_path = ''
+AS $$
+DECLARE
+  v_receipt public.crm_person_receipts%ROWTYPE;
+BEGIN
+  PERFORM pg_catalog.pg_advisory_xact_lock(
+    pg_catalog.hashtext('crm_person_receipt'),
+    pg_catalog.hashtext(p_tenant_id::text || ':' || p_identity));
+
+  SELECT * INTO v_receipt
+    FROM public.crm_person_receipts AS r
+   WHERE r.tenant_id = p_tenant_id
+     AND r.identity = p_identity;
+
+  IF NOT FOUND THEN
+    RETURN NULL;
+  END IF;
+
+  IF v_receipt.erased_at IS NOT NULL THEN
+    RETURN pg_catalog.jsonb_build_object('outcome', 'erased');
+  END IF;
+
+  IF v_receipt.values_digest
+     IS DISTINCT FROM pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to(p_person::text, 'UTF8')), 'hex') THEN
+    RETURN pg_catalog.jsonb_build_object('outcome', 'refused', 'code', 'identity_used');
+  END IF;
+
+  RETURN pg_catalog.jsonb_build_object(
+    'outcome', 'added',
+    'personId', v_receipt.party_id,
+    'repeated', true,
+    'state', private.crm_person_state(p_tenant_id, v_receipt.party_id))
+    || CASE WHEN EXISTS (
+         SELECT FROM public.crm_shared_mailboxes AS m
+          WHERE m.tenant_id = p_tenant_id
+            AND m.party_id = v_receipt.party_id
+            AND m.identity = p_identity) THEN '{"leftOut": ["email"]}'::jsonb ELSE '{}'::jsonb END;
+END;
+$$;
+
+-- The core. The entry has proved the right and the list, cleaned the values with person_values, added the
+-- address as it was typed, and taken the receipt's key with person_receipt_answer.
+CREATE OR REPLACE FUNCTION tenant_guard.create_person(
+  p_tenant_id uuid,
+  p_identity text,
+  p_actor_profile_id uuid,
+  p_source_surface text,
+  p_person jsonb,
+  p_separate_from uuid[]
+)
+RETURNS jsonb
+LANGUAGE plpgsql
+VOLATILE
+SECURITY INVOKER
+SET search_path = ''
+AS $$
+DECLARE
+  v_name text := pg_catalog.concat_ws(' ', p_person ->> 'first_name', p_person ->> 'last_name');
+  v_typed_email text := p_person ->> 'typed_email';
+  v_written jsonb;
+  v_address text;
+  v_party uuid;
+  v_constraint text;
+BEGIN
+  IF p_actor_profile_id IS NULL THEN
+    RAISE EXCEPTION 'tenant_guard: a person is created for a known person' USING ERRCODE = '42501';
+  END IF;
+
+  p_person := p_person - 'typed_email';
+  v_written := p_person;
+
+  -- Settlement takes the same lock before it looks for the person of an address.
+  IF p_person ? 'email' THEN
+    PERFORM pg_catalog.pg_advisory_xact_lock(
+      pg_catalog.hashtext('donor_email_writer'),
+      pg_catalog.hashtext(p_tenant_id::text || ':' || private.crm_email_key(p_person ->> 'email')));
+
+    v_address := private.crm_address_now(
+      p_tenant_id, v_typed_email, p_person ->> 'first_name', p_person ->> 'last_name', p_separate_from);
+
+    IF v_address IN ('changed_since_check', 'email_taken') THEN
+      RETURN pg_catalog.jsonb_build_object('outcome', 'refused', 'code', v_address);
+    END IF;
+
+    IF v_address = 'left_out' THEN
+      v_written := p_person - 'email';
+    END IF;
+  END IF;
+
+  BEGIN
+    v_party := public.donor_party_for_insert(p_tenant_id, NULL, v_name, NULL);
+
+    PERFORM private.insert_crm_donor(
+      p_tenant_id,
+      v_party,
+      v_name,
+      v_written ->> 'email',
+      p_person ->> 'phone',
+      NULLIF(
+        pg_catalog.jsonb_strip_nulls(pg_catalog.jsonb_build_object(
+          'street', p_person -> 'address_street',
+          'street2', p_person -> 'address_street2',
+          'city', p_person -> 'address_city',
+          'state', p_person -> 'address_state',
+          'zip', p_person -> 'address_zip',
+          'country', p_person -> 'address_country')),
+        '{}'::jsonb));
+  EXCEPTION WHEN unique_violation THEN
+    GET STACKED DIAGNOSTICS v_constraint = CONSTRAINT_NAME;
+
+    IF v_constraint IS DISTINCT FROM 'donors_tenant_email_normalized_uidx' THEN
+      RAISE;
+    END IF;
+
+    RETURN pg_catalog.jsonb_build_object('outcome', 'refused', 'code', 'email_taken');
+  END;
+
+  INSERT INTO public.crm_audit_events
+    (tenant_id, actor_profile_id, actor_kind, operation, resource_type, resource_id, source_surface, after_snapshot)
+  VALUES (p_tenant_id, p_actor_profile_id, 'human', 'person.create', 'party', v_party, p_source_surface,
+          v_written || CASE WHEN v_address = 'left_out' THEN '{"left_out": ["email"]}'::jsonb ELSE '{}'::jsonb END);
+
+  IF v_address = 'left_out' THEN
+    INSERT INTO public.crm_shared_mailboxes (tenant_id, party_id, email_normalized, identity)
+    VALUES (p_tenant_id, v_party, private.crm_email_key(p_person ->> 'email'), p_identity);
+  END IF;
+
+  -- Activity event (#617): the record_created row of crm_activity_events belongs here, in this
+  -- transaction, once that table exists.
+
+  INSERT INTO public.crm_person_receipts (tenant_id, identity, values_digest, party_id)
+  VALUES (
+    p_tenant_id,
+    p_identity,
+    pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to(p_person::text, 'UTF8')), 'hex'),
+    v_party);
+
+  RETURN pg_catalog.jsonb_build_object(
+    'outcome', 'added', 'personId', v_party, 'repeated', false, 'state', 'present')
+    || CASE WHEN v_address = 'left_out' THEN '{"leftOut": ["email"]}'::jsonb ELSE '{}'::jsonb END;
+END;
+$$;
+
+GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
+SET LOCAL ROLE tenant_guard;
+
+CREATE OR REPLACE FUNCTION tenant_guard.create_crm_person(p_tenant_id uuid, p_operation_id uuid, p_values jsonb)
+RETURNS jsonb
+LANGUAGE plpgsql
+VOLATILE
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_ctx tenant_guard.command_context;
+  v_person jsonb;
+  v_identity text;
+  v_answer jsonb;
+BEGIN
+  v_ctx := tenant_guard.begin_human_command(p_tenant_id, 'admin.crm.manage');
+  PERFORM tenant_guard.lock_live_assignment(v_ctx, 'admin.crm.manage');
+
+  IF p_operation_id IS NULL THEN
+    RAISE EXCEPTION 'tenant_guard: an operation id is required' USING ERRCODE = '22023';
+  END IF;
+
+  v_person := tenant_guard.person_values(p_values);
+
+  IF v_person IS NULL THEN
+    RETURN pg_catalog.jsonb_build_object('outcome', 'refused', 'code', 'value_not_accepted');
+  END IF;
+
+  v_identity := 'crm/' || p_operation_id::text;
+  v_answer := tenant_guard.person_receipt_answer(v_ctx.tenant_id, v_identity, v_person);
+
+  IF v_answer IS NOT NULL THEN
+    RETURN v_answer;
+  END IF;
+
+  RETURN tenant_guard.create_person(
+    v_ctx.tenant_id, v_identity, private.caller_profile_id(), 'crm_record',
+    v_person || pg_catalog.jsonb_build_object('typed_email', private.crm_typed_email(p_values)), NULL);
+END;
+$$;
+
+RESET ROLE;
+REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
+
+NOTIFY pgrst, 'reload schema';
+
+COMMIT;

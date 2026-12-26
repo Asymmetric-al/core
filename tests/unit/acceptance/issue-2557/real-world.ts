@@ -226,6 +226,7 @@ const outcomesSchema = z.array(
     ]),
     reason_code: z.string().nullable(),
     added_record_id: z.string().nullable(),
+    left_out_fields: z.array(z.string()).nullable(),
   }),
 );
 
@@ -315,7 +316,7 @@ export async function realWorld(
         },
     outcomes: async (importId) => {
       const { rows } = await db.query(
-        `select row_number, outcome, reason_code, added_record_id
+        `select row_number, outcome, reason_code, added_record_id, left_out_fields
            from public.imports_migration_row_outcomes
           where import_id = $1 order by row_number`,
         [importId],

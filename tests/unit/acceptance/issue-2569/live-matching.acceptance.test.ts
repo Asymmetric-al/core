@@ -91,6 +91,13 @@ describe("#2569 the live matching owner", () => {
       "private.crm_person_revision",
       "private.crm_surviving_donor",
       "private.crm_people_by_email",
+      "private.crm_people_at_email",
+      "private.crm_surviving_people",
+      "private.crm_name_text",
+      "private.crm_phone_text",
+      "private.crm_email_key",
+      "private.crm_person_values",
+      "private.crm_typed_email",
       "private.find_crm_people",
       "private.check_crm_people",
     ].map((name) => bodies.get(name));
@@ -98,7 +105,7 @@ describe("#2569 the live matching owner", () => {
     expect(rules).not.toContain(undefined);
     expect({
       [CRM_PEOPLE_RULES]: digestOf(rules.join("\n")),
-    }).toEqual({ "crm-people-rules-2": "f7ea9b4b50576e5e" });
+    }).toEqual({ "crm-people-rules-3": "62efff15e05835bc" });
   });
 
   it("takes no answer of another organization, and none it does not know", async () => {
@@ -136,6 +143,123 @@ describe("#2569 the live matching owner", () => {
         records: [
           { id: TENANT, revision: "r", firstName: "agrees" },
           { id: PERSON, revision: "r", firstName: "differs" },
+        ],
+      },
+    ]);
+  });
+
+  const OTHER = "0f6b7f4e-2f0f-4b53-9a52-0d8a3f3a7c03";
+
+  const mailbox = async (
+    ...people: readonly (readonly [string, boolean, "holds" | "shares"])[]
+  ) => {
+    const [found] = await ask({
+      outcome: "answered",
+      tenant_id: TENANT,
+      people: people.map(([id, agrees, how]) => ({
+        row_number: 0,
+        id,
+        revision: "r",
+        agrees,
+        ...(how === "shares" && { shares: true }),
+      })),
+    });
+
+    return found;
+  };
+
+  it("matches the one holder of a shared address whose name agrees, like anybody else", async () => {
+    await expect(
+      mailbox([TENANT, false, "shares"], [PERSON, true, "holds"]),
+    ).resolves.toEqual({
+      found: "one_person",
+      record: { id: PERSON, revision: "r", firstName: "agrees" },
+    });
+  });
+
+  it.each([
+    ["a person who shares it agrees", [false, true]],
+    ["both agree", [true, true]],
+    ["nobody agrees", [false, false]],
+  ] as const)(
+    "leaves a shared address to a member when %s",
+    async (_, [holder, sharer]) => {
+      await expect(
+        mailbox([TENANT, holder, "holds"], [PERSON, sharer, "shares"]),
+      ).resolves.toEqual({
+        found: "shared_mailbox",
+        records: [
+          {
+            id: TENANT,
+            revision: "r",
+            firstName: holder ? "agrees" : "differs",
+          },
+          {
+            id: PERSON,
+            revision: "r",
+            firstName: sharer ? "agrees" : "differs",
+          },
+        ],
+      });
+    },
+  );
+
+  it("matches nobody by a shared address that has two holders, or none", async () => {
+    await expect(
+      mailbox(
+        [TENANT, true, "holds"],
+        [PERSON, false, "holds"],
+        [OTHER, false, "shares"],
+      ),
+    ).resolves.toMatchObject({ found: "shared_mailbox" });
+    await expect(mailbox([TENANT, true, "shares"])).resolves.toMatchObject({
+      found: "shared_mailbox",
+    });
+  });
+
+  it("asks the check beside whom a person is added, and says what is left out", async () => {
+    const sent: unknown[] = [];
+
+    const owner = createCrmPeopleOwner({
+      rpc: async (_, args) => {
+        sent.push(args);
+
+        return await Promise.resolve({
+          data: {
+            outcome: "answered",
+            tenant_id: TENANT,
+            people: [
+              { row_number: 0, refused: [], changes: [], left_out: ["email"] },
+              { row_number: 1, refused: [], changes: [] },
+              { row_number: 2, refused: ["phone"], changes: [] },
+            ],
+          },
+          error: null,
+        });
+      },
+    });
+
+    await expect(
+      owner.validate({
+        actingPerson: acting,
+        importId: PERSON,
+        people: [
+          { row: 2, values: [], separateFrom: [TENANT] },
+          { row: 3, values: [], separateFrom: [] },
+          { row: 4, values: [] },
+        ],
+      }),
+    ).resolves.toEqual([
+      { outcome: "accepted", changes: [], leftOut: ["email"] },
+      { outcome: "accepted", changes: [] },
+      { outcome: "refused", fields: ["phone"] },
+    ]);
+    expect(sent).toMatchObject([
+      {
+        p_rows: [
+          { row_number: 0, separate_from: [TENANT] },
+          { row_number: 1, separate_from: [] },
+          { row_number: 2, separate_from: [] },
         ],
       },
     ]);

@@ -45,6 +45,7 @@ import { outcomeCode } from "./outcome-codes";
 import type { OutcomeCode } from "./outcome-codes";
 import {
   decidedByPerson,
+  fittedBy,
   groupRow,
   hasBoundId,
   isWrittenAsNew,
@@ -115,6 +116,7 @@ const validationAnswers = z.array(
           }),
         ]),
       ),
+      leftOut: z.array(z.string()).nonempty().optional(),
     }),
     z.object({
       outcome: z.literal("refused"),
@@ -284,7 +286,13 @@ async function groupRows(
   const asNew = await validated(
     free.flatMap(({ staged, match }) =>
       isWrittenAsNew(match) && !hasBoundId(match)
-        ? [{ row: staged.row, values: valuesOf(staged) }]
+        ? [
+            {
+              row: staged.row,
+              values: valuesOf(staged),
+              separateFrom: fittedBy(match),
+            },
+          ]
         : [],
     ),
   );

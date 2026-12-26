@@ -91,7 +91,7 @@ interface KnownPerson {
 }
 
 export function directory(
-  s: Pick<Stage, "answers" | "asked" | "isErased" | "people">,
+  s: Pick<Stage, "addedWithout" | "answers" | "asked" | "isErased" | "people">,
 ) {
   const others: KnownPerson[] = [];
   const mailboxes = new Set<string>();
@@ -163,6 +163,19 @@ export function directory(
       first === valueOf(values, "first_name") ? [id] : [],
     );
 
+  s.answers.holdersNow = ({ actingPerson: { tenantId }, values }) =>
+    withEmail(values, tenantId).flatMap(({ id }) =>
+      s.addedWithout.has(id) ? [] : [id],
+    );
+
+  s.answers.validate = ({ values, separateFrom = [] }) => ({
+    outcome: "accepted",
+    changes: [],
+    ...(withEmail(values).some(({ id }) => separateFrom.includes(id)) && {
+      leftOut: ["email"],
+    }),
+  });
+
   s.answers.find = ({ values }): PersonFound => {
     const found = withEmail(values);
 
@@ -182,7 +195,21 @@ export function directory(
       return { found: "nobody" };
     }
 
-    if (mailboxes.has(person.email)) {
+    const agreeing = records.filter(({ firstName }) => firstName === "agrees");
+    const [agrees] = agreeing;
+    const holders = records.filter(({ id }) => !s.addedWithout.has(id));
+
+    if (
+      holders.length < records.length &&
+      holders.length === 1 &&
+      agreeing.length === 1 &&
+      agrees !== undefined &&
+      holders.includes(agrees)
+    ) {
+      return { found: "one_person", record: agrees };
+    }
+
+    if (mailboxes.has(person.email) || holders.length < records.length) {
       return { found: "shared_mailbox", records };
     }
 

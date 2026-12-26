@@ -51,6 +51,7 @@ import {
   columnName,
   CORRECT_FOR_CHOICE,
   DUPLICATE_WORDS,
+  EMAIL_LEFT_OUT_WORDS,
   FILING_WORDS,
   GROUP_WORDS,
   HELD_ROW_WORDS,
@@ -590,6 +591,9 @@ function reasonsOf(
   });
 }
 
+const leavesEmailOut = ({ left_out_fields: leftOut }: ReviewRow) =>
+  leftOut?.includes("email") === true;
+
 function rowView(
   row: ReviewRow,
   sights: Sights,
@@ -611,6 +615,9 @@ function rowView(
     ...(isRestricted(row, sights) ? [ADDITION_WORDS.doNotContact] : []),
     ...(COUNTED_IN_HOUSEHOLD.has(row.group) && isAlone(row, fields)
       ? [ADDITION_WORDS.householdAlone]
+      : []),
+    ...(reason !== null && decision === "add_as_new" && leavesEmailOut(row)
+      ? [EMAIL_LEFT_OUT_WORDS.beforeConfirm]
       : []),
   ];
 
@@ -716,6 +723,7 @@ function outcomeRow(
   const reason = code === null ? null : reasonWords(code, outcome);
 
   const notes = [
+    ...(leavesEmailOut(row) ? [EMAIL_LEFT_OUT_WORDS.inResults] : []),
     ...(seesCells ? unsavedRestrictions(row, outcome, fields) : []),
     ...(isAlone(row, fields) ? [ADDITION_WORDS.householdAlone] : []),
     ...(isRestricted(row, sights) ? [ADDITION_WORDS.doNotContact] : []),

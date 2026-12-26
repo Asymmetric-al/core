@@ -7,7 +7,6 @@ import { z } from "zod";
 import {
   createCrmPerson,
   createImportedPerson,
-  PERSON_FIELDS,
 } from "../../../../../../packages/api/src/admin/crm/commands/create-person";
 import type {
   ImportedPersonValue,
@@ -97,10 +96,18 @@ describe("createCrmPerson", () => {
         args: {
           p_tenant_id: tenantId,
           p_operation_id: operationId,
-          p_values: PERSON_FIELDS.map((field, index) => ({
-            field,
-            value: String(index + 1),
-          })),
+          p_values: [
+            { field: "first_name", value: "1" },
+            { field: "last_name", value: "2" },
+            { field: "email", value: "3" },
+            { field: "phone", value: "4" },
+            { field: "address_street", value: "5" },
+            { field: "address_street2", value: "6" },
+            { field: "address_city", value: "7" },
+            { field: "address_state", value: "8" },
+            { field: "address_zip", value: "9" },
+            { field: "address_country", value: "10" },
+          ],
         },
       },
     ]);
@@ -225,6 +232,17 @@ describe("createCrmPerson", () => {
       }),
     ).rejects.toThrow(z.ZodError);
   });
+
+  it("never learns from an answer that somebody else has the address", async () => {
+    await expect(
+      createCrmPerson({
+        actor,
+        client: answering({ ...ADDED, leftOut: ["email"] }).client,
+        operationId,
+        person: { firstName: "Ana" },
+      }),
+    ).rejects.toThrow(z.ZodError);
+  });
 });
 
 describe("createImportedPerson", () => {
@@ -285,11 +303,24 @@ describe("createImportedPerson", () => {
     { outcome: "row_not_open" },
     { outcome: "unknown_anchor" },
     { outcome: "refused", code: "changed_since_check" },
+    { ...ADDED, leftOut: ["email"] },
   ])("gives the answer $outcome $code back", async (answer) => {
     await expect(
       createImportedPerson({ ...imported, client: answering(answer).client }),
     ).resolves.toEqual(answer);
   });
+
+  it.each([[[]], [["phone"]], [["email", "email"]]])(
+    "trusts no answer that leaves out %j",
+    async (leftOut) => {
+      await expect(
+        createImportedPerson({
+          ...imported,
+          client: answering({ ...ADDED, leftOut }).client,
+        }),
+      ).rejects.toThrow(z.ZodError);
+    },
+  );
 
   it("fails when the database fails", async () => {
     const { client } = answering({ code: "57014", message: "canceled" }, 500);
