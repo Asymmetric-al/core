@@ -1,0 +1,9 @@
+{
+  "reasons": [
+    "AL-2671 R36 (FR-76): the search in the review of an import compares names without accents through authz.search_term and authz.search_matches, like every other staff search. Both are postgres-owned invokers that work on the values they are given and read no table. The guard gains no table privilege."
+  ],
+  "entries": [
+    "authz.search_matches(text,text,text) EXECUTE",
+    "authz.search_term(text) EXECUTE"
+  ]
+}

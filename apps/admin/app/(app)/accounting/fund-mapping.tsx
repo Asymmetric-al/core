@@ -379,8 +379,9 @@ export function FundMappingSection({ canManage }: { canManage: boolean }) {
         </div>
         <p className="text-sm text-muted-foreground">
           In your books, a gift to a fund stays in that fund. A gift toward a
-          missionary goes into the fund you choose here. Asym can’t record gifts
-          toward missionaries yet, and will use these funds when it can.
+          missionary goes into the fund you choose here, and waits until you
+          have chosen one. What is already posted stays in its fund when you
+          choose another.
         </p>
       </div>
       {answer.isError ? (

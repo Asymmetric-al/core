@@ -24,12 +24,7 @@ function CareDirectoryContent() {
   });
 
   if (failure.blocking && isCareAccessDeniedError(failure.blocking)) {
-    return (
-      <CareNoAccessState
-        title="Care directory"
-        description={DIRECTORY_DESCRIPTION}
-      />
-    );
+    return <CareNoAccessState title="Care directory" />;
   }
 
   const canShow = failure.blocking === null;
@@ -79,12 +74,7 @@ export default function CareDirectoryPage() {
   const { capabilities } = useMC();
 
   if (!capabilities.includes("care.access")) {
-    return (
-      <CareNoAccessState
-        title="Care directory"
-        description={DIRECTORY_DESCRIPTION}
-      />
-    );
+    return <CareNoAccessState title="Care directory" />;
   }
 
   return <CareDirectoryContent />;
