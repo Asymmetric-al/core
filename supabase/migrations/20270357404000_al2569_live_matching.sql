@@ -1,4 +1,3 @@
--- EXPAND-EXCEPTION: The REVOKE statements clear the default grants of the table and functions this file creates. issue=AL-2569
 -- AL-2569, live half (Phase 4; O47, O95). Finds a person who is already in the CRM for the rows of a
 -- People import, says what a row would change, and files a possible duplicate. No page, route or
 -- job calls it yet.
