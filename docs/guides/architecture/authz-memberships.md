@@ -360,7 +360,7 @@ Only the trigger `audit_logs_fill_agent` writes them (`20270357366420`), so the 
 - The keys on `authz.memberships` and `public.tenants` are `ON DELETE RESTRICT`. While an account exists, its owner's membership and its organization cannot be deleted, and neither can the membership of anyone who gave it a right. Erasing a person and closing an account delete memberships ([ADR-0239](../../adr/0239-tenant-erasure-is-distinct-from-account-closure.md)). Neither command is built. They must first remove the agents the person owns, and decide what happens to rights that person gave to other people's agents.
 - An agent's connection is kept as evidence of what a person allowed. It holds its agent, its Legal Entity and the membership of the person who allowed it, and a token holds its connection, all `ON DELETE RESTRICT`. If these rows ever go, the order is tokens, connections, authorization requests, the agent, then the membership and the entity. The erasure policy for this evidence is undecided. Credential cleanup can remove expired requests and tokens under the limits above. It keeps the connections.
 - A stopped agent counts too: it keeps its owner's membership and its organization from being deleted.
-- No agent can connect. The database can take a program's question, a person's answer, exchange the code and rotate or revoke credentials. The public endpoints and the pages come later.
+- No agent can connect: `AGENT_CONNECTIONS_ENABLED` is off everywhere. The page that asks a person and the endpoint an agent reads from are not built.
 - No command takes a lost web address out of use, and none changes a main address once it is set. Whoever builds one takes `private.hold_agent_work` first; the triggers then end the connections.
 
 ## Key files
