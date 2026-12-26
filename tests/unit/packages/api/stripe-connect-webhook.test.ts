@@ -646,6 +646,23 @@ describe("Connected-accounts webhook: thin v2 account events (W8-R3, W8-R10, R31
     },
   );
 
+  it("leaves no timer behind once the account has answered", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+
+    const provider = fakeProvider({});
+    const { rawBody, signature } = signed(thinEvent());
+
+    await handler(fakeDatabase({ mappings: [] }), provider).POST(
+      request(rawBody, signature),
+    );
+
+    expect(provider.client.v2.core.accounts.retrieve).toHaveBeenCalledOnce();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
   it("gives its own Stripe client the same ten seconds for each answer (AL-2671 FR-153)", async () => {
     const send = vi
       .spyOn(
