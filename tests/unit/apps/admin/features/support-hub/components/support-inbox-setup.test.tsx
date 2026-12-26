@@ -8,11 +8,13 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { z } from "zod";
 
 import { SupportInbox } from "../../../../../../../apps/admin/features/support-hub/components/SupportInbox";
+import { SUPPORT_INBOXES_FIXTURE } from "../../../../../../../packages/api/src/admin/support-hub/adapter/fixtures";
 import { onlineManager } from "../../../../../../../apps/admin/node_modules/@tanstack/react-query/build/modern/index.js";
 import { NuqsTestingAdapter } from "../../../../../../../apps/admin/node_modules/nuqs/dist/adapters/testing.js";
 
@@ -65,6 +67,52 @@ function inboxResponse(path: string) {
 
   throw new Error(`Unexpected inbox request: ${path}`);
 }
+
+test("opens the source inbox history without making moved work replyable, even with an empty queue", async () => {
+  const { fetchSupport, staffWrapper } = supportQueries();
+  const history = "/api/admin/support/inboxes/support-inbox-default/moves";
+
+  fetchSupport.mockImplementation(async (path) => {
+    if (path === "/api/admin/support/inboxes") {
+      return Response.json({ inboxes: SUPPORT_INBOXES_FIXTURE });
+    }
+
+    if (path === history) {
+      return Response.json({
+        inboxId: "support-inbox-default",
+        moves: [
+          {
+            id: "move-1",
+            conversationId: "conv-1",
+            postedAt: "2026-04-15T09:00:00.000Z",
+            source: "General",
+            destination: "Finance",
+            reason: "Review payment",
+          },
+        ],
+      });
+    }
+
+    return inboxResponse(path);
+  });
+  renderInbox(staffWrapper);
+  await screen.findByText("No conversations yet");
+  expect(fetchSupport).not.toHaveBeenCalledWith(history, expect.anything());
+  fireEvent.click(screen.getByRole("button", { name: "Move history" }));
+
+  const dialog = within(
+    await screen.findByRole("dialog", { name: "Move history" }),
+  );
+
+  await dialog.findByText("Review payment", {}, { timeout: 5000 });
+
+  const marker = dialog.getByLabelText("Activity entry");
+  expect(marker.textContent).toContain("Moved to Finance");
+  expect(marker.textContent).toContain("conv-1");
+  expect(marker.querySelector("a, button")).toBeNull();
+  expect(dialog.queryByRole("button", { name: "Reply" })).toBeNull();
+  expect(screen.getByText("No conversations yet")).toBeTruthy();
+});
 
 test("renders the agent setup notice above the summary when setup reads succeed on first load", async () => {
   const { fetchSupport, staffWrapper } = supportQueries();

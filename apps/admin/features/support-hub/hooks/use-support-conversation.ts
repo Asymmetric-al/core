@@ -12,10 +12,10 @@ import {
 import type { SupportReadOutcome } from "../lib/api-client";
 import { supportHubQueryKeys } from "../lib/query-keys";
 
-import type { SupportConversation } from "@asym/database/hooks";
+import type { SupportConversationDetail } from "@asym/api/admin/support-hub/answers";
 
 interface UseSupportConversationReturn {
-  data: SupportConversation | undefined;
+  data: SupportConversationDetail | undefined;
   isLoading: boolean;
   isReady: boolean;
   isError: boolean;
