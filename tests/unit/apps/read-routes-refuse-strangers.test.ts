@@ -44,6 +44,7 @@ const OPEN_TO_VISITORS = {
   "admin/app/api/playwright-ready": { status: 200, reads: [] },
   "admin/app/auth/callback": { status: 307, reads: [] },
   "admin/app/auth/link/[selector]": { status: 200, reads: [] },
+  "admin/app/oauth/authorize": { status: 404, reads: [] },
   "donor/app/(auth)/forgot-password/callback": { status: 307, reads: [] },
   "donor/app/api/[...slug]": { status: 404, reads: [] },
   "donor/app/api/auth/demo-account": { status: 200, reads: [] },
