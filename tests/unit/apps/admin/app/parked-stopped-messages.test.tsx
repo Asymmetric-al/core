@@ -184,6 +184,10 @@ test("keeps the list readable when a message offers a decision this page doesn't
   const [unknown, known] = await show().findAllByRole("listitem");
   const settling = { name: "Settle without a change" };
 
+  if (!unknown || !known) {
+    throw new Error("The list doesn't show both messages");
+  }
+
   expect(unknown.textContent).toContain("Refund of $40.00");
   expect(within(unknown).queryByRole("button", settling)).toBeNull();
   expect(within(known).getByRole("button", settling)).toBeTruthy();
