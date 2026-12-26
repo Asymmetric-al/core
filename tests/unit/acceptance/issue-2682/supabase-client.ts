@@ -13,6 +13,8 @@ import { attempt, role } from "../issue-2681/wp8a-rest2a-harness";
 
 type Ask = (sql: string, values: unknown[]) => Promise<Attempt>;
 
+const DATA = "/rest/v1/";
+
 const requestBody = z.record(z.string(), z.json());
 
 const signatureRow = z.object({
@@ -20,29 +22,58 @@ const signatureRow = z.object({
   lists: z.array(z.string()),
 });
 
-function rowsAskedFor(target: string, searchParams: URLSearchParams) {
-  const values: string[] = [];
+const FILTERS = /^(eq|ilike|in)\.(.*)$/su;
 
-  const tests = [...searchParams].flatMap(([name, test]) => {
-    if (name === "select") {
+function rowsAskedFor(target: string, searchParams: URLSearchParams) {
+  const values: unknown[] = [];
+
+  const where = [...searchParams].flatMap(([name, test]) => {
+    if (["select", "order", "limit"].includes(name)) {
       return [];
     }
 
+    const column = escapeIdentifier(name);
+
     if (test === "is.null") {
-      return [`${escapeIdentifier(name)} is null`];
+      return [`${column} is null`];
     }
 
-    if (!test.startsWith("eq.")) {
+    const [, filter, value = ""] = FILTERS.exec(test) ?? [];
+
+    if (filter === undefined) {
       throw new Error(`Unexpected filter: ${name}=${test}`);
     }
 
-    return [`${escapeIdentifier(name)} = $${values.push(test.slice(3))}`];
+    if (filter === "in") {
+      const listed = value.slice(1, -1).replaceAll('"', "").split(",");
+
+      return [`${column}::text = any($${values.push(listed)}::text[])`];
+    }
+
+    const operator = filter === "eq" ? "=" : "ilike";
+
+    return [`${column} ${operator} $${values.push(value)}`];
   });
+
+  const order = (searchParams.get("order") ?? "")
+    .split(",")
+    .filter(Boolean)
+    .map((term) => {
+      const [name = "", direction = "asc"] = term.split(".");
+
+      return `${escapeIdentifier(name)} ${direction === "desc" ? "desc" : "asc"}`;
+    });
+
+  const columns = (searchParams.get("select") ?? "*")
+    .split(",")
+    .map((name) => (name === "*" ? "t.*" : `t.${escapeIdentifier(name)}`));
 
   return {
     sql: `select to_jsonb(r) as r, true as many
-            from (select ${searchParams.get("select") ?? "*"} from public.${escapeIdentifier(target)}
-                   where ${tests.join(" and ")}) r`,
+            from (select ${columns.join(", ")} from public.${escapeIdentifier(target)} t
+                   where ${where.join(" and ")}
+                   ${order.length > 0 ? `order by ${order.join(", ")}` : ""}
+                   limit $${values.push(searchParams.get("limit"))}::int) r`,
     values,
   };
 }
@@ -57,8 +88,11 @@ async function functionCalled(ask: Ask, name: string, init?: RequestInit) {
                              from unnest(p.proargtypes) with ordinality a(type, place)
                              join pg_type t on t.oid = a.type
                             where t.typcategory = 'A')) as lists
-       from pg_proc p where p.oid = $1::regproc`,
-    [fn],
+       from pg_proc p
+      where p.pronamespace = 'public'::regnamespace and p.proname = $1
+        and $2::text[] <@ coalesce(p.proargnames, '{}')
+        and p.pronargs - p.pronargdefaults <= cardinality($2::text[])`,
+    [name, Object.keys(args)],
   );
 
   const { many, lists } = signatureRow.parse(signature.rows[0]);
@@ -87,7 +121,7 @@ export async function asService(db: Client, sql: string, values: unknown[]) {
   return answer;
 }
 
-export function supabaseOver(ask: Ask) {
+export function supabaseOver(ask: Ask, files?: typeof fetch) {
   let last: Promise<unknown> = Promise.resolve();
 
   async function inTurn(sql: string, values: unknown[]) {
@@ -99,7 +133,12 @@ export function supabaseOver(ask: Ask) {
 
   return createFakeSupabaseClient(async (input, init) => {
     const { pathname, searchParams } = postgrestRequestUrl(input);
-    const [target = "", name] = pathname.slice("/rest/v1/".length).split("/");
+
+    if (files && !pathname.startsWith(DATA)) {
+      return await files(input, init);
+    }
+
+    const [target = "", name] = pathname.slice(DATA.length).split("/");
 
     const { sql, values } = name
       ? await functionCalled(inTurn, name, init)

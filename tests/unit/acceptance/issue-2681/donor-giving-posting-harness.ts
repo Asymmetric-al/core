@@ -29,7 +29,12 @@ import {
   readText,
 } from "./postgres-result";
 
-export type Giver = { id: string; email: string; last: string };
+export type Giver = {
+  id: string;
+  email: string;
+  last: string;
+  first?: string;
+};
 
 export type Stage = {
   side: Side;
@@ -101,7 +106,11 @@ export function postingKit(db: pg.Client, eventTime?: () => number) {
 
     const intake = await giftIntake(db, side, {
       lines: options.lines ?? (await split(side)),
-      contact: { email: person.email, first: "Ada", last: person.last },
+      contact: {
+        email: person.email,
+        first: person.first ?? "Ada",
+        last: person.last,
+      },
       anonymous: options.anonymous,
     });
 

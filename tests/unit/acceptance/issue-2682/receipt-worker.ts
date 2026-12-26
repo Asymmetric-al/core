@@ -2,30 +2,26 @@ import type { Client } from "pg";
 import { expect } from "vitest";
 
 import { runReceiptFileJob } from "../../../../packages/api/src/receipt-files/render-job";
-import type {
-  ReceiptFileJobClient,
-  ReceiptRenderer,
-} from "../../../../packages/api/src/receipt-files/render-job";
-import {
-  createFakeSupabaseClient,
-  postgrestRequestUrl,
-} from "../../../../packages/api/tests/fixtures/fake-supabase-client";
-import { readRow } from "../issue-2681/postgres-result";
+import type { ReceiptRenderer } from "../../../../packages/api/src/receipt-files/render-job";
+import { postgrestRequestUrl } from "../../../../packages/api/tests/fixtures/fake-supabase-client";
 import { role } from "../issue-2681/wp8a-rest2a-harness";
 import type { SampleOrganization } from "./sample-organization";
-import { asService } from "./supabase-client";
+import { asService, supabaseOver } from "./supabase-client";
 
-const OBJECT_PATH = /^\/storage\/v1\/object\/gift-files\//u;
+const OBJECT_PATH = /^\/storage\/v1\/object\/(info\/)?gift-files\//u;
 
-function receiptStorage(db: Client, stored: Map<string, string>) {
-  return createFakeSupabaseClient(async (input, init) => {
-    const key = decodeURIComponent(
-      postgrestRequestUrl(input).pathname.replace(OBJECT_PATH, ""),
-    );
+const NOTHING_KEPT = "e30=";
+
+function receiptStorage(db: Client, stored: Map<string, string>): typeof fetch {
+  const notes = new Map<string, string>();
+
+  return async (input, init) => {
+    const { pathname } = postgrestRequestUrl(input);
+    const key = decodeURIComponent(pathname.replace(OBJECT_PATH, ""));
 
     if (init?.method === "POST") {
       const bytes = await new Response(init.body).text();
-      const kept = new Headers(init.headers).get("x-metadata") ?? "e30=";
+      const kept = new Headers(init.headers).get("x-metadata") ?? NOTHING_KEPT;
       await role(db, null);
       await db.query(
         `insert into storage.objects (bucket_id, name, metadata)
@@ -33,19 +29,24 @@ function receiptStorage(db: Client, stored: Map<string, string>) {
         [key, new TextEncoder().encode(bytes).byteLength, kept],
       );
       stored.set(key, bytes);
+      notes.set(key, atob(kept));
 
       return Response.json({ Key: `gift-files/${key}` });
     }
 
     const bytes = stored.get(key);
 
-    return bytes === undefined
-      ? Response.json(
-          { statusCode: "404", message: "Object not found" },
-          { status: 404 },
-        )
+    if (bytes === undefined) {
+      return Response.json(
+        { statusCode: "404", message: "Object not found" },
+        { status: 404 },
+      );
+    }
+
+    return OBJECT_PATH.exec(pathname)?.[1]
+      ? new Response(`{"metadata":${notes.get(key)}}`)
       : new Response(bytes);
-  }).storage;
+  };
 }
 
 export function receiptWorker(
@@ -55,22 +56,10 @@ export function receiptWorker(
   const stored = new Map<string, string>();
   const printed: { tenantId: string; html: string }[] = [];
 
-  const client: ReceiptFileJobClient = {
-    storage: receiptStorage(db, stored),
-    rpc: async (fn, args = {}) => {
-      const names = Object.keys(args).map((name, i) => `${name} => $${i + 1}`);
-
-      const answer = await asService(
-        db,
-        `select public.${fn}(${names.join(", ")}) as r`,
-        Object.values(args),
-      );
-
-      return answer.ok
-        ? { data: readRow(answer.rows[0]).r, error: null }
-        : { data: null, error: { code: answer.code, message: answer.message } };
-    },
-  };
+  const client = supabaseOver(
+    async (sql, values) => await asService(db, sql, values),
+    receiptStorage(db, stored),
+  );
 
   const renderer: ReceiptRenderer = {
     render: async ({ html, tenantId }) => {
@@ -103,7 +92,7 @@ export function receiptWorker(
     );
   }
 
-  return { work, stored };
+  return { work, stored, client };
 }
 
 const plain = (html: string) =>
