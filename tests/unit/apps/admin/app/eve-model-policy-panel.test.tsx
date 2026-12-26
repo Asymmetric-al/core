@@ -1090,13 +1090,18 @@ describe("AL-3339 Unit 5: Eve model policy keeps the form mounted on a failed re
     window.history.replaceState(null, "", "/#eve-model-policy");
     const scroll = vi.fn();
 
-    const originalScroll = Element.prototype.scrollIntoView.bind(
+    const originalScrollDescriptor = Object.getOwnPropertyDescriptor(
       Element.prototype,
+      "scrollIntoView",
     );
 
-    Element.prototype.scrollIntoView = function scrollIntoView(this: Element) {
-      scroll(this.id);
-    };
+    Object.defineProperty(Element.prototype, "scrollIntoView", {
+      configurable: true,
+      writable: true,
+      value(this: Element) {
+        scroll(this.id);
+      },
+    });
 
     const frames: FrameRequestCallback[] = [];
 
@@ -1181,7 +1186,16 @@ describe("AL-3339 Unit 5: Eve model policy keeps the form mounted on a failed re
 
       expect(totalScrolls).toBe(loadScrolls);
     } finally {
-      Element.prototype.scrollIntoView = originalScroll;
+      if (originalScrollDescriptor) {
+        Object.defineProperty(
+          Element.prototype,
+          "scrollIntoView",
+          originalScrollDescriptor,
+        );
+      } else {
+        Reflect.deleteProperty(Element.prototype, "scrollIntoView");
+      }
+
       window.history.replaceState(null, "", "/");
     }
   });
