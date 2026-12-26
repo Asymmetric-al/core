@@ -176,6 +176,34 @@ describe.skipIf(!ADMIN_URL)("#620 a person who shares a mailbox", () => {
     await expect(rollBackImport(db)).rejects.toMatchObject({ code: "55000" });
   });
 
+  it("keeps the lease's chunk key through a rollback attempt even without a mailbox", async () => {
+    const claim = await claimedImport(db, await realWorld(db), 1);
+
+    const answer = await claim.world.work.rpc("record_import_outcomes", {
+      p_dispatch_request_id: claim.request,
+      p_fencing_token: claim.token,
+      p_outcomes: [
+        {
+          row_number: claim.rows[0]?.row ?? 0,
+          outcome: "not_added",
+          added_record_id: null,
+          reason_code: "owner_refused",
+          chunk_key: 99,
+        },
+      ],
+    });
+
+    expect(answer).toMatchObject({ data: { chunk_counts: { not_added: 1 } } });
+    await expect(
+      valueOf(
+        db,
+        "select chunk_key as value from public.imports_migration_row_outcomes where import_id = $1",
+        [claim.id],
+      ),
+    ).resolves.toBe(1);
+    await expect(rollBackImport(db)).rejects.toMatchObject({ code: "55000" });
+  });
+
   it("is added without the address that somebody in the decision holds", async () => {
     const mary = await known("Mary");
     await decide(db, running, [mary]);

@@ -1,5 +1,5 @@
 -- Takes 20270357408001_al620_shared_mailbox_import.sql back, before the rollback of 20270357408000. Only
--- while no row names a field it leaves out: it stops otherwise. The functions get the text they had
+-- before the first omission or recorded chunk key. The functions get the text they had
 -- before. Until 20270357408000 is taken back too, the core refuses the older import payload.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
@@ -13,7 +13,7 @@ BEGIN
   IF EXISTS (SELECT FROM public.crm_shared_mailboxes)
      OR EXISTS (SELECT FROM public.crm_person_receipts WHERE separation_digest IS NOT NULL)
      OR EXISTS (SELECT FROM public.imports_migration_staged_rows WHERE left_out_fields IS NOT NULL)
-     OR EXISTS (SELECT FROM public.imports_migration_row_outcomes WHERE left_out_fields IS NOT NULL) THEN
+     OR EXISTS (SELECT FROM public.imports_migration_row_outcomes WHERE left_out_fields IS NOT NULL OR chunk_key IS NOT NULL) THEN
     RAISE EXCEPTION 'AL-620 shared mailbox is in use: repair forward' USING ERRCODE = '55000';
   END IF;
 END;
@@ -925,11 +925,12 @@ RESET ROLE;
 REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
 
 DELETE FROM public.field_policies
- WHERE record_type IN ('imports_migration_staged_rows', 'imports_migration_row_outcomes')
-   AND field_key = 'left_out_fields';
+ WHERE (record_type IN ('imports_migration_staged_rows', 'imports_migration_row_outcomes')
+        AND field_key = 'left_out_fields')
+    OR (record_type = 'imports_migration_row_outcomes' AND field_key = 'chunk_key');
 
 DROP TRIGGER imports_migration_staged_rows_left_out_no_mutate ON public.imports_migration_staged_rows;
-ALTER TABLE public.imports_migration_row_outcomes DROP COLUMN left_out_fields;
+ALTER TABLE public.imports_migration_row_outcomes DROP COLUMN left_out_fields, DROP COLUMN chunk_key;
 ALTER TABLE public.imports_migration_staged_rows DROP COLUMN left_out_fields;
 
 NOTIFY pgrst, 'reload schema';

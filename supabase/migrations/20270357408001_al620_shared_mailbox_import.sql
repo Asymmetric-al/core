@@ -8,30 +8,33 @@
 --    the added person really came without. Both hold field names and no value.
 -- 2. record_import_plan_rows, record_import_outcomes and read_import_review_rows store and read them. An
 --    added row with something left out counts as added, and as nothing else. The worker completes
---    each chunk with its stored counts, including outcomes saved before a retry.
+--    each chunk with its stored counts, including outcomes saved before a retry. The chunk key
+--    comes from the lease and stays with the outcome when the plan and its positions expire.
 -- 3. create_imported_person proves p_separate_from: exactly the records of the confirmed row whose
 --    decision is add_as_new, and nobody for another row. Any other list is value_not_accepted.
 --
 -- No page, route or job calls create_imported_person yet.
 --
 -- Locks of this file: ALTER TABLE takes ACCESS EXCLUSIVE on the staged rows and the row outcomes until
--- COMMIT, for a column without a default, which reads no row. That is why the form of the columns is
+-- COMMIT, for columns without defaults, which reads no row. That is why the form of the columns is
 -- checked where they are written and not by a constraint. Each lock waits at most five seconds. The
 -- field policy insert takes ROW EXCLUSIVE.
 --
 -- Recovery. A second run stops at ADD COLUMN (42701) and changes nothing. This file has committed when
 -- this read-only check is true:
 --   SELECT EXISTS (SELECT FROM pg_attribute WHERE attrelid = 'public.imports_migration_row_outcomes'::regclass
---                    AND attname = 'left_out_fields' AND NOT attisdropped);
+--                    AND attname = 'chunk_key' AND NOT attisdropped);
 -- Down: rollback_20270357408001_al620_shared_mailbox_import.sql, before the rollback of 20270357408000
--- and only while no row names a field it leaves out. After the first one, repair forward.
+-- and only before the first omission or recorded chunk key. After that, repair forward.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 SET LOCAL search_path = '';
 
 ALTER TABLE public.imports_migration_staged_rows ADD COLUMN left_out_fields jsonb;
-ALTER TABLE public.imports_migration_row_outcomes ADD COLUMN left_out_fields jsonb;
+ALTER TABLE public.imports_migration_row_outcomes
+  ADD COLUMN left_out_fields jsonb,
+  ADD COLUMN chunk_key integer;
 
 CREATE TRIGGER imports_migration_staged_rows_left_out_no_mutate
   BEFORE UPDATE ON public.imports_migration_staged_rows
@@ -43,9 +46,11 @@ ALTER TABLE public.imports_migration_staged_rows
 
 INSERT INTO public.field_policies
   (record_type, field_key, surface, visible, editable, exportable, sensitivity_category)
-SELECT tables.record_type, 'left_out_fields', surfaces.surface, false, false, false,
+SELECT fields.record_type, fields.field_key, surfaces.surface, false, false, false,
        'internal'::public.field_sensitivity_category
-  FROM (VALUES ('imports_migration_staged_rows'), ('imports_migration_row_outcomes')) AS tables (record_type)
+  FROM (VALUES ('imports_migration_staged_rows', 'left_out_fields'),
+               ('imports_migration_row_outcomes', 'left_out_fields'),
+               ('imports_migration_row_outcomes', 'chunk_key')) AS fields (record_type, field_key)
  CROSS JOIN unnest(ARRAY['mission_control', 'donor', 'missionary', 'public', 'export']) AS surfaces (surface)
 ON CONFLICT ON CONSTRAINT field_policies_lookup_key DO NOTHING;
 
@@ -606,6 +611,8 @@ DECLARE
   v_planned integer;
   v_new record;
   v_chunk jsonb;
+  v_chunk_rows integer[];
+  v_proven boolean;
   v_open bigint;
   v_left bigint;
   v_lost boolean;
@@ -674,7 +681,7 @@ BEGIN
   WITH recorded AS (
     INSERT INTO public.imports_migration_row_outcomes (
       tenant_id, environment, import_id, row_number, outcome, reason_code, added_record_id, left_out_fields,
-      retention_class
+      chunk_key, retention_class
     )
     SELECT v_import.tenant_id, v_import.environment, v_import.id,
            g.row_number,
@@ -687,7 +694,7 @@ BEGIN
                   SELECT FROM public.crm_shared_mailboxes AS m
                    WHERE m.tenant_id = v_import.tenant_id AND m.party_id = r.party_id
                      AND m.identity = r.identity) THEN '["email"]'::jsonb END,
-           'run_evidence'
+           v_lease.chunk_key, 'run_evidence'
       FROM pg_catalog.jsonb_to_recordset(p_outcomes)
              AS g (row_number integer, outcome text, reason_code text, added_record_id uuid, left_out_fields jsonb)
       LEFT JOIN public.crm_person_receipts AS r
@@ -750,8 +757,35 @@ BEGIN
     RETURN pg_catalog.jsonb_build_object('outcome', 'authority_lost');
   END IF;
 
-  -- Only inserts advance the import. The lease covers the first decision for each row in
-  -- this chunk, including rows no longer handed out by read_import_chunk on a retry.
+  -- The confirmed plan has consecutive positions, including rows that need no write.
+  -- Use its index while the whole range is present, even for outcomes predating chunk keys.
+  v_chunk_rows := ARRAY(
+    SELECT s.row_number
+      FROM public.imports_migration_staged_rows AS s
+     WHERE s.tenant_id = v_import.tenant_id
+       AND s.environment = v_import.environment
+       AND s.import_id = v_import.id
+       AND s.plan_revision = v_import.plan_revision
+       AND s.position > v_from
+       AND s.position <= v_from + v_lease.chunk_size);
+
+  IF pg_catalog.cardinality(v_chunk_rows) <> greatest(0, least(v_lease.chunk_size, v_import.row_count - v_from)) THEN
+    -- A sweep can remove just part of this range. Only this recovery path reads the
+    -- whole import. A missing historical key makes the partition unknowable.
+    SELECT pg_catalog.array_agg(o.row_number) FILTER (WHERE o.chunk_key = v_lease.chunk_key),
+           pg_catalog.count(o.chunk_key) = pg_catalog.count(*)
+             AND pg_catalog.count(*) = v_import.new_count + coalesce(v_import.update_count, 0)
+      INTO v_chunk_rows, v_proven
+      FROM public.imports_migration_row_outcomes AS o
+     WHERE o.tenant_id = v_import.tenant_id
+       AND o.environment = v_import.environment
+       AND o.import_id = v_import.id;
+
+    IF v_import.status = 'importing' OR v_proven IS NOT TRUE THEN
+      RAISE EXCEPTION 'imports: incomplete chunk evidence' USING ERRCODE = '55000';
+    END IF;
+  END IF;
+
   SELECT pg_catalog.jsonb_build_object(
            'added', pg_catalog.count(*) FILTER (WHERE o.outcome = 'added'),
            'not_added', pg_catalog.count(*) FILTER (WHERE o.outcome = 'not_added'),
@@ -759,18 +793,11 @@ BEGIN
            'not_filled_in', pg_catalog.count(*) FILTER (WHERE o.outcome = 'not_filled_in'),
            'kept', pg_catalog.count(*) FILTER (WHERE o.outcome = 'kept'))
     INTO v_chunk
-    FROM public.imports_migration_staged_rows AS s
-    JOIN public.imports_migration_row_outcomes AS o
-      ON o.tenant_id = s.tenant_id
-     AND o.environment = s.environment
-     AND o.import_id = s.import_id
-     AND o.row_number = s.row_number
-   WHERE s.tenant_id = v_import.tenant_id
-     AND s.environment = v_import.environment
-     AND s.import_id = v_import.id
-     AND s.plan_revision = v_import.plan_revision
-     AND s.position > v_from
-     AND s.position <= v_from + v_lease.chunk_size;
+    FROM public.imports_migration_row_outcomes AS o
+   WHERE o.tenant_id = v_import.tenant_id
+     AND o.environment = v_import.environment
+     AND o.import_id = v_import.id
+     AND o.row_number = ANY (v_chunk_rows);
 
   RETURN pg_catalog.jsonb_build_object(
     'outcome', 'recorded',

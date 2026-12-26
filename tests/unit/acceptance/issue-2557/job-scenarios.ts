@@ -188,7 +188,7 @@ export const nextEvent = ({ box }: Pick<Confirmed, "box">): SentEvent => {
   return event;
 };
 
-const failingOnce = (
+export const failingOnce = (
   world: WorkflowWorld,
   name: string,
   when: "before" | "after",
@@ -608,6 +608,41 @@ export function describeImportJob(
           .filter(([name]) => name === "[imports-migration] progress_recorded"),
       ).toHaveLength(1);
     });
+
+    it.each([
+      { empty: false, error: "request_refused" },
+      { empty: true, error: "unexpected_failure" },
+    ])(
+      "cannot finish an active import without its plan even when empty is $empty",
+      async ({ empty, error }) => {
+        const s = await confirmedImport(world);
+        await s.start();
+
+        const missingPlan: WorkflowWorld = {
+          ...world.work,
+          rpc: async (name, args) => {
+            const answer = await world.work.rpc(name, args);
+
+            if (name !== "read_import_chunk") {
+              return answer;
+            }
+
+            const chunk = z.record(z.string(), z.json()).parse(dataOf(answer));
+
+            return {
+              data: { ...chunk, use: null, rows: empty ? [] : chunk.rows },
+            };
+          },
+        };
+
+        await expect(s.drain(missingPlan)).rejects.toThrow(error);
+        expect(s.asked).toEqual([]);
+        await expect(world.outcomes(s.id)).resolves.toEqual([]);
+        await expect(s.view()).resolves.toMatchObject({
+          status: { code: "importing" },
+        });
+      },
+    );
 
     it("changes nothing when a finished chunk is delivered again", async () => {
       const s = await confirmedImport(world);

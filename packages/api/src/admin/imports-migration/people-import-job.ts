@@ -483,12 +483,10 @@ export function createPeopleImportJob({
         return lost;
       }
 
-      const { outcomes, isLost, failure } = await addRows(
-        work,
-        actingPerson,
-        chunk,
-        rows,
-      );
+      const { outcomes, isLost, failure } =
+        chunk.use === null
+          ? { outcomes: [], isLost: false, failure: undefined }
+          : await addRows(work, actingPerson, chunk, rows);
 
       if (failure !== undefined && outcomes.length === 0) {
         throw failure.error;
@@ -505,6 +503,10 @@ export function createPeopleImportJob({
 
       if (recorded === "authority_lost") {
         return lost;
+      }
+
+      if (chunk.use === null && recorded.status === "importing") {
+        throw new Error("unexpected_failure");
       }
 
       const { result, rowCount, changedCount } = countsOf(

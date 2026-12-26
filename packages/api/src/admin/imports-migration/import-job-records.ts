@@ -51,7 +51,7 @@ const contentSchema = z.object({
   household_rows: count,
 });
 
-const rowsSchema = z.object({
+const plannedRowsSchema = z.object({
   outcome: z.literal("found"),
   tenant_id: z.guid(),
   row_count: count,
@@ -70,6 +70,10 @@ const rowsSchema = z.object({
     ]),
   ),
 });
+
+const rowsSchema = plannedRowsSchema.or(
+  plannedRowsSchema.extend({ use: z.null(), rows: z.tuple([]) }),
+);
 
 export const sourcesSchema = z
   .object({
@@ -364,4 +368,4 @@ export function openImportChunk(client: RpcClient, anchor: HeldAnchor) {
 
 export type ImportChunkRecords = ReturnType<typeof openImportChunk>;
 
-export type ImportChunkRows = Readonly<z.output<typeof rowsSchema>>;
+export type ImportChunkRows = Readonly<z.output<typeof plannedRowsSchema>>;

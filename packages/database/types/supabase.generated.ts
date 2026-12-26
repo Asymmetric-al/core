@@ -8938,6 +8938,7 @@ export type Database = {
       imports_migration_row_outcomes: {
         Row: {
           added_record_id: string | null;
+          chunk_key: number | null;
           environment: string;
           import_id: string;
           left_out_fields: Json | null;
@@ -8951,6 +8952,7 @@ export type Database = {
         ComputedFields: never;
         Insert: {
           added_record_id?: string | null;
+          chunk_key?: number | null;
           environment: string;
           import_id: string;
           left_out_fields?: Json | null;
@@ -8963,6 +8965,7 @@ export type Database = {
         };
         Update: {
           added_record_id?: string | null;
+          chunk_key?: number | null;
           environment?: string;
           import_id?: string;
           left_out_fields?: Json | null;

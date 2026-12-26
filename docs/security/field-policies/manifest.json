@@ -13597,6 +13597,16 @@
         "missionary": "---",
         "public": "---",
         "export": "---"
+      },
+      "chunk_key": {
+        "type": "integer",
+        "nullable": true,
+        "category": "internal",
+        "mission_control": "---",
+        "donor": "---",
+        "missionary": "---",
+        "public": "---",
+        "export": "---"
       }
     },
     "imports_migration_staged_rows": {

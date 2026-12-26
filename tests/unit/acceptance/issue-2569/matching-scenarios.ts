@@ -2117,8 +2117,14 @@ export function describeMatching(
       it("files in parts of the chunk size until none is left", async () => {
         const found = await undecided(CHUNK_ROWS + 1);
         const { s, id } = found;
-        await runImport(found, id);
+        const chunks = await runImport(found, id);
 
+        expect(chunks.at(-1)).toEqual({
+          outcome: "completed",
+          result: { added: 0, notAdded: 0 },
+          next: "none",
+          replayed: false,
+        });
         expect(s.filed.map(({ people }) => people.length)).toEqual([
           CHUNK_ROWS,
           1,
