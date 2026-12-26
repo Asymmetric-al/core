@@ -16,7 +16,7 @@
 -- 3. public.crm_match_sight: which of the given Parties a member of staff may see, and their
 --    present contact details. It proves the live staff assignment with admin.crm.manage in
 --    the same statement. public.donor_is_restricted_party alone decides who is protected.
---    A protected, missing, merged or erased person and one of another organization are all
+--    A protected, missing or merged person and one of another organization are all
 --    simply absent from the answer.
 -- 4. public.crm_staff_parties: which of the given Parties hold a live staff assignment.
 --
@@ -242,10 +242,15 @@ BEGIN
     SELECT coalesce(pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
              'party_id', d.party_id,
              'name', d.name,
-             'type', d.type,
              'organization', d.organization,
              'email', d.email,
              'phone', d.phone,
+             'address', (
+               SELECT coalesce(pg_catalog.jsonb_object_agg(part.key, d.address -> part.key), '{}'::jsonb)
+                 FROM pg_catalog.unnest(
+                        ARRAY['street', 'street2', 'city', 'state', 'zip', 'country']) AS part (key)
+                WHERE pg_catalog.jsonb_typeof(d.address -> part.key) = 'string'
+                  AND private.normalize_safety_text(d.address ->> part.key) IS NOT NULL),
              'do_not_contact', d.do_not_contact)), '[]'::jsonb)
       FROM (SELECT DISTINCT given.id FROM pg_catalog.unnest(p_party_ids) AS given (id)) AS asked
       JOIN public.donors AS d

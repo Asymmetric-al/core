@@ -1,7 +1,6 @@
 import type { RpcClient } from "@asym/database/types";
 import { z } from "zod";
 
-import { splitFullName } from "../../crm/mapping/normalize";
 import { openMatchSight } from "../../identity/tenant-guard";
 import type { HoldOwners } from "../imports-migration/hold-rule";
 import type {
@@ -9,13 +8,22 @@ import type {
   RecordSight,
 } from "../imports-migration/import-owners";
 
+const ADDRESS_PARTS = [
+  "street",
+  "street2",
+  "city",
+  "state",
+  "zip",
+  "country",
+] as const;
+
 const personSchema = z.object({
   party_id: z.guid(),
   name: z.string().nullable(),
-  type: z.string().nullable(),
   organization: z.string().nullable(),
   email: z.string().nullable(),
   phone: z.string().nullable(),
+  address: z.partialRecord(z.enum(ADDRESS_PARTS), z.string()),
   do_not_contact: z.boolean(),
 });
 
@@ -43,25 +51,24 @@ const answerOf = <Answer>(
   return parsed.data;
 };
 
-const isIndividual = ({ type }: SeenPerson) =>
-  type === null || type === "individual";
-
 const seenAs = (person: SeenPerson): RecordSight => {
-  const { firstName, lastName } = splitFullName(
-    isIndividual(person) ? person.name : null,
-  );
+  const name = person.name || person.organization || "";
 
   const now: readonly PersonValue[] = [
-    { field: "first_name", value: firstName },
-    { field: "last_name", value: lastName },
+    { field: "first_name", value: name },
+    { field: "last_name", value: name },
     { field: "email", value: person.email ?? "" },
     { field: "phone", value: person.phone ?? "" },
+    ...ADDRESS_PARTS.map((part) => ({
+      field: `address_${part}`,
+      value: person.address[part] ?? "",
+    })),
   ];
 
   return {
     sight: "seen",
-    label: person.name || person.organization || "Unnamed donor",
-    now: now.filter(({ value }) => value !== ""),
+    label: name || "Unnamed donor",
+    now: now.filter(({ value }) => value.trim() !== ""),
   };
 };
 

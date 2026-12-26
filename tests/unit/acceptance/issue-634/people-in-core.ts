@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 
+import type { JsonObject } from "@asym/database/types";
 import type { Client } from "pg";
 
 import {
@@ -21,6 +22,7 @@ export interface CorePerson {
   readonly phone?: string | null;
   readonly type?: string | null;
   readonly organization?: string | null;
+  readonly address?: JsonObject | null;
   readonly level?: string;
   readonly doNotContact?: boolean;
 }
@@ -37,6 +39,7 @@ export async function addPeople(
     phone: null,
     type: "individual",
     organization: null,
+    address: null,
     doNotContact: false,
     ...person,
     id: person.id ?? randomUUID(),
@@ -52,10 +55,10 @@ export async function addPeople(
     [tenant, given],
   );
   await db.query(
-    `insert into public.donors (tenant_id, party_id, name, email, phone, type, organization, do_not_contact)
-     select $1, id, name, email, phone, type, organization, "doNotContact"
+    `insert into public.donors (tenant_id, party_id, name, email, phone, type, organization, address, do_not_contact)
+     select $1, id, name, email, phone, type, organization, address, "doNotContact"
        from jsonb_to_recordset($2::jsonb)
-         as p (id uuid, name text, email text, phone text, type text, organization text, "doNotContact" boolean)`,
+         as p (id uuid, name text, email text, phone text, type text, organization text, address jsonb, "doNotContact" boolean)`,
     [tenant, given],
   );
 

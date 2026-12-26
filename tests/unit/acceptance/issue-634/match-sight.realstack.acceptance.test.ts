@@ -54,6 +54,11 @@ const times = <Item>(count: number, make: (index: number) => Item) =>
 
 const uuids = (count: number) => times(count, () => randomUUID());
 
+const wholeName = (value: string) => [
+  { field: "first_name", value },
+  { field: "last_name", value },
+];
+
 const numberIn = (rows: readonly unknown[]) =>
   z.object({ n: z.number() }).parse(rows[0]).n;
 
@@ -163,6 +168,7 @@ describe.skipIf(!ADMIN_URL)("#634 who may see a match", () => {
         name: `Secret${index} Okoro`,
         email: `secret${index}@example.org`,
         phone: `666-${index}`,
+        address: { street: `${index} Hidden Lane`, city: "Quiet Town" },
         level: ["restricted", "high_risk", "standard"][index % 3] ?? "",
       })),
     );
@@ -215,8 +221,8 @@ describe.skipIf(!ADMIN_URL)("#634 who may see a match", () => {
           sight: "seen",
           label: `Plain${index} Reyes`,
           now: [
-            { field: "first_name", value: `Plain${index}` },
-            { field: "last_name", value: "Reyes" },
+            { field: "first_name", value: `Plain${index} Reyes` },
+            { field: "last_name", value: `Plain${index} Reyes` },
             { field: "email", value: `plain${index}@example.org` },
             { field: "phone", value: `555-${index}` },
           ],
@@ -245,6 +251,10 @@ describe.skipIf(!ADMIN_URL)("#634 who may see a match", () => {
         { name: null, phone: "555-1" },
         { name: "Grace Church", type: "church", email: "office@example.org" },
         { name: null, type: "organization", organization: "Hope Trust" },
+        { name: "", organization: "Hope Trust" },
+        { name: "   " },
+        { name: "John and Mary Smith" },
+        { name: "Smith, John" },
         { name: "Sensitive Person", level: "sensitive" },
       ]);
 
@@ -253,15 +263,14 @@ describe.skipIf(!ADMIN_URL)("#634 who may see a match", () => {
           sight: "seen",
           label: "Mary Ann  de la Cruz",
           now: [
-            { field: "first_name", value: "Mary" },
-            { field: "last_name", value: "Ann de la Cruz" },
+            ...wholeName("Mary Ann  de la Cruz"),
             { field: "email", value: "mary@example.org" },
           ],
         },
         {
           sight: "seen",
           label: "Cher",
-          now: [{ field: "first_name", value: "Cher" }],
+          now: wholeName("Cher"),
         },
         {
           sight: "seen",
@@ -271,18 +280,137 @@ describe.skipIf(!ADMIN_URL)("#634 who may see a match", () => {
         {
           sight: "seen",
           label: "Grace Church",
-          now: [{ field: "email", value: "office@example.org" }],
+          now: [
+            ...wholeName("Grace Church"),
+            { field: "email", value: "office@example.org" },
+          ],
         },
-        { sight: "seen", label: "Hope Trust", now: [] },
+        { sight: "seen", label: "Hope Trust", now: wholeName("Hope Trust") },
+        { sight: "seen", label: "Hope Trust", now: wholeName("Hope Trust") },
+        { sight: "seen", label: "   ", now: [] },
+        {
+          sight: "seen",
+          label: "John and Mary Smith",
+          now: wholeName("John and Mary Smith"),
+        },
+        { sight: "seen", label: "Smith, John", now: wholeName("Smith, John") },
         {
           sight: "seen",
           label: "Sensitive Person",
-          now: [
-            { field: "first_name", value: "Sensitive" },
-            { field: "last_name", value: "Person" },
-          ],
+          now: wholeName("Sensitive Person"),
         },
       ]);
+    });
+
+    it("shows the parts of the address that hold text", async () => {
+      const ids = await addPeople(db, world.A, [
+        {
+          name: null,
+          address: {
+            country: "US",
+            zip: "00501",
+            state: "NY",
+            city: " Holtsville ",
+            street2: "Floor 2",
+            street: "1 Main St",
+            county: "Suffolk",
+          },
+        },
+        {
+          name: null,
+          address: {
+            street: "",
+            street2: " \u200B\u00A0",
+            city: null,
+            state: ["NY"],
+            zip: 501,
+            country: { code: "US" },
+          },
+        },
+        { name: null, address: {} },
+        { name: null, address: null },
+      ]);
+
+      await expect(live().sightOf(viewer(), ids)).resolves.toEqual([
+        {
+          sight: "seen",
+          label: "Unnamed donor",
+          now: [
+            { field: "address_street", value: "1 Main St" },
+            { field: "address_street2", value: "Floor 2" },
+            { field: "address_city", value: " Holtsville " },
+            { field: "address_state", value: "NY" },
+            { field: "address_zip", value: "00501" },
+            { field: "address_country", value: "US" },
+          ],
+        },
+        ...times(3, () => ({
+          sight: "seen",
+          label: "Unnamed donor",
+          now: [],
+        })),
+      ]);
+
+      await db.query(
+        `update public.donors set address = '"1 Main St"' where party_id = $1`,
+        [ids[0]],
+      );
+      await expect(
+        live().sightOf(viewer(), ids.slice(0, 1)),
+      ).resolves.toMatchObject([{ now: [] }]);
+    });
+
+    it("gives no address of a person who is hidden", async () => {
+      const ids = await addPeople(db, world.A, [
+        { address: { street: "1 Hidden Lane" }, level: "restricted" },
+      ]);
+
+      await expect(live().sightOf(viewer(), ids)).resolves.toStrictEqual([
+        HIDDEN,
+      ]);
+      await expect(
+        asServiceWithin(db, "crm_match_sight", {
+          p_tenant_id: world.A,
+          p_viewer_profile_id: world.personOf(world.A),
+          p_party_ids: [...ids],
+        }),
+      ).resolves.toEqual({ data: [] });
+    });
+
+    it("knows an ID in capital letters", async () => {
+      const [id = ""] = await addPeople(db, world.A, [{ name: "Ana" }]);
+      const { user } = await addMember(db, world.A);
+      await linkLogin(db, world.A, id, user);
+      const recordIds = [id.toUpperCase(), id];
+
+      await expect(live().sightOf(viewer(), recordIds)).resolves.toMatchObject([
+        { sight: "seen", label: "Ana" },
+        { sight: "seen", label: "Ana" },
+      ]);
+      await expect(
+        live().staffAmong({ tenantId: world.A, recordIds }),
+      ).resolves.toEqual([true, true]);
+    });
+
+    it("takes at most a thousand IDs, and a list", async () => {
+      for (const p_party_ids of [uuids(1001), null]) {
+        for (const [name, viewing] of [
+          ["crm_match_sight", { p_viewer_profile_id: world.personOf(world.A) }],
+          ["crm_staff_parties", {}],
+        ] as const) {
+          await expect(
+            asServiceWithin(db, name, {
+              p_tenant_id: world.A,
+              ...viewing,
+              p_party_ids,
+            }),
+            name,
+          ).resolves.toEqual({
+            code: "22023",
+            message: "crm: ask for at most 1000 people",
+          });
+        }
+      }
     });
 
     it("says who asked not to be contacted", async () => {
@@ -524,6 +652,78 @@ describe.skipIf(!ADMIN_URL)("#634 who may see a match", () => {
           { ...match, identity: "another" },
         ]),
       ).resolves.toEqual(["counted", "counted"]);
+    });
+
+    it("counts the same identity of another record, and of another person who checks", async () => {
+      const { importId } = await runningCheck(world);
+      const [one = "", other = ""] = uuids(2);
+      const colleague = await addMember(db, world.A, { admin: true });
+      const second = await profileOf(colleague.user);
+
+      const send = async (person: string, records: readonly string[]) =>
+        await asServiceWithin(db, "record_restricted_matches", {
+          p_expected_tenant_id: world.A,
+          p_import_id: importId,
+          p_expected_profile_id: person,
+          p_identities: records.map(() => "one identity"),
+          p_record_ids: [...records],
+        });
+
+      await expect(
+        send(world.personOf(world.A), [one, other]),
+      ).resolves.toMatchObject({ data: { outcomes: ["counted", "counted"] } });
+
+      await db.query(
+        "alter table public.imports_migration_imports disable trigger user",
+      );
+      await db.query(
+        "update public.imports_migration_imports set checking_profile_id = $2 where id = $1",
+        [importId, second],
+      );
+
+      await expect(send(second, [one])).resolves.toMatchObject({
+        data: { outcomes: ["counted"] },
+      });
+
+      const entries = await stored();
+
+      expect(
+        entries.filter(({ record_ref }) => record_ref === one),
+      ).toHaveLength(2);
+      expect(entries).toHaveLength(3);
+    });
+
+    it("refuses an import of another environment", async () => {
+      const { importId } = await runningCheck(world);
+
+      await db.query(
+        "alter table public.imports_migration_imports disable trigger user",
+      );
+      await db.query("set local session_replication_role = replica");
+
+      const { rowCount } = await db.query(
+        `update public.imports_migration_imports
+            set environment = case environment when 'preview' then 'production' else 'preview' end
+          where id = $1`,
+        [importId],
+      );
+
+      await db.query("set local session_replication_role = origin");
+
+      expect(rowCount).toBe(1);
+      await expect(
+        asServiceWithin(db, "record_restricted_matches", {
+          p_expected_tenant_id: world.A,
+          p_import_id: importId,
+          p_expected_profile_id: world.personOf(world.A),
+          p_identities: ["one"],
+          p_record_ids: [randomUUID()],
+        }),
+      ).resolves.toEqual({
+        code: "42501",
+        message: "imports: this person checks no such import",
+      });
+      await expect(stored()).resolves.toEqual([]);
     });
 
     it("holds identifiers, one fixed origin and the time, and nothing of the person", async () => {
