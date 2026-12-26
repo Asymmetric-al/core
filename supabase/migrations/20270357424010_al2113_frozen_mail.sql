@@ -43,8 +43,9 @@
 -- The two functions are patched from the definition in the database, so later changes stay.
 -- Owners, attributes and grants do not change.
 --
--- Locks, until COMMIT: ACCESS EXCLUSIVE on public.email_send_logs. Nothing is scanned. Wait
--- at most five seconds for it.
+-- Locks, until COMMIT: ACCESS EXCLUSIVE on public.email_send_logs, and SHARE ROW EXCLUSIVE on
+-- public.tenants for the new table's key. Nothing is scanned. Each wait is at most five
+-- seconds.
 --
 -- The running release calls none of the new commands, and every mail record it writes passes
 -- the new checks.
@@ -66,7 +67,7 @@ SET LOCAL search_path = '';
 
 CREATE TABLE private.mail_frozen_messages (
   id uuid PRIMARY KEY,
-  tenant_id uuid NOT NULL,
+  tenant_id uuid NOT NULL REFERENCES public.tenants (id) ON DELETE RESTRICT,
   send_log_id uuid NOT NULL,
   environment text NOT NULL CHECK (environment ~ '^[a-z][a-z0-9_-]{0,31}$'),
   envelope_version text NOT NULL CHECK (envelope_version ~ '^[a-z][a-z0-9_]{0,47}@[1-9][0-9]{0,3}$'),
@@ -347,8 +348,18 @@ $$;
 REVOKE ALL ON FUNCTION private.purge_frozen_mail() FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
 
 CREATE FUNCTION private.expire_frozen_mail(p_now timestamptz)
-RETURNS void LANGUAGE sql VOLATILE PARALLEL UNSAFE SET search_path = ''
+RETURNS void LANGUAGE plpgsql VOLATILE PARALLEL UNSAFE SET search_path = ''
 AS $$
+BEGIN
+  -- Take the records first. A claim may hold one, and the calls it counts are visible only
+  -- to a statement that starts after it has committed.
+  PERFORM l.id
+     FROM private.mail_frozen_messages AS f
+     JOIN public.email_send_logs AS l ON l.tenant_id = f.tenant_id AND l.id = f.send_log_id
+    WHERE f.sealed IS NOT NULL AND f.expires_at <= p_now
+    ORDER BY l.id
+      FOR UPDATE OF l;
+
   UPDATE public.email_send_logs AS l
      SET status = CASE WHEN f.answered < f.calls OR f.unanswered > 0 THEN 'unknown' ELSE 'failed' END,
          error_code = CASE WHEN f.answered < f.calls OR f.unanswered > 0 THEN 'outcome_unknown' ELSE 'deadline_passed' END,
@@ -356,6 +367,7 @@ AS $$
     FROM private.mail_frozen_messages AS f
    WHERE f.sealed IS NOT NULL AND f.expires_at <= p_now
      AND l.tenant_id = f.tenant_id AND l.id = f.send_log_id AND l.status IN ('pending', 'submitting');
+END;
 $$;
 REVOKE ALL ON FUNCTION private.expire_frozen_mail(timestamptz)
   FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
@@ -604,9 +616,10 @@ DECLARE
   v_frozen record;
   v_unanswered integer;
   v_outcome text;
-  v_code text := p_code;
+  v_code text;
 BEGIN
   PERFORM tenant_guard.enter(p_tenant_id);
+  v_code := p_code;
   IF p_call IS NULL OR p_answer IS NULL
      OR p_answer NOT IN ('accepted', 'no_answer', 'rate_limited', 'refused', 'unclear')
      OR (p_answer = 'accepted') IS DISTINCT FROM (p_message_id IS NOT NULL)

@@ -971,6 +971,59 @@ describe.skipIf(!ADMIN_URL)(
         });
         expect(live).toBe(false);
       });
+
+      it("does not call it unsent when a call begins while the sweep waits", async () => {
+        const id = await opened(a);
+        const worker = new Client({ connectionString: ADMIN_URL });
+        const sweep = new Client({ connectionString: ADMIN_URL });
+        await Promise.all([worker.connect(), sweep.connect()]);
+
+        try {
+          await worker.query("BEGIN");
+          await worker.query("SELECT public.mail_frozen_claim($1, $2)", [
+            a.tenant,
+            id,
+          ]);
+          await sweep.query("BEGIN");
+
+          const { pid } = await rowOf(
+            "SELECT pg_backend_pid() AS pid",
+            [],
+            sweep,
+          );
+
+          const swept = sweep.query(
+            "SELECT private.expire_frozen_mail(clock_timestamp() + INTERVAL '24 hours')",
+          );
+
+          await expect
+            .poll(
+              async () =>
+                (
+                  await rowOf("SELECT cardinality(pg_blocking_pids($1)) AS n", [
+                    pid,
+                  ])
+                ).n,
+              { timeout: 20_000 },
+            )
+            .toBe(1);
+          await worker.query("COMMIT");
+          await swept;
+
+          await expect(
+            rowOf(
+              "SELECT status, error_code FROM public.email_send_logs WHERE id = $1",
+              [id],
+              sweep,
+            ),
+          ).resolves.toStrictEqual({
+            status: "unknown",
+            error_code: "outcome_unknown",
+          });
+        } finally {
+          await Promise.all([worker.end(), sweep.end()]);
+        }
+      });
     });
 
     describe("who may reach it", () => {
