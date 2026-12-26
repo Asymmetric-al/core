@@ -28,6 +28,7 @@ Notes:
   emits runtime artifacts; its qualification boundary is described below.
 - Example: `bunx turbo run build --filter=@asym/ui` now executes the `@asym/ui` package build task.
 - Turbo `build` caching tracks app artifacts (`.next/**`) and package/typecheck artifacts (`dist/**`, `*.tsbuildinfo`).
+- Turbo excludes `.next/dev/**` from build archives so restoring a production build leaves the development server's files alone.
 - Cache output globs in `turbo.json` must never match workspace links under `node_modules`. Use package-relative globs (`*.tsbuildinfo`, `dist/*.tsbuildinfo`), not recursive ones (`**/*.tsbuildinfo`), and keep the `"!**/node_modules/**"` guard in `build.outputs` / `typecheck.outputs`. See [`TS6059` after a cached `typecheck`](#ts6059-after-a-cached-typecheck-workspace-symlinks-replaced-by-real-directories).
 - For troubleshooting, use Turbo filters directly: `bunx turbo run build --filter=@asym/<package>`.
 
