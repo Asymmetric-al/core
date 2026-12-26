@@ -77,13 +77,11 @@ export function readImport(db: HumanImports, query: URLSearchParams) {
   });
 }
 
-export async function changeImport(
+async function runCommand(
   db: HumanImports,
   sign: ImportStore["sign"],
-  input: Json,
+  command: ImportPostRequest,
 ): Promise<Status | SignedUpload> {
-  const command = methodSchema.parse(input);
-
   switch (command.method) {
     case "issue_import_upload": {
       const upload = await db.issue_import_upload(command.args);
@@ -112,4 +110,20 @@ export async function changeImport(
       throw new SyntaxError("Invalid import request.");
     }
   }
+}
+
+export async function changeImport(
+  db: HumanImports,
+  sign: ImportStore["sign"],
+  input: Json,
+  onStarted?: (method: ImportPostRequest["method"], status: Status) => void,
+): Promise<Status | SignedUpload> {
+  const command = methodSchema.parse(input);
+  const answer = await runCommand(db, sign, command);
+
+  if ("state" in answer) {
+    onStarted?.(command.method, answer);
+  }
+
+  return answer;
 }
