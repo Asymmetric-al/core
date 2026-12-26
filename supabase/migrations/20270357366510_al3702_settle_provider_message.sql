@@ -65,10 +65,10 @@
 -- Check begins
 -- SELECT pg_catalog.to_regprocedure('private.stopped_provider_message(uuid,uuid)') IS NOT NULL AS committed;
 -- Check ends
--- Version: 20270357365590.
+-- Version: 20270357366510.
 --
 -- Grants: docs/security/function-execute-grants/al-3702-settle-provider-message.md.
--- Down: rollback_20270357365590_al3702_settle_provider_message.sql
+-- Down: rollback_20270357366510_al3702_settle_provider_message.sql
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 SET LOCAL search_path = '';

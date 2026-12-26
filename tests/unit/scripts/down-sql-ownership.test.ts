@@ -461,11 +461,11 @@ describe("AL-3702: functions replaced from their own text", () => {
   it("flags a replacement that doesn't become the owner", () => {
     expect(
       findPatchedOwnershipViolations(patch(REPLACED), {
-        file: "rollback_20270357365590_patch.sql",
+        file: "rollback_20270357366510_patch.sql",
       }),
     ).toEqual([
       expect.objectContaining({
-        file: "rollback_20270357365590_patch.sql",
+        file: "rollback_20270357366510_patch.sql",
         line: 2,
         kind: "REPLACE FUNCTION",
         fn: "tenant_guard.cmd(uuid)",

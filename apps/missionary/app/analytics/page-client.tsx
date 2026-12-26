@@ -10,7 +10,6 @@ import {
   WorkerRecordNotSetUp,
   WorkerRecordStatus,
 } from "@asym/missionary/components/worker-record-not-set-up";
-import { PageHeader } from "@asym/ui/components/page-header";
 import { Button } from "@asym/ui/components/shadcn/button";
 import {
   Card,
@@ -40,6 +39,11 @@ import { ChevronDown } from "lucide-react";
 import dynamic from "next/dynamic";
 import * as React from "react";
 
+import {
+  AnalyticsFrame,
+  AnalyticsSkeleton,
+  AnalyticsStatsGrid,
+} from "./analytics-frame";
 import {
   formatMoney,
   givingMix,
@@ -364,7 +368,7 @@ function AnalyticsContent({
   return (
     <div className="@container/stats flex flex-col gap-6">
       {/* Three across only when the column, not the viewport, is wide enough: the expanded sidebar takes 13rem at md. */}
-      <div className="grid gap-4 md:@2xl/stats:grid-cols-3">
+      <AnalyticsStatsGrid>
         <StatRegion
           title="Given in the last 12 months"
           value={formatMoney(year.last12Cents, year.currency)}
@@ -388,7 +392,7 @@ function AnalyticsContent({
           value={formatMoney(year.medianGiftCents, year.currency)}
           comparison={typicalGiftDescription(year)}
         />
-      </div>
+      </AnalyticsStatsGrid>
       <p className="text-sm text-muted-foreground">{OFFLINE_GIFTS_NOT_SHOWN}</p>
 
       <Region
@@ -433,7 +437,8 @@ export default function AnalyticsPage() {
     "your giving history",
   );
 
-  const metrics = useDonationMetrics(loading ? "" : (profile?.id ?? ""));
+  const missionaryId = loading ? "" : (profile?.id ?? "");
+  const metrics = useDonationMetrics(missionaryId);
   const { asOf, givingDays, lastYear } = metrics;
   const pending = loading || metrics.isLoading;
   const loadRetryButton = React.useRef<HTMLButtonElement>(null);
@@ -446,6 +451,7 @@ export default function AnalyticsPage() {
     loading: pending,
     onRetry: metrics.retry,
     landing: pageHeading,
+    resetKey: missionaryId,
   });
 
   let pageBody: React.ReactNode;
@@ -481,20 +487,7 @@ export default function AnalyticsPage() {
       <p role="status">Your giving history is unavailable in this account.</p>
     );
   } else if (pending || !asOf || !lastYear) {
-    pageBody = (
-      <div
-        role="status"
-        aria-label="Loading analytics"
-        className="@container/stats flex flex-col gap-6"
-      >
-        <div className="grid gap-4 md:@2xl/stats:grid-cols-3">
-          {[0, 1, 2].map((key) => (
-            <Skeleton key={key} className="h-32 rounded-xl" />
-          ))}
-        </div>
-        <Skeleton className="h-96 rounded-xl" />
-      </div>
-    );
+    pageBody = <AnalyticsSkeleton />;
   } else {
     pageBody = (
       <AnalyticsContent days={givingDays} lastYear={lastYear} now={asOf} />
@@ -502,21 +495,14 @@ export default function AnalyticsPage() {
   }
 
   return (
-    <div
-      className={cn(
-        "mx-auto flex max-w-6xl flex-col gap-6 pb-20",
-        !withinRouteVt && "animate-in fade-in duration-300",
-      )}
+    <AnalyticsFrame
+      className={withinRouteVt ? undefined : "animate-in fade-in duration-300"}
     >
       <WorkerRecordStatus
         notSetUp={isWorkerRecordNotSetUpError(metrics.error)}
       />
-      <PageHeader
-        title="Analytics"
-        description="How your support has changed over the last year."
-      />
       {/* The error view stays up while Try again runs, keeping its focus. */}
       {pageBody}
-    </div>
+    </AnalyticsFrame>
   );
 }
