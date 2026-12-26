@@ -358,6 +358,7 @@ a 4,000,000-byte file and at most 65,536 more bytes for multipart framing.
 | admin      | `/api/admin/workers/[assignmentId]/restrict`                   | Node.js (no `runtime` segment export) | Request-scoped worker safety command                                    |
 | admin      | `/api/admin/workers/[assignmentId]/restrict/preview`           | Node.js (no `runtime` segment export) | Request-scoped list of live pages a restriction would take down         |
 | admin      | `/api/admin/workers/[assignmentId]/reveal`                     | Node.js (no `runtime` segment export) | Request-scoped audited legal-identity reveal                            |
+| admin      | `/api/admin/workers/[assignmentId]/update-readers`             | Node.js (no `runtime` segment export) | Request-scoped readers of a worker's partners-only updates, and removal |
 | admin      | `/api/admin/workers/[assignmentId]/withdrawn-pages`            | Node.js (no `runtime` segment export) | Request-scoped list of pages a restriction took down                    |
 | admin      | `/api/admin/workers/alias-warnings`                            | Node.js (no `runtime` segment export) | Request-scoped alias warnings (Restrict publication)                    |
 | admin      | `/api/admin/workers/fund-names`                                | Node.js (no `runtime` segment export) | Request-scoped fund names to review (Restrict publication)              |

@@ -273,6 +273,7 @@ export const AUTHENTICATED_DEFINERS = Object.freeze([
   "public.staff_receipt_file_projection(p_contribution_id uuid)",
   "public.staff_resolve_metrics_worker(p_identifier uuid)",
   "public.staff_staged_gift_holds(p_staged_gift_id uuid)",
+  "public.staff_update_readers(p_worker_id uuid, p_search text, p_after_name text, p_after_id uuid, p_limit integer)",
   "public.staff_worker_legacy_gifts(p_worker_id uuid, p_since timestamp with time zone, p_donation_ids uuid[], p_after_created_at timestamp with time zone, p_after_id uuid, p_limit integer)",
   "public.start_donor_avatar_upload(p_tenant_id uuid, p_byte_size bigint, p_mime_type text)",
   "public.support_member_names(p_tenant_id uuid, p_profile_ids uuid[])",

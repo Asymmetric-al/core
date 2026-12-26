@@ -87,7 +87,16 @@ describe.skipIf(!ADMIN_URL)(
   { timeout: 120_000 },
   () => {
     const db = new Client({ connectionString: ADMIN_URL });
-    const id = fixtureIds();
+
+    const id = {
+      ...fixtureIds(),
+      finance: randomUUID(),
+      financeSeat: randomUUID(),
+      administrator: randomUUID(),
+      administratorSeat: randomUUID(),
+      walkIn: randomUUID(),
+    };
+
     const queryAs = asRole(db, id);
     const act = keepAs(db, id);
 
@@ -118,6 +127,22 @@ describe.skipIf(!ADMIN_URL)(
       worker: caller(id, "UM", "mM", "TA"),
       worker2: caller(id, "UM2", "mM2", "TA"),
       staff: caller(id, "US", "mS", "TA"),
+      staffInB: caller(id, "UBS", "mBS", "TB"),
+      staffForged: caller(id, "UBS", "mBS", "TA"),
+      finance: {
+        sub: "finance",
+        headers: {
+          "x-asym-tenant": id.TA,
+          "x-asym-assignment": id.financeSeat,
+        },
+      },
+      administrator: {
+        sub: "administrator",
+        headers: {
+          "x-asym-tenant": id.TA,
+          "x-asym-assignment": id.administratorSeat,
+        },
+      },
       noScope: { sub: "UDA" },
       nobody: {},
     };
@@ -161,7 +186,7 @@ describe.skipIf(!ADMIN_URL)(
     }
 
     type Gift = {
-      donor: "dA" | "dC" | "d2" | "dAB";
+      donor: "dA" | "dC" | "d2" | "dAB" | "walkIn";
       worker?: "mA" | "m2" | "mB";
       fund?: string;
       cents: number;
@@ -215,7 +240,7 @@ describe.skipIf(!ADMIN_URL)(
     }
 
     async function follow(
-      donor: "dA" | "dC",
+      donor: "dA" | "dC" | "d2",
       worker: "mA" | "m2",
       status: string,
     ) {
@@ -241,9 +266,49 @@ describe.skipIf(!ADMIN_URL)(
       return answer.code ?? readColumn(answer.rows[0], "v");
     }
 
+    async function staffSets(
+      person: Person,
+      removed: boolean | null,
+      donor: string,
+      worker = id.mA,
+      tenant = id.TA,
+    ) {
+      const answer = await act(
+        "authenticated",
+        person,
+        `select public.staff_set_update_reader('${tenant}', '${worker}', '${donor}', ${removed}) as v`,
+      );
+
+      return answer.code ?? readColumn(answer.rows[0], "v");
+    }
+
+    async function staffSees(
+      person: Person,
+      { worker = id.mA, rest = "" }: { worker?: string; rest?: string } = {},
+    ) {
+      const answer = await queryAs(
+        "authenticated",
+        person,
+        `select name, state, has_sign_in from public.staff_update_readers('${worker}'${rest})`,
+      );
+
+      return (
+        answer.code ??
+        answer.rows.map((row) =>
+          [
+            readText(readColumn(row, "name")),
+            readText(readColumn(row, "state")),
+            ...(readBoolean(readColumn(row, "has_sign_in"))
+              ? []
+              : ["no sign-in"]),
+          ].join(", "),
+        )
+      );
+    }
+
     async function followRows(donor = id.dA) {
-      const { rows } = await db.query<{ status: string; approved: boolean }>(
-        `select status, approved_at is not null as approved from public.follows
+      const { rows } = await db.query<{ status: string; before: string }>(
+        `select status, status_before_removal as before from public.follows
           where donor_id = $1 and ministry_assignment_id = $2`,
         [donor, id.mA],
       );
@@ -266,6 +331,16 @@ describe.skipIf(!ADMIN_URL)(
       await db.query(
         `update public.donors set ministry_assignment_id = $2, giving_preferences = ${NAMED} where id = $1`,
         [id.dA, id.mA],
+      );
+      await db.query(
+        `insert into auth.users (id, email, email_confirmed_at)
+           select one, 'acc3534-' || one || '@example.test', now() from unnest(array['${id.finance}', '${id.administrator}']::uuid[]) as one;
+         delete from authz.memberships where user_id in ('${id.finance}', '${id.administrator}');
+         insert into authz.memberships (id, user_id, tenant_id, role, staff_role, is_tenant_admin, is_active) values
+           ('${id.financeSeat}', '${id.finance}', '${id.TA}', 'staff', 'finance', false, true),
+           ('${id.administratorSeat}', '${id.administrator}', '${id.TA}', 'staff', 'mobilizer', true, true);
+         insert into public.parties (id, tenant_id, display_name) values ('${id.walkIn}', '${id.TA}', 'Zoë Walk-in');
+         insert into public.donors (id, tenant_id, party_id, name) values ('${id.walkIn}', '${id.TA}', '${id.walkIn}', 'Zoë Walk-in');`,
       );
       await db.query(
         `insert into public.funds (id, tenant_id, legal_entity_id, name, currency, missionary_id, public_visibility)
@@ -498,9 +573,45 @@ describe.skipIf(!ADMIN_URL)(
             everywhere("partners", "everyone"),
           );
           await expect(followRows()).resolves.toEqual(
-            approved ? [{ status: "approved", approved: true }] : [],
+            approved ? [{ status: "approved", before: null }] : [],
           );
         }
+      });
+
+      it("keeps a request that was still waiting: it waits again once the person is let back in", async () => {
+        await follow("dA", "mA", "pending");
+        await setAccess(who.worker, true);
+        await expect(followRows()).resolves.toEqual([
+          { status: "removed", before: "pending" },
+        ]);
+
+        await setAccess(who.worker, false);
+        await expect(followRows()).resolves.toEqual([
+          { status: "pending", before: null },
+        ]);
+        await expect(reads(who.giver)).resolves.toEqual(everywhere("everyone"));
+      });
+
+      it("covers every sign-in of the person, and not a second record that is another person in Core", async () => {
+        await postGift({ donor: "dA", worker: "mA", cents: 10_000 });
+        await postGift({ donor: "d2", worker: "mA", cents: 10_000 });
+        await db.query(
+          "update public.account_links set party_id = $3 where tenant_id = $1 and user_id = $2",
+          [id.TA, id.UDC, id.pDA],
+        );
+        await expect(reads(who.other)).resolves.toEqual(
+          everywhere("partners", "everyone"),
+        );
+
+        await setAccess(who.worker, true);
+
+        for (const person of [who.giver, who.other]) {
+          await expect(reads(person)).resolves.toEqual(everywhere("everyone"));
+        }
+
+        await expect(reads(who.second)).resolves.toEqual(
+          everywhere("partners", "everyone"),
+        );
       });
 
       it("holds against a later gift", async () => {
@@ -576,6 +687,238 @@ describe.skipIf(!ADMIN_URL)(
       });
     });
 
+    describe("what staff who review updates see and do", () => {
+      it("they see everybody who can read or was removed, with a website giver who is nobody's partner by name, and nobody else", async () => {
+        await postGift({ donor: "dC", worker: "mA", cents: 500 });
+        await postGift({ donor: "walkIn", fund: ownFund, cents: 500 });
+        await follow("d2", "mA", "approved");
+        await setAccess(who.worker, true);
+
+        for (const person of [who.staff, who.finance, who.administrator]) {
+          await expect(staffSees(person)).resolves.toEqual([
+            "Claimed donor, reads",
+            "Donor A, removed",
+            "Second donor, reads",
+            "Zoë Walk-in, reads, no sign-in",
+          ]);
+        }
+
+        await expect(staffSees(who.staff, { worker: id.m2 })).resolves.toEqual(
+          [],
+        );
+      });
+
+      it("a waiting request, a gift given back in full and a gift to another missionary are not in the list", async () => {
+        await follow("dA", "mA", "pending");
+        await returned(
+          await postGift({ donor: "dC", worker: "mA", cents: 500 }),
+          500,
+        );
+        await postGift({ donor: "d2", worker: "m2", cents: 500 });
+
+        await expect(staffSees(who.finance)).resolves.toEqual([]);
+      });
+
+      it("older-format gifts are in it, also one that staff moved to this missionary", async () => {
+        await olderGift("dA", "mA", "completed");
+        const gift = await olderGift("dC", "m2", "completed");
+        await db.query(
+          `insert into public.contribution_adjustments (tenant_id, donation_id, adjustment_type, status, effective_values, reason, source_surface)
+           values ($1, $2, 'designation', 'applied', jsonb_build_object('missionaryId', $3::text), 'Moved', 'contribution_hub')`,
+          [id.TA, gift, id.mA],
+        );
+
+        await expect(staffSees(who.staff)).resolves.toEqual([
+          "Claimed donor, reads",
+          "Donor A, reads",
+        ]);
+      });
+
+      it("removing a website giver ends their access at the next request, and letting them back in restores it", async () => {
+        await postGift({ donor: "dC", worker: "mA", cents: 500 });
+        await expect(setAccess(who.worker, true, id.dC)).resolves.toBeNull();
+
+        for (const [removed, seen, state] of [
+          [true, everywhere("everyone"), "removed"],
+          [false, everywhere("partners", "everyone"), "reads"],
+        ] as const) {
+          await expect(staffSets(who.staff, removed, id.dC)).resolves.toBe(
+            true,
+          );
+          await expect(reads(who.other)).resolves.toEqual(seen);
+          await expect(staffSees(who.staff)).resolves.toEqual([
+            `Claimed donor, ${state}`,
+          ]);
+        }
+
+        await expect(followRows(id.dC)).resolves.toEqual([]);
+      });
+
+      it("writes the same rows and entries as the missionary, once for each change, and either of them can undo the other's", async () => {
+        await follow("dA", "mA", "approved");
+        await staffSets(who.staff, true, id.dA);
+        await staffSets(who.staff, true, id.dA);
+        await expect(followRows()).resolves.toEqual([
+          { status: "removed", before: "approved" },
+        ]);
+        await setAccess(who.worker, false);
+        await setAccess(who.worker, true);
+        await staffSets(who.staff, false, id.dA);
+        await expect(followRows()).resolves.toEqual([
+          { status: "approved", before: null },
+        ]);
+
+        const { rows } = await db.query(
+          `select user_id, action, details from public.audit_logs
+            where tenant_id = $1 and resource_type = 'donor' and resource_id = $2
+            order by user_id = $3, action`,
+          [id.TA, id.dA, id.UM],
+        );
+
+        const entry = (user: string, seat: string, action: string) => ({
+          user_id: user,
+          action: `ministry_update.partner_${action}`,
+          details: { assignment_id: seat, ministry_assignment_id: id.mA },
+        });
+
+        expect(rows).toEqual([
+          entry(id.US, id.mS, "removed"),
+          entry(id.US, id.mS, "restored"),
+          entry(id.UM, id.mM, "removed"),
+          entry(id.UM, id.mM, "restored"),
+        ]);
+      });
+
+      it("a request that was still waiting waits again after a removal by staff", async () => {
+        await follow("dA", "mA", "pending");
+        await postGift({ donor: "dA", worker: "mA", cents: 500 });
+        await staffSets(who.staff, true, id.dA);
+        await staffSets(who.staff, false, id.dA);
+
+        await expect(followRows()).resolves.toEqual([
+          { status: "pending", before: null },
+        ]);
+      });
+
+      it("only finance staff and administrators find and remove a person whose one tie is an anonymous gift", async () => {
+        await postGift({
+          donor: "dC",
+          worker: "mA",
+          cents: 500,
+          anonymous: true,
+        });
+        await expect(staffSees(who.staff)).resolves.toEqual([]);
+        await expect(staffSets(who.staff, true, id.dC)).resolves.toBeNull();
+
+        for (const person of [who.finance, who.administrator]) {
+          await expect(staffSees(person)).resolves.toEqual([
+            "Claimed donor, reads",
+          ]);
+          await expect(staffSets(person, true, id.dC)).resolves.toBe(true);
+          await expect(staffSees(person)).resolves.toEqual([
+            "Claimed donor, removed",
+          ]);
+          await expect(staffSees(who.staff)).resolves.toEqual([]);
+          await expect(staffSets(who.staff, false, id.dC)).resolves.toBeNull();
+          await expect(staffSets(person, false, id.dC)).resolves.toBe(true);
+        }
+      });
+
+      it("an anonymous gift changes nothing for other staff, whatever they see already", async () => {
+        const anonymous = {
+          worker: "mA",
+          cents: 500,
+          anonymous: true,
+        } as const;
+
+        await follow("dC", "mA", "approved");
+        await postGift({ donor: "d2", worker: "mA", cents: 500 });
+        await setAccess(who.worker, true);
+        const before = await staffSees(who.staff);
+
+        for (const donor of ["dA", "dC", "d2", "walkIn"] as const) {
+          await postGift({ ...anonymous, donor });
+        }
+
+        expect(before).toHaveLength(3);
+        await expect(staffSees(who.staff)).resolves.toEqual(before);
+      });
+
+      it("a restricted record is shown to nobody, and nobody changes it here", async () => {
+        await postGift({ donor: "dC", worker: "mA", cents: 500 });
+        await db.query("set local session_replication_role = replica");
+        await db.query(
+          "update public.parties set security_level = 'restricted' where id = $1",
+          [id.pDC],
+        );
+        await db.query("set local session_replication_role = origin");
+
+        for (const person of [who.staff, who.finance, who.administrator]) {
+          await expect(staffSees(person)).resolves.toEqual([]);
+          await expect(staffSets(person, true, id.dC)).resolves.toBeNull();
+        }
+      });
+
+      it("finds a person by a part of the name, with or without accents, and goes on where a page ended", async () => {
+        for (const donor of ["dA", "dC", "d2", "walkIn"] as const) {
+          await postGift({ donor, worker: "mA", cents: 500 });
+        }
+
+        const names = async (rest: string) =>
+          await staffSees(who.staff, { rest });
+
+        await expect(names(", 'zoe'")).resolves.toEqual([
+          "Zoë Walk-in, reads, no sign-in",
+        ]);
+        await expect(names(", '  '")).resolves.toHaveLength(4);
+        await expect(names(", '%'")).resolves.toEqual([]);
+        await expect(names(", null, null, null, 2")).resolves.toEqual([
+          "Claimed donor, reads",
+          "Donor A, reads",
+        ]);
+        await expect(
+          names(`, null, 'Donor A', '${id.dA}', 2`),
+        ).resolves.toEqual([
+          "Second donor, reads",
+          "Zoë Walk-in, reads, no sign-in",
+        ]);
+
+        for (const wrong of [
+          ", null, null, null, 0",
+          ", null, null, null, 101",
+          ", null, null, null, null",
+          ", null, 'Donor A', null, 2",
+        ]) {
+          await expect(names(wrong)).resolves.toBe("22023");
+        }
+      });
+
+      it("is for staff of the organization the request names", async () => {
+        await postGift({ donor: "dC", worker: "mA", cents: 500 });
+
+        for (const person of [
+          who.giver,
+          who.worker,
+          who.staffForged,
+          who.noScope,
+          who.nobody,
+        ]) {
+          await expect(staffSees(person)).resolves.toBe("42501");
+          await expect(staffSets(person, true, id.dC)).resolves.toBe("42501");
+        }
+
+        await expect(staffSees(who.staffInB)).resolves.toEqual([]);
+        await expect(
+          staffSets(who.staffInB, true, id.dC, id.mA, id.TB),
+        ).resolves.toBeNull();
+        await expect(staffSets(who.staffInB, true, id.dC)).resolves.toBe(
+          "42501",
+        );
+        await expect(staffSets(who.staff, null, id.dC)).resolves.toBe("22023");
+        await expect(followRows(id.dC)).resolves.toEqual([]);
+      });
+    });
+
     describe("what the missionary sees", () => {
       async function removedReaders(person: Person, donors: string[]) {
         const answer = await queryAs(
@@ -634,7 +977,7 @@ describe.skipIf(!ADMIN_URL)(
 );
 
 describe.skipIf(!ADMIN_URL)(
-  "AL-3534 two sessions of one missionary change the same partner at one moment",
+  "AL-3534 two people change the same reader at one moment",
   { timeout: 120_000 },
   () => {
     const admin = new Client({ connectionString: ADMIN_URL });
@@ -647,6 +990,8 @@ describe.skipIf(!ADMIN_URL)(
       assignment: randomUUID(),
       worker: randomUUID(),
       donor: randomUUID(),
+      reviewer: randomUUID(),
+      reviewerSeat: randomUUID(),
     };
 
     const missionary = {
@@ -657,23 +1002,33 @@ describe.skipIf(!ADMIN_URL)(
       },
     };
 
-    async function set(client: Client, removed: boolean) {
+    const reviewer = {
+      sub: "reviewer",
+      headers: {
+        "x-asym-tenant": id.tenant,
+        "x-asym-assignment": id.reviewerSeat,
+      },
+    };
+
+    async function set(client: Client, removed: boolean, by = missionary) {
       await client.query("begin");
 
       const answer = await keepAs(client, id)(
         "authenticated",
-        missionary,
-        `select public.set_partner_update_access('${id.tenant}', '${id.donor}', ${removed}) as v`,
+        by,
+        by === missionary
+          ? `select public.set_partner_update_access('${id.tenant}', '${id.donor}', ${removed}) as v`
+          : `select public.staff_set_update_reader('${id.tenant}', '${id.worker}', '${id.donor}', ${removed}) as v`,
       );
 
       return answer.code ?? readColumn(answer.rows[0], "v");
     }
 
-    async function atOnce(one: boolean, two: boolean) {
+    async function atOnce(one: boolean, two: boolean, by = missionary) {
       const waiter = await backendPid(second);
       const holder = await backendPid(first);
       const earlier = await set(first, one);
-      const pending = set(second, two);
+      const pending = set(second, two, by);
       await waitsOn(admin, waiter, holder);
       await first.query("commit");
       const later = await pending;
@@ -712,6 +1067,9 @@ describe.skipIf(!ADMIN_URL)(
          insert into auth.users (id, email, email_confirmed_at) values ('${id.user}', 'acc3534-${id.user}@example.test', now());
          delete from authz.memberships where user_id = '${id.user}';
          insert into authz.memberships (id, user_id, tenant_id, role, is_active) values ('${id.assignment}', '${id.user}', '${id.tenant}', 'missionary', true);
+         insert into auth.users (id, email, email_confirmed_at) values ('${id.reviewer}', 'acc3534-${id.reviewer}@example.test', now());
+         delete from authz.memberships where user_id = '${id.reviewer}';
+         insert into authz.memberships (id, user_id, tenant_id, role, staff_role, is_active) values ('${id.reviewerSeat}', '${id.reviewer}', '${id.tenant}', 'staff', 'development', true);
          insert into public.parties (id, tenant_id, display_name) values ('${id.worker}', '${id.tenant}', 'Worker'), ('${id.donor}', '${id.tenant}', 'Giver');
          insert into public.missionaries (id, tenant_id, party_id, legal_entity_id) values ('${id.worker}', '${id.tenant}', '${id.worker}', '${id.tenant}');
          insert into public.account_links (tenant_id, user_id, party_id, linked_via) values ('${id.tenant}', '${id.user}', '${id.worker}', 'account_claim');
@@ -746,7 +1104,9 @@ describe.skipIf(!ADMIN_URL)(
         ]);
       }
 
-      await admin.query("delete from auth.users where id = $1", [id.user]);
+      await admin.query("delete from auth.users where id = any($1::uuid[])", [
+        [id.user, id.reviewer],
+      ]);
       await admin.query("delete from public.tenants where id = $1", [
         id.tenant,
       ]);
@@ -755,6 +1115,18 @@ describe.skipIf(!ADMIN_URL)(
 
     it("two removals make one row and one audit entry", async () => {
       await expect(atOnce(true, true)).resolves.toEqual([true, true]);
+      await expect(standing()).resolves.toEqual({
+        follows: ["removed"],
+        entries: ["removed"],
+      });
+    });
+
+    it("a removal by staff at the moment of the missionary's makes one row and one audit entry", async () => {
+      await admin.query(
+        "insert into public.follows (tenant_id, donor_id, ministry_assignment_id, status) values ($1, $2, $3, 'approved')",
+        [id.tenant, id.donor, id.worker],
+      );
+      await expect(atOnce(true, true, reviewer)).resolves.toEqual([true, true]);
       await expect(standing()).resolves.toEqual({
         follows: ["removed"],
         entries: ["removed"],

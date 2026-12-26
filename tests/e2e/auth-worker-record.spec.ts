@@ -841,4 +841,139 @@ test.describe("AL-2678 WP5 part 2-r2b1: the worker's record in Mission Control o
       await expect(opener).toBeFocused();
     }
   });
+
+  async function picture(page: Page, name: string) {
+    const directory = process.env.E2E_UPDATE_READERS_SCREENSHOT_DIR;
+
+    if (directory) {
+      await page.screenshot({ path: `${directory}/${name}.png` });
+    }
+  }
+
+  test("AL-3534: staff find a website giver under the worker's partners-only updates, remove them and let them back in; a restricted record is not in the list, with no serious axe finding on the section or its dialog, also at phone width", async ({
+    page,
+  }) => {
+    const giver = randomUUID();
+    const hidden = randomUUID();
+    const giverName = `Giver Plover ${runTag}`;
+    const hiddenName = `Giver Heron ${runTag}`;
+    const heading = "Who can read partners-only updates";
+
+    const followRows = async () =>
+      await withOwner(requireEnv(), async (db) => {
+        const { rows } = await db.query<{ status: string }>(
+          "select status from public.follows where tenant_id = $1 and donor_id = $2",
+          [DEMO, giver],
+        );
+
+        return rows.map((row) => row.status);
+      });
+
+    try {
+      await withOwner(requireEnv(), async (db) => {
+        for (const [id, name, level] of [
+          [giver, giverName, "standard"],
+          [hidden, hiddenName, "restricted"],
+        ]) {
+          await db.query(
+            "insert into public.parties (id, tenant_id, display_name, public_alias, security_level) values ($1, $2, $3, 'Alias', $4)",
+            [id, DEMO, name, level],
+          );
+          await db.query(
+            "insert into public.donors (id, tenant_id, party_id, name) values ($1, $2, $1, $3)",
+            [id, DEMO, name],
+          );
+          await db.query(
+            "insert into public.donations (tenant_id, donor_id, missionary_id, amount, status) values ($1, $2, $3, 5000, 'completed')",
+            [DEMO, id, workerId],
+          );
+        }
+      });
+
+      const reviewer = requireValue(careStaff, "careStaff fixture");
+      await signIn(page, reviewer.email, reviewer.password);
+      await openRecord(page);
+
+      const list = page.getByRole("list", { name: heading });
+      const row = list.getByRole("listitem").filter({ hasText: giverName });
+      const remove = page.getByRole("button", { name: `Remove ${giverName}` });
+
+      const letBackIn = page.getByRole("button", {
+        name: `Let back in ${giverName}`,
+      });
+
+      const question = page.getByRole("alertdialog");
+
+      await expect(row).toContainText("No sign-in yet");
+      await expect(list.getByRole("listitem")).toHaveCount(1);
+      await expect(page.getByText(hiddenName)).toHaveCount(0);
+      await page
+        .getByRole("heading", { name: heading })
+        .scrollIntoViewIfNeeded();
+      await expectAccessible(page);
+      await picture(page, "9-staff-list");
+
+      await remove.focus();
+      await page.keyboard.press("Enter");
+      await expect(question).toBeVisible();
+      await waitForOverlayOpen(question);
+      await expect(
+        question.getByRole("button", { name: "Cancel" }),
+      ).toBeFocused();
+      await expectAccessible(page, '[role="alertdialog"]');
+      await picture(page, "10-staff-question");
+      await page.keyboard.press("Escape");
+      await expect(question).toHaveCount(0);
+      await expect(remove).toBeFocused();
+      await expect(followRows()).resolves.toEqual([]);
+
+      await page.keyboard.press("Enter");
+      await question.getByRole("button", { name: "Remove" }).click();
+      await expect(question).toHaveCount(0);
+      await expect(row.getByText("Removed", { exact: true })).toBeVisible();
+      await expect(letBackIn).toBeFocused();
+      await expect(followRows()).resolves.toEqual(["removed"]);
+
+      await page.reload();
+      await expect(row.getByText("Removed", { exact: true })).toBeVisible();
+      await page.setViewportSize({ width: 390, height: 844 });
+      await letBackIn.scrollIntoViewIfNeeded();
+      await expect(letBackIn).toBeInViewport({ ratio: 1 });
+      await expectAccessible(page);
+      await picture(page, "11-staff-removed-phone");
+      await page.emulateMedia({ colorScheme: "dark" });
+      await picture(page, "11b-staff-removed-phone-dark");
+
+      await waitForHydratedForm(page);
+      await letBackIn.click();
+      await expect(remove).toBeVisible();
+      await expect(followRows()).resolves.toEqual([]);
+
+      await page.getByRole("searchbox", { name: "Find a person" }).fill("zzz");
+      await expect(
+        page.getByText("Nobody with that name can read them or was removed."),
+      ).toBeVisible();
+    } finally {
+      await withOwner(requireEnv(), async (db) => {
+        for (const table of ["follows", "donations"]) {
+          await db.query(
+            `delete from public.${table} where tenant_id = $1 and donor_id = any($2::uuid[])`,
+            [DEMO, [giver, hidden]],
+          );
+        }
+
+        await db.query("delete from public.donors where id = any($1::uuid[])", [
+          [giver, hidden],
+        ]);
+        await db.query(
+          "delete from public.audit_logs where resource_type = 'donor' and resource_id = any($1::text[])",
+          [[giver, hidden]],
+        );
+        await db.query(
+          "delete from public.parties where id = any($1::uuid[])",
+          [[giver, hidden]],
+        );
+      });
+    }
+  });
 });

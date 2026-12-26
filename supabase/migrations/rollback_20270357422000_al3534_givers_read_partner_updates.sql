@@ -6,10 +6,11 @@
 --
 -- Rows of public.follows with the status 'removed' stay. The restored rule
 -- admits 'approved' only, so a removed person stays out, and the removals hold
--- again when the migration is applied once more.
+-- again when the migration is applied once more. The status each of them had
+-- before the removal is lost with its column.
 --
--- Run it after the missionary release that calls the two public functions is no
--- longer serving.
+-- Run it after the missionary and staff releases that call the public functions
+-- are no longer serving.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';
@@ -128,15 +129,27 @@ AS $$
      );
 $$;
 
+DROP FUNCTION public.staff_update_readers(uuid, text, text, uuid, integer);
+DROP FUNCTION public.staff_set_update_reader(uuid, uuid, uuid, boolean);
 DROP FUNCTION public.missionary_removed_update_readers(uuid[]);
 DROP FUNCTION public.set_partner_update_access(uuid, uuid, boolean);
 SET LOCAL ROLE tenant_guard;
+DROP FUNCTION tenant_guard.staff_set_update_reader(uuid, uuid, uuid, boolean);
 DROP FUNCTION tenant_guard.set_partner_update_access(uuid, uuid, boolean);
+DROP FUNCTION tenant_guard.write_update_reader(tenant_guard.command_context, uuid, uuid, boolean);
 RESET ROLE;
+DROP FUNCTION private.staff_update_reader_state(uuid, uuid, uuid, boolean);
 REVOKE SELECT, INSERT, UPDATE, DELETE ON public.follows FROM tenant_guard;
 DROP POLICY tenant_guard_isolation ON public.follows;
 DROP FUNCTION authz.caller_partner_assignments();
 DROP FUNCTION private.update_partner_assignments(uuid, uuid, uuid);
+DROP FUNCTION private.donor_partner_assignments(uuid, uuid, uuid, boolean);
+DELETE FROM public.field_policies
+ WHERE tenant_id IS NULL
+   AND record_type = 'follows'
+   AND field_key = 'status_before_removal';
+
+ALTER TABLE public.follows DROP COLUMN status_before_removal;
 
 COMMIT;
 

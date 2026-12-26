@@ -4,17 +4,18 @@
 -- partners-only updates, unless the missionary removed them (ADR-0242,
 -- decision 2, path 1, and decision 4).
 --
--- 1. private.update_partner_assignments(...), new: the one rule. It returns the
---    ministry assignments whose partners-only updates a signed-in person may
---    read in one organization. The person is the Party their sign-in is linked
---    to, so every sign-in of that Party gets the same answer. Admitted are
---      - an approved follow, as before;
+-- 1. private.donor_partner_assignments(...) and private.update_partner_assignments(...),
+--    new: the one rule. The first answers for one record: the ministry
+--    assignments the person has a tie to, which is
+--      - an approved follow, as before; or
 --      - a gift to that missionary of which something is kept. For a posted gift
 --        that is private.posted_gift_current_lines: after corrections, voids
 --        and refunds, without the fee line. For a gift in the older format it is
 --        private.legacy_gift_worker_view: completed, and not refunded in full.
---    A follow with the status 'removed' ends both. An anonymous gift counts,
---    because the rule names nobody to the missionary.
+--    The second answers for a sign-in: the ties of the Party it is linked to, so
+--    every sign-in of that Party gets the same answer, without the assignments
+--    the person was removed from. An anonymous gift counts, because the rule
+--    names nobody to the missionary.
 -- 2. The three places that decide who reads an update now ask that rule:
 --    the policy "posts tenant read" (through authz.caller_partner_assignments(),
 --    new), private.caller_can_read_post (comments, authors, reactions) and
@@ -23,17 +24,27 @@
 --    names no ministry assignment still opens to no partner.
 -- 3. public.set_partner_update_access(...), new: a missionary removes a partner
 --    from their partners-only updates, or lets them back in. It works on the
---    partners the missionary sees by name, writes one row of public.follows and
---    one audit entry for each change, and answers NULL for anybody else.
+--    partners the missionary sees by name and answers NULL for anybody else.
 -- 4. public.missionary_removed_update_readers(uuid[]), new: of the partners asked
---    about, those the missionary removed. It says nothing about gifts.
+--    about, those who are removed. It says nothing about gifts.
+-- 5. public.staff_update_readers(...) and public.staff_set_update_reader(...),
+--    new, for staff who review updates (updates.review): who may read one
+--    missionary's partners-only updates, website givers included, and the same
+--    removal and return. Both ask private.staff_update_reader_state, which shows
+--    no restricted record to anybody, and lets a staff member who may not know
+--    an anonymous giver learn nothing from an anonymous gift.
+-- 6. public.follows.status_before_removal, new: the status a follow had before a
+--    removal, so that letting a person back in brings back a pending request as
+--    well. Both commands write through tenant_guard.write_update_reader: one row
+--    of public.follows and one audit entry for each change, none for a repeat.
 --
--- No row is read or changed here. Locks: ALTER POLICY and CREATE POLICY take
--- ACCESS EXCLUSIVE on posts and follows for a catalog change; lock_timeout stops
--- rather than queue behind traffic.
+-- No existing row is read or changed; field_policies gets the five rows of the
+-- new column, which no surface shows. Locks: ALTER POLICY, CREATE POLICY and ADD
+-- COLUMN take ACCESS EXCLUSIVE on posts and follows for a catalog change;
+-- lock_timeout stops rather than queue behind traffic.
 --
 -- Recovery. A run lost between its COMMIT and its ledger row stops on the next
--- run at the first CREATE FUNCTION (42723). This file has committed when this
+-- run at the ADD COLUMN (42701). This file has committed when this
 -- read-only check is true (false, never an error, before it has):
 -- Check begins
 --   SELECT
@@ -42,6 +53,8 @@
 --     AND pg_catalog.to_regprocedure('tenant_guard.set_partner_update_access(uuid,uuid,boolean)') IS NOT NULL
 --     AND pg_catalog.to_regprocedure('public.set_partner_update_access(uuid,uuid,boolean)') IS NOT NULL
 --     AND pg_catalog.to_regprocedure('public.missionary_removed_update_readers(uuid[])') IS NOT NULL
+--     AND pg_catalog.to_regprocedure('public.staff_set_update_reader(uuid,uuid,uuid,boolean)') IS NOT NULL
+--     AND pg_catalog.to_regprocedure('public.staff_update_readers(uuid,text,text,uuid,integer)') IS NOT NULL
 --     AND EXISTS (
 --       SELECT 1
 --         FROM pg_catalog.pg_policies AS p
@@ -57,15 +70,28 @@
 --
 -- Grants: docs/security/function-execute-grants/al-3534-partner-updates.md.
 -- Down: rollback_20270357422000_al3534_givers_read_partner_updates.sql, after the
--- missionary release that calls the two public functions is no longer serving.
+-- missionary and staff releases that call the public functions are no longer
+-- serving.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 
-CREATE FUNCTION private.update_partner_assignments(
+ALTER TABLE public.follows ADD COLUMN status_before_removal text;
+
+COMMENT ON COLUMN public.follows.status_before_removal IS
+  'AL-3534: the status a follow had when the person was removed from the partners-only updates. It comes back when they are let in again. NULL when there was no follow, or no removal.';
+
+INSERT INTO public.field_policies
+  (record_type, field_key, surface, visible, editable, exportable, sensitivity_category)
+SELECT 'follows', 'status_before_removal', surfaces.surface, false, false, false,
+       'internal'::public.field_sensitivity_category
+  FROM pg_catalog.unnest(ARRAY['mission_control', 'donor', 'missionary', 'public', 'export']) AS surfaces (surface);
+
+CREATE FUNCTION private.donor_partner_assignments(
   p_tenant_id uuid,
-  p_user_id uuid,
-  p_assignment_id uuid DEFAULT NULL
+  p_donor_id uuid,
+  p_assignment_id uuid,
+  p_with_anonymous_gifts boolean
 )
 RETURNS SETOF uuid
 LANGUAGE sql
@@ -73,44 +99,34 @@ STABLE
 PARALLEL UNSAFE
 SET search_path = ''
 AS $function$
-  WITH reader AS MATERIALIZED (
-    SELECT donor.id
-      FROM public.account_links AS link
-      JOIN public.donors AS donor
-        ON donor.tenant_id = link.tenant_id
-       AND donor.party_id = link.party_id
-     WHERE link.tenant_id = p_tenant_id
-       AND link.user_id = p_user_id
-  ),
-  followed AS MATERIALIZED (
-    SELECT follow.ministry_assignment_id AS worker_id, follow.status
-      FROM reader
-      JOIN public.follows AS follow
-        ON follow.donor_id = reader.id
-     WHERE follow.tenant_id = p_tenant_id
-       AND follow.status IN ('approved', 'removed')
+  WITH followed AS MATERIALIZED (
+    SELECT follow.ministry_assignment_id AS worker_id
+      FROM public.follows AS follow
+     WHERE follow.donor_id = p_donor_id
+       AND follow.tenant_id = p_tenant_id
+       AND 'approved' IN (follow.status, follow.status_before_removal)
        AND (p_assignment_id IS NULL OR follow.ministry_assignment_id = p_assignment_id)
   ),
   posted AS MATERIALIZED (
     SELECT DISTINCT gift.id AS gift_id, target.missionary_id AS worker_id
-      FROM reader
-      JOIN public.posted_gifts AS gift
-        ON gift.donor_id = reader.id
+      FROM public.posted_gifts AS gift
       JOIN private.posted_gift_line_targets AS target
         ON target.tenant_id = gift.tenant_id
        AND target.posted_gift_id = gift.id
-     WHERE gift.tenant_id = p_tenant_id
+     WHERE gift.donor_id = p_donor_id
+       AND gift.tenant_id = p_tenant_id
        AND target.missionary_id IS NOT NULL
        AND NOT target.is_fee_cover
        AND (p_assignment_id IS NULL OR target.missionary_id = p_assignment_id)
   ),
   older_gift AS MATERIALIZED (
     SELECT gift.id, gift.missionary_id
-      FROM reader
-      JOIN public.donations AS gift
-        ON gift.donor_id = reader.id
-     WHERE gift.tenant_id = p_tenant_id
+      FROM public.donations AS gift
+     WHERE gift.donor_id = p_donor_id
+       AND gift.tenant_id = p_tenant_id
        AND gift.intake_format = 'legacy_header'
+       AND (p_with_anonymous_gifts
+            OR NOT private.contribution_is_anonymous(p_tenant_id, gift.id, gift.is_anonymous))
   ),
   older AS MATERIALIZED (
     SELECT gift.id AS gift_id, gift.missionary_id AS worker_id
@@ -142,7 +158,7 @@ AS $function$
      WHERE p_assignment_id IS NULL OR worker.id = p_assignment_id
   ),
   candidate AS (
-    SELECT followed.worker_id FROM followed WHERE followed.status = 'approved'
+    SELECT followed.worker_id FROM followed
     UNION
     SELECT posted.worker_id FROM posted
     UNION
@@ -150,20 +166,12 @@ AS $function$
   )
   SELECT candidate.worker_id
     FROM candidate
-   WHERE NOT EXISTS (
+   WHERE EXISTS (
            SELECT 1
              FROM followed
             WHERE followed.worker_id = candidate.worker_id
-              AND followed.status = 'removed'
          )
-     AND (
-       EXISTS (
-         SELECT 1
-           FROM followed
-          WHERE followed.worker_id = candidate.worker_id
-            AND followed.status = 'approved'
-       )
-       OR EXISTS (
+      OR EXISTS (
          SELECT 1
            FROM posted
           CROSS JOIN LATERAL (
@@ -173,11 +181,12 @@ AS $function$
                AND line.posted_gift_id = posted.gift_id
                AND line.missionary_id = candidate.worker_id
                AND line.effective_amount_cents > 0
+               AND (p_with_anonymous_gifts OR line.is_anonymous IS FALSE)
              LIMIT 1
           ) AS kept
           WHERE posted.worker_id = candidate.worker_id
        )
-       OR EXISTS (
+      OR EXISTS (
          SELECT 1
            FROM older
           CROSS JOIN LATERAL private.legacy_gift_worker_view(p_tenant_id, older.gift_id, candidate.worker_id) AS own
@@ -185,7 +194,41 @@ AS $function$
             AND own.holds
             AND own.status = 'completed'
             AND own.amount > COALESCE(own.refund_amount, 0::bigint)
-       )
+       );
+$function$;
+
+ALTER FUNCTION private.donor_partner_assignments(uuid, uuid, uuid, boolean) OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.donor_partner_assignments(uuid, uuid, uuid, boolean)
+  FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
+
+COMMENT ON FUNCTION private.donor_partner_assignments(uuid, uuid, uuid, boolean) IS
+  'AL-3534, ADR-0242: the ministry assignments a person follows with approval, or gave to with something kept. It leaves removals to its callers. The third argument narrows the answer to one assignment, the fourth leaves anonymous gifts out when it is false.';
+
+CREATE FUNCTION private.update_partner_assignments(
+  p_tenant_id uuid,
+  p_user_id uuid,
+  p_assignment_id uuid DEFAULT NULL
+)
+RETURNS SETOF uuid
+LANGUAGE sql
+STABLE
+PARALLEL UNSAFE
+SET search_path = ''
+AS $function$
+  SELECT partner.worker_id
+    FROM public.account_links AS link
+    JOIN public.donors AS donor
+      ON donor.tenant_id = link.tenant_id
+     AND donor.party_id = link.party_id
+   CROSS JOIN LATERAL private.donor_partner_assignments(p_tenant_id, donor.id, p_assignment_id, TRUE) AS partner(worker_id)
+   WHERE link.tenant_id = p_tenant_id
+     AND link.user_id = p_user_id
+     AND NOT EXISTS (
+       SELECT 1
+         FROM public.follows AS removal
+        WHERE removal.donor_id = donor.id
+          AND removal.ministry_assignment_id = partner.worker_id
+          AND removal.status = 'removed'
      );
 $function$;
 
@@ -194,7 +237,7 @@ REVOKE ALL ON FUNCTION private.update_partner_assignments(uuid, uuid, uuid)
   FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
 
 COMMENT ON FUNCTION private.update_partner_assignments(uuid, uuid, uuid) IS
-  'AL-3534, ADR-0242: the ministry assignments whose partners-only updates a person may read in one organization, by an approved follow or a gift of which something is kept, unless the missionary removed them. The third argument narrows the answer to one assignment.';
+  'AL-3534, ADR-0242: the ministry assignments whose partners-only updates a signed-in person may read in one organization: those of private.donor_partner_assignments, without the ones the person was removed from. The third argument narrows the answer to one assignment.';
 
 CREATE FUNCTION authz.caller_partner_assignments()
 RETURNS SETOF uuid
@@ -320,6 +363,71 @@ CREATE POLICY tenant_guard_isolation
 
 GRANT SELECT, INSERT, UPDATE, DELETE ON public.follows TO tenant_guard;
 
+CREATE FUNCTION tenant_guard.write_update_reader(
+  p_ctx tenant_guard.command_context,
+  p_worker_id uuid,
+  p_donor_id uuid,
+  p_removed boolean
+)
+RETURNS void
+LANGUAGE plpgsql
+SET search_path = ''
+AS $function$
+DECLARE
+  v_changed integer;
+BEGIN
+  IF p_removed THEN
+    INSERT INTO public.follows AS follow (tenant_id, donor_id, ministry_assignment_id, status)
+    VALUES (p_ctx.tenant_id, p_donor_id, p_worker_id, 'removed')
+    ON CONFLICT (donor_id, ministry_assignment_id) DO UPDATE
+       SET status = 'removed',
+           status_before_removal = follow.status
+     WHERE follow.status <> 'removed';
+    GET DIAGNOSTICS v_changed = ROW_COUNT;
+  ELSE
+    WITH earlier AS (
+      UPDATE public.follows AS follow
+         SET status = follow.status_before_removal,
+             status_before_removal = NULL
+       WHERE follow.tenant_id = p_ctx.tenant_id
+         AND follow.donor_id = p_donor_id
+         AND follow.ministry_assignment_id = p_worker_id
+         AND follow.status = 'removed'
+         AND follow.status_before_removal IS NOT NULL
+      RETURNING follow.id
+    ),
+    none AS (
+      DELETE FROM public.follows AS follow
+       WHERE follow.tenant_id = p_ctx.tenant_id
+         AND follow.donor_id = p_donor_id
+         AND follow.ministry_assignment_id = p_worker_id
+         AND follow.status = 'removed'
+         AND follow.status_before_removal IS NULL
+      RETURNING follow.id
+    )
+    SELECT (SELECT pg_catalog.count(*) FROM earlier) + (SELECT pg_catalog.count(*) FROM none)
+      INTO v_changed;
+  END IF;
+
+  IF v_changed > 0 THEN
+    INSERT INTO public.audit_logs (tenant_id, user_id, action, resource_type, resource_id, details)
+    VALUES (
+      p_ctx.tenant_id,
+      p_ctx.actor_id,
+      CASE WHEN p_removed THEN 'ministry_update.partner_removed' ELSE 'ministry_update.partner_restored' END,
+      'donor',
+      p_donor_id::text,
+      pg_catalog.jsonb_build_object('assignment_id', p_ctx.assignment_id, 'ministry_assignment_id', p_worker_id)
+    );
+  END IF;
+END;
+$function$;
+
+COMMENT ON FUNCTION tenant_guard.write_update_reader(tenant_guard.command_context, uuid, uuid, boolean) IS
+  'AL-3534: writes one removal from a missionary''s partners-only updates, or ends it, with its audit entry. A repeat writes nothing. The two commands that call it decide who may do it to whom.';
+REVOKE ALL ON FUNCTION tenant_guard.write_update_reader(tenant_guard.command_context, uuid, uuid, boolean)
+  FROM PUBLIC, anon, authenticated, service_role;
+
 CREATE FUNCTION tenant_guard.set_partner_update_access(
   p_tenant_id uuid,
   p_donor_id uuid,
@@ -333,7 +441,6 @@ AS $function$
 DECLARE
   v_ctx tenant_guard.command_context;
   v_worker uuid;
-  v_changed integer;
 BEGIN
   v_ctx := tenant_guard.begin_human_command(p_tenant_id, 'partners.add');
   PERFORM tenant_guard.lock_live_assignment(v_ctx, 'partners.add');
@@ -356,52 +463,7 @@ BEGIN
     RETURN NULL;
   END IF;
 
-  IF p_removed THEN
-    INSERT INTO public.follows AS follow (tenant_id, donor_id, ministry_assignment_id, status)
-    VALUES (v_ctx.tenant_id, p_donor_id, v_worker, 'removed')
-    ON CONFLICT (donor_id, ministry_assignment_id) DO UPDATE
-       SET status = 'removed',
-           approved_at = CASE
-             WHEN follow.status = 'approved'
-               THEN COALESCE(follow.approved_at, follow.created_at, pg_catalog.now())
-           END
-     WHERE follow.status <> 'removed';
-    GET DIAGNOSTICS v_changed = ROW_COUNT;
-  ELSE
-    WITH approved AS (
-      UPDATE public.follows AS follow
-         SET status = 'approved'
-       WHERE follow.tenant_id = v_ctx.tenant_id
-         AND follow.donor_id = p_donor_id
-         AND follow.ministry_assignment_id = v_worker
-         AND follow.status = 'removed'
-         AND follow.approved_at IS NOT NULL
-      RETURNING follow.id
-    ),
-    cleared AS (
-      DELETE FROM public.follows AS follow
-       WHERE follow.tenant_id = v_ctx.tenant_id
-         AND follow.donor_id = p_donor_id
-         AND follow.ministry_assignment_id = v_worker
-         AND follow.status = 'removed'
-         AND follow.approved_at IS NULL
-      RETURNING follow.id
-    )
-    SELECT (SELECT pg_catalog.count(*) FROM approved) + (SELECT pg_catalog.count(*) FROM cleared)
-      INTO v_changed;
-  END IF;
-
-  IF v_changed > 0 THEN
-    INSERT INTO public.audit_logs (tenant_id, user_id, action, resource_type, resource_id, details)
-    VALUES (
-      v_ctx.tenant_id,
-      v_ctx.actor_id,
-      CASE WHEN p_removed THEN 'ministry_update.partner_removed' ELSE 'ministry_update.partner_restored' END,
-      'donor',
-      p_donor_id::text,
-      pg_catalog.jsonb_build_object('assignment_id', v_ctx.assignment_id, 'ministry_assignment_id', v_worker)
-    );
-  END IF;
+  PERFORM tenant_guard.write_update_reader(v_ctx, v_worker, p_donor_id, p_removed);
 
   RETURN TRUE;
 END;
@@ -413,8 +475,101 @@ REVOKE ALL ON FUNCTION tenant_guard.set_partner_update_access(uuid, uuid, boolea
   FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION tenant_guard.set_partner_update_access(uuid, uuid, boolean) TO authenticated;
 
+CREATE FUNCTION private.staff_update_reader_state(
+  p_tenant_id uuid,
+  p_worker_id uuid,
+  p_donor_id uuid,
+  p_sees_anonymous boolean
+)
+RETURNS text
+LANGUAGE sql
+STABLE
+PARALLEL UNSAFE
+SECURITY DEFINER
+SET search_path = ''
+AS $function$
+  SELECT CASE
+           WHEN NOT removal.found THEN CASE WHEN tie.found THEN 'reads' END
+           WHEN p_sees_anonymous OR tie.found OR private.donor_named_to_worker(donor, p_worker_id) THEN 'removed'
+         END
+    FROM public.donors AS donor
+   CROSS JOIN LATERAL (
+     SELECT EXISTS (
+       SELECT 1
+         FROM public.follows AS follow
+        WHERE follow.tenant_id = p_tenant_id
+          AND follow.donor_id = donor.id
+          AND follow.ministry_assignment_id = p_worker_id
+          AND follow.status = 'removed'
+     ) AS found
+   ) AS removal
+   CROSS JOIN LATERAL (
+     SELECT EXISTS (
+       SELECT 1
+         FROM private.donor_partner_assignments(p_tenant_id, donor.id, p_worker_id, p_sees_anonymous)
+     ) AS found
+   ) AS tie
+   WHERE donor.tenant_id = p_tenant_id
+     AND donor.id = p_donor_id
+     AND public.donor_is_restricted_party(donor) IS FALSE;
+$function$;
+
+ALTER FUNCTION private.staff_update_reader_state(uuid, uuid, uuid, boolean) OWNER TO postgres;
+REVOKE ALL ON FUNCTION private.staff_update_reader_state(uuid, uuid, uuid, boolean)
+  FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
+GRANT EXECUTE ON FUNCTION private.staff_update_reader_state(uuid, uuid, uuid, boolean) TO tenant_guard;
+
+COMMENT ON FUNCTION private.staff_update_reader_state(uuid, uuid, uuid, boolean) IS
+  'AL-3534: what a staff member may know about one person and one missionary''s partners-only updates: ''reads'', ''removed'' or NULL. NULL for a person who cannot read them and for a restricted record. When the last argument is false, no answer depends on an anonymous gift.';
+
+CREATE FUNCTION tenant_guard.staff_set_update_reader(
+  p_tenant_id uuid,
+  p_worker_id uuid,
+  p_donor_id uuid,
+  p_removed boolean
+)
+RETURNS boolean
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $function$
+DECLARE
+  v_ctx tenant_guard.command_context;
+BEGIN
+  v_ctx := tenant_guard.begin_human_command(p_tenant_id, 'updates.review');
+  PERFORM tenant_guard.lock_live_assignment(v_ctx, 'updates.review');
+
+  IF p_removed IS NULL THEN
+    RAISE EXCEPTION 'Say whether the person is removed or let back in'
+      USING ERRCODE = '22023';
+  END IF;
+
+  -- Finance staff and administrators: the rule of private.staff_sees_anonymous_giver.
+  IF private.staff_update_reader_state(
+       v_ctx.tenant_id,
+       p_worker_id,
+       p_donor_id,
+       v_ctx.staff_role IS NOT DISTINCT FROM 'finance' OR v_ctx.is_tenant_admin IS TRUE
+     ) IS NULL THEN
+    RETURN NULL;
+  END IF;
+
+  PERFORM tenant_guard.write_update_reader(v_ctx, p_worker_id, p_donor_id, p_removed);
+
+  RETURN TRUE;
+END;
+$function$;
+
+COMMENT ON FUNCTION tenant_guard.staff_set_update_reader(uuid, uuid, uuid, boolean) IS
+  'AL-3534: a staff member who reviews updates removes a person from one missionary''s partners-only updates, or lets them back in. It works on the people public.staff_update_readers shows that staff member, and answers NULL for anybody else.';
+REVOKE ALL ON FUNCTION tenant_guard.staff_set_update_reader(uuid, uuid, uuid, boolean)
+  FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION tenant_guard.staff_set_update_reader(uuid, uuid, uuid, boolean) TO authenticated;
+
 GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
+ALTER FUNCTION tenant_guard.write_update_reader(tenant_guard.command_context, uuid, uuid, boolean) OWNER TO tenant_guard;
 ALTER FUNCTION tenant_guard.set_partner_update_access(uuid, uuid, boolean) OWNER TO tenant_guard;
+ALTER FUNCTION tenant_guard.staff_set_update_reader(uuid, uuid, uuid, boolean) OWNER TO tenant_guard;
 REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
 
 CREATE FUNCTION public.set_partner_update_access(
@@ -478,6 +633,157 @@ GRANT EXECUTE ON FUNCTION public.missionary_removed_update_readers(uuid[]) TO au
 
 COMMENT ON FUNCTION public.missionary_removed_update_readers(uuid[]) IS
   'AL-3534: of the partners asked about, those the calling missionary removed from their partners-only updates and sees by name.';
+
+CREATE FUNCTION public.staff_set_update_reader(
+  p_tenant_id uuid,
+  p_worker_id uuid,
+  p_donor_id uuid,
+  p_removed boolean
+)
+RETURNS boolean
+LANGUAGE sql
+SECURITY INVOKER
+SET search_path = ''
+AS $function$
+  SELECT tenant_guard.staff_set_update_reader(p_tenant_id, p_worker_id, p_donor_id, p_removed);
+$function$;
+
+ALTER FUNCTION public.staff_set_update_reader(uuid, uuid, uuid, boolean) OWNER TO postgres;
+REVOKE ALL ON FUNCTION public.staff_set_update_reader(uuid, uuid, uuid, boolean)
+  FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
+GRANT EXECUTE ON FUNCTION public.staff_set_update_reader(uuid, uuid, uuid, boolean) TO authenticated;
+
+CREATE FUNCTION public.staff_update_readers(
+  p_worker_id uuid,
+  p_search text DEFAULT NULL,
+  p_after_name text DEFAULT NULL,
+  p_after_id uuid DEFAULT NULL,
+  p_limit integer DEFAULT 25
+)
+RETURNS TABLE (donor_id uuid, name text, state text, has_sign_in boolean)
+LANGUAGE plpgsql
+STABLE
+PARALLEL UNSAFE
+SECURITY DEFINER
+ROWS 25
+SET search_path = ''
+SET plan_cache_mode = 'force_custom_plan'
+AS $function$
+DECLARE
+  v_tenant_id uuid;
+  v_sees_anonymous boolean;
+  v_person record;
+  v_left integer := p_limit;
+BEGIN
+  SELECT s.out_tenant_id INTO v_tenant_id FROM private.require_caller_staff_scope() AS s;
+
+  IF authz.assignment_holds('updates.review') IS NOT TRUE THEN
+    RAISE EXCEPTION 'Forbidden: requires updates.review'
+      USING ERRCODE = '42501';
+  END IF;
+
+  IF p_limit IS NULL OR p_limit NOT BETWEEN 1 AND 100
+     OR (p_after_name IS NULL) <> (p_after_id IS NULL) THEN
+    RAISE EXCEPTION 'Ask for 1 to 100 people and a whole page cursor or none.'
+      USING ERRCODE = '22023';
+  END IF;
+
+  v_sees_anonymous := private.staff_sees_anonymous_giver();
+
+  FOR v_person IN
+    WITH own_fund AS MATERIALIZED (
+      SELECT fund.id
+        FROM public.funds AS fund
+       WHERE fund.tenant_id = v_tenant_id
+         AND fund.missionary_id = p_worker_id
+    ),
+    posted AS MATERIALIZED (
+      SELECT line.posted_gift_id AS id
+        FROM public.posted_gift_lines AS line
+       WHERE line.tenant_id = v_tenant_id
+         AND line.missionary_id = p_worker_id
+      UNION
+      SELECT line.posted_gift_id
+        FROM own_fund
+        JOIN public.posted_gift_lines AS line
+          ON line.tenant_id = v_tenant_id
+         AND line.fund_id = own_fund.id
+      UNION
+      SELECT moved.posted_gift_id
+        FROM own_fund
+        JOIN public.posted_gift_successors AS moved
+          ON moved.tenant_id = v_tenant_id
+         AND moved.action = 'fund_correction'
+         AND moved.fund_id = own_fund.id
+    ),
+    person AS (
+      SELECT follow.donor_id AS id
+        FROM public.follows AS follow
+       WHERE follow.tenant_id = v_tenant_id
+         AND follow.ministry_assignment_id = p_worker_id
+         AND follow.status IN ('approved', 'removed')
+      UNION
+      SELECT gift.donor_id
+        FROM posted
+        JOIN public.posted_gifts AS gift
+          ON gift.tenant_id = v_tenant_id
+         AND gift.id = posted.id
+      UNION
+      SELECT gift.donor_id
+        FROM public.donations AS gift
+       WHERE gift.tenant_id = v_tenant_id
+         AND gift.missionary_id = p_worker_id
+         AND gift.intake_format = 'legacy_header'
+      UNION
+      SELECT gift.donor_id
+        FROM public.contribution_adjustments AS adjustment
+        JOIN public.donations AS gift
+          ON gift.tenant_id = v_tenant_id
+         AND gift.id = adjustment.donation_id
+       WHERE adjustment.tenant_id = v_tenant_id
+         AND adjustment.status = 'applied'
+         AND pg_catalog.strpos(adjustment.effective_values::text, p_worker_id::text) > 0
+    )
+    SELECT donor.id,
+           COALESCE(donor.name, '') AS name,
+           EXISTS (
+             SELECT 1
+               FROM public.account_links AS link
+              WHERE link.tenant_id = v_tenant_id
+                AND link.party_id = donor.party_id
+           ) AS has_sign_in
+      FROM person
+      JOIN public.donors AS donor
+        ON donor.tenant_id = v_tenant_id
+       AND donor.id = person.id
+      LEFT JOIN authz.search_term(NULLIF(pg_catalog.btrim(p_search), '')) AS term
+        ON TRUE
+     WHERE (term.plain IS NULL OR authz.search_matches(donor.name, term.plain, term.pattern))
+       AND (p_after_id IS NULL
+            OR (pg_catalog.lower(COALESCE(donor.name, '')), donor.id) > (pg_catalog.lower(p_after_name), p_after_id))
+     ORDER BY pg_catalog.lower(COALESCE(donor.name, '')), donor.id
+  LOOP
+    state := private.staff_update_reader_state(v_tenant_id, p_worker_id, v_person.id, v_sees_anonymous);
+    CONTINUE WHEN state IS NULL;
+
+    donor_id := v_person.id;
+    name := v_person.name;
+    has_sign_in := v_person.has_sign_in;
+    RETURN NEXT;
+
+    v_left := v_left - 1;
+    EXIT WHEN v_left = 0;
+  END LOOP;
+END;
+$function$;
+
+ALTER FUNCTION public.staff_update_readers(uuid, text, text, uuid, integer) OWNER TO postgres;
+REVOKE ALL ON FUNCTION public.staff_update_readers(uuid, text, text, uuid, integer)
+  FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
+GRANT EXECUTE ON FUNCTION public.staff_update_readers(uuid, text, text, uuid, integer) TO authenticated;
+
+COMMENT ON FUNCTION public.staff_update_readers(uuid, text, text, uuid, integer) IS
+  'AL-3534: the people who may read one missionary''s partners-only updates and those removed from them, by name, for staff who review updates. It never says that somebody gave.';
 
 COMMIT;
 

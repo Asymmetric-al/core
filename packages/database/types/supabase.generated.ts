@@ -7442,6 +7442,7 @@ export type Database = {
           muted: boolean;
           notification_frequency: string | null;
           status: string;
+          status_before_removal: string | null;
           tenant_id: string | null;
         };
         ComputedFields: never;
@@ -7456,6 +7457,7 @@ export type Database = {
           muted?: boolean;
           notification_frequency?: string | null;
           status?: string;
+          status_before_removal?: string | null;
           tenant_id?: string | null;
         };
         Update: {
@@ -7469,6 +7471,7 @@ export type Database = {
           muted?: boolean;
           notification_frequency?: string | null;
           status?: string;
+          status_before_removal?: string | null;
           tenant_id?: string | null;
         };
         Relationships: [
@@ -26028,6 +26031,15 @@ export type Database = {
           tenant_id: string;
         }[];
       };
+      staff_set_update_reader: {
+        Args: {
+          p_donor_id: string | null;
+          p_removed: boolean | null;
+          p_tenant_id: string;
+          p_worker_id: string | null;
+        };
+        Returns: boolean;
+      };
       staff_staged_gift_holds: {
         Args: { p_staged_gift_id: string | null };
         Returns: {
@@ -26036,6 +26048,21 @@ export type Database = {
           reason: string;
           resolution_reason: string;
           resolved_at: string;
+        }[];
+      };
+      staff_update_readers: {
+        Args: {
+          p_after_id?: string | null;
+          p_after_name?: string | null;
+          p_limit?: number | null;
+          p_search?: string | null;
+          p_worker_id: string | null;
+        };
+        Returns: {
+          donor_id: string;
+          has_sign_in: boolean;
+          name: string;
+          state: string;
         }[];
       };
       staff_worker_legacy_gifts: {

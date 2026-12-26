@@ -494,6 +494,7 @@ export const FUNCTION_READS: FunctionRead[] = [
   read("staff_receipt_file_projection", id("donation"), MONEY_STAFF),
   read("staff_recurring_commitments", organization, STAFF),
   read("staff_staged_gift_holds", id("staged"), STAFF, /large_gift/),
+  read("staff_update_readers", id("workerRecord"), STAFF),
   read(
     "staff_worker_legacy_gifts",
     `${id("workerRecord")}, now() - interval '1 day'`,
@@ -715,6 +716,8 @@ export const CHANGES_SOMETHING = {
     "ends or restores a partner's reading of a missionary's partners-only updates",
   set_recurring_pm: RECURRING,
   skip_recurring_gift: RECURRING,
+  staff_set_update_reader:
+    "ends or restores a person's reading of a missionary's partners-only updates",
   start_accounting_setup: "begins a legal entity's accounting setup",
   start_care_media_upload: UPLOAD,
   start_donor_avatar_upload: UPLOAD,
