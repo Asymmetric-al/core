@@ -504,7 +504,7 @@ jobs:
     strategy:
       fail-fast: ${{ github.event_name == 'merge_group' }}
       matrix:
-        shard: [1, 2, 3]
+        shard: [1, 2, 3, 4, 5, 6]
     env:
       # Required by @asym/env when any test imports packages that load env (e.g. auth context).
       NEXT_PUBLIC_SUPABASE_URL: https://example.supabase.co

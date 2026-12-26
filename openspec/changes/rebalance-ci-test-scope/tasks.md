@@ -40,6 +40,14 @@
       `merge_group` run and a develop pull request: 1,567 before; 1,433 in
       `test-unit` (478, 478 and 477 per shard) plus 134 in
       `acceptance-tests`; none missing, extra or run twice.
+- [x] 3.5 AL-3450. Require six numbered `test-unit` shards. The assertion
+      failed on the three-shard matrix. With six, Vitest assigned 394 files
+      to each shard, covering all 2,364 unit files exactly once and leaving
+      800 acceptance files separate. The dependency, queue-only fail-fast
+      and gate tests passed. See `design.md` §2 for the runner tradeoff.
+- [ ] 3.6 For the unit timing check in 8.4, use a successful merge group
+      with six shards. Compare the slowest job, total runner time and
+      runner wait with the three-shard baseline in `design.md` §2.
 
 ## 4. Required integration path
 

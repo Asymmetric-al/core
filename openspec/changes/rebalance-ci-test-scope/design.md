@@ -81,25 +81,20 @@ change it no longer runs acceptance tests; adding an acceptance stage there
 belongs to the pre-push workstream (#2710), which owns
 `scripts/verify/ci-preflight.mjs`.
 
-### 2. Every unit test on every event, in three shards
+### 2. Every unit file once across six shards (AL-3450)
 
-§9 and §10 changed three things below: which events run `test-unit` and
-`acceptance-tests`, `fail-fast` in the merge queue, and the shards' wait.
-`docs/ci.md` describes the current workflow.
-
-`test-unit` runs every file `test:unit` selects (everything Vitest's
-configuration includes except `tests/unit/acceptance/`) on every event,
-whatever a pull request changes. It is a matrix job of three shards: shard
-`i` runs `bun run test:unit --no-coverage --shard=<i>/${{ strategy.job-total }}`,
-and `strategy.job-total` is 3 because the matrix has one dimension, `shard`, with
-the values 1 to 3. Bun passes `--shard=<i>/3` to the runner, and the runner's
-acceptance rule (§1) reads it as an option, not a filter.
+On every event that runs the long tests (§9 and §10), `test-unit` runs
+everything Vitest selects outside `tests/unit/acceptance/`. The matrix has
+one dimension, `shard`, with values 1 through 6. Each job runs
+`bun run test:unit --no-coverage --shard=<i>/${{ strategy.job-total }}`.
+GitHub supplies the denominator from the matrix size. The runner treats
+`--shard` as an option, so the acceptance exclusion still applies (§1).
 
 How Vitest shards (5.0.5, read in `node_modules/vitest`): the pool sorts the
 selected files by the SHA-1 of their root-relative path, written with forward
 slashes on every platform, and gives each shard an equal count
 (`BaseSequencer.shard` and `calculateShardRange`). The split is therefore the
-same locally and on GitHub; today it is 478, 478 and 477 files. `vitest list
+same locally and on GitHub for the same file set. `vitest list
 --filesOnly` does not apply `--shard`, so the tests ask Vitest for each shard
 through `getRelevantTestSpecifications` and the configured sequencer's
 `shard`, the calls the pool makes
@@ -113,22 +108,41 @@ unsharded `test:unit` list, each file once and none of the acceptance
 directory, and that `test:unit` plus the acceptance job run exactly what
 Vitest's configuration includes. A runner that dropped `--shard` fails it.
 
-Gate: `ci-gate` needs `test-unit` and passes
-`"unit": "${{ needs.test-unit.result }}"` to `validateCiGate`, which accepts
-only `success`. GitHub reports a matrix job's result as `success` only when
-every shard succeeded. `fail-fast: false` keeps one red shard from cancelling
-the others, so every failure in a run is reported. The job id, `if`, `runs-on`
-and `timeout-minutes` are unchanged; GitHub lists the shards as
-`test-unit (1)` to `test-unit (3)`. None of them is a required check: `develop`
-requires `ci-gate`, `e2e-smoke-gate`, `migrate` and `smoke`, so no required
-check name changes. The required-checks guard of `retire-acceptance-byte-pins`
-passes on the sharded workflow.
+The shards wait for `lint` and `typecheck`. Only a `merge_group` failure
+cancels sibling shards. The required `ci-gate` reads `needs.test-unit.result`
+and requires all shards to succeed whenever the job runs. No required check
+name changes.
 
 Coverage: the shards collect none. Until AL-3537 each uploaded a report of its
 own files, which nothing in CI or the repository read. Vitest's blob reporter
 and `--merge-reports` are the way to build one report if it is ever needed.
 
-Choosing three shards. Per-file test times come from the `test-unit` logs of
+#### Why six shards (26 December 2026)
+
+Six successful merge groups (51898266967, 51898264916, 51898263496,
+51895740415, 51895735469 and 51894678735) each ran 2,362 to 2,364 unit
+files. Replaying Vitest's assignment matched all 18 recorded shard lists.
+For each shard, divide the test step's elapsed time using Vitest's reported
+test percentage. Allocate that part in proportion to logged file times and
+the rest evenly per file. Regroup the files and add that run's mean time
+outside the test step to each new job.
+
+| Shards      | Median slowest job | Median total runner time per group |
+| ----------- | ------------------ | ---------------------------------- |
+| 3 observed  | 742.5 s            | 1,936 s                            |
+| 6 projected | 415.8 s            | 2,101 s                            |
+| 8 projected | 338.6 s            | 2,211 s                            |
+
+Six shards cut the projected slowest job by 44% for 8.5% more runner time.
+Across three simultaneous groups, six shards need up to 18 of 60 shared
+runner slots, versus 24 for eight. Other jobs also need those slots and
+can finish later. These projections exclude runner wait and do not predict
+end-to-end queue time. If contention outweighs the gain, revert the matrix
+and its test to three shards.
+
+#### Original split (November 2026)
+
+The original choice was three shards. Per-file test times come from the `test-unit` logs of
 three develop pushes (runs 44258470352, 44245610411 and 44240784778, whose
 jobs took 795, 1,169 and 1,222 s; the last five develop pushes took 795 to
 1,222 s, median 1,047). The model gives each file its logged test time plus
