@@ -1,3 +1,4 @@
+import { directContributionCapabilityForAction } from "./action-capabilities";
 import { resolveCorrectionApprovalPolicy } from "./approval-policy";
 import { stripeDashboardUrls } from "./provider-dashboard";
 import { isObjectValue } from "../../shared/json-coerce";
@@ -121,7 +122,15 @@ function viewerScopedActionAvailability(input: {
     }),
   );
 
-  return [...baseEntries, ...correctionEntries];
+  const relinkEntries = viewerCapabilities.includes(
+    directContributionCapabilityForAction("donor_relink"),
+  )
+    ? detail.actionAvailability.filter(
+        (entry) => entry.actionType === "donor_relink",
+      )
+    : [];
+
+  return [...baseEntries, ...relinkEntries, ...correctionEntries];
 }
 
 function withoutUnreadableDisputes(

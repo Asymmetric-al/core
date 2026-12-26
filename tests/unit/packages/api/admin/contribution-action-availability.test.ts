@@ -347,7 +347,7 @@ describe("approve availability for a gift with no linked donor (ISM-20)", () => 
       const approve = availabilityFor(entries, "approve_staged_gift");
       expect(approve.available).toBe(false);
       expect(approve.blockedReason).toMatch(DONOR_REQUIRED_REASON);
-      expect(approve.nextStep).toMatch(/relink this gift to its donor/i);
+      expect(approve.nextStep).toMatch(/use Link donor to link this gift/i);
     },
   );
 
@@ -872,4 +872,120 @@ describe("posted line-based gift availability guidance", () => {
       );
     });
   });
+});
+
+describe("donor relink availability for an unlinked unposted line-based gift (ISM-20)", () => {
+  it.each(["received", "needs_review"])(
+    "offers donor relink on a %s line-based staged gift with no linked donor",
+    (status) => {
+      const entries = buildContributionActionAvailability({
+        stagedGift: {
+          id: "staged-1",
+          status,
+          receiptStatus: "pending",
+          giftDate: "2026-12-01",
+          paidAt: "2026-12-01T07:00:00+00:00",
+        },
+        donorId: null,
+        paymentStatus: "completed",
+        isLineBasedGift: true,
+      });
+
+      expect(availabilityFor(entries, "donor_relink")).toEqual({
+        actionType: "donor_relink",
+        available: true,
+        blockedReason: null,
+        nextStep: null,
+        riskLevel: "high",
+      });
+    },
+  );
+
+  it("names Link donor in the approval block's next step", () => {
+    const entries = buildContributionActionAvailability({
+      stagedGift: {
+        id: "staged-1",
+        status: "received",
+        receiptStatus: null,
+        giftDate: "2026-12-01",
+        paidAt: "2026-12-01T07:00:00+00:00",
+      },
+      donorId: null,
+      paymentStatus: "completed",
+      isLineBasedGift: true,
+    });
+
+    expect(availabilityFor(entries, "approve_staged_gift").nextStep).toMatch(
+      /link donor/i,
+    );
+  });
+
+  it.each([
+    {
+      name: "a gift that already has a donor",
+      stagedGift: {
+        id: "staged-1",
+        status: "received",
+        receiptStatus: null,
+        giftDate: "2026-12-01",
+        paidAt: "2026-12-01T07:00:00+00:00",
+      },
+      donorId: "donor-1",
+      isLineBasedGift: true,
+    },
+    {
+      name: "a gift whose donor link is not known",
+      stagedGift: {
+        id: "staged-1",
+        status: "received",
+        receiptStatus: null,
+        giftDate: "2026-12-01",
+        paidAt: "2026-12-01T07:00:00+00:00",
+      },
+      donorId: undefined,
+      isLineBasedGift: true,
+    },
+    {
+      name: "a posted gift",
+      stagedGift: {
+        id: "staged-1",
+        status: "posted",
+        receiptStatus: "sent",
+        giftDate: "2026-12-01",
+        paidAt: "2026-12-01T07:00:00+00:00",
+      },
+      donorId: null,
+      isLineBasedGift: true,
+    },
+    {
+      name: "a gift with no staged gift",
+      stagedGift: null,
+      donorId: null,
+      isLineBasedGift: true,
+    },
+    {
+      name: "a legacy (pre-line-based) gift",
+      stagedGift: {
+        id: "staged-1",
+        status: "received",
+        receiptStatus: null,
+      },
+      donorId: null,
+      isLineBasedGift: false,
+    },
+  ])(
+    "does not offer donor relink on $name",
+    ({ stagedGift, donorId, isLineBasedGift }) => {
+      const entries = buildContributionActionAvailability({
+        stagedGift,
+        donorId,
+        paymentStatus: "completed",
+        isLineBasedGift,
+      });
+
+      expect(entries.some((entry) => entry.actionType === "donor_relink")).toBe(
+        false,
+      );
+    },
+  );
 });

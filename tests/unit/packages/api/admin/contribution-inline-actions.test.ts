@@ -130,6 +130,35 @@ function detailForProjection(input: {
 }
 
 describe("admin/contribution-operations/inline-actions", () => {
+  it("keeps donor relink out of the CRM inline actions even when the gift offers it (ISM-20)", () => {
+    const availability = buildContributionActionAvailability({
+      stagedGift: {
+        id: "staged-1",
+        status: "needs_review",
+        receiptStatus: null,
+        giftDate: "2026-12-01",
+        paidAt: "2026-12-01T07:00:00+00:00",
+      },
+      donorId: null,
+      paymentStatus: "completed",
+      isLineBasedGift: true,
+    });
+
+    expect(
+      availability.some((entry) => entry.actionType === "donor_relink"),
+    ).toBe(true);
+
+    const inline = buildInlineContributionActions({
+      availability,
+      viewerCapabilities: ALL_CAPABILITIES,
+    });
+
+    expect(isInlineContributionActionType("donor_relink")).toBe(false);
+    expect(inline.entries.map((entry) => entry.actionType)).not.toContain(
+      "donor_relink",
+    );
+  });
+
   it("reuses the exact detail availability entries for workflow actions", () => {
     const availability = availabilityFor();
 

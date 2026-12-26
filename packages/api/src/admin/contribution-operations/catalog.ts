@@ -9,9 +9,16 @@ import type { ContributionActionType } from "./types";
 
 export type OperationCategory = "correction" | "receipt" | "refund";
 
+export interface OperationDonorChoice {
+  id: string;
+  displayName: string;
+  contactLine: string | null;
+}
+
 export interface OperationFieldValues {
   amountDollars?: string;
   fundId?: string;
+  donor?: OperationDonorChoice | null;
   reason: string;
   confirmed: boolean;
 }
@@ -23,6 +30,7 @@ export type SupportedOperationActionType = Extract<
   | "resend_receipt"
   | "refund"
   | "approve_staged_gift"
+  | "donor_relink"
 >;
 
 export interface OperationDefinition {
@@ -36,7 +44,7 @@ export interface OperationDefinition {
   requiresReason: boolean;
   requiresConfirmation: boolean;
   /** Which operation-specific inputs to render. */
-  fields: ("amount" | "fundId")[];
+  fields: ("amount" | "fundId" | "donor")[];
   /**
    * Receipt-visible fields this operation changes (AL-263). When non-empty
    * and the gift's receipt was already sent, the shell renders the updated
@@ -46,7 +54,7 @@ export interface OperationDefinition {
   buildPayload: (input: {
     values: OperationFieldValues;
     stagedGiftId: string | null;
-  }) => { amount?: number; fundId?: string | null };
+  }) => { amount?: number; fundId?: string | null; donorId?: string | null };
 }
 
 /**
@@ -184,6 +192,24 @@ export const OPERATION_DEFINITIONS: Record<
     receiptFields: [],
     buildPayload: () => ({}),
   },
+  donor_relink: {
+    actionType: "donor_relink",
+    title: "Link donor",
+    description:
+      "Links this unposted gift to the donor record you choose so it can be approved and posted.",
+    category: "correction",
+    riskCopy:
+      "The gift will count toward the chosen donor's giving history and receipts. Check the donor and the gift before you submit.",
+    downstreamEffects: [
+      "The gift and its staged gift record are linked to the chosen donor.",
+      "The gift can then be approved and posted to that donor's giving history.",
+    ],
+    requiresReason: true,
+    requiresConfirmation: true,
+    fields: ["donor"],
+    receiptFields: [],
+    buildPayload: ({ values }) => ({ donorId: values.donor?.id ?? null }),
+  },
 };
 
 export const OPERATION_CATEGORY_LABELS: Record<OperationCategory, string> = {
@@ -196,7 +222,7 @@ const CONTRIBUTION_ACTION_TITLES: Record<ContributionActionType, string> = {
   resend_receipt: OPERATION_DEFINITIONS.resend_receipt.title,
   approve_staged_gift: OPERATION_DEFINITIONS.approve_staged_gift.title,
   refund: OPERATION_DEFINITIONS.refund.title,
-  donor_relink: "Relink donor",
+  donor_relink: OPERATION_DEFINITIONS.donor_relink.title,
   amount_correction: OPERATION_DEFINITIONS.amount_correction.title,
   designation_correction: "Correct designation",
   fund_correction: OPERATION_DEFINITIONS.fund_correction.title,

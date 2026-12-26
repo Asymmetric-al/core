@@ -126,6 +126,31 @@ describe("OPERATION_DEFINITIONS", () => {
     ).toEqual({});
   });
 
+  it("links an unlinked gift to the donor staff chose, with a reason and confirmation", () => {
+    const definition = OPERATION_DEFINITIONS.donor_relink;
+
+    expect(definition.actionType).toBe("donor_relink");
+    expect(definition.title).toBe("Link donor");
+    expect(definition.category).toBe("correction");
+    expect(definition.requiresReason).toBe(true);
+    expect(definition.requiresConfirmation).toBe(true);
+    expect(definition.fields).toEqual(["donor"]);
+    expect(definition.receiptFields).toEqual([]);
+    expect(
+      definition.buildPayload({
+        values: {
+          ...EMPTY_VALUES,
+          donor: {
+            id: "donor_7",
+            displayName: "Ruth Ames",
+            contactLine: "ruth@example.org",
+          },
+        },
+        stagedGiftId: "staged_1",
+      }),
+    ).toEqual({ donorId: "donor_7" });
+  });
+
   it("returns the same definition object from operationDefinitionFor", () => {
     expect(operationDefinitionFor("refund")).toBe(OPERATION_DEFINITIONS.refund);
   });
@@ -147,7 +172,7 @@ describe("contributionActionTitle", () => {
       resend_receipt: "Send receipt",
       approve_staged_gift: "Approve and post gift",
       refund: "Refund gift",
-      donor_relink: "Relink donor",
+      donor_relink: "Link donor",
       amount_correction: "Correct gift amount",
       designation_correction: "Correct designation",
       fund_correction: "Correct fund designation",
