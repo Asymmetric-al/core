@@ -683,9 +683,12 @@ function ModerationQueuePage({
         <div className="grid grid-cols-1 gap-4 sm:gap-6 xl:grid-cols-12">
           <section
             id={updatesId}
-            aria-label="Updates"
+            aria-labelledby={`${updatesId}-heading`}
             className="min-w-0 xl:col-span-8"
           >
+            <h2 id={`${updatesId}-heading`} className="sr-only">
+              Updates
+            </h2>
             <Tabs value={tab} onValueChange={setSelectedTab}>
               <TabsList aria-label="Moderation lists">
                 <TabsTrigger value="review">Queue</TabsTrigger>
