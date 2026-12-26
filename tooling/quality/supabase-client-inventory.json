@@ -895,7 +895,7 @@
   {
     "file": "packages/api/src/admin/support/loaders.ts",
     "scope": "production",
-    "line": 55,
+    "line": 61,
     "column": 28,
     "kind": "call",
     "name": "createClient",
@@ -13617,8 +13617,17 @@
   {
     "file": "tests/unit/packages/api/admin-support-loaders.test.ts",
     "scope": "test",
-    "line": 71,
+    "line": 73,
     "column": 23,
+    "kind": "call",
+    "name": "createFakeSupabaseClient",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/packages/api/admin-support-loaders.test.ts",
+    "scope": "test",
+    "line": 220,
+    "column": 20,
     "kind": "call",
     "name": "createFakeSupabaseClient",
     "database": "generated"

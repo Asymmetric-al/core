@@ -10,6 +10,7 @@ import {
   getSupportMetadata,
   getSupportSummary,
   getSupportTicket,
+  getSupportTicketListMetadata,
   listSupportTickets,
   listSupportContacts,
 } from "./service";
@@ -28,6 +29,11 @@ interface SupportLoaderContext {
   supabase: SupportSupabaseClient;
   tenantId: string;
 }
+
+export type SupportTicketListReadModel = Pick<
+  SupportHubReadModel,
+  "generatedAt" | "queues" | "tickets"
+>;
 
 export interface SupportTicketDetailReadModel {
   contacts: SupportContact[];
@@ -68,17 +74,18 @@ export function createSupportLoaders(services = supportServices) {
 
   async function loadSupportTicketList(
     searchParams: URLSearchParams,
-  ): Promise<SupportHubReadModel> {
+  ): Promise<SupportTicketListReadModel> {
     const { supabase, tenantId } = await getSupportLoaderContext();
     const params = parseSupportTicketListParams(searchParams);
 
-    const [model, tickets] = await Promise.all([
-      services.getSupportMetadata(supabase, tenantId),
-      services.listSupportTickets(supabase, tenantId, params),
-    ]);
+    const tickets = await services.listSupportTickets(
+      supabase,
+      tenantId,
+      params,
+    );
 
     return {
-      ...model,
+      ...getSupportTicketListMetadata(),
       tickets,
     };
   }
