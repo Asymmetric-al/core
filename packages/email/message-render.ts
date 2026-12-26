@@ -6,6 +6,8 @@ import {
   hasVisibleText,
   messageDocumentSchema,
   normalizeMessageLink,
+  spaceHiddenCharacters,
+  wordsOf,
 } from "./message-document";
 
 import type {
@@ -99,9 +101,7 @@ interface InlineRun {
 }
 
 function frameLine(value: string): string {
-  return value
-    .normalize("NFC")
-    .replaceAll(/[\p{Cc}\p{Cs}\u202A-\u202E\u2066-\u2069]/gu, " ")
+  return spaceHiddenCharacters(value.normalize("NFC"))
     .replaceAll(/\s+/gu, " ")
     .trim();
 }
@@ -141,12 +141,6 @@ function readFrame(frame: MessageFrame): FrameParts {
       return { label, href: safeAddress(link.href) };
     }),
   };
-}
-
-function wordsOf(parts: readonly MessageInline[]): string {
-  return parts
-    .map((part) => (part.type === "text" ? part.text : "\n"))
-    .join("");
 }
 
 function hrefOf(part: MessageInline): string | null {

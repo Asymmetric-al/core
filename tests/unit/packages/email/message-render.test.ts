@@ -482,6 +482,27 @@ describe("message rendering", () => {
     );
   });
 
+  it("shows no unseen tag characters from the frame, but keeps a flag", () => {
+    const wales =
+      "\u{1F3F4}\u{E0067}\u{E0062}\u{E0077}\u{E006C}\u{E0073}\u{E007F}";
+
+    const { html, text: plain } = render([paragraph(text("x"))], {
+      frame: {
+        organizationName: `Grace\u{E0041} ${wales}`,
+        notice: "Test\u{E0042}",
+        footer: {
+          lines: ["12 Hill Road\u{E0043}"],
+          links: [{ label: "Stop\u{E0044}", href: "https://example.org/s" }],
+        },
+      },
+    });
+
+    expect(plain).toBe(
+      `[Test]\n\nx\n\n----------\nGrace ${wales}\n12 Hill Road\nStop: https://example.org/s\n`,
+    );
+    expect(html.replaceAll(wales, "")).not.toMatch(/[\u{E0000}-\u{E007F}]/u);
+  });
+
   it("leaves out empty paragraphs and links without words", () => {
     const { html, text: plain } = render([
       paragraph(),
