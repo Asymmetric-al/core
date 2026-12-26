@@ -747,7 +747,6 @@ export function describeHeldRows(
           rows: [],
         });
 
-        people.show("Filled8x");
         await runImport(s, id);
 
         const after = await bySight();
