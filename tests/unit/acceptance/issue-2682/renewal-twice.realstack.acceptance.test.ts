@@ -3,7 +3,6 @@ import type { Client } from "pg";
 import { readRows, readText } from "../issue-2681/postgres-result";
 import {
   asCaller,
-  attempt,
   person,
   requiredFixture,
   role,
@@ -21,22 +20,7 @@ import { donorScreen } from "./donor-screen";
 import { readPrinted, readPrintedLines, receiptWorker } from "./receipt-worker";
 import type { SampleOrganization } from "./sample-organization";
 import { tellStory } from "./story";
-
-const asService = (db: Client) => ({
-  query: async (text: string, values: unknown[]) => {
-    await role(db, null);
-    await db.query("select set_config('app.current_tenant_id','',true)");
-    await role(db, "service_role");
-    const answer = await attempt(db, text, values);
-    await role(db, null);
-
-    if (!answer.ok) {
-      throw Object.assign(new Error(answer.message), { code: answer.code });
-    }
-
-    return answer;
-  },
-});
+import { asServiceRole } from "./webhook-client";
 
 async function run(db: Client, sample: SampleOrganization) {
   const { kit, ours, finance } = sample;
@@ -69,7 +53,7 @@ async function run(db: Client, sample: SampleOrganization) {
   ]);
 
   const stripeReports = deliverer(
-    serviceClient(asService(db)),
+    serviceClient(asServiceRole(db)),
     async ({ invoiceId }) =>
       await Promise.resolve(
         paidWith(invoiceId, requiredFixture(payments.get(invoiceId))),

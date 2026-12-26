@@ -73,7 +73,11 @@ export async function donorScreen(db: Client, login: Staff) {
     postedGiftLines: rows.flatMap((row) => row.posted_lines),
   });
 
-  return donations.map((gift) => ({
+  const newestFirst = donations.toSorted((one, two) =>
+    two.date.localeCompare(one.date),
+  );
+
+  return newestFirst.map((gift) => ({
     given: gift.amountCents,
     refunded: gift.refundedAmountCents,
     kept: gift.purposes?.map(({ name, amountCents, keptCents }) => [
