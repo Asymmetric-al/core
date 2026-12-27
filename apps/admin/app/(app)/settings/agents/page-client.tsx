@@ -172,12 +172,14 @@ function AgentRow({
       <ItemFooter>
         <Collapsible className="flex w-full flex-col items-start gap-2">
           <CollapsibleTrigger
-            render={<Button type="button" variant="ghost" size="sm" />}
             aria-label={`Programs of ${agent.name}`}
-          >
-            Programs
-            <ChevronDown aria-hidden="true" />
-          </CollapsibleTrigger>
+            render={
+              <Button type="button" variant="ghost" size="sm">
+                Programs
+                <ChevronDown data-icon="inline-end" aria-hidden="true" />
+              </Button>
+            }
+          />
           <CollapsibleContent className="w-full">
             <AgentConnections
               agentId={agent.id}
