@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 
 import { ApiHttpError } from "../../shared/api-http-error";
+import { preserveDataApiErrors } from "../../shared/request-session-client";
 import type { OperationContext } from "../../shared/with-operation";
 import { withOperation } from "../../shared/with-operation";
 import {
@@ -209,13 +210,22 @@ async function loadSummaries(client: RequestSessionClient, tenantId: string) {
 export async function readWorkflowSummaries({
   sessionClient,
   auth,
+  request,
 }: OperationContext) {
+  preserveDataApiErrors(request);
   const overrides = await loadOverrides(sessionClient, auth.tenantId);
 
   const { summaries, routingUnavailable } = await loadSummaries(
     sessionClient,
     auth.tenantId,
   );
+
+  if (
+    routingUnavailable &&
+    request.nextUrl.searchParams.get("allowPartial") !== "1"
+  ) {
+    throw new Error("workflow_summaries_failed: inbound routing");
+  }
 
   const withNotifications = summaries.map((summary) => {
     const finished =

@@ -432,6 +432,23 @@ describe("Workflow runs when inbound routing is unavailable", () => {
     routingUnavailable: true,
   };
 
+  it("opts in to partial summaries on both the initial load and Retry", async () => {
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(Response.json(partial))
+      .mockResolvedValueOnce(
+        Response.json({ summaries: partial.summaries, counts: partial.counts }),
+      );
+
+    vi.stubGlobal("fetch", fetchMock);
+    render(<WorkflowsRoute />);
+    fireEvent.click(await screen.findByRole("button", { name: "Retry" }));
+    await screen.findByText(/Showing the latest 1 run/);
+
+    const url = "/api/admin/workflows/summaries?allowPartial=1";
+    expect(fetchMock.mock.calls.map(([path]) => path)).toEqual([url, url]);
+  });
+
   it("warns that inbound email runs are missing and counts only the available runs", async () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json(partial)));
     render(<WorkflowsRoute />);

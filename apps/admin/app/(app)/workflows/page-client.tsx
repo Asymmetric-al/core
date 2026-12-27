@@ -77,7 +77,7 @@ export default function WorkflowsPageClient() {
       (async () => {
         try {
           const payload = await readRoute(
-            () => ownApiFetch("/api/admin/workflows/summaries"),
+            () => ownApiFetch("/api/admin/workflows/summaries?allowPartial=1"),
             workflowSummariesAnswerSchema,
             {
               refused: WORKFLOW_RUNS_UNAVAILABLE,

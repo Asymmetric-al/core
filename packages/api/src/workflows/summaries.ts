@@ -191,7 +191,21 @@ async function readRoutingAudit(
 
     const result = await (afterId ? page.gt("id", afterId) : page);
 
-    return { data: summaryRows(result, "support_audit_log"), error: null };
+    const data = summaryRows(result, "support_audit_log");
+    let previous = afterId;
+
+    for (const row of data) {
+      if (
+        !z.guid().safeParse(row?.id).success ||
+        (previous !== null && row.id <= previous)
+      ) {
+        throw new Error("workflow_summaries_failed: support_audit_log");
+      }
+
+      previous = row.id;
+    }
+
+    return { data, error: null };
   });
 }
 

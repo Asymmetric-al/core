@@ -74,6 +74,7 @@ async function mounted(
   policy: Response,
   caller: Caller = administrator,
   summaryResponse = Response.json(rows),
+  routing?: { answer: Response; allowPartial: boolean },
 ) {
   const reads: string[] = [];
 
@@ -89,6 +90,23 @@ async function mounted(
         return summaryResponse;
       }
 
+      if (routing) {
+        if (url.pathname === "/rest/v1/support_audit_log") {
+          if (url.searchParams.has("id")) {
+            return Response.json([]);
+          }
+
+          return routing.answer;
+        }
+
+        if (
+          url.pathname === "/rest/v1/support_inbound_routing_reviews" ||
+          url.pathname === "/rest/v1/email_inbound_messages"
+        ) {
+          return Response.json([]);
+        }
+      }
+
       throw new Error("Unexpected workflow request");
     }),
   );
@@ -97,7 +115,9 @@ async function mounted(
 
   const response = await GET(
     new NextRequest(
-      "https://admin.example.test/api/admin/workflows/summaries",
+      routing?.allowPartial
+        ? "https://admin.example.test/api/admin/workflows/summaries?allowPartial=1"
+        : "https://admin.example.test/api/admin/workflows/summaries",
       { headers: callerHeaders(caller) },
     ),
   );
@@ -353,6 +373,115 @@ describe("mounted workflow summaries", () => {
       expect(response.status).toBe(500);
     },
   );
+
+  it.each(["policy", "runs"])(
+    "does not treat a 404 array from %s as a healthy empty list",
+    async (source) => {
+      const missing = Response.json([], { status: 404 });
+
+      const { response } = await mounted(
+        source === "policy" ? missing : Response.json([]),
+        administrator,
+        source === "runs" ? missing : Response.json(rows),
+      );
+
+      expect(response.status).toBe(500);
+    },
+  );
+
+  const emailId = "11111111-1111-4111-8111-111111111111";
+  const dispatchId = "00000000-0000-4000-8000-000000000001";
+
+  const failure = {
+    id: "00000000-0000-4000-8000-000000000002",
+    verb: "inbound_routing_failed",
+    metadata: { inboundEmailId: emailId, dispatchRequestId: dispatchId },
+  };
+
+  async function withAudit(answer: Response, allowPartial = true) {
+    return await mounted(
+      Response.json([]),
+      administrator,
+      Response.json([
+        ...rows,
+        {
+          ...rows[0],
+          dispatch_request_id: dispatchId,
+          product_area: "email",
+          workflow_name: "email/inbound-email.process.requested",
+          subject_type: "email_inbound_message",
+          subject_id: emailId,
+          state: "processing",
+          last_error_code: null,
+        },
+      ]),
+      { answer, allowPartial },
+    );
+  }
+
+  it.each([401, 403])(
+    "preserves an audit refusal with a truncated %i response",
+    async (status) => {
+      const broken = new ReadableStream({
+        start(controller) {
+          controller.error(new Error("private transport details"));
+        },
+      });
+
+      const { response } = await withAudit(new Response(broken, { status }));
+      expect(response.status).toBe(status);
+      await expect(response.text()).resolves.not.toContain("dispatch-1");
+    },
+  );
+
+  it.each([
+    ["array on a 404", () => Response.json([], { status: 404 })],
+    ["null last row", () => Response.json([failure, null])],
+    ["missing cursor", () => Response.json([failure, { verb: failure.verb }])],
+    [
+      "out of order",
+      () => Response.json([failure, { ...failure, id: dispatchId }]),
+    ],
+  ] as const)(
+    "withdraws email runs on an invalid audit page (%s)",
+    async (_, answer) => {
+      const { response, reads } = await withAudit(answer());
+      expect(response.status).toBe(200);
+      const result = workflowSummariesAnswerSchema.parse(await response.json());
+      expect(result.routingUnavailable).toBe(true);
+      expect(result.summaries.map((row) => row.dispatchRequestId)).toEqual([
+        "dispatch-1",
+      ]);
+      expect(result.counts).toEqual({ urgent: 1, visible: 0 });
+      expect(
+        reads.filter((read) => read.includes("/support_audit_log?")),
+      ).toHaveLength(1);
+    },
+  );
+
+  it("keeps the whole failure for clients that cannot indicate a partial result", async () => {
+    const { response } = await withAudit(
+      Response.json({}, { status: 400 }),
+      false,
+    );
+
+    expect(response.status).toBe(500);
+    await expect(response.text()).resolves.not.toContain("dispatch-1");
+  });
+
+  it("projects the recorded routing failure from an intact audit page", async () => {
+    const { response } = await withAudit(Response.json([failure]));
+    const result = workflowSummariesAnswerSchema.parse(await response.json());
+    expect(result.routingUnavailable).toBeUndefined();
+    expect(result.summaries).toMatchObject([
+      { dispatchRequestId: "dispatch-1", state: "failed" },
+      {
+        dispatchRequestId: dispatchId,
+        state: "failed",
+        lastErrorCode: "inbound_routing_failed",
+      },
+    ]);
+  });
 
   it("allows empty policy and run lists", async () => {
     const { response } = await mounted(
