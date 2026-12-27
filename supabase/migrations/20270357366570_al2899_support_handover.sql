@@ -311,7 +311,7 @@ BEGIN
   -- run could have recovered, only a receipt for this very message tells
   -- us which run delivered it. Older deliveries may lack that receipt.
   WITH history AS (
-    SELECT i.id, i.support_message_id, a.verb, a.metadata,
+    SELECT i.id, a.verb, a.metadata,
            a.metadata ->> 'dispatchRequestId' AS dispatch
       FROM public.email_inbound_messages AS i
       JOIN public.support_audit_log AS a
@@ -332,22 +332,35 @@ BEGIN
        AND i.routing_failure_dispatch_id IS NOT NULL
     UNION
     SELECT h.id, h.dispatch FROM history AS h WHERE h.verb = 'inbound_routing_failed'
+  ), deliveries AS (
+    -- The message and its receipt can commit before the worker links
+    -- the mail. Match the captured Support message, including when a
+    -- different legacy copy holds the intake's one mail reference.
+    SELECT i.id, m.original #>> '{message,id}' AS message
+      FROM private.sealed_care_intake_messages AS m
+      JOIN public.email_inbound_messages AS i
+        ON i.tenant_id = m.tenant_id AND i.id = ANY (v_mail)
+       AND m.original #>> '{message,inbound_email_id}' = i.id::TEXT
+       AND (i.support_message_id IS NULL OR m.original #>> '{message,id}' = i.support_message_id)
+     WHERE m.tenant_id = p_tenant_id AND m.intake_id = p_intake_id
+       AND m.original #>> '{message,id}' IS NOT NULL
   ), receipts AS (
     SELECT h.id, pg_catalog.min(h.dispatch) AS winner
       FROM history AS h
-      JOIN private.sealed_care_intake_messages AS m
-        ON m.tenant_id = p_tenant_id AND m.inbound_email_id = h.id
-       AND m.original #>> '{message,id}' = h.support_message_id
+      JOIN deliveries AS m ON m.id = h.id
      WHERE h.verb = 'inbound_routing_settled'
        AND h.metadata = pg_catalog.jsonb_build_object(
              'dispatchRequestId', h.dispatch, 'inboundEmailId', h.id,
-             'outcome', 'completed', 'supportMessageId', h.support_message_id)
+             'outcome', 'completed', 'supportMessageId', m.message)
      GROUP BY h.id HAVING pg_catalog.count(DISTINCT h.dispatch) = 1
   ), outcomes AS (
     SELECT f.id, pg_catalog.jsonb_object_agg(f.dispatch,
              CASE
                WHEN w.winner = f.dispatch THEN 'completed'
-               WHEN i.support_message_id IS NULL OR w.winner IS NOT NULL
+               WHEN w.winner IS NOT NULL
+                    OR (i.support_message_id IS NULL AND NOT EXISTS (
+                      SELECT 1 FROM deliveries AS m WHERE m.id = f.id
+                    ))
                     OR EXISTS (
                       SELECT 1 FROM history AS h
                        WHERE h.id = f.id AND h.dispatch = f.dispatch

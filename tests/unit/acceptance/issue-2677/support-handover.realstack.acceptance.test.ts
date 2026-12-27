@@ -1493,29 +1493,43 @@ describe.skipIf(!ADMIN_URL)(
           ]);
         }));
 
-      it.each([
-        "missing",
-        "different message",
-        "matching",
-        "conflicting",
-        "different run subject",
-        "older duplicate",
-      ])(
-        "uses only a receipt for this delivery when one run recovers, with %s evidence",
-        (proof) =>
+      it.each(
+        [
+          "missing",
+          "different message",
+          "matching",
+          "conflicting",
+          "different run subject",
+          "older duplicate",
+        ].flatMap((proof) =>
+          [true, false].map((linked) => ({ proof, linked })),
+        ),
+      )(
+        "uses only a receipt for this delivery with $proof evidence (message linked: $linked)",
+        ({ proof, linked }) =>
           tx(async (tenant) => {
             const reply = await failedReply(tenant);
             const { inbound, conversation, failed } = reply;
             const routed = await routeMail(db, tenant, inbound, mail);
             const message = readColumn(routed.r, "message_id");
-            await expect(
-              work(db, "inbound_email_link_support_message", [
+
+            if (linked) {
+              await work(db, "inbound_email_link_support_message", [
                 tenant,
                 inbound,
                 conversation,
                 message,
-              ]),
-            ).resolves.toMatchObject({ r: { linked: true } });
+              ]);
+            }
+
+            const link = await db.query(
+              "select support_message_id from public.email_inbound_messages where tenant_id = $1 and id = $2",
+              [tenant, inbound],
+            );
+
+            expect(link.rows).toEqual([
+              { support_message_id: linked ? message : null },
+            ]);
 
             const receipt = (dispatchId: string) =>
               db.query(
