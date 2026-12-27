@@ -2771,7 +2771,7 @@
       "law": "workflow.ledger.reports-recovery-failures",
       "class": "outside-limits",
       "reason": "The fake pairs a successful acquire with an ID and a refused one with no ID, so the two tests always agree. The recovery example whose claim is answered without an ID holds this guard: the retry is left alone. The probe changes `||` to `&&`.",
-      "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-recovery-ledger.test.ts"
+      "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/attachment-retry-recovery.test.ts"
     },
     {
       "key": "src/workflows/attachment-retry-recovery.ts#parkAttachmentRetry:field-drop:return { outcome : \"held\" , ended : true } ;",
@@ -2782,7 +2782,7 @@
       "law": "workflow.ledger.reports-recovery-failures",
       "class": "outside-limits",
       "reason": "The report law reads which rows end, which emails are updated and which failures are reported; it leaves the cron summary's counters open. The recovery examples hold the skipped and dead-lettered counts of a delivered, held and ended retry. The probe drops the outcome of a retry whose claim another worker holds, so only the skipped count changes.",
-      "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-recovery-ledger.test.ts"
+      "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/attachment-retry-recovery.test.ts"
     },
     {
       "key": "src/workflows/attachment-retry-recovery.ts#parkAttachmentRetry:field-drop:const parked = await client . from ( \"workflow_dispatch_requests\" ) . update ( { status : \"dead_letter\" , dead_letter_at : now . toISOString ( ) } ) . eq ( \"id\" , request . id ) . in ( \"status\" , [ \"pending\" , \"failed\" ] ) . select ( \"id\" ) . maybeSingle ( ) ;~2",
@@ -2848,7 +2848,7 @@
       "law": "workflow.ledger.reports-recovery-failures",
       "class": "outside-limits",
       "reason": "The report law reads the failure list, not the console. The recovery examples check this line. The probe removes the diagnostic call for an email that could not be ended.",
-      "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-recovery-ledger.test.ts"
+      "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/attachment-retry-recovery.test.ts"
     },
     {
       "key": "src/workflows/recovery.ts#reportUnended:field-drop:console . error ( \"[workflows] attachment_retry_end_failed\" , { requestId } ) ;",
@@ -2859,7 +2859,7 @@
       "law": "workflow.ledger.reports-recovery-failures",
       "class": "outside-limits",
       "reason": "The report law reads the failure list, not the console. The recovery examples check this line. The probe drops the request ID from the line.",
-      "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-recovery-ledger.test.ts"
+      "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/attachment-retry-recovery.test.ts"
     },
     {
       "key": "src/workflows/recovery.ts#runDispatchRecoveryScan:delete-call:console . error ( \"[workflows] attachment_retry_scan_failed\" ) ;",
@@ -2870,7 +2870,7 @@
       "law": "workflow.ledger.reports-recovery-failures",
       "class": "outside-limits",
       "reason": "The report law reads the failure list, not the console. The recovery examples check this line. The probe removes the diagnostic call for a failed read of the waiting retries.",
-      "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-recovery-ledger.test.ts"
+      "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/attachment-retry-recovery.test.ts"
     },
     {
       "key": "src/workflows/recovery.ts#runDispatchRecoveryScan:if-true:if ( parked . outcome === \"held\" ) { summary . skippedClaimed ++ ; } else if ( parked . outcome === \"dead_letter\" ) { summary . deadLettered ++ ; }",
@@ -2881,7 +2881,7 @@
       "law": "workflow.ledger.reports-recovery-failures",
       "class": "outside-limits",
       "reason": "The report law reads which rows end, which emails are updated and which failures are reported; it leaves the cron summary's counters open. The recovery examples hold the skipped and dead-lettered counts of a delivered, held and ended retry. The probe counts every retry as skipped.",
-      "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-recovery-ledger.test.ts"
+      "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/attachment-retry-recovery.test.ts"
     },
     {
       "key": "src/workflows/recovery.ts#runDispatchRecoveryScan:if-false:if ( parked . outcome === \"held\" ) { summary . skippedClaimed ++ ; } else if ( parked . outcome === \"dead_letter\" ) { summary . deadLettered ++ ; }",
@@ -2892,7 +2892,7 @@
       "law": "workflow.ledger.reports-recovery-failures",
       "class": "outside-limits",
       "reason": "The report law reads which rows end, which emails are updated and which failures are reported; it leaves the cron summary's counters open. The recovery examples hold the skipped and dead-lettered counts of a delivered, held and ended retry. The probe never counts a held retry as skipped.",
-      "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-recovery-ledger.test.ts"
+      "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/attachment-retry-recovery.test.ts"
     },
     {
       "key": "src/workflows/recovery.ts#runDispatchRecoveryScan:binary-swap:if ( parked . outcome === \"held\" ) { summary . skippedClaimed ++ ; } else if ( parked . outcome === \"dead_letter\" ) { summary . deadLettered ++ ; }",
@@ -2903,7 +2903,7 @@
       "law": "workflow.ledger.reports-recovery-failures",
       "class": "outside-limits",
       "reason": "The report law reads which rows end, which emails are updated and which failures are reported; it leaves the cron summary's counters open. The recovery examples hold the skipped and dead-lettered counts of a delivered, held and ended retry. The probe changes `===` to `!==` in the test for a held retry.",
-      "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-recovery-ledger.test.ts"
+      "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/attachment-retry-recovery.test.ts"
     },
     {
       "key": "src/workflows/recovery.ts#runDispatchRecoveryScan:if-true:if ( parked . outcome === \"dead_letter\" ) { summary . deadLettered ++ ; }",
@@ -2914,7 +2914,7 @@
       "law": "workflow.ledger.reports-recovery-failures",
       "class": "outside-limits",
       "reason": "The report law reads which rows end, which emails are updated and which failures are reported; it leaves the cron summary's counters open. The recovery examples hold the skipped and dead-lettered counts of a delivered, held and ended retry. The probe counts every retry that is not held as dead-lettered.",
-      "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-recovery-ledger.test.ts"
+      "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/attachment-retry-recovery.test.ts"
     },
     {
       "key": "src/workflows/recovery.ts#runDispatchRecoveryScan:if-false:if ( parked . outcome === \"dead_letter\" ) { summary . deadLettered ++ ; }",
@@ -2925,7 +2925,7 @@
       "law": "workflow.ledger.reports-recovery-failures",
       "class": "outside-limits",
       "reason": "The report law reads which rows end, which emails are updated and which failures are reported; it leaves the cron summary's counters open. The recovery examples hold the skipped and dead-lettered counts of a delivered, held and ended retry. The probe never counts an ended retry as dead-lettered.",
-      "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-recovery-ledger.test.ts"
+      "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/attachment-retry-recovery.test.ts"
     },
     {
       "key": "src/workflows/recovery.ts#runDispatchRecoveryScan:binary-swap:if ( parked . outcome === \"dead_letter\" ) { summary . deadLettered ++ ; }",
@@ -2936,7 +2936,7 @@
       "law": "workflow.ledger.reports-recovery-failures",
       "class": "outside-limits",
       "reason": "The report law reads which rows end, which emails are updated and which failures are reported; it leaves the cron summary's counters open. The recovery examples hold the skipped and dead-lettered counts of a delivered, held and ended retry. The probe changes `===` to `!==` in the test for an ended retry.",
-      "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/dispatch-recovery-ledger.test.ts"
+      "reference": "openspec/specs/workflow-orchestration/spec.md; tests/unit/packages/api/workflows/attachment-retry-recovery.test.ts"
     }
   ]
 }
