@@ -11,10 +11,6 @@ import { getQueryClient } from "../providers/query-client";
 // Route-backed transition collection. Donor history needs receipt/payment
 // redaction from the donor portal server read model until the live query shape
 // can prove equivalent behavior without exposing finance internals.
-function cloneValue<T>(value: T): T {
-  return structuredClone(value);
-}
-
 const donorHistoryTransactionSchema = z.object({
   id: z.string().min(1),
   date: z.string(),
@@ -27,6 +23,7 @@ const donorHistoryTransactionSchema = z.object({
   currency: z.string().optional(),
   statementYear: z.number().int().nullable().optional(),
   olderGiftsOmitted: z.boolean().optional(),
+  olderGiftsCutDay: z.string().optional(),
   /** The missionary the gift supports, or the fund when it has none. */
   recipient: z.string().min(1),
   recipientAvatar: z.string().optional(),
@@ -151,6 +148,7 @@ const historyResponseSchema = z.looseObject({
   portal: z.looseObject({
     donations: z.array(historyGiftSchema),
     donationsComplete: z.boolean().nullish(),
+    donationsCutDay: z.string().optional(),
   }),
 });
 
@@ -214,6 +212,10 @@ export function toDonorHistoryTransactions(portal: DonorPortalHistory) {
 
   if (oldest && portal.donationsComplete === false) {
     oldest.olderGiftsOmitted = true;
+
+    if (portal.donationsCutDay) {
+      oldest.olderGiftsCutDay = portal.donationsCutDay;
+    }
   }
 
   return rows;
@@ -248,7 +250,7 @@ export const donorHistoryTransactionsCollection = createCollection(
     getKey: (item) => item.id,
     queryFn: async () => {
       if (process.env.NODE_ENV === "test") {
-        return cloneValue(DONOR_HISTORY_TRANSACTIONS_SEED);
+        return structuredClone(DONOR_HISTORY_TRANSACTIONS_SEED);
       }
 
       return await fetchDonorHistoryTransactions();

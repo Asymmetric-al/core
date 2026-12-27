@@ -19,9 +19,7 @@ export function publicReleaseEnvFromStatus(output) {
   };
 }
 
-export function publicReleaseRunEnv(suiteEnv, ambient = process.env) {
-  return testRunEnv(suiteEnv, ambient);
-}
+export { testRunEnv as publicReleaseRunEnv } from "./server-env.mjs";
 
 function main(args) {
   const status = spawnSync(
@@ -59,7 +57,7 @@ function main(args) {
     ],
     {
       cwd: repoRoot,
-      env: publicReleaseRunEnv(suiteEnv),
+      env: testRunEnv(suiteEnv),
       stdio: "inherit",
       shell: false,
     },

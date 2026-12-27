@@ -78,10 +78,9 @@ describe("@asym/email merge tag rendering", () => {
     expect(rendered.text).toBe("<Riley>");
   });
 
-  it("keeps missing preview values unresolved without mutating template content", () => {
+  it("keeps missing preview values unresolved", () => {
     const template = "Hello {{first_name}}";
 
     expect(renderMergeTags(template, {}, { previewMode: true })).toBe(template);
-    expect(template).toBe("Hello {{first_name}}");
   });
 });

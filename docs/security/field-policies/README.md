@@ -436,6 +436,17 @@ it never matches a name the audience may not see. This governs report egress,
 not interactive CRM detail or a contact list; the missionary and public surfaces
 keep their own anonymity rules.
 
+## Derived staff timeline of messages
+
+`communication_timeline_staff` classifies one line of the messages Core recorded
+for a person, as `public.staff_person_communications` returns it. Mission
+Control sees six fields: `kind`, `channel`, `occurred_at`, `outcome`,
+`stop_reason` and `complained`. No other surface sees any, and none is editable
+or exportable. The reader returns no address, ID, subject or consent snapshot,
+and it leaves out what would name an anonymous giver before it answers. The CRM
+record then projects each line through this policy. A line that lacks a field
+fails the read of the record instead of being left out.
+
 ## History: the AL-491 census
 
 `census-v1.json` was the immutable baseline seed specification of AL-491. The

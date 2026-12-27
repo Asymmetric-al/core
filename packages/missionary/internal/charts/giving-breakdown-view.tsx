@@ -51,7 +51,9 @@ const chartConfig = {
 
 const CORNER_RADIUS = 4;
 
-type DonationBarKey = "recurring" | "oneTime" | "offline";
+const SERIES = ["recurring", "oneTime", "offline"] as const;
+
+type DonationBarKey = (typeof SERIES)[number];
 
 interface MonthlyData {
   recurring: number;
@@ -130,68 +132,6 @@ function readRenderableBarGeometry(
   };
 }
 
-function stackedBarAmounts(payload: MonthlyData | undefined) {
-  return {
-    recurring: payload?.recurring ?? 0,
-    oneTime: payload?.oneTime ?? 0,
-    offline: payload?.offline ?? 0,
-  };
-}
-
-function stackedBarIsBottom(
-  dataKey: DonationBarKey,
-  payload: MonthlyData | undefined,
-): boolean {
-  const { recurring, oneTime } = stackedBarAmounts(payload);
-
-  switch (dataKey) {
-    case "recurring": {
-      return true;
-    }
-
-    case "oneTime": {
-      return recurring === 0;
-    }
-
-    case "offline": {
-      return recurring === 0 && oneTime === 0;
-    }
-
-    default: {
-      const exhaustive: never = dataKey;
-
-      return exhaustive;
-    }
-  }
-}
-
-function stackedBarIsTop(
-  dataKey: DonationBarKey,
-  payload: MonthlyData | undefined,
-): boolean {
-  const { oneTime, offline } = stackedBarAmounts(payload);
-
-  switch (dataKey) {
-    case "offline": {
-      return true;
-    }
-
-    case "oneTime": {
-      return offline === 0;
-    }
-
-    case "recurring": {
-      return oneTime === 0 && offline === 0;
-    }
-
-    default: {
-      const exhaustive: never = dataKey;
-
-      return exhaustive;
-    }
-  }
-}
-
 function clampCornerRadius(radius: number, width: number, height: number) {
   return Math.min(radius, width / 2, height / 2);
 }
@@ -201,8 +141,10 @@ function roundedStackedBarPath(
   bar: RenderableBarGeometry,
 ): string {
   const { x, y, width, height, payload } = bar;
-  const isBottom = stackedBarIsBottom(dataKey, payload);
-  const isTop = stackedBarIsTop(dataKey, payload);
+  const index = SERIES.indexOf(dataKey);
+  const isEmpty = (key: DonationBarKey) => (payload?.[key] ?? 0) === 0;
+  const isBottom = SERIES.slice(0, index).every(isEmpty);
+  const isTop = SERIES.slice(index + 1).every(isEmpty);
 
   const topLeft = isTop ? CORNER_RADIUS : 0;
   const topRight = isTop ? CORNER_RADIUS : 0;
@@ -249,8 +191,6 @@ const OfflineBar = createRoundedBarRenderer("offline");
 export function formatAxisMoney(value: number, currency: string) {
   return formatCurrencyFromCents(Math.round(value), currency);
 }
-
-const SERIES: DonationBarKey[] = ["recurring", "oneTime", "offline"];
 
 const BAR_RENDERERS = {
   recurring: RecurringBar,

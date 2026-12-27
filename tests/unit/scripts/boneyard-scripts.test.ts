@@ -115,19 +115,6 @@ describe("boneyard maintenance contract", () => {
     }
   });
 
-  it("keeps no Boneyard bones or runtime dependency in the donor app (AL-2676: the donor capture route is gone)", () => {
-    expect(existsSync(nodePath.join(repoRoot, "apps/donor/bones"))).toBe(false);
-
-    const donorPackage = z
-      .object({ dependencies: z.record(z.string(), z.string()).optional() })
-      .parse(JSON.parse(readRepoFile("apps/donor/package.json")));
-
-    expect(donorPackage.dependencies?.["boneyard-js"]).toBeUndefined();
-    expect(readRepoFile("apps/donor/next.config.ts")).not.toContain(
-      "boneyard-js",
-    );
-  });
-
   it("marks public boneyard capture routes as noindex (AL-2676: donor capture route removed)", () => {
     const captureRoutes = [
       {

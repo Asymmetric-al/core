@@ -319,25 +319,29 @@ describe.skipIf(!ADMIN_URL)(
         )
       ).rows;
 
+    const formStateArgs = (person: Editor, doc: Doc) => ({
+      user: person,
+      importMap: {},
+      cookies: new Map(),
+      permissions: {},
+      docPermissions: undefined,
+      collectionSlug: "navigation",
+      id: doc.id,
+      schemaPath: "navigation",
+      operation: "update" as const,
+      formState: {},
+      docPreferences: { fields: {} },
+      returnLockStatus: true,
+      updateLastEdited: true,
+    });
+
     const formStateAs = async (person: Editor, doc: Doc) =>
       await webStudioFormState({
+        ...formStateArgs(person, doc),
         req: await createPayloadRequest({
           payload,
           req: { headers: new Headers(), user: person },
         }),
-        user: person,
-        importMap: {},
-        cookies: new Map(),
-        permissions: {},
-        docPermissions: undefined,
-        collectionSlug: "navigation",
-        id: doc.id,
-        schemaPath: "navigation",
-        operation: "update",
-        formState: {},
-        docPreferences: { fields: {} },
-        returnLockStatus: true,
-        updateLastEdited: true,
       });
 
     /** The lock rows a person finds, as Payload's edit view asks for them. */
@@ -491,6 +495,120 @@ describe.skipIf(!ADMIN_URL)(
 
       await leaveAs(editorA1);
       await expect(locksOn(documentOfA)).resolves.toEqual([]);
+    });
+
+    it("a check still under way when its tab is closed leaves no lock behind, and stops nobody else's (FR-183)", async () => {
+      const { withOrganizationLocks } =
+        await import("../../../../apps/admin/src/cms/document-locks");
+
+      const { buildFormStateHandler } =
+        await import("../../../../apps/admin/node_modules/@payloadcms/ui/dist/utilities/buildFormState.js");
+
+      const page = randomUUID();
+
+      const requestOf = async (
+        person: Editor,
+        name: "call" | "left",
+        nth: number,
+      ) =>
+        await createPayloadRequest({
+          payload,
+          req: {
+            headers: new Headers({
+              [`x-asym-web-studio-editor-${name}`]: `${page}:${nth}`,
+            }),
+            user: person,
+          },
+        });
+
+      const closeTab = async (nth: number) =>
+        await payload.delete({
+          collection: LOCKS,
+          overrideAccess: false,
+          req: await requestOf(editorA2, "left", nth),
+          where: {
+            "document.relationTo": { equals: "navigation" },
+            "document.value": { equals: documentOfA.id },
+            "user.value": { equals: editorA2.id },
+          },
+        });
+
+      const check = async (nth: number, meanwhile = async () => {}) => {
+        const args = {
+          ...formStateArgs(editorA2, documentOfA),
+          req: await requestOf(editorA2, "call", nth),
+        };
+
+        await withOrganizationLocks(async (asked: typeof args) => {
+          await meanwhile();
+
+          return await buildFormStateHandler(asked);
+        })(args);
+      };
+
+      await formStateAs(editorA1, documentOfA);
+      const [taken] = await locksSeenBy(editorA2, documentOfA);
+      await payload.update({
+        collection: LOCKS,
+        id: readRequiredRow(taken).id,
+        data: { user: { relationTo: "principal-links", value: editorA2.id } },
+        overrideAccess: false,
+        user: editorA2,
+      });
+
+      const stale = `left-editor:${editorA2.id}:old-${page}`;
+      const fresh = `left-editor:${editorA2.id}:active-${page}`;
+      const unrelated = `other:${page}`;
+      const old = { at: Date.now() - 20 * 60_000, order: 2 };
+      await payload.kv.set(stale, old);
+      await payload.kv.set(fresh, { at: Date.now(), order: 2 });
+      await payload.kv.set(unrelated, old);
+
+      try {
+        await check(1, async () => {
+          await closeTab(2);
+        });
+        await expect(payload.kv.has(stale)).resolves.toBe(false);
+        await expect(payload.kv.has(fresh)).resolves.toBe(true);
+        await expect(payload.kv.get(unrelated)).resolves.toEqual(old);
+      } finally {
+        await payload.kv.delete(unrelated);
+        await payload.kv.delete(stale);
+        await payload.kv.delete(fresh);
+      }
+
+      await expect(locksOn(documentOfA)).resolves.toEqual([]);
+
+      await check(1);
+      await expect(locksOn(documentOfA)).resolves.toEqual([]);
+
+      await check(3, async () => {
+        await closeTab(4);
+        await check(5);
+      });
+      await closeTab(2);
+      const reopened = await locksOn(documentOfA);
+      expect(reopened.map((row) => row.user_id)).toEqual([editorA2.id]);
+      await closeTab(6);
+      await closeTab(4);
+      await check(5);
+      await expect(locksOn(documentOfA)).resolves.toEqual([]);
+
+      await check(5, async () => {
+        await formStateAs(editorA1, documentOfA);
+      });
+      const others = await locksOn(documentOfA);
+      expect(others.map((row) => row.user_id)).toEqual([editorA1.id]);
+
+      await payload.delete({
+        collection: LOCKS,
+        id: readRequiredRow(others[0]).id,
+        overrideAccess: false,
+        user: editorA1,
+      });
+      await db.query("delete from cms.payload_kv where key like $1", [
+        `left-editor:${editorA2.id}:%`,
+      ]);
     });
 
     // Round 3 (CR6): an administrator of A. Reads and the lock stay in the

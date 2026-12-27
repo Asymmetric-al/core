@@ -4,6 +4,17 @@
   "frozen_at": "c541b84b",
   "entries": [
     {
+      "file": "packages/api/src/agents/database.ts",
+      "kind": "admin_client",
+      "count": 1,
+      "lines": [
+        116
+      ],
+      "path_ref": "agents' reads",
+      "reason": "Ruling D-2898 (ADR-0224, amendment of 25 December 2026; AL-2898): an agent outside the app is not signed in, so no session client can ask for it. The module hashes the access token it received and calls three functions that only service_role may run: take_agent_request, agent_read_accounting_report and agent_read_accounting_report_gaps. The database finds the organization by the digest and proves the token, the agent, its owner and the right in the transaction that reads. It is the only server module that may call them, and nothing imports it yet.",
+      "follow_up": "none: a new site needs a ruling"
+    },
+    {
       "file": "packages/api/src/auth/auth-links.ts",
       "kind": "service_role_key",
       "count": 1,
@@ -250,7 +261,7 @@
       "kind": "admin_client",
       "count": 1,
       "lines": [
-        435
+        432
       ],
       "path_ref": "P media storage (plan 6.6, 7.2; W6-R3 amended)",
       "reason": "Single platform-lane media storage and Sharp sanitization module (plan 6.6, 7.2; coordinator ruling W6-R3 amended, 23 November 2026); every request-reachable export derives tenantId from admitted AuthenticatedContext, or, for a private file (AL-2437), runs the caller's own command on the caller's session and touches only the object that command names.",
@@ -315,7 +326,7 @@
       "count": 1,
       "lines": [15],
       "path_ref": "AL-2686 import schedule",
-      "reason": "The ten-minute schedule has no input and calls only claim_import_purge, purge_import_chunk, claim_import_chunk, stage_import_chunk, apply_import_chunk and reverse_import_chunk. The batch chooses tenant and assignment.",
+      "reason": "The run starts every ten minutes and when staff start, commit, reverse or resume an import. It reads nothing from the event and calls only report_import_purge, claim_import_purge, purge_import_chunk, claim_import_chunk, stage_import_chunk, apply_import_chunk and reverse_import_chunk. The batch chooses tenant and assignment.",
       "follow_up": "#2686"
     },
     {

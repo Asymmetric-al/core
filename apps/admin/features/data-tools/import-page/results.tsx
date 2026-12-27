@@ -1,8 +1,10 @@
 import type { ImportAnswer } from "@asym/api/admin/imports-migration/import-answers";
 import {
+  GROUP_WORDS,
   RESULT_WORDS,
   rowsFinished,
 } from "@asym/api/admin/imports-migration/import-words";
+import { TenantLink } from "@asym/auth/tenant-navigation";
 import { useStatusAnnouncer } from "@asym/ui/components/primitives/status-announcer";
 import { Button } from "@asym/ui/components/shadcn/button";
 import { Progress } from "@asym/ui/components/shadcn/progress";
@@ -26,8 +28,16 @@ function OutcomeList({
   title: string;
   count: number;
 }) {
+  const id = useId();
+
   const pages = useRowPages({
-    queryKey: [...importKey(view.id, view.hidden), "outcomes", outcome, count],
+    queryKey: [
+      ...importKey(view.id, view.hidden),
+      "outcomes",
+      outcome,
+      count,
+      view.filing === true,
+    ],
     read: async (afterRow, signal) =>
       await readOutcomes(view.id, outcome, afterRow, signal),
   });
@@ -38,13 +48,32 @@ function OutcomeList({
       pages={pages}
       rows={pages.data?.pages.flatMap(({ rows }) => rows) ?? []}
     >
-      {({ happened, nextStep }) => (
-        <p>
-          {happened}
-          {nextStep === null ? null : (
-            <span className="text-muted-foreground"> {nextStep}</span>
+      {({ row, happened, nextStep, notes, duplicate }) => (
+        <>
+          <p>
+            {happened}
+            {nextStep === null ? null : (
+              <span className="text-muted-foreground"> {nextStep}</span>
+            )}
+          </p>
+          {notes.map((note) => (
+            <p key={note} className="text-muted-foreground">
+              {note}
+            </p>
+          ))}
+          {duplicate === undefined ? null : (
+            <p>
+              <span id={`${id}-${row}`}>{duplicate.happened}</span>{" "}
+              <TenantLink
+                href={duplicate.path}
+                aria-describedby={`${id}-${row}`}
+                className="rounded-sm font-medium underline underline-offset-4 outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+              >
+                {duplicate.nextStep}
+              </TenantLink>
+            </p>
           )}
-        </p>
+        </>
       )}
     </RowList>
   );
@@ -62,7 +91,10 @@ function OutcomeRows({
   count: number;
 }) {
   const id = useId();
-  const [open, setOpen] = useState(outcome === "not_added");
+
+  const [open, setOpen] = useState(
+    outcome === "not_added" || outcome === "not_filled_in",
+  );
 
   if (count === 0) {
     return null;
@@ -126,13 +158,23 @@ function OtherRows({ groups }: Pick<ImportAnswer, "groups">) {
 export function Results({ view }: { view: ImportAnswer }) {
   const announce = useStatusAnnouncer();
   const { outcomes, plan, status, notice } = view;
-  const rows = plan?.new ?? 0;
+  const updates = plan?.updates ?? 0;
+  const rows = (plan?.new ?? 0) + updates;
 
   const others = view.groups.filter(
-    ({ group, rows: count }) => group !== "new" && count > 0,
+    ({ group, rows: count }) =>
+      count > 0 &&
+      group !== "new" &&
+      (updates === 0 || (group !== "fill_in" && group !== "kept")),
   );
 
-  const finished = outcomes.written + outcomes.notWritten;
+  const finished =
+    outcomes.written +
+    outcomes.notWritten +
+    outcomes.filledIn +
+    outcomes.notFilledIn +
+    outcomes.kept;
+
   const progress = rowsFinished(finished, rows);
 
   const part = rows === 0 ? 0 : Math.floor((finished / rows) * SPOKEN_PARTS);
@@ -162,6 +204,13 @@ export function Results({ view }: { view: ImportAnswer }) {
         counts={[
           [RESULT_WORDS.added, outcomes.written],
           [RESULT_WORDS.notAdded, outcomes.notWritten, "attention"],
+          ...(updates === 0
+            ? []
+            : ([
+                [RESULT_WORDS.filledIn, outcomes.filledIn],
+                [RESULT_WORDS.notFilledIn, outcomes.notFilledIn, "attention"],
+                [GROUP_WORDS.kept, outcomes.allKept],
+              ] as const)),
           [RESULT_WORDS.waiting, rows - finished],
         ]}
       />
@@ -177,6 +226,28 @@ export function Results({ view }: { view: ImportAnswer }) {
         title={RESULT_WORDS.added}
         count={outcomes.written}
       />
+      {updates === 0 ? null : (
+        <>
+          <OutcomeRows
+            view={view}
+            outcome="not_filled_in"
+            title={RESULT_WORDS.notFilledIn}
+            count={outcomes.notFilledIn}
+          />
+          <OutcomeRows
+            view={view}
+            outcome="filled_in"
+            title={RESULT_WORDS.filledIn}
+            count={outcomes.filledIn}
+          />
+          <OutcomeRows
+            view={view}
+            outcome="kept"
+            title={GROUP_WORDS.kept}
+            count={outcomes.allKept}
+          />
+        </>
+      )}
       <OtherRows groups={others} />
     </div>
   );

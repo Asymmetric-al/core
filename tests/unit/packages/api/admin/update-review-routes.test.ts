@@ -1,3 +1,4 @@
+import { createCheckedFetch } from "../checked-fetch";
 import { createAuditLogger } from "@asym/lib/audit/logger";
 import { runWithOperationResources } from "../../../../../packages/api/src/shared/with-operation";
 import { callerHeaders, callerFetch } from "./organization-funds-fixture";
@@ -21,18 +22,7 @@ import {
 import { POST as REVIEW } from "../../../../../packages/api/src/admin/posts/review";
 import { POST as WITHDRAW_OWN } from "../../../../../packages/api/src/posts/withdraw";
 
-const transportFailures: unknown[] = [];
-
-function checkedFetch(handler: typeof fetch): typeof fetch {
-  return async (input, init) => {
-    try {
-      return await handler(input, init);
-    } catch (error) {
-      transportFailures.push(error);
-      throw error;
-    }
-  };
-}
+const { checkedFetch, transportFailures } = createCheckedFetch();
 
 const TENANT = "00000000-0000-4000-8000-0000000000a1";
 const POST_ID = "00000000-0000-4000-8000-00000000e0e1";

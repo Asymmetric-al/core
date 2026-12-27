@@ -1,10 +1,10 @@
 #!/usr/bin/env node
-import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
 import { resolveBuildDecision } from "../vercel/should-ignore-build.mjs";
 import { invokedDirectly } from "../lib/invoked-directly.mjs";
+import { run } from "../lib/run-command.mjs";
 
 const DEFAULT_SCOPE = "asymmetric-al";
 const DEFAULT_TEAM_ID = "team_YrLB8jJARcRH0jnF1HPpPGTB";
@@ -139,14 +139,6 @@ function parseJson(text, fallback = {}) {
 
 function readJsonFile(filePath) {
   return parseJson(readText(filePath));
-}
-
-function run(command, args, options = {}) {
-  return execFileSync(command, args, {
-    encoding: "utf-8",
-    stdio: ["ignore", "pipe", "pipe"],
-    ...options,
-  });
 }
 
 function commandErrorMessage(error) {

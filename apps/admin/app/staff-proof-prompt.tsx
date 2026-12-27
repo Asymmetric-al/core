@@ -1,7 +1,11 @@
 "use client";
 
 import { staffPasswordProofAnswerSchema } from "@asym/api/auth/staff-password-proof-answers";
-import { ownApiFetch, STAFF_PROOF_EVENT } from "@asym/database/own-api";
+import {
+  ownApiFetch,
+  STAFF_PROOF_EVENT,
+  waitForStaffProofWith,
+} from "@asym/database/own-api";
 import { LabeledField } from "@asym/ui/components/primitives/labeled-field";
 import { Button } from "@asym/ui/components/shadcn/button";
 import {
@@ -23,12 +27,14 @@ const PROOF_UNREAD = "Could not verify your password. Try again.";
 
 export function StaffProofPrompt() {
   const dialogRef = useRef<HTMLDivElement>(null);
+  const waiting = useRef<((confirmed: boolean) => void)[] | null>(null);
   const [open, setOpen] = useState(false);
   const [complete, setComplete] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   useEffect(() => {
     function show() {
+      waiting.current ??= [];
       setComplete(false);
       setError("");
       setOpen(true);
@@ -36,8 +42,32 @@ export function StaffProofPrompt() {
 
     window.addEventListener(STAFF_PROOF_EVENT, show);
 
-    return () => window.removeEventListener(STAFF_PROOF_EVENT, show);
+    const forget = waitForStaffProofWith(() => {
+      const waiters = waiting.current;
+
+      return (
+        waiters &&
+        new Promise<boolean>((resolve) => {
+          waiters.push(resolve);
+        })
+      );
+    });
+
+    return () => {
+      window.removeEventListener(STAFF_PROOF_EVENT, show);
+      forget();
+    };
   }, []);
+
+  function close(confirmed: boolean) {
+    const waiters = waiting.current ?? [];
+    waiting.current = null;
+    setOpen(false);
+
+    for (const answer of waiters) {
+      answer(confirmed);
+    }
+  }
 
   useEffect(() => {
     if (open && complete) {
@@ -70,7 +100,12 @@ export function StaffProofPrompt() {
         staffPasswordProofAnswerSchema,
         { refused: "Identity verification failed.", unread: PROOF_UNREAD },
       );
-      setComplete(true);
+
+      if ((waiting.current?.length ?? 0) > 0) {
+        close(true);
+      } else {
+        setComplete(true);
+      }
     } catch (caughtError) {
       setError(
         caughtError instanceof Error ? caughtError.message : PROOF_UNREAD,
@@ -81,7 +116,14 @@ export function StaffProofPrompt() {
   }
 
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        if (!next) {
+          close(complete);
+        }
+      }}
+    >
       <DialogContent ref={dialogRef} data-sentry-block>
         <DialogHeader>
           <DialogTitle>
@@ -94,7 +136,7 @@ export function StaffProofPrompt() {
           </DialogDescription>
         </DialogHeader>
         {complete ? (
-          <Button onClick={() => setOpen(false)}>Done</Button>
+          <Button onClick={() => close(true)}>Done</Button>
         ) : (
           <form
             method="post"
