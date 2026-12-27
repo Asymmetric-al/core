@@ -12552,12 +12552,12 @@
   {
     "file": "tests/unit/acceptance/issue-669/real-sign-in.ts",
     "scope": "test",
-    "line": 35,
+    "line": 37,
     "column": 33,
     "kind": "factory",
     "name": "createClient",
-    "database": "untyped",
-    "generic": null
+    "database": "generated",
+    "generic": "Database"
   },
   {
     "file": "tests/unit/apps/admin/admin-shell-profile-query.test.ts",
