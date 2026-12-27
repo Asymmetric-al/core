@@ -3,6 +3,7 @@ import { hashKey } from "@tanstack/react-query";
 import type { Query, QueryClient, QueryKey } from "@tanstack/react-query";
 import { z } from "zod";
 
+import { isSupportTransferredError } from "./api-client";
 import { supportHubQueryKeys } from "./query-keys";
 
 interface ConversationList {
@@ -39,12 +40,21 @@ export function forgetSupportConversation(
   for (const queryKey of reads) {
     const query = client.getQueryCache().find({ queryKey, exact: true });
 
+    if (
+      query &&
+      (isAnswering(query) || isSupportTransferredError(query.state.error))
+    ) {
+      query.setState({ data: undefined, dataUpdatedAt: 0 });
+
+      continue;
+    }
+
     query?.setState({
       data: undefined,
       dataUpdatedAt: 0,
       error: null,
       status: "pending",
-      fetchStatus: isAnswering(query) ? query.state.fetchStatus : "idle",
+      fetchStatus: "idle",
     });
   }
 
@@ -60,6 +70,8 @@ export function forgetSupportConversation(
   client.removeQueries({
     queryKey: supportHubQueryKeys.root,
     type: "inactive",
+    predicate: (query) =>
+      query.getObserversCount() === 0 || query.state.data !== undefined,
   });
   client.setQueryData<ConversationList>(
     supportHubQueryKeys.conversations,

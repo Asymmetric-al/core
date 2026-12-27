@@ -30,6 +30,7 @@ import {
   supportTeamWriteAnswer,
   supportTransferAnswer,
 } from "@asym/api/admin/support-hub/answers";
+import { readRefusalKind } from "@asym/database/load-failure";
 import {
   notifyManager,
   useMutation,
@@ -45,10 +46,12 @@ import { useEffect, useEffectEvent } from "react";
 
 import { useSupportAgents } from "./use-support-agents";
 import { useSupportCannedResponses } from "./use-support-canned-responses";
+import { markSupportConversationTransferred } from "./use-support-conversation";
 import { useSupportConversations } from "./use-support-conversations";
 import { useForgetSupportConversation } from "./use-support-failure-recovery";
 import { useSupportMacros } from "./use-support-macros";
 import {
+  confirmedSupportTransfer,
   isSupportNotFoundError,
   isSupportWriteHeld,
   supportApiGet,
@@ -184,7 +187,7 @@ function dropClosedViews(cache: QueryCache, read: SupportRead) {
   for (const queryKey of read.shownBy) {
     const query = cache.find({ queryKey, exact: true });
 
-    if (query && !query.isActive()) {
+    if (query && query.getObserversCount() === 0) {
       cache.remove(query);
     }
   }
@@ -458,6 +461,10 @@ function useSupportWrite<Input, Output>(
   target: (input: Input) => SupportTarget,
   send: (input: Input) => Promise<Output>,
   onNotFound: (client: QueryClient, input: Input) => void = readSupportAgain,
+  onSuccess: (
+    client: QueryClient,
+    input: Input,
+  ) => void | Promise<void> = invalidateSupportHubCaches,
 ) {
   const queryClient = useQueryClient();
 
@@ -478,7 +485,7 @@ function useSupportWrite<Input, Output>(
       heldReads.has(target(input).thing)
         ? Promise.reject(new SupportWriteHeldError(SUPPORT_WRITE_HELD))
         : send(input),
-    onSuccess: () => invalidateSupportHubCaches(queryClient),
+    onSuccess: (_answer, input) => onSuccess(queryClient, input),
     onError: (error, input) => {
       if (isSupportWriteHeld(error)) {
         holds.readAgain();
@@ -667,19 +674,34 @@ export function useTransferSupportConversation() {
         shownBy: [supportHubQueryKeys.conversations],
       },
     }),
-    async ({ conversationId }: { conversationId: string }) => {
-      const answer = await supportApiWrite(
+    ({ conversationId }: { conversationId: string }) =>
+      supportApiWrite(
         conversationPath(conversationId, "transfer"),
         "POST",
         {},
         supportTransferAnswer,
-      );
-
-      forget(conversationId);
-
-      return answer;
-    },
+      ),
     onNotFound,
+    (client, { conversationId }) => {
+      const detail = client.getQueryCache().find({
+        queryKey: supportHubQueryKeys.conversation(conversationId),
+        exact: true,
+      });
+
+      if (detail) {
+        markSupportConversationTransferred(detail);
+      }
+
+      const canShowNotice =
+        detail?.state.data !== undefined &&
+        !readRefusalKind(detail.state.error);
+
+      forget(conversationId, canShowNotice ? undefined : detail?.queryKey);
+
+      if (canShowNotice) {
+        detail.setState({ status: "error", error: confirmedSupportTransfer });
+      }
+    },
   );
 }
 

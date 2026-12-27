@@ -21,6 +21,7 @@ import { SupportInboxEmptyState } from "./SupportInboxEmptyState";
 import { SupportInboxSkeleton } from "./SupportInboxSkeleton";
 import { useResolveSupportConversation } from "../hooks/use-resolve-support-conversation";
 import { useSupportAgents } from "../hooks/use-support-agents";
+import { useSelectedSupportConversation } from "../hooks/use-support-conversation";
 import { useSupportConversations } from "../hooks/use-support-conversations";
 import { SupportFailureRecoveryProvider } from "../hooks/use-support-failure-recovery";
 import { useSupportSavedViews } from "../hooks/use-support-saved-views";
@@ -40,7 +41,7 @@ import {
   SupportCommandPaletteProvider,
   useSupportCommandPalette,
 } from "./command/use-support-command-palette";
-import { ConversationDetail } from "./detail/ConversationDetail";
+import { ConversationDetailView } from "./detail/ConversationDetail";
 import { StatsStrip } from "./stats/StatsStrip";
 import { SupportTableView } from "./table/SupportTableView";
 import { ViewTabs } from "./tabs/ViewTabs";
@@ -577,6 +578,7 @@ function SupportInboxBody({
   // scrolling only as far as needed (nothing moves once it is in view), so
   // the reply box is visible without hunting for it below the board.
   const selectedId = state.selectedConversationId;
+  const selection = useSelectedSupportConversation(selectedId);
   React.useEffect(() => {
     if (!isDesktop || !selectedId) {
       return;
@@ -963,8 +965,8 @@ function SupportInboxBody({
             ref={paneRef}
             className="hidden min-h-0 lg:sticky lg:top-12 lg:col-span-5 lg:-mt-4 lg:block lg:h-svh lg:scroll-mt-12 lg:self-start lg:pt-4 lg:pb-16"
           >
-            <ConversationDetail
-              conversationId={state.selectedConversationId}
+            <ConversationDetailView
+              {...selection}
               onClose={handleCloseDetail}
               layout="inline"
             />
@@ -973,8 +975,8 @@ function SupportInboxBody({
       </div>
 
       {isDesktop ? null : (
-        <ConversationDetail
-          conversationId={state.selectedConversationId}
+        <ConversationDetailView
+          {...selection}
           onClose={handleCloseDetail}
           layout="sheet"
           finalFocus={sheetFinalFocus}

@@ -22,7 +22,12 @@ import type { RefObject } from "react";
 import { toast } from "sonner";
 
 import { useTransferSupportConversation } from "../../hooks/use-support-mutations";
-import { isSupportWriteHeld, supportWriteFailure } from "../../lib/api-client";
+import {
+  confirmedSupportTransfer,
+  isSupportWriteHeld,
+  supportWriteFailure,
+} from "../../lib/api-client";
+import { supportHubQueryKeys } from "../../lib/query-keys";
 
 const NOT_TRANSFERRED =
   "The conversation may not be transferred. Check it and try again.";
@@ -45,9 +50,22 @@ function TransferDialog({
     setFailure(null);
 
     try {
-      await transfer.mutateAsync({ conversationId });
-      toast.success("Conversation transferred");
-      onClose();
+      await transfer.mutateAsync(
+        { conversationId },
+        {
+          onSuccess: (_answer, _input, _result, { client }) => {
+            const detail = client.getQueryState(
+              supportHubQueryKeys.conversation(conversationId),
+            );
+
+            if (detail?.error === confirmedSupportTransfer) {
+              toast.success("Conversation transferred");
+            }
+
+            onClose();
+          },
+        },
+      );
     } catch (error) {
       setFailure(
         isSupportWriteHeld(error)

@@ -32,6 +32,13 @@ const base = `/api/admin/support/conversations/${supportConversation.id}`;
 const SECRET = "Something only a carer should read";
 const other = { ...supportConversation, id: "conv-2", subject: "Another" };
 
+const detailRead = {
+  queryKey: keys.conversation(supportConversation.id),
+  exact: true,
+};
+
+const denied = () => Response.json({ error: "Denied" }, { status: 403 });
+
 const message: SupportMessage = {
   id: "message-1",
   tenantId: supportConversation.tenantId,
@@ -85,24 +92,32 @@ function mount(layout: "inline" | "sheet" = "inline") {
   client.setQueryData(keys.labels, []);
   client.setQueryData(keys.teams, []);
   client.setQueryData(keys.inboxSettings, []);
-  render(
-    <ConversationDetail
-      conversationId={supportConversation.id}
-      onClose={onClose}
-      layout={layout}
-    />,
-    {
-      wrapper: ({ children }) => (
-        <Staff>
-          <SupportFailureRecoveryProvider>
-            {children}
-          </SupportFailureRecoveryProvider>
-        </Staff>
-      ),
-    },
-  );
 
-  return { client, fetchSupport, onClose };
+  const detail = (conversationId: string | null) =>
+    layout === "inline" && conversationId === null ? null : (
+      <ConversationDetail
+        conversationId={conversationId}
+        onClose={onClose}
+        layout={layout}
+      />
+    );
+
+  const { rerender } = render(detail(supportConversation.id), {
+    wrapper: ({ children }) => (
+      <Staff>
+        <SupportFailureRecoveryProvider>
+          {children}
+        </SupportFailureRecoveryProvider>
+      </Staff>
+    ),
+  });
+
+  return {
+    client,
+    fetchSupport,
+    onClose,
+    select: (id: string | null) => rerender(detail(id)),
+  };
 }
 
 async function ask() {
@@ -130,11 +145,69 @@ function transfers(fetchSupport: ReturnType<typeof mount>["fetchSupport"]) {
   );
 }
 
+async function startTransfer(layout: "inline" | "sheet" = "inline") {
+  const view = mount(layout);
+  const confirmation = pendingSupportResponse();
+  const success = vi.spyOn(toast, "success");
+  view.fetchSupport.mockImplementation(async (path) => {
+    if (path === `${base}/transfer`) {
+      return await confirmation.promise;
+    }
+
+    return path === "/api/admin/support/conversations"
+      ? Response.json({ conversations: [other] })
+      : gone();
+  });
+  send(await ask());
+  await waitFor(() => expect(transfers(view.fetchSupport)).toHaveLength(1));
+
+  return {
+    ...view,
+    success,
+    confirm: () => confirmation.resolve(Response.json({ transferred: true })),
+  };
+}
+
+async function reopen(
+  { select, fetchSupport, client }: ReturnType<typeof mount>,
+  response: Response,
+) {
+  select(null);
+  const next = pendingSupportResponse();
+  fetchSupport.mockClear();
+  fetchSupport.mockImplementationOnce(async () => await next.promise);
+  select(supportConversation.id);
+
+  try {
+    expect(document.body.textContent).not.toContain(SECRET);
+    expect(document.body.textContent).not.toContain(
+      supportConversation.subject,
+    );
+    expect(screen.queryByRole("button", { name: "Reply" })).toBeNull();
+    expect(fetchSupport.mock.calls.map(([path]) => path)).toEqual([base]);
+    expect(screen.queryByText("This conversation was transferred")).toBeNull();
+    expect(
+      client.getQueryData(keys.messages(supportConversation.id)),
+    ).toBeUndefined();
+  } finally {
+    await act(async () => next.resolve(response));
+  }
+}
+
+async function reopenDenied(view: ReturnType<typeof mount>) {
+  await reopen(view, denied());
+  await screen.findByText(/You don’t have access to this conversation/u);
+  expect(screen.queryByText("This conversation was transferred")).toBeNull();
+  expect(document.body.textContent).not.toContain(SECRET);
+  expect(document.body.textContent).not.toContain(supportConversation.subject);
+}
+
 afterEach(() => {
   cleanup();
   forgetSupportWrites();
   toast.dismiss();
   focusManager.setFocused(undefined);
+  vi.restoreAllMocks();
 });
 
 describe("Transfer to Member Care & Seal", () => {
@@ -163,6 +236,7 @@ describe("Transfer to Member Care & Seal", () => {
     async (layout) => {
       const { client, fetchSupport, onClose } = mount(layout);
       const answer = pendingSupportResponse();
+      const success = vi.spyOn(toast, "success");
 
       fetchSupport.mockImplementation(async (path) => {
         if (path === `${base}/transfer`) {
@@ -193,6 +267,9 @@ describe("Transfer to Member Care & Seal", () => {
 
       expect(transfers(fetchSupport)).toHaveLength(1);
       expect(transfers(fetchSupport)[0]?.[1]).toMatchObject({ method: "POST" });
+      expect(success).toHaveBeenCalledExactlyOnceWith(
+        "Conversation transferred",
+      );
       await waitFor(() => expect(document.activeElement).toBe(notice));
       expect(document.body.textContent).not.toContain(SECRET);
       expect(document.body.textContent).not.toContain(
@@ -218,6 +295,111 @@ describe("Transfer to Member Care & Seal", () => {
       expect(onClose).toHaveBeenCalledOnce();
     },
   );
+
+  it("checks access again when the confirmed conversation is reopened", async () => {
+    const view = mount();
+
+    view.fetchSupport.mockImplementation(async (path) =>
+      path === `${base}/transfer`
+        ? Response.json({ transferred: true })
+        : Response.json({ conversations: [other] }),
+    );
+    send(await ask());
+    await screen.findByRole("heading", {
+      name: "This conversation was transferred",
+    });
+    expect(transfers(view.fetchSupport)).toHaveLength(1);
+    await reopenDenied(view);
+  });
+
+  it("keeps a refusal if access ends before the transfer answer arrives", async () => {
+    const { client, fetchSupport, confirm, success } = await startTransfer();
+    fetchSupport.mockResolvedValueOnce(denied());
+    await act(() => client.refetchQueries(detailRead));
+
+    const denial = await screen.findByText(
+      /You don’t have access to this conversation/u,
+    );
+
+    await act(async () => confirm());
+    await waitFor(() =>
+      expect(
+        client.getQueryData(keys.messages(supportConversation.id)),
+      ).toBeUndefined(),
+    );
+    expect(success).not.toHaveBeenCalled();
+    expect(denial.isConnected).toBe(true);
+    expect(screen.queryByText("This conversation was transferred")).toBeNull();
+    expect(document.body.textContent).not.toContain(SECRET);
+  });
+
+  it("lets a pending retry after a refusal finish when the transfer is confirmed", async () => {
+    const { client, fetchSupport, confirm, success } = await startTransfer();
+    const retry = pendingSupportResponse();
+    fetchSupport.mockResolvedValueOnce(denied());
+    fetchSupport.mockImplementationOnce(async () => await retry.promise);
+    let pending = Promise.resolve();
+    await act(async () => {
+      await client.refetchQueries(detailRead);
+      pending = client.refetchQueries(detailRead);
+      confirm();
+    });
+
+    try {
+      await waitFor(() =>
+        expect(
+          client.getQueryData(keys.messages(supportConversation.id)),
+        ).toBeUndefined(),
+      );
+      const reads = fetchSupport.mock.calls.filter(([path]) => path === base);
+      expect(reads).toHaveLength(2);
+      expect(reads[1]?.[1].signal?.aborted).toBe(false);
+      expect(success).not.toHaveBeenCalled();
+      expect(
+        screen.queryByText("This conversation was transferred"),
+      ).toBeNull();
+      expect(document.body.textContent).not.toContain(SECRET);
+    } finally {
+      await act(async () => {
+        retry.resolve(denied());
+        await pending;
+      });
+    }
+
+    await screen.findByText(/You don’t have access to this conversation/u);
+    expect(screen.queryByText("This conversation was transferred")).toBeNull();
+    expect(success).not.toHaveBeenCalled();
+  });
+
+  it("discards a retry's old conversation if it arrives after confirmation", async () => {
+    const { client, fetchSupport, confirm, success } =
+      await startTransfer("sheet");
+
+    const retry = pendingSupportResponse();
+    fetchSupport.mockResolvedValueOnce(denied());
+    fetchSupport.mockImplementationOnce(async () => await retry.promise);
+    await act(() => client.refetchQueries(detailRead));
+    await screen.findByText(/You don’t have access to this conversation/u);
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(client.isFetching(detailRead)).toBe(1);
+    await act(async () => confirm());
+    await waitFor(() =>
+      expect(
+        client.getQueryData(keys.messages(supportConversation.id)),
+      ).toBeUndefined(),
+    );
+    await act(async () =>
+      retry.resolve(Response.json({ conversation: supportConversation })),
+    );
+    await waitFor(() => expect(client.isFetching(detailRead)).toBe(0));
+    expect(client.getQueryData(detailRead.queryKey)).toBeUndefined();
+    await screen.findByText(/You don’t have access to this conversation/u);
+    expect(document.body.textContent).not.toContain(
+      supportConversation.subject,
+    );
+    expect(document.body.textContent).not.toContain(SECRET);
+    expect(success).not.toHaveBeenCalled();
+  });
 
   it("says why nothing was transferred and keeps the conversation", async () => {
     const { fetchSupport } = mount();
@@ -285,6 +467,44 @@ describe("Transfer to Member Care & Seal", () => {
 });
 
 describe("another window on a transferred conversation", () => {
+  it.each(["inline", "sheet"] as const)(
+    "waits for a fresh read before showing a recently closed conversation (%s)",
+    async (layout) => {
+      const view = mount(layout);
+      expect(screen.getByText(SECRET)).toBeTruthy();
+      await reopen(view, gone());
+      await screen.findByRole("heading", {
+        name: "This conversation was transferred",
+      });
+      expect(document.body.textContent).not.toContain(SECRET);
+    },
+  );
+
+  it.each(["inline", "sheet"] as const)(
+    "checks access again after closing a server transfer notice (%s)",
+    async (layout) => {
+      const view = mount(layout);
+      view.fetchSupport.mockImplementation(async () => gone());
+      await act(() => view.client.refetchQueries(detailRead));
+      await screen.findByRole("heading", {
+        name: "This conversation was transferred",
+      });
+      expect(document.body.textContent).not.toContain(SECRET);
+      await reopenDenied(view);
+    },
+  );
+
+  it("checks access after a server transfer notice precedes the local confirmation", async () => {
+    const view = await startTransfer();
+    await act(() => view.client.refetchQueries(detailRead));
+    await screen.findByRole("heading", {
+      name: "This conversation was transferred",
+    });
+    await act(async () => view.confirm());
+    expect(view.success).not.toHaveBeenCalled();
+    await reopenDenied(view);
+  });
+
   it.each(["inline", "sheet"] as const)(
     "loses the content on its next read and says nothing about where it went (%s)",
     async (layout) => {
@@ -354,6 +574,26 @@ describe("another window on a transferred conversation", () => {
       late.resolve(gone());
       await reread;
     });
+  });
+
+  it("keeps the open notice when a different conversation's transfer finishes", async () => {
+    const { fetchSupport, select, confirm, success } = await startTransfer();
+    const selected = `/api/admin/support/conversations/${other.id}`;
+    select(other.id);
+    const name = "This conversation was transferred";
+    await screen.findByRole("heading", { name });
+    fetchSupport.mockClear();
+    fetchSupport.mockImplementation(async () =>
+      Response.json({ error: "Unavailable" }, { status: 503 }),
+    );
+    await act(async () => confirm());
+    select(other.id);
+    expect(fetchSupport.mock.calls.map(([path]) => path)).not.toContain(
+      selected,
+    );
+    expect(screen.getByRole("heading", { name })).toBeTruthy();
+    expect(success).not.toHaveBeenCalled();
+    expect(document.body.textContent).not.toContain(SECRET);
   });
 });
 

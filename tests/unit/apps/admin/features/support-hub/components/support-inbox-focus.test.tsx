@@ -138,7 +138,7 @@ let viewsReply: ReturnType<typeof pendingSupportResponse>;
 let detailReply: ReturnType<typeof pendingSupportResponse>;
 let listReply: ReturnType<typeof pendingSupportResponse> | null;
 let unexpected: string[];
-let listReads: number;
+let listReads = 0;
 let replyAttempts: number;
 
 function access() {
@@ -1493,6 +1493,10 @@ async function failReply() {
   renderInbox();
   await submitComposer("Record reply", "Please send the receipt.");
   await screen.findByText("Reply failed");
+
+  const editor = screen.getByRole("textbox", { name: "Reply message" });
+
+  await waitFor(() => expect(focused()).toBe(editor));
   expect(replyAttempts).toBe(1);
   expect(fixture.mutations[0]).toMatchObject({
     conversationId: "one",
@@ -1604,12 +1608,12 @@ describe("support inbox: withdrawn conversation retries", () => {
     await waitFor(() => expect(screen.queryByText("Reply failed")).toBeNull());
   });
 
-  it("drops a failed note as soon as transfer succeeds, even if the next read fails", async () => {
+  function openForTransfer(note?: ReturnType<typeof pendingSupportResponse>) {
     initial = { selectedConversationId: "one" };
     renderInbox();
     requests.fetchSupport.mockImplementation(async (path, init) => {
       if (path === `${detail}/notes`) {
-        return refused();
+        return note ? await note.promise : refused();
       }
 
       if (path === `${detail}/transfer`) {
@@ -1624,20 +1628,113 @@ describe("support inbox: withdrawn conversation retries", () => {
 
       return await answer(path, init);
     });
-    await submitComposer("Add internal note", "A private note");
-    await screen.findByText("Internal note failed");
+  }
+
+  async function transferSelected() {
     fireEvent.click(screen.getByRole("button", { name: "More actions" }));
     fireEvent.click(
       await screen.findByRole("menuitem", {
         name: "Transfer to Member Care & Seal",
       }),
     );
+
+    const beforeTransfer = requests.fetchSupport.mock.calls.length;
+
     fireEvent.click(
       await screen.findByRole("button", { name: "Transfer & seal" }),
     );
-    await screen.findByText("Couldn’t load conversation");
+    await screen.findByRole("heading", {
+      name: "This conversation was transferred",
+    });
+
+    return requests.fetchSupport.mock.calls
+      .slice(beforeTransfer)
+      .map(([path]) => path);
+  }
+
+  it("keeps the confirmed transfer notice and drops a failed note when conversation reads are unavailable", async () => {
+    openForTransfer();
+    await submitComposer("Add internal note", "A private note");
+    await screen.findByText("Internal note failed");
+    const paths = await transferSelected();
+    expect(screen.queryByText("Couldn’t load conversation")).toBeNull();
     expect(screen.queryByText("Internal note failed")).toBeNull();
     expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+    expect(
+      requests.client.getQueryData(keys.conversation("one")),
+    ).toBeUndefined();
+    expect(requests.client.getQueryData(keys.messages("one"))).toBeUndefined();
+
+    expect(
+      paths.filter((path) => path === "/api/admin/support/conversations"),
+    ).toHaveLength(1);
+    expect(paths).not.toContain(detail);
+    expect(paths).not.toContain(`${detail}/messages`);
+  });
+
+  it("keeps the confirmed transfer when a pending note reports the conversation missing", async () => {
+    const note = pendingSupportResponse();
+    openForTransfer(note);
+
+    try {
+      await submitComposer("Add internal note", "A private note");
+      await screen.findByRole("button", { name: "Saving internal note" });
+      await transferSelected();
+      requests.fetchSupport.mockClear();
+    } finally {
+      await act(async () => note.resolve(missingMessage()));
+    }
+
+    expect(
+      requests.fetchSupport.mock.calls.map(([path]) => path),
+    ).not.toContain(detail);
+    expect(
+      screen.getByRole("heading", {
+        name: "This conversation was transferred",
+      }),
+    ).toBeTruthy();
+    expect(screen.queryByText("Internal note failed")).toBeNull();
+  });
+
+  it("keeps the confirmed transfer across a resize from pane to sheet and back", async () => {
+    const viewport = new EventTarget();
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      media: query,
+      matches:
+        window.innerWidth >= 1024
+          ? query.includes("min-width")
+          : query.includes("max-width"),
+      addEventListener: viewport.addEventListener.bind(viewport),
+      removeEventListener: viewport.removeEventListener.bind(viewport),
+    }));
+
+    const resize = async (width: number) => {
+      vi.stubGlobal("innerWidth", width);
+      await act(async () => {
+        viewport.dispatchEvent(new Event("change"));
+      });
+    };
+
+    openForTransfer();
+    await transferSelected();
+    const name = "This conversation was transferred";
+    requests.fetchSupport.mockClear();
+
+    await resize(375);
+    const sheet = await screen.findByRole("dialog");
+    expect(within(sheet).getByRole("heading", { name })).toBeTruthy();
+    await resize(1280);
+
+    const pane = screen.getByRole("complementary", {
+      name: "Conversation detail",
+    });
+
+    expect(within(pane).getByRole("heading", { name })).toBeTruthy();
+    expect(observed.selectedConversationId).toBe("one");
+    const reads = requests.fetchSupport.mock.calls.map(([path]) => path);
+    expect(reads).not.toContain(detail);
+    expect(reads).not.toContain(`${detail}/messages`);
+    expect(document.body.textContent).not.toContain("Receipt question");
   });
 
   function withdraw(status: 404 | 410, id = "one") {

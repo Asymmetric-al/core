@@ -1,5 +1,6 @@
 "use client";
 
+import { SUPPORT_CONVERSATION_TRANSFERRED } from "@asym/api/admin/support-hub/answers";
 import { ownApiFetch } from "@asym/database/own-api";
 import { toast } from "sonner";
 
@@ -58,11 +59,16 @@ export function isSupportNotFoundError(cause: unknown): boolean {
   );
 }
 
+export const confirmedSupportTransfer = new Error(
+  SUPPORT_CONVERSATION_TRANSFERRED,
+);
+
 export function isSupportTransferredError(cause: unknown): boolean {
   return (
-    cause instanceof SupportApiError &&
-    cause.status === 410 &&
-    cause.routeAnswered
+    cause === confirmedSupportTransfer ||
+    (cause instanceof SupportApiError &&
+      cause.status === 410 &&
+      cause.routeAnswered)
   );
 }
 

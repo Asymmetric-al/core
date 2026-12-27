@@ -35,7 +35,7 @@ import { ConversationDetailEmpty } from "./ConversationDetailEmpty";
 import { ConversationHeader } from "./ConversationHeader";
 import { ConversationTimeline } from "./ConversationTimeline";
 import { ConversationTransferred } from "./ConversationTransferred";
-import { useSupportConversation } from "../../hooks/use-support-conversation";
+import { useSelectedSupportConversation } from "../../hooks/use-support-conversation";
 import { SupportApiError } from "../../lib/api-client";
 import type { SupportReadOutcome } from "../../lib/api-client";
 import { useFocusReturn } from "../../lib/use-focus-return";
@@ -258,12 +258,14 @@ function DetailBody({
   );
 }
 
-export function ConversationDetail({
+export function ConversationDetailView({
   conversationId,
+  detail,
   onClose,
   layout,
   finalFocus,
-}: ConversationDetailProps) {
+}: ConversationDetailProps &
+  ReturnType<typeof useSelectedSupportConversation>) {
   const {
     data: conversation,
     isLoading,
@@ -272,7 +274,7 @@ export function ConversationDetail({
     isTransferred,
     error,
     refetch,
-  } = useSupportConversation(conversationId, { refresh: true });
+  } = detail;
 
   // Closing returns focus to the row or card that opened the pane, or to the
   // one j/k last focused while it stayed open. The sheet uses finalFocus.
@@ -353,6 +355,15 @@ export function ConversationDetail({
       </SheetContent>
     </Sheet>
   );
+}
+
+export function ConversationDetail({
+  conversationId,
+  ...props
+}: ConversationDetailProps) {
+  const selection = useSelectedSupportConversation(conversationId);
+
+  return <ConversationDetailView {...props} {...selection} />;
 }
 
 interface DetailBodyProps {

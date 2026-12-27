@@ -1,10 +1,14 @@
 "use client";
 
 import { supportConversationAnswerFor } from "@asym/api/admin/support-hub/answers";
-import { useQuery } from "@tanstack/react-query";
+import { readRefusalKind } from "@asym/database/load-failure";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import type { Query } from "@tanstack/react-query";
+import { useEffect } from "react";
 
 import { useForgetSupportConversation } from "./use-support-failure-recovery";
 import {
+  confirmedSupportTransfer,
   isSupportNotFoundError,
   isSupportTransferredError,
   supportInboxGet,
@@ -27,6 +31,15 @@ interface UseSupportConversationReturn {
   error: unknown;
 }
 
+const accessChecks = new WeakMap<
+  Query,
+  { denied?: Error; transferred?: true }
+>();
+
+export function markSupportConversationTransferred(detail: Query) {
+  accessChecks.set(detail, { ...accessChecks.get(detail), transferred: true });
+}
+
 /**
  * Reads one conversation from its own route. Support mutations invalidate
  * the whole support query cache, so this refetches alongside the list after
@@ -43,6 +56,11 @@ export function useSupportConversation(
       ? supportHubQueryKeys.conversation(conversationId)
       : [...supportHubQueryKeys.conversations, "empty"],
     queryFn: async (context) => {
+      const detail = context.client.getQueryCache().find({
+        queryKey: context.queryKey,
+        exact: true,
+      });
+
       try {
         const answer = await supportInboxGet(
           context,
@@ -50,11 +68,34 @@ export function useSupportConversation(
           supportConversationAnswerFor(conversationId ?? ""),
         );
 
+        if (detail) {
+          const access = accessChecks.get(detail);
+
+          if (access?.transferred) {
+            throw access.denied ?? confirmedSupportTransfer;
+          }
+
+          accessChecks.delete(detail);
+        }
+
         return answer.conversation;
       } catch (error) {
         if (
+          detail &&
+          !context.signal.aborted &&
+          error instanceof Error &&
+          readRefusalKind(error) === "forbidden"
+        ) {
+          accessChecks.set(detail, {
+            ...accessChecks.get(detail),
+            denied: error,
+          });
+        }
+
+        if (
           !context.signal.aborted &&
           conversationId &&
+          error !== confirmedSupportTransfer &&
           (isSupportNotFoundError(error) || isSupportTransferredError(error))
         ) {
           forget(conversationId, context.queryKey);
@@ -79,4 +120,29 @@ export function useSupportConversation(
     isTransferred: isSupportTransferredError(query.error),
     error: query.error,
   };
+}
+
+export function useSelectedSupportConversation(conversationId: string | null) {
+  const client = useQueryClient();
+  const detail = useSupportConversation(conversationId, { refresh: true });
+
+  useEffect(
+    () => () => {
+      if (!conversationId) {
+        return;
+      }
+
+      client.removeQueries({
+        queryKey: supportHubQueryKeys.conversation(conversationId),
+        exact: true,
+      });
+      client.removeQueries({
+        queryKey: supportHubQueryKeys.messages(conversationId),
+        exact: true,
+      });
+    },
+    [client, conversationId],
+  );
+
+  return { conversationId, detail };
 }
