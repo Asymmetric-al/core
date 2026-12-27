@@ -1,3 +1,4 @@
+import { createCheckedFetch } from "../checked-fetch";
 import { createAuditLogger } from "@asym/lib/audit/logger";
 import { runWithOperationResources } from "../../../../../packages/api/src/shared/with-operation";
 import {
@@ -32,18 +33,7 @@ import { z } from "zod";
 
 const errorAnswer = z.looseObject({ error: z.string().optional() });
 
-const transportFailures: unknown[] = [];
-
-function checkedFetch(handler: typeof fetch): typeof fetch {
-  return async (input, init) => {
-    try {
-      return await handler(input, init);
-    } catch (error) {
-      transportFailures.push(error);
-      throw error;
-    }
-  };
-}
+const { checkedFetch, transportFailures } = createCheckedFetch();
 
 const getAdminClient = vi.fn(() => {
   throw new Error("Unexpected service-role client");

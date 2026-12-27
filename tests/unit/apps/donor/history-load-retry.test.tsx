@@ -52,10 +52,6 @@ function DonorHistoryPage() {
   );
 }
 
-function deferred<T>() {
-  return Promise.withResolvers<T>();
-}
-
 const unexpected: string[] = [];
 
 beforeEach(() => {
@@ -145,7 +141,7 @@ test("offers Try again instead of asking the donor to refresh the page", () => {
 });
 
 test("keeps focus on Try again while it retries, then moves it to the heading once the gifts load", async () => {
-  const pending = deferred<unknown>();
+  const pending = Promise.withResolvers<unknown>();
   history.refetch.mockReturnValue(pending.promise);
   const { view, retry } = failToLoad();
   fireEvent.click(retry);
@@ -172,7 +168,7 @@ test("keeps focus on Try again while it retries, then moves it to the heading on
 });
 
 test("returns to Try again and says so again when the retry fails", async () => {
-  const pending = deferred<unknown>();
+  const pending = Promise.withResolvers<unknown>();
   history.refetch.mockReturnValue(pending.promise);
   const { view, retry } = failToLoad();
   const firstAlert = screen.getByRole("alert");
@@ -207,7 +203,7 @@ test("returns to Try again and says so again when the retry fails", async () => 
 });
 
 test("moves focus to the heading when the gifts recover on their own while Try again has focus", async () => {
-  const pending = deferred<unknown>();
+  const pending = Promise.withResolvers<unknown>();
   history.refetch.mockReturnValue(pending.promise);
   const { view, retry } = failToLoad();
   fireEvent.click(retry);
@@ -225,7 +221,7 @@ test("moves focus to the heading when the gifts recover on their own while Try a
 });
 
 test("leaves focus alone when the gifts recover on their own while nothing has focus", async () => {
-  const pending = deferred<unknown>();
+  const pending = Promise.withResolvers<unknown>();
   history.refetch.mockReturnValue(pending.promise);
   const { view } = failToLoad();
   // A tap on Safari does not focus the button; nothing holds focus.
@@ -269,7 +265,7 @@ test("Try again refetches the failed transaction collection and shows the return
   getQueryClient().setQueryDefaults(["donor", "history", "transactions"], {
     retry: false,
   });
-  const pending = deferred<Response>();
+  const pending = Promise.withResolvers<Response>();
 
   const read = vi
     .fn<() => Promise<Response>>()

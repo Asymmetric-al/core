@@ -27,6 +27,7 @@ import { GIFT_TYPE_LABELS, STATUS_VARIANTS } from "./types";
 import type { Transaction } from "./types";
 import { NoFund } from "../no-fund";
 
+import { initials } from "@/lib/donor-display";
 import { makeDisplayDate } from "@/lib/dates";
 import {
   formatGiftMoney,
@@ -35,18 +36,6 @@ import {
   refundedGiftUnits,
   settledGiftCents,
 } from "@/lib/gift-status";
-
-function initials(name: string) {
-  return (
-    name
-      .split(/\s+/)
-      .filter(Boolean)
-      .slice(0, 2)
-      .map((part) => part.charAt(0))
-      .join("")
-      .toUpperCase() || "?"
-  );
-}
 
 const SORT_STATE = {
   asc: { icon: ArrowUp, label: ", sorted ascending" },

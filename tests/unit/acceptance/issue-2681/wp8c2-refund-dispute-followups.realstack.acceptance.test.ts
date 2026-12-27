@@ -33,6 +33,7 @@ import {
   worker,
 } from "./wp8a-rest2a-harness";
 import type { Side } from "./wp8a-rest2a-harness";
+import { requiredFixture as must } from "./wp8a-rest1-harness";
 import {
   readInteger,
   readCommand,
@@ -42,14 +43,6 @@ import {
   readStagedGift,
   readText,
 } from "./postgres-result";
-
-function must<T>(value: T | null | undefined): T {
-  if (value === null || value === undefined) {
-    throw new TypeError("Missing required fixture value");
-  }
-
-  return value;
-}
 
 const nullableText = z.string().nullable();
 

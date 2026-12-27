@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 
 import {
+  act,
   cleanup,
   renderHook,
   fireEvent,
@@ -15,10 +16,7 @@ import {
 import { DataTableActionBar } from "../../../../../../packages/ui/components/shadcn/data-table/data-table-action-bar";
 import { DataTableFloatingBar } from "../../../../../../packages/ui/components/shadcn/data-table/data-table-floating-bar";
 
-function createTable(
-  rows: { id: string }[],
-  clearSelection = vi.fn<(selected?: boolean) => void>(),
-) {
+function createTable(rows: { id: string }[]) {
   const { result } = renderHook(() =>
     useTable({
       features: dataTableFeatures,
@@ -26,15 +24,13 @@ function createTable(
       columns: [{ accessorKey: "id" }],
       getRowId: (row) => row.id,
       initialState: {
+        pagination: { pageIndex: 0, pageSize: 1 },
         rowSelection: Object.fromEntries(rows.map(({ id }) => [id, true])),
       },
     }),
   );
 
-  const table = result.current;
-  table.toggleAllPageRowsSelected = clearSelection;
-
-  return table;
+  return result.current;
 }
 
 beforeEach(() => {
@@ -55,8 +51,7 @@ afterEach(() => {
 
 describe("data table action bars", () => {
   it("does not render placeholder default actions in the desktop action bar", () => {
-    const clearSelection = vi.fn<(selected?: boolean) => void>();
-    const table = createTable([{ id: "row-1" }], clearSelection);
+    const table = createTable([{ id: "row-1" }]);
 
     render(<DataTableActionBar table={table} />);
 
@@ -64,55 +59,42 @@ describe("data table action bars", () => {
     expect(screen.getByText("selected")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Export" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Delete" })).toBeNull();
-
-    fireEvent.click(screen.getByRole("button", { name: "Clear selection" }));
-    expect(clearSelection).toHaveBeenCalledWith(false);
   });
 
-  it("passes selected rows to caller-provided desktop actions", () => {
-    const selectedRows = [{ id: "row-1" }, { id: "row-2" }];
+  it.each([
+    ["desktop", DataTableActionBar],
+    ["floating", DataTableFloatingBar],
+  ] as const)("clears selections across pages in the %s bar", (_, Bar) => {
+    const rows = [{ id: "row-1" }, { id: "row-2" }];
     const onArchive = vi.fn<() => void>();
-    const table = createTable(selectedRows);
+    const table = createTable(rows);
 
     render(
-      <DataTableActionBar
+      <Bar
         table={table}
         actions={[{ label: "Archive", onClick: onArchive }]}
       />,
     );
-
+    expect(table.getRowModel().rows).toHaveLength(1);
     fireEvent.click(screen.getByRole("button", { name: "Archive" }));
-    expect(onArchive).toHaveBeenCalledWith(selectedRows);
+    expect(onArchive).toHaveBeenCalledWith(rows);
+
+    fireEvent.click(screen.getByRole("button", { name: "Clear selection" }));
+    expect(screen.queryByRole("button", { name: "Archive" })).toBeNull();
+
+    act(() => table.getRow("row-1").toggleSelected(true));
+    fireEvent.click(screen.getByRole("button", { name: "Archive" }));
+    expect(onArchive).toHaveBeenLastCalledWith([{ id: "row-1" }]);
   });
 
   it("does not render placeholder default actions in the responsive floating bar", () => {
-    const clearSelection = vi.fn<(selected?: boolean) => void>();
-    const table = createTable([{ id: "row-1" }], clearSelection);
+    const table = createTable([{ id: "row-1" }]);
 
     render(<DataTableFloatingBar table={table} />);
 
     expect(screen.getByText("1 selected")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Export" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Delete" })).toBeNull();
-
-    fireEvent.click(screen.getByRole("button", { name: "Clear selection" }));
-    expect(clearSelection).toHaveBeenCalledWith(false);
-  });
-
-  it("passes selected rows to caller-provided floating bar actions", () => {
-    const selectedRows = [{ id: "row-1" }, { id: "row-2" }];
-    const onExport = vi.fn<() => void>();
-    const table = createTable(selectedRows);
-
-    render(
-      <DataTableFloatingBar
-        table={table}
-        actions={[{ label: "Export CSV", onClick: onExport }]}
-      />,
-    );
-
-    fireEvent.click(screen.getByRole("button", { name: "Export CSV" }));
-    expect(onExport).toHaveBeenCalledWith(selectedRows);
   });
 
   it("keeps floating actions named when responsive text is hidden", () => {

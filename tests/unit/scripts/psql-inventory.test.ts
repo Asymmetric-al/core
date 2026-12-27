@@ -386,7 +386,6 @@ function scriptsFilesNamingPsql(dir = "scripts", env = process.env): string[] {
 /** How many times `source` holds the letters psql, in any case. */
 const psqlCount = (source: string) => source.match(/psql/gi)?.length ?? 0;
 
-/** Every line of `source` that holds the letters psql, trimmed and sorted. */
 const psqlLines = (source: string) =>
   source
     .split("\n")

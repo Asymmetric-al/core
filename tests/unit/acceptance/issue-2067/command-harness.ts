@@ -68,7 +68,7 @@ import { randomBytes } from "node:crypto";
 import { existsSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import path from "node:path";
 
-import { vi } from "vitest";
+import { captureConsole } from "../shared/capture-console";
 
 import { READER_ROLE, fakePg } from "./fake-postgres";
 import { fakeDb } from "./fake-supabase";
@@ -206,68 +206,6 @@ const CONTROLLED_ENV_PREFIXES = [
 ];
 
 let cachedCommand: LoadedCommand | undefined;
-
-function captureConsole() {
-  const stdout: string[] = [];
-  const stderr: string[] = [];
-  /**
-   * console.log/info calls only: the command reports through console.log.
-   * Raw stream writes and warnings can carry runner or dependency noise (e.g.
-   * the supabase-js Node version warning printed on import).
-   */
-  const consoleCalls: string[] = [];
-
-  const format = (args: unknown[]) =>
-    args
-      .map((arg) => {
-        if (isString(arg)) {
-          return arg;
-        }
-
-        return arg instanceof Error
-          ? `${arg.message}\n${arg.stack ?? ""}`
-          : JSON.stringify(arg);
-      })
-      .join(" ");
-
-  const spies = [
-    vi.spyOn(console, "log").mockImplementation((...args) => {
-      stdout.push(format(args));
-      consoleCalls.push(format(args));
-    }),
-    vi.spyOn(console, "info").mockImplementation((...args) => {
-      stdout.push(format(args));
-      consoleCalls.push(format(args));
-    }),
-    vi.spyOn(console, "error").mockImplementation((...args) => {
-      stderr.push(format(args));
-    }),
-    vi.spyOn(console, "warn").mockImplementation((...args) => {
-      stderr.push(format(args));
-    }),
-    vi.spyOn(process.stdout, "write").mockImplementation((chunk) => {
-      stdout.push(String(chunk));
-
-      return true;
-    }),
-    vi.spyOn(process.stderr, "write").mockImplementation((chunk) => {
-      stderr.push(String(chunk));
-
-      return true;
-    }),
-  ];
-
-  return {
-    stdout,
-    stderr,
-    consoleCalls,
-    restore: () => {
-      for (const spy of spies) {
-        spy.mockRestore();
-      }
-    },
-  };
-}
 
 function isCallable(value: unknown): value is CallableFunction {
   return typeof value === "function";

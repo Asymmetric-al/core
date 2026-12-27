@@ -105,10 +105,6 @@ beforeAll(async () => {
   RecurringGiftsPage = module.default;
 }, 20_000);
 
-function deferred<T>() {
-  return Promise.withResolvers<T>();
-}
-
 afterEach(() => {
   cleanup();
   getQueryClient().clear();
@@ -160,7 +156,7 @@ test("shows the gifts loading, not an empty list, while a first load waits offli
 });
 
 test("keeps focus on Try again while it retries, then moves it to the heading once the gifts load", async () => {
-  const pending = deferred<Response>();
+  const pending = Promise.withResolvers<Response>();
   state.refetch.mockReturnValue(pending.promise);
   const { view, retry } = failToLoad();
   fireEvent.click(retry);
@@ -184,7 +180,7 @@ test("keeps focus on Try again while it retries, then moves it to the heading on
 });
 
 test("shows Try again as busy while it retries over cached gifts, and refetches once", async () => {
-  const pending = deferred<Response>();
+  const pending = Promise.withResolvers<Response>();
   state.refetch.mockReturnValue(pending.promise);
   const { view, retry } = failToLoad({ cached: true });
   fireEvent.click(retry);
@@ -206,7 +202,7 @@ test("shows Try again as busy while it retries over cached gifts, and refetches 
 });
 
 test("returns to Try again and says so again when the retry fails", async () => {
-  const pending = deferred<Response>();
+  const pending = Promise.withResolvers<Response>();
   state.refetch.mockReturnValue(pending.promise);
   const { retry } = failToLoad({ cached: true });
   const firstAlert = screen.getByRole("alert");
@@ -239,7 +235,7 @@ test("returns to Try again and says so again when the retry fails", async () => 
 });
 
 test("leaves focus alone when the gifts recover on their own after a retry that failed again", async () => {
-  const pending = deferred<Response>();
+  const pending = Promise.withResolvers<Response>();
   state.refetch.mockReturnValue(pending.promise);
   const { view } = failToLoad({ cached: true });
   // A tap on Safari does not focus the button; nothing holds focus.
@@ -267,7 +263,7 @@ test("leaves focus alone when the gifts recover on their own after a retry that 
 });
 
 test("moves focus to the heading when the gifts recover on their own while Try again has focus", async () => {
-  const pending = deferred<Response>();
+  const pending = Promise.withResolvers<Response>();
   state.refetch.mockReturnValue(pending.promise);
   const { view, retry } = failToLoad({ cached: true });
   fireEvent.click(retry);

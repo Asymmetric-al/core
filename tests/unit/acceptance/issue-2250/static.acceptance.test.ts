@@ -26,7 +26,6 @@ const MIG = "supabase/migrations";
 const OWN_MIGRATION = "20261024150000_tenant_guard.sql";
 const AUTHZ_FOUNDATION = "20260226113000_authz_memberships_foundation.sql";
 
-/** Returns `name` after asserting supabase/migrations/<name> exists. */
 const migration = (name: string) => {
   expect(existsSync(`${MIG}/${name}`), `${MIG}/${name} must exist`).toBe(true);
 

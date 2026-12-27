@@ -74,9 +74,6 @@ export const GIFT_DATE_PAYMENT_TIME_UNKNOWN_APPROVAL_REASON =
 export const GIFT_DATE_PAYMENT_TIME_UNKNOWN_APPROVAL_NEXT_STEP =
   "Check the payment with the payment provider. The gift cannot be posted until the time of its payment is on record.";
 
-export const RETIRED_CRM_POSTING_REASON =
-  "CRM posting actions are unavailable because external CRM posting is no longer an active product workflow. Treat the recorded posting state as historical evidence. Current CRM data is maintained in Asym; any future provider recovery requires a new audited integration workflow.";
-
 export const POSTED_GIFT_MUTATION_UNAVAILABLE_REASON =
   "Direct legacy refunds and corrections are disabled for posted gifts. Use the Posted gift requests panel on the contribution detail screen.";
 

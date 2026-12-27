@@ -33,6 +33,7 @@ import {
   twoSessions,
 } from "./wp8a-rest2a-harness";
 import type { Outcome } from "./wp8a-rest2a-harness";
+import { requiredFixture as must } from "./wp8a-rest1-harness";
 import {
   readCommand,
   readText,
@@ -41,14 +42,6 @@ import {
   readRowId,
   readRows,
 } from "./postgres-result";
-
-function must<T>(value: T | null | undefined): T {
-  if (value === null || value === undefined) {
-    throw new TypeError("Missing required fixture value");
-  }
-
-  return value;
-}
 
 async function moneyOnly(client: Client, tenant: string) {
   const rows = await moneyRows(client, tenant);

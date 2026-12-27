@@ -5,6 +5,7 @@ import path from "node:path";
 
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
+import { splitTopLevel } from "./split-top-level";
 
 const NAME_COLUMNS = new Set([
   "display_name",
@@ -42,31 +43,6 @@ function matchingParen(text: string, open: number): number {
   }
 
   return -1;
-}
-
-function splitTopLevel(text: string): string[] {
-  const parts: string[] = [];
-  let depth = 0;
-  let start = 0;
-
-  for (let i = 0; i < text.length; i++) {
-    if (text[i] === "(") {
-      depth++;
-    } else if (text[i] === ")") {
-      depth--;
-    } else if (text[i] === "," && depth === 0) {
-      parts.push(text.slice(start, i));
-      start = i + 1;
-    }
-  }
-
-  parts.push(text.slice(start));
-
-  return parts.flatMap((part) => {
-    const trimmed = part.trim();
-
-    return trimmed.length === 0 ? [] : [trimmed];
-  });
 }
 
 function parseSelect(text: string): Item[] | null {

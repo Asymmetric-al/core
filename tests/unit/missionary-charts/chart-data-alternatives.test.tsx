@@ -83,7 +83,6 @@ function expectHiddenPlot(svg: Element | null) {
   expect(svg.hasAttribute("role")).toBe(false);
 }
 
-/** Hovers the first month and returns the tooltip's text. */
 async function firstMonthTooltip(container: HTMLElement) {
   const chart = container.querySelector(".recharts-wrapper");
   assert.isNotNull(chart);
@@ -98,7 +97,6 @@ async function firstMonthTooltip(container: HTMLElement) {
   return tooltip.textContent;
 }
 
-/** Each body row of a table as its cells' text. */
 function bodyRows(table: HTMLElement) {
   return within(table)
     .getAllByRole("row")

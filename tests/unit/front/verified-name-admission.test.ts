@@ -61,65 +61,18 @@ const state = vi.hoisted<AdmissionState>(() => ({
 }));
 
 // oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The switch-off control compares refreshed cookies with and without a supplied name header for both staff and missionary requests.
-vi.mock("@supabase/ssr", () => ({
-  createServerClient: (
-    _url: string,
-    _key: string,
-    options: {
-      cookies: {
-        setAll: (
-          cookies: { name: string; value: string }[],
-          headers: Record<string, string>,
-        ) => void;
-      };
-    },
-  ) => ({
-    auth: {
-      getUser: async () => {
-        state.sessionReads += 1;
+vi.mock("@supabase/ssr", async () => {
+  const { sessionClient } = await import("./donor-admission/mock-clients");
 
-        if (state.refreshCookie) {
-          options.cookies.setAll([{ name: "sb-refreshed", value: "fresh" }], {
-            "Cache-Control": "private, no-store",
-          });
-        }
-
-        return { data: { user: state.userId ? { id: state.userId } : null } };
-      },
-    },
-    rpc: async (fn: string) => {
-      if (fn !== "current_user_assignments") {
-        throw new Error(fn);
-      }
-
-      return { data: state.rows, error: null };
-    },
-  }),
-}));
+  return sessionClient(state);
+});
 
 // oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: Switch-off behavior forbids constructing the name lookup client at all, including a client that never sends an RPC.
-vi.mock("@supabase/supabase-js", () => ({
-  createClient: () => {
-    if (state.offMode) {
-      throw new Error("no lookup client when the switch is off");
-    }
+vi.mock("@supabase/supabase-js", async () => {
+  const { lookupClient } = await import("./donor-admission/mock-clients");
 
-    state.lookupClients += 1;
-
-    return {
-      rpc: (fn: string, args: { p_host: string }) => {
-        if (fn !== "resolve_verified_host") {
-          throw new Error(fn);
-        }
-
-        state.lookups.push(args.p_host);
-        const answer = state.answer(args.p_host, state.lookups.length);
-
-        return { abortSignal: () => Promise.resolve(answer) };
-      },
-    };
-  },
-}));
+  return lookupClient(state);
+});
 
 const adminModule = await import("../../../apps/admin/proxy");
 const missionaryModule = await import("../../../apps/missionary/proxy");

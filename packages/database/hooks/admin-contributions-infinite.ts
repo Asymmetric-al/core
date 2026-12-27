@@ -17,6 +17,7 @@ import { runDetached } from "../detached";
 import { readErrorBody } from "../http/parse-json-response";
 
 import { readListFilter, readTextFilter } from "./column-filters";
+import { useDebouncedValue } from "./use-debounced-value";
 import { useGridStaging } from "./use-grid-staging";
 
 import type { Json } from "../types/supabase.generated";
@@ -184,20 +185,6 @@ const CONTRIBUTIONS_SUMMARY_QUERY_KEY = [
 ] as const;
 
 type ContributionLoadedRow = ContributionGridRow & { sortPosition: number };
-
-function useDebouncedValue<T>(value: T, delayMs: number) {
-  const [debouncedValue, setDebouncedValue] = React.useState(value);
-
-  React.useEffect(() => {
-    const timeoutId = window.setTimeout(() => {
-      setDebouncedValue(value);
-    }, delayMs);
-
-    return () => window.clearTimeout(timeoutId);
-  }, [delayMs, value]);
-
-  return debouncedValue;
-}
 
 function mapSortField(sorting: SortingState) {
   const primary = sorting[0];

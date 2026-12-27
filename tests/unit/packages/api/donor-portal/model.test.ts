@@ -558,12 +558,25 @@ describe("donor portal model", () => {
       feedPreferences: null,
     });
 
-    expect(
-      snapshot.paymentMethods.map((m) => [m.id, m.recurringGiftIds]),
-    ).toEqual([
-      ["stripe:pledge-stripe-1", ["pledge-stripe-1"]],
-      ["stripe:pledge-stripe-2", ["pledge-stripe-2"]],
-      ["pledge:Card", ["pledge-offline-1"]],
+    expect(snapshot.paymentMethods).toMatchObject([
+      {
+        id: "stripe:pledge-stripe-1",
+        source: "stripe_subscription",
+        stripeManaged: true,
+        recurringGiftIds: ["pledge-stripe-1"],
+      },
+      {
+        id: "stripe:pledge-stripe-2",
+        source: "stripe_subscription",
+        stripeManaged: true,
+        recurringGiftIds: ["pledge-stripe-2"],
+      },
+      {
+        id: "pledge:Card",
+        source: "pledge",
+        stripeManaged: false,
+        recurringGiftIds: ["pledge-offline-1"],
+      },
     ]);
     expect(
       snapshot.recurringGifts.every((g) => g.stripeSubscriptionId === null),

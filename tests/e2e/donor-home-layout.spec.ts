@@ -17,16 +17,6 @@ declare global {
   }
 }
 
-function createDeferred() {
-  let resolveDeferred: () => void = () => undefined;
-
-  const promise = new Promise<void>((resolve) => {
-    resolveDeferred = resolve;
-  });
-
-  return { promise, resolve: resolveDeferred };
-}
-
 async function ensureDonorSession(
   page: Page,
   storageState: string | { cookies: unknown[]; origins: unknown[] } | undefined,
@@ -52,8 +42,6 @@ function requireBox(
   box: { x: number; y: number; width: number; height: number } | null,
   label: string,
 ) {
-  expect(box, label).not.toBeNull();
-
   if (!box) {
     throw new Error(`Missing bounding box for ${label}.`);
   }
@@ -131,8 +119,8 @@ for (const viewport of [
         }
       });
 
-      const portal = createDeferred();
-      const wallet = createDeferred();
+      const portal: PromiseWithResolvers<void> = Promise.withResolvers();
+      const wallet: PromiseWithResolvers<void> = Promise.withResolvers();
       let walletStarted = false;
       await page.route("**/api/posts?**", (route) =>
         route.fulfill({ json: { posts: [] } }),

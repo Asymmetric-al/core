@@ -192,11 +192,9 @@ describe("useAdminCrmRecordsInfiniteGrid", () => {
     vi.stubGlobal("fetch", recordsFetch());
 
     const errors: Error[] = [];
-    let resume: () => void;
 
-    const pause = new Promise<void>((resolve) => {
-      resume = resolve;
-    });
+    const { promise: pause, resolve: resume }: PromiseWithResolvers<void> =
+      Promise.withResolvers();
 
     const attempted = vi.fn<(id: string) => void>();
 

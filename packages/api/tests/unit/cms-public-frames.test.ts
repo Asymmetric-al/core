@@ -1,12 +1,12 @@
 import { VERIFIED_NAME_TIMEOUT_MS } from "@asym/auth/verified-name";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { z } from "zod";
 
 import { entryAt } from "../fixtures/defined";
 import {
-  parsePostgrestJsonBody,
-  postgrestRequestUrl,
-} from "../fixtures/fake-supabase-client";
+  restorePublicCmsRpc,
+  stubPublicCmsRpc,
+} from "../fixtures/public-cms-rpc";
+import type { PublicCmsRpc } from "../fixtures/public-cms-rpc";
 import {
   plainUpdateParagraphs,
   readPublicProjectFrame,
@@ -18,23 +18,7 @@ const WORKER = "00000000-0000-4000-8000-0000000000b1";
 const FUND = "00000000-0000-4000-8000-0000000000c1";
 const HOST = "site-a.localhost:3168";
 
-type RpcAnswer = { data: unknown; error: unknown };
-
-const rpcArgsSchema = z.record(z.string(), z.string());
-
-type FramesTestState = {
-  answer: RpcAnswer;
-  stalled: boolean;
-  calls: { fn: string; args: Record<string, string> }[];
-  signals: AbortSignal[];
-};
-
-const state: FramesTestState = {
-  answer: { data: [], error: null },
-  stalled: false,
-  calls: [],
-  signals: [],
-};
+let state: PublicCmsRpc;
 
 const doc = (content: unknown[]) => JSON.stringify({ type: "doc", content });
 
@@ -67,46 +51,10 @@ const PROJECT_ROW = {
 };
 
 beforeEach(() => {
-  state.answer = { data: [WORKER_ROW], error: null };
-  state.stalled = false;
-  state.calls = [];
-  state.signals = [];
-  vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://example.supabase.co");
-  vi.stubEnv("NEXT_PUBLIC_SUPABASE_ANON_KEY", "anon-key");
-  vi.stubEnv("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY", undefined);
-  vi.stubGlobal(
-    "fetch",
-    async (input: RequestInfo | URL, init?: RequestInit) => {
-      const fn = postgrestRequestUrl(input).pathname.replace(
-        /^\/rest\/v1\/rpc\//,
-        "",
-      );
-
-      const args = await parsePostgrestJsonBody(init, rpcArgsSchema);
-      state.calls.push({ fn, args });
-
-      if (init?.signal) {
-        state.signals.push(init.signal);
-      }
-
-      if (state.stalled) {
-        return await new Promise<Response>(() => {});
-      }
-
-      if (state.answer.error !== null && state.answer.error !== undefined) {
-        return Response.json(state.answer.error, { status: 500 });
-      }
-
-      return Response.json(state.answer.data);
-    },
-  );
+  state = stubPublicCmsRpc([WORKER_ROW]);
 });
 
-afterEach(() => {
-  vi.unstubAllGlobals();
-  vi.unstubAllEnvs();
-  vi.useRealTimers();
-});
+afterEach(restorePublicCmsRpc);
 
 describe("readPublicWorkerFrame", () => {
   it("reads the frame through read_public_worker_frame with the host, path and release ID, as plain text", async () => {

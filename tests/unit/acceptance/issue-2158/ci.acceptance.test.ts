@@ -233,7 +233,6 @@ describe("issue #2158 PR A — ci.yml acceptance", () => {
 
     it("ci-gate CI_RESULTS is built from needs.*.result for every gate need", () => {
       const step = findCiGateResultsStep(requiredJob("ci-gate"));
-      expect(step).toBeDefined();
       assert.isDefined(step);
       expect(ciGateStepReferencesNeedResults(step, CI_GATE_NEEDS)).toBe(true);
       expect(step.env?.CI_BUILD_REQUESTED).toMatch(

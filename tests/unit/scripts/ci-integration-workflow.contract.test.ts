@@ -82,7 +82,6 @@ function devServerPort(jobYaml: string, app: string): string {
     jobYaml,
   )?.[1];
 
-  expect(port, app).toBeDefined();
   assert.isDefined(port, app);
 
   return port;
@@ -882,10 +881,6 @@ describe("ci-integration workflow contract", () => {
       );
 
     const seed = before("cms:fixtures", cms);
-    expect(
-      seed,
-      `${cms.label} comes after a step of its job that runs cms:fixtures`,
-    ).toBeDefined();
     assert.isDefined(
       seed,
       `${cms.label} comes after a step of its job that runs cms:fixtures`,

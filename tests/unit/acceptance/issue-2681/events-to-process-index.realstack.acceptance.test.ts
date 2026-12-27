@@ -1,3 +1,4 @@
+import { statements } from "../shared/migration-sql";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 
@@ -29,15 +30,6 @@ const EVERY_EVENT = 1000;
 const PAST = "2002-02-01T00:00:00Z";
 const FUTURE = "2100-01-01T00:00:00Z";
 const ACCOUNT_CHANGE = "v2.core.account[requirements].updated";
-
-const statements = (sql: string) =>
-  sql
-    .split(/\r?\n/)
-    .filter((line) => !/^\s*--/.test(line))
-    .join("\n")
-    .split(";")
-    .map((statement) => statement.replaceAll(/\s+/g, " ").trim())
-    .filter(Boolean);
 
 const planSchema = z.object({
   "Node Type": z.string(),

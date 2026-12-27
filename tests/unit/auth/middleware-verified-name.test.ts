@@ -7,6 +7,7 @@ import {
   WEB_STUDIO_TENANT_COOKIE,
 } from "../../../packages/auth/web-studio";
 import { stubSupabasePublicEnv } from "../helpers/supabase-public-env";
+import { location } from "./redirect-location";
 
 const USER = "00000000-0000-4000-8000-0000000000a1";
 const TA = "00000000-0000-0000-0000-000000000001";
@@ -129,18 +130,6 @@ const missionaryProxy = createAuthMiddleware({
 
 function request(path: string, headers: Record<string, string> = {}) {
   return new NextRequest(new URL(path, "http://localhost:3330"), { headers });
-}
-
-function location(response: Response) {
-  const value = response.headers.get("location");
-
-  if (!value) {
-    return null;
-  }
-
-  const url = new URL(value, "http://localhost:3330");
-
-  return url.pathname + url.search;
 }
 
 function forwarded(response: Response, name: string) {

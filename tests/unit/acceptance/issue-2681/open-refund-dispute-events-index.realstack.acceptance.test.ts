@@ -1,3 +1,4 @@
+import { statements } from "../shared/migration-sql";
 import { readFileSync } from "node:fs";
 
 import { Client } from "pg";
@@ -49,15 +50,6 @@ const OPEN_TYPES = [
   "refund.updated",
   "charge.dispute.created",
 ];
-
-const statements = (sql: string) =>
-  sql
-    .split(/\r?\n/)
-    .filter((line) => !/^\s*--/.test(line))
-    .join("\n")
-    .split(";")
-    .map((statement) => statement.replaceAll(/\s+/g, " ").trim())
-    .filter(Boolean);
 
 const planSchema = z.object({
   "Node Type": z.string(),

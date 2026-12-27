@@ -60,6 +60,7 @@ import { UpdateRailThumbnail } from "./update-rail-thumbnail";
 
 import type { OverviewAlert } from "./overview/overview-model";
 
+import { initials, organizationGivingHref } from "@/lib/donor-display";
 import { formatGiftMoney } from "@/lib/gift-status";
 import { parseMonthlyGifts } from "@/lib/monthly-gifts";
 
@@ -67,25 +68,6 @@ const LONG_DAY = new Intl.DateTimeFormat("en-US", {
   month: "long",
   day: "numeric",
 });
-
-const CANONICAL_HOST =
-  /^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]([a-z0-9-]{0,61}[a-z0-9])?$/;
-
-function organizationGivingHref(
-  host: string | null | undefined,
-): string | null {
-  const normalized = host?.trim().toLowerCase() ?? "";
-
-  if (
-    !normalized ||
-    normalized.length > 253 ||
-    !CANONICAL_HOST.test(normalized)
-  ) {
-    return null;
-  }
-
-  return `https://${normalized}/#support-our-ministry`;
-}
 
 function dateOnly(value: string) {
   const [year, month, day] = value.slice(0, 10).split("-").map(Number);
@@ -123,18 +105,6 @@ function givenTotals(year: NonNullable<ReturnType<typeof givenThisYear>>) {
       )}
     </span>
   ));
-}
-
-function initials(name: string) {
-  return (
-    name
-      .split(/\s+/)
-      .filter(Boolean)
-      .slice(0, 2)
-      .map((part) => part.charAt(0))
-      .join("")
-      .toUpperCase() || "?"
-  );
 }
 
 function StatCard({

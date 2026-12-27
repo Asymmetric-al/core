@@ -120,6 +120,37 @@ describe("AL-2676: the demo donor portal snapshot takes the bypass session's org
     expect(body).not.toHaveProperty("portal.donor.tenant_id");
   });
 
+  it("keeps offline gifts readable when a tab only understands the original payment sources", async () => {
+    const read = createDonorPortalGetHandler((input) =>
+      buildDonorPortalSnapshot({
+        ...input,
+        pledges: input.pledges.map((gift) => ({
+          ...gift,
+          stripe_subscription_id: null,
+        })),
+      }),
+    );
+
+    const req = await request("e2e-donor-user");
+    const older = await read(req);
+    await expect(older.json()).resolves.toMatchObject({
+      portal: {
+        recurringGifts: [{ paymentMethodLabel: "Visa ending in 4242" }],
+        paymentMethods: [
+          { source: "donation_history" },
+          { source: "donation_history" },
+        ],
+      },
+    });
+
+    req.headers.set("x-asym-pledge-methods", "1");
+    const current = await read(req);
+    await expect(current.json()).resolves.toHaveProperty(
+      "portal.paymentMethods.0.source",
+      "pledge",
+    );
+  });
+
   it("guard: without a Supabase session a context that is not synthetic answers 401 SESSION_REQUIRED", async () => {
     const req = await request("real-donor-user");
     await expect(getAuthContext(req)).resolves.toMatchObject(

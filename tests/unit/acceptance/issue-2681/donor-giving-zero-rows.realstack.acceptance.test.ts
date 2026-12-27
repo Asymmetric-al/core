@@ -1,3 +1,4 @@
+import { upOf } from "../shared/migration-sql";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 
@@ -61,15 +62,6 @@ const FIGURES = `tenant_id::text, donor_id::text, currency, designated_cents::te
   named_last_fee_cover_cents::text, ready`;
 
 const read = (file: string) => readFileSync(file, "utf-8");
-
-const upOf = (file: string) => {
-  const sql = read(file);
-
-  return sql.slice(
-    sql.indexOf("\nBEGIN;\n") + "\nBEGIN;\n".length,
-    sql.lastIndexOf("\nCOMMIT;"),
-  );
-};
 
 const downOf = (file: string) => {
   const body =

@@ -190,7 +190,7 @@ function shouldFlagAliasedRead(call, identifierInitializers) {
   return !isCallbackArgument(firstArgument, identifierInitializers);
 }
 
-function collectRawReadViolations(relativePath, source) {
+function createViolationCollector(relativePath, source) {
   const normalized = normalizeRepoPath(relativePath);
 
   const sourceFile = ts.createSourceFile(
@@ -200,7 +200,6 @@ function collectRawReadViolations(relativePath, source) {
     true,
   );
 
-  const identifierInitializers = collectIdentifierInitializers(sourceFile);
   const violations = [];
   const seen = new Set();
 
@@ -218,6 +217,17 @@ function collectRawReadViolations(relativePath, source) {
     seen.add(key);
     violations.push(`${normalized}:${line}: ${RULE_MESSAGES[id]} [${id}]`);
   }
+
+  return { sourceFile, violations, addViolation };
+}
+
+function collectRawReadViolations(relativePath, source) {
+  const { sourceFile, violations, addViolation } = createViolationCollector(
+    relativePath,
+    source,
+  );
+
+  const identifierInitializers = collectIdentifierInitializers(sourceFile);
 
   function visit(node) {
     if (ts.isCallExpression(node)) {
@@ -312,32 +322,10 @@ function isCmsSchemaCall(node) {
 }
 
 function collectRouteReadViolations(relativePath, source) {
-  const normalized = normalizeRepoPath(relativePath);
-
-  const sourceFile = ts.createSourceFile(
-    normalized,
+  const { sourceFile, violations, addViolation } = createViolationCollector(
+    relativePath,
     source,
-    ts.ScriptTarget.Latest,
-    true,
   );
-
-  const violations = [];
-  const seen = new Set();
-
-  function addViolation(node, id) {
-    const line =
-      sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile)).line +
-      1;
-
-    const key = `${id}:${line}`;
-
-    if (seen.has(key)) {
-      return;
-    }
-
-    seen.add(key);
-    violations.push(`${normalized}:${line}: ${RULE_MESSAGES[id]} [${id}]`);
-  }
 
   function visit(node) {
     if (isFetchCall(node) && node.arguments.some(mentionsCmsAddress)) {

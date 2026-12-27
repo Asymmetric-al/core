@@ -350,7 +350,6 @@ describe("release workflow (plan 7.4)", () => {
 
     assert.isDefined(planStep);
 
-    expect(planStep).toBeDefined();
     expect(planStep).toContain(
       `RELEASE_APPS_MODE: \${{ github.event_name == 'workflow_dispatch' && inputs.apps || 'changed' }}`,
     );
@@ -368,7 +367,6 @@ describe("release workflow (plan 7.4)", () => {
   it("gives the deploy job enough timeout-minutes for three sequential builds and full live checks", () => {
     const deploy = job("deploy");
     const match = /timeout-minutes:\s*(\d+)/.exec(deploy);
-    expect(match).not.toBeNull();
     assert.isNotNull(match);
     expect(Number(match[1])).toBe(150);
   });

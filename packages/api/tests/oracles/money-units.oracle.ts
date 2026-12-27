@@ -3,6 +3,7 @@ import type { Observation } from "@tanstack/oracles";
 import * as fc from "fast-check";
 import { z } from "zod";
 
+import { replaceAt, seenAt } from "./observations";
 import {
   CURRENCY_METADATA,
   MoneyError,
@@ -69,20 +70,6 @@ function outcomeOf(run: () => number): ObservedOutcome {
     return { crash: error instanceof Error ? error.name : "non-error throw" };
   }
 }
-
-const seenAt = (trace: readonly Observation[], checkpoint: string) =>
-  trace.find((observation) => observation.checkpoint === checkpoint)?.value;
-
-const replaceAt = (
-  trace: readonly Observation[],
-  checkpoint: string,
-  value: unknown,
-) =>
-  trace.map((observation) =>
-    observation.checkpoint === checkpoint
-      ? { ...observation, value }
-      : observation,
-  );
 
 type ExactAmount = { code: string; units: number };
 

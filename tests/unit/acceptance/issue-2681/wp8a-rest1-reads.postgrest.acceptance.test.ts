@@ -30,6 +30,7 @@ import {
   storeEvent,
   work,
   worker,
+  requiredFixture as must,
 } from "./wp8a-rest1-harness";
 import type { Fixture } from "./wp8a-rest1-harness";
 import { loadContributionDetailFromSupabase } from "../../../../packages/api/src/admin/contribution-operations/operations";
@@ -54,14 +55,6 @@ import {
   readStagedGift,
 } from "./postgres-result";
 import type { Database, Tables } from "@asym/database/types";
-
-function must<T>(value: T | null | undefined): T {
-  if (value === null || value === undefined) {
-    throw new TypeError("Missing required fixture value");
-  }
-
-  return value;
-}
 
 const url = process.env.WP8A_REST_IT_URL;
 const database = process.env.WP8A_REST_IT_DATABASE_URL;

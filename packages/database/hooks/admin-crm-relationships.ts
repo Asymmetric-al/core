@@ -11,6 +11,7 @@ import { runDetached } from "../detached";
 import { readErrorText } from "../http/parse-json-response";
 import { readLoadFailure, useListLoadOptions } from "../load-failure";
 
+import { useDebouncedValue } from "./use-debounced-value";
 import { useShownListKey } from "./use-shown-list-key";
 
 import type {
@@ -97,9 +98,9 @@ const summarySchema = z.looseObject({
   duplicatePersonCandidates: z.number(),
 }) satisfies z.ZodType<CrmRelationshipReport>;
 
-const relationshipsSchema = z.array(relationshipSchema);
+export const relationshipsSchema = z.array(relationshipSchema);
 
-const pageSchema = z.looseObject({
+export const pageSchema = z.looseObject({
   mode: z.enum(["local", "live"]),
   configured: z.boolean(),
   missing: z.array(z.string()),
@@ -145,20 +146,6 @@ export const CRM_RELATIONSHIP_DOMAIN_OPTIONS = [
   label: string;
   value: CrmRelationshipDomain;
 }[];
-
-function useDebouncedValue<T>(value: T, delayMs: number) {
-  const [debouncedValue, setDebouncedValue] = React.useState(value);
-
-  React.useEffect(() => {
-    const timeoutId = window.setTimeout(() => {
-      setDebouncedValue(value);
-    }, delayMs);
-
-    return () => window.clearTimeout(timeoutId);
-  }, [delayMs, value]);
-
-  return debouncedValue;
-}
 
 type CrmRelationshipSortOrder = {
   dir: "asc" | "desc";

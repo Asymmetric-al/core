@@ -50,8 +50,8 @@ inventory and rerun the offline checks when qualifying OS or security updates.
 See [Debian snapshot usage](https://snapshot.debian.org/#usage).
 
 The image fetches the migration census's historical Git object anonymously into
-`/opt/core-provenance.git`; standalone migration checks use it only for the
-existing provenance check. Host Git metadata never enters the build context.
+`/opt/core-provenance.git`; the build compares it with the checked-in SQL.
+The migration verifier checks the working files against the census hashes. Host Git metadata never enters the build context.
 The official wrapper adds the actual anonymously cloned revision's full history
 at `/src/.git`, which takes precedence for wrapped-image checks and investigation.
 
@@ -184,8 +184,9 @@ Evidence categories remain separate:
 - **Normal app smoke:** startup, expected degraded observability, login rendering
   and denial with normal auth paths. Successful real authenticated operations
   remain outside this environment's coverage.
-- **Demo browser checks:** synthetic UI preflight with explicitly enabled demo
-  auth. These are not authentication, payment or tenant-isolation proofs.
+- **Demo preflight** checks that the HTTP response includes boolean flags for
+  admin, donor and missionary. It does not require a true flag, sign in a user
+  or exercise the UI, payments or tenant isolation.
 
 No hosted integrations, actual payment/refund, outbound email, cloud storage,
 live Inngest, model call, Eve sandbox provisioning or GitHub mutation is tested.

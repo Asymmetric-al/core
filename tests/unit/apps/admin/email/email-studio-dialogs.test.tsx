@@ -40,7 +40,6 @@ describe("Email Studio dialogs", () => {
 
     const name = screen.getByRole("textbox", { name: /Template name/ });
     const form = name.closest("form");
-    expect(form).not.toBeNull();
     assert.isNotNull(form);
     fireEvent.submit(form);
     expect(onSave).toHaveBeenCalledExactlyOnceWith(metadata);

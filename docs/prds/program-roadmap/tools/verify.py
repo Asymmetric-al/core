@@ -98,7 +98,7 @@ def main():
     if errors:
         print("\n".join(errors),file=sys.stderr)
         return 1
-    print(f"PASS program roadmap: 45 phases, 52 exact assets, predecessor floors, {len(docs)} operative documents, {links} local links")
+    print(f"PASS program roadmap: {len(phases)} phases, 52 exact assets, predecessor floors, {len(docs)} operative documents, {links} local links")
     return 0
 
 if __name__ == "__main__":

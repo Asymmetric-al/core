@@ -289,7 +289,7 @@ export type DonorPortalRecurringGift = {
 export type DonorPortalPaymentMethod = {
   id: string;
   label: string;
-  source: "stripe_subscription" | "donation_history";
+  source: "stripe_subscription" | "pledge" | "donation_history";
   stripeManaged: boolean;
   recurringGiftIds: string[];
 };
@@ -1210,8 +1210,8 @@ export function buildDonorPortalSnapshot(input: {
       paymentMethods.set(key, {
         id: key,
         label: gift.paymentMethodLabel,
-        source: "stripe_subscription",
-        stripeManaged: true,
+        source: isStripeBacked ? "stripe_subscription" : "pledge",
+        stripeManaged: isStripeBacked,
         recurringGiftIds: [gift.id],
       });
     }

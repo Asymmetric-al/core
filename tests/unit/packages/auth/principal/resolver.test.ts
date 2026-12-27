@@ -425,11 +425,7 @@ describe("resolveActiveAssignment: no default tenant, no cache", () => {
       fakeReader([row(TA, "donor")]),
     );
 
-    expect(res.ok).toBe(true);
-
-    if (!res.ok) {
-      return;
-    }
+    assert.isTrue(res.ok);
 
     expect(res.assignment.staffRole).toBeNull();
     expect(res.assignment.isTenantAdmin).toBe(false);

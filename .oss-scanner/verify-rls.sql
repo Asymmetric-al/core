@@ -48,8 +48,6 @@ INSERT INTO auth.users (id, email, raw_app_meta_data) VALUES
   (:'donor_a', 'scanner-donor-a@example.invalid', jsonb_build_object('tenant_id', :'tenant_a'));
 UPDATE public.profiles SET role = 'staff'
 WHERE user_id IN (:'staff_a', :'staff_b', :'admin_a');
-DELETE FROM authz.memberships
-WHERE user_id IN (:'staff_a', :'staff_b', :'admin_a', :'donor_a');
 INSERT INTO authz.memberships (id, user_id, tenant_id, role, staff_role, is_tenant_admin, is_active) VALUES
   (:'staff_a_membership', :'staff_a', :'tenant_a', 'staff', 'member_care', false, true),
   (:'staff_b_membership', :'staff_b', :'tenant_b', 'staff', 'member_care', false, true),

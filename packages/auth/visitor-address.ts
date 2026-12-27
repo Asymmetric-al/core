@@ -2,16 +2,10 @@ import {
   appBasePath,
   isServeUnderPathsEnabled,
 } from "@asym/database/app-base-path";
-import {
-  normalizeHostText,
-  parseOperationsNames,
-} from "@asym/env/operations-names";
+import { parseOperationsNames } from "@asym/env/operations-names";
 
-import {
-  FRONT_ORIGIN_HEADER,
-  FRONT_STAMP_HEADER,
-  FRONT_VISITOR_HEADER,
-} from "./front-stamp";
+import { FRONT_VISITOR_HEADER } from "./front-stamp";
+import { isOperationsAddress } from "./operations-address";
 
 const IPV4_OCTET = "(?:25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)";
 const IPV4 = new RegExp(`^${IPV4_OCTET}(?:\\.${IPV4_OCTET}){3}$`);
@@ -127,44 +121,14 @@ function clientKey(entry: string): string | null {
     .join(":")}::/64`;
 }
 
-function isOperationsRequest(headers: Headers): boolean {
+function behindTheFront(request: Request): boolean {
+  if (!isServeUnderPathsEnabled() || appBasePath() === "") {
+    return false;
+  }
+
   const { names } = parseOperationsNames(process.env.OPERATIONS_NAMES);
 
-  if (names.length === 0) {
-    return false;
-  }
-
-  if (
-    headers.get(FRONT_STAMP_HEADER) !== null ||
-    headers.get(FRONT_ORIGIN_HEADER) !== null ||
-    headers.get(FRONT_VISITOR_HEADER) !== null
-  ) {
-    return false;
-  }
-
-  const host = headers.get("host");
-
-  if (host === null) {
-    return false;
-  }
-
-  const normalized = normalizeHostText(host);
-
-  if (!names.includes(normalized)) {
-    return false;
-  }
-
-  const forwarded = headers.get("x-forwarded-host");
-
-  return forwarded === null || normalizeHostText(forwarded) === normalized;
-}
-
-function behindTheFront(request: Request): boolean {
-  return (
-    isServeUnderPathsEnabled() &&
-    appBasePath() !== "" &&
-    !isOperationsRequest(request.headers)
-  );
+  return !isOperationsAddress(request.headers, names);
 }
 
 function rawVisitor(request: Request): string | null {

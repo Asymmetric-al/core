@@ -75,9 +75,7 @@ def replace_inventory_table(phase_map, table):
     if phase_map.count(START) != 1 or phase_map.count(END) != 1:
         raise ValueError("Phase map must contain exactly one inventory marker pair")
     before, rest = phase_map.split(START)
-    current, after = rest.split(END)
-    if END in before or START in after:
-        raise ValueError("Phase map inventory markers are out of order")
+    _, after = rest.split(END)
     return before + START + "\n\n" + table.strip() + "\n\n" + END + after
 
 

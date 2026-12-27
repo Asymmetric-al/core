@@ -29,65 +29,18 @@ const state = vi.hoisted<AdmissionState>(() => ({
 }));
 
 // oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The host refusal cases count getUser calls because an empty real session could conceal an unnecessary read before dashboard handoff.
-vi.mock("@supabase/ssr", () => ({
-  createServerClient: (
-    _url: string,
-    _key: string,
-    options: {
-      cookies: {
-        setAll: (
-          cookies: { name: string; value: string }[],
-          headers: Record<string, string>,
-        ) => void;
-      };
-    },
-  ) => ({
-    auth: {
-      getUser: async () => {
-        state.sessionReads += 1;
+vi.mock("@supabase/ssr", async () => {
+  const { sessionClient } = await import("./mock-clients");
 
-        if (state.refreshCookie) {
-          options.cookies.setAll([{ name: "sb-refreshed", value: "fresh" }], {
-            "Cache-Control": "private, no-store",
-          });
-        }
-
-        return { data: { user: state.userId ? { id: state.userId } : null } };
-      },
-    },
-    rpc: async (fn: string) => {
-      if (fn !== "current_user_assignments") {
-        throw new Error(fn);
-      }
-
-      return { data: state.rows, error: null };
-    },
-  }),
-}));
+  return sessionClient(state);
+});
 
 // oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The same host must be looked up afresh on each request, including when the first answer is unavailable. Control the RPC sequence without a name database.
-vi.mock("@supabase/supabase-js", () => ({
-  createClient: () => {
-    if (state.offMode) {
-      throw new Error("no lookup client when the switch is off");
-    }
+vi.mock("@supabase/supabase-js", async () => {
+  const { lookupClient } = await import("./mock-clients");
 
-    state.lookupClients += 1;
-
-    return {
-      rpc: (fn: string, args: { p_host: string }) => {
-        if (fn !== "resolve_verified_host") {
-          throw new Error(fn);
-        }
-
-        state.lookups.push(args.p_host);
-        const answer = state.answer(args.p_host, state.lookups.length);
-
-        return { abortSignal: () => Promise.resolve(answer) };
-      },
-    };
-  },
-}));
+  return lookupClient(state);
+});
 
 const donorModule = await import("../../../../apps/donor/proxy");
 

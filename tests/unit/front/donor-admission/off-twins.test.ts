@@ -37,41 +37,11 @@ const state = vi.hoisted<AdmissionState>(() => ({
 }));
 
 // oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The switch-off comparison observes getUser counts and an SSR refresh write on both versions of the same request. A cookie-free SDK would skip that refresh.
-vi.mock("@supabase/ssr", () => ({
-  createServerClient: (
-    _url: string,
-    _key: string,
-    options: {
-      cookies: {
-        setAll: (
-          cookies: { name: string; value: string }[],
-          headers: Record<string, string>,
-        ) => void;
-      };
-    },
-  ) => ({
-    auth: {
-      getUser: async () => {
-        state.sessionReads += 1;
+vi.mock("@supabase/ssr", async () => {
+  const { sessionClient } = await import("./mock-clients");
 
-        if (state.refreshCookie) {
-          options.cookies.setAll([{ name: "sb-refreshed", value: "fresh" }], {
-            "Cache-Control": "private, no-store",
-          });
-        }
-
-        return { data: { user: state.userId ? { id: state.userId } : null } };
-      },
-    },
-    rpc: async (fn: string) => {
-      if (fn !== "current_user_assignments") {
-        throw new Error(fn);
-      }
-
-      return { data: state.rows, error: null };
-    },
-  }),
-}));
+  return sessionClient(state);
+});
 
 // oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The off-mode twins must construct zero name clients, even if no RPC follows. Counting only outbound host lookups would miss eager construction.
 vi.mock("@supabase/supabase-js", () => ({

@@ -34,7 +34,6 @@ test("requires every database job to succeed before e2e-smoke-gate can pass", ()
 describe.each(ids)("%s", (id) => {
   it("builds and seeds its own database before proving anything", () => {
     const job = jobs[id];
-    expect(job, id).toBeDefined();
     assert.isDefined(job, id);
     const migrateJob = jobs.migrate;
     assert.isDefined(migrateJob);

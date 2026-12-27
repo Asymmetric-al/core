@@ -5,19 +5,15 @@ export type DemoAvailabilityPayload = {
   availableRoles?: Record<string, boolean>;
 };
 
-const demoAvailabilitySchema = z.looseObject({
-  roles: z.record(z.string(), z.boolean()).optional(),
-  availableRoles: z.record(z.string(), z.boolean()).optional(),
-});
+export const demoRoleMapSchema = z
+  .looseObject({
+    roles: z.record(z.string(), z.boolean()).optional(),
+    availableRoles: z.record(z.string(), z.boolean()).optional(),
+  })
+  .transform(({ availableRoles, roles }) => availableRoles ?? roles);
 
 export function getDemoRoleMap(
   payload: unknown,
 ): Record<string, boolean> | undefined {
-  const parsed = demoAvailabilitySchema.safeParse(payload);
-
-  if (!parsed.success) {
-    return undefined;
-  }
-
-  return parsed.data.availableRoles ?? parsed.data.roles;
+  return demoRoleMapSchema.safeParse(payload).data;
 }

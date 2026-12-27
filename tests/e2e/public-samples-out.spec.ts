@@ -114,14 +114,11 @@ async function settle(page: Page) {
 async function expectRedirectResponse(
   response: Response | null,
 ): Promise<Response | null> {
-  expect(response).not.toBeNull();
-
   if (!response) {
     throw new Error("Expected navigation response");
   }
 
   const redirect = response.request().redirectedFrom();
-  expect(redirect).not.toBeNull();
 
   if (!redirect) {
     throw new Error("Expected redirected request");
@@ -135,8 +132,6 @@ async function expectTheApplicationsNotFoundPage(
   address: string,
   response: Response | null,
 ): Promise<number> {
-  expect(response, address).not.toBeNull();
-
   if (!response) {
     throw new Error(`Expected response for ${address}`);
   }

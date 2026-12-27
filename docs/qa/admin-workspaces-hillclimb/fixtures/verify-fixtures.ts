@@ -4,15 +4,9 @@
  *   bun docs/qa/admin-workspaces-hillclimb/fixtures/verify-fixtures.ts
  *
  * 1. fixtures.json is fresh (byte-identical to a rebuild) and deterministic.
- * 2. The consuming hooks do not zod-validate responses (they cast with `as`),
- *    so instead every id the UI sends back into a zod-validated server request
- *    body (`contributionId`/`stagedGiftId` on contribution actions,
- *    `activeViewId`, view ids, delegate profile ids) is parsed with the real
- *    zod `z.string().uuid()` the routes use, and with the client UUID_PATTERN
- *    that gates `?gift=`.
- * 3. Scenario invariants the hillclimb relies on (pagination, truncation,
+ * 2. Scenario invariants the hillclimb relies on (pagination, truncation,
  *    duplicates, split designations, chip coverage, cents, detail coverage).
- * 4. route-fixtures.mjs query handling, exercised with a fake Playwright page.
+ * 3. route-fixtures.mjs query handling, exercised with a fake Playwright page.
  */
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -28,13 +22,30 @@ import {
   supportSavedViewsAnswer,
 } from "../../../../packages/api/src/admin/support-hub/answers";
 import { workflowSummariesAnswerSchema } from "../../../../packages/api/src/admin/workflows/summaries-answers";
+import {
+  pageSchema as recordPage,
+  recordsSchema,
+} from "../../../../packages/database/hooks/admin-crm-infinite";
+import {
+  notesSchema,
+  pageSchema as notePage,
+} from "../../../../packages/database/hooks/admin-crm-notes";
+import {
+  pageSchema as relationshipPage,
+  relationshipsSchema,
+} from "../../../../packages/database/hooks/admin-crm-relationships";
+import { crmRecordDetailSchema } from "../../../../packages/database/hooks/crm-record-detail-schema";
+import {
+  crmNamedViewsResponseSchema,
+  crmTablePreferencesResponseSchema,
+} from "../../../../packages/database/hooks/crm-table-preference-schemas";
+import { attentionSchema } from "../../../../packages/database/hooks/mission-control-tasks";
 import { z } from "../../../../packages/api/node_modules/zod";
 import { buildFixtureBundle, type FixtureBundle } from "./crm-contrib-fixtures";
 import { installModuleFixtures } from "./module-fixtures.mjs";
 import { installApiFixtures } from "./route-fixtures.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
-const repoRoot = join(here, "..", "..", "..", "..");
 const failures: string[] = [];
 let checks = 0;
 
@@ -54,33 +65,21 @@ check(onDisk === rebuilt, "fixtures.json is stale: rerun export-fixtures.ts");
 const fx = JSON.parse(onDisk) as FixtureBundle;
 
 // --- 2. hooks + zod -------------------------------------------------------------
-const consumers = [
-  "packages/database/hooks/admin-crm-infinite.ts",
-  "packages/database/hooks/admin-crm-detail.ts",
-  "packages/database/hooks/admin-crm-notes.ts",
-  "packages/database/hooks/admin-crm-relationships.ts",
-  "packages/database/hooks/admin-crm-table-preferences.ts",
-  "packages/database/hooks/admin-crm-named-views.ts",
-  "packages/database/hooks/mission-control-tasks.ts",
-  "apps/admin/app/(app)/contributions/use-admin-contributions.ts",
-  "apps/admin/app/(app)/contributions/contribution-detail-query.ts",
-];
-const zodConsumers = consumers.filter((file) => {
-  const source = readFileSync(join(repoRoot, file), "utf8");
-  if (!/from\s+["']zod["']/.test(source)) return false;
-  if (file !== "packages/database/hooks/admin-crm-detail.ts") return true;
-  return !source.includes("(await response.json()) as CrmDonorDetailResponse") ||
-    !source.includes("failureStatusSchema.safeParse(error)") ||
-    /\bz\.|\.(?:safeParse|parse)\(/.test(
-      source
-        .replace("z.object({ status: z.number() })", "")
-        .replace("failureStatusSchema.safeParse(error)", ""),
-    );
-});
-check(
-  zodConsumers.length === 0,
-  `hooks now validate with zod, add schema parsing here: ${zodConsumers.join(", ")}`,
-);
+for (const responses of [fx.endpoints, fx.empty]) {
+  recordPage.parse(responses["GET /api/admin/crm/records"]);
+  notePage.parse(responses["GET /api/admin/crm/notes"]);
+  relationshipPage.parse(responses["GET /api/admin/crm/relationships"]);
+  crmTablePreferencesResponseSchema.parse(
+    responses["GET /api/admin/crm/table-preferences"],
+  );
+  crmNamedViewsResponseSchema.parse(
+    responses["GET /api/admin/crm/table-preferences/views"],
+  );
+  attentionSchema.parse(responses["GET /api/admin/mission-control/needs-attention"]);
+}
+recordsSchema.parse(fx.datasets.crmRecords);
+notesSchema.parse(fx.datasets.crmNotes);
+relationshipsSchema.parse(fx.datasets.crmRelationships);
 
 const uuid = z.string().uuid();
 // apps/admin/app/(app)/contributions/contribution-detail-query.ts
@@ -106,6 +105,7 @@ for (const row of hub) {
 }
 for (const row of fx.datasets.crmRecords) checkUuid(row.id, "crm record id");
 for (const detail of Object.values(crmDetails)) {
+  crmRecordDetailSchema.parse(detail);
   for (const gift of detail.giftHistory) {
     checkUuid(gift.donationId, "gift history donationId");
     checkUuid(gift.stagedGiftId, "gift history stagedGiftId");
@@ -492,11 +492,13 @@ const tagged = await pop.call(
   "GET",
   "/api/admin/crm/records?tag=monthly-donor&tag=foundation",
 );
+const taggedRows = tagged.body.rows as Array<{ tags: string[] }>;
 check(
-  (tagged.body.rows as Array<{ tags: string[] }>).every(
-    (row) =>
-      row.tags.includes("monthly-donor") || row.tags.includes("foundation"),
-  ),
+  taggedRows.length === 7 &&
+    taggedRows.every(
+      (row) =>
+        row.tags.includes("monthly-donor") || row.tags.includes("foundation"),
+    ),
   "route: tag overlap filter",
 );
 const byGiving = await pop.call(
@@ -527,9 +529,10 @@ const names = (nameAsc.body.rows as Array<{ displayName: string }>).map(
   (row) => row.displayName,
 );
 check(
-  names.every(
-    (name, index) => index === 0 || names[index - 1]!.localeCompare(name) <= 0,
-  ),
+  names.length === crmRows.length &&
+    names.every(
+      (name, index) => index === 0 || names[index - 1]!.localeCompare(name) <= 0,
+    ),
   "route: name asc sort",
 );
 

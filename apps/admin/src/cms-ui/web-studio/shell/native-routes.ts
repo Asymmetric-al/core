@@ -71,23 +71,15 @@ export function isWebStudioNativeTemplateRoute(pathname: string): boolean {
     return true;
   }
 
-  const [area, collection, documentId, ...rest] = segments;
+  const [area, collection] = segments;
 
   if (area !== "collections" || !isEnabledNativeCollection(collection)) {
     return false;
   }
 
-  if (documentId === undefined) {
-    return true;
-  }
-
   // The trash list renders the native list view itself; a trashed document
   // (`trash/<id>`) keeps Payload's restore / delete-permanently view.
-  if (documentId === "trash") {
-    return rest.length === 0;
-  }
-
-  return rest.length === 0;
+  return segments.length <= 3;
 }
 
 export type WebStudioStockRouteLabels = {

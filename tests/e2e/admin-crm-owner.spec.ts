@@ -242,11 +242,11 @@ test.describe("CRM touch controls", () => {
     await page.route("**/api/admin/crm/records?*", (route) =>
       route.fulfill({ json: list(row) }),
     );
-    let releaseScripts: () => void = () => undefined;
 
-    const scripts = new Promise<void>((resolve) => {
-      releaseScripts = resolve;
-    });
+    const {
+      promise: scripts,
+      resolve: releaseScripts,
+    }: PromiseWithResolvers<void> = Promise.withResolvers();
 
     await page.route(
       (url) => url.pathname.endsWith(".js"),
@@ -483,11 +483,9 @@ for (const first of ["grid", "detail"] as const) {
       page,
     }) => {
       await page.setViewportSize({ width: 1920, height: 1000 });
-      let release!: () => void;
 
-      const pending = new Promise<void>((resolve) => {
-        release = resolve;
-      });
+      const { promise: pending, resolve: release }: PromiseWithResolvers<void> =
+        Promise.withResolvers();
 
       await page.route("**/api/admin/crm/records?*", async (route) => {
         if (first === "detail") {

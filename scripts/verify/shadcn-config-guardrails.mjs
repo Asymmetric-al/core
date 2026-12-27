@@ -65,10 +65,6 @@ function getPathValue(value, dottedPath) {
   return current;
 }
 
-function expectedLabel(value) {
-  return JSON.stringify(value);
-}
-
 function actualLabel(value) {
   return value === undefined ? "<missing>" : JSON.stringify(value);
 }
@@ -187,7 +183,7 @@ export function validateShadcnConfigGuardrails({
       failures.push(
         failure(
           `${COMPONENTS_CONFIG_PATH}#${dottedPath}`,
-          expectedLabel(expected),
+          JSON.stringify(expected),
           actual,
         ),
       );

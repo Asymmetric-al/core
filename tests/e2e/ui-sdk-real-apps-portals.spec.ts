@@ -320,7 +320,6 @@ async function hydrated(page: Page, element: Locator) {
 const hasFocus = (element: Locator) =>
   element.evaluate((node) => node === document.activeElement);
 
-/** Presses Tab (or Shift+Tab) until `target` has focus. */
 async function tabTo(
   page: Page,
   target: Locator,
@@ -337,7 +336,6 @@ async function tabTo(
   await expect(target).toBeFocused();
 }
 
-/** The `tabindex` of each item, by accessible name. */
 async function tabStops(items: Locator) {
   return await items.evaluateAll((nodes) => {
     const readAttr = (node: Element, attr: string) => node.getAttribute(attr);
@@ -349,7 +347,6 @@ async function tabStops(items: Locator) {
   });
 }
 
-/** Exactly one item is in the tab order, and it is `name`. */
 async function expectOneTabStop(items: Locator, name: string) {
   await expect
     .poll(async () =>
@@ -939,11 +936,8 @@ const DRAFT_UPDATES = [
 
 /** A route answer the test releases when it is ready to see the result. */
 function deferred() {
-  let release: () => void = () => {};
-
-  const released = new Promise<void>((resolve) => {
-    release = resolve;
-  });
+  const { promise: released, resolve: release }: PromiseWithResolvers<void> =
+    Promise.withResolvers();
 
   return { released, release };
 }
@@ -1330,7 +1324,6 @@ test.describe("Donor portal keyboard and forms in the running app", () => {
       expect(patches).toHaveLength(1);
       await snap(page, testInfo, `donor-settings-invalid-${viewport.label}`);
 
-      // Typing a name clears the flag.
       await page.keyboard.type("Avery Jane");
       await expect(firstName).not.toHaveAttribute("aria-invalid", "true");
 
@@ -1525,7 +1518,6 @@ test.describe("Donor portal keyboard and forms in the running app", () => {
     await hydrated(page, sortButton);
     await expect(rows).toHaveCount(4);
 
-    // Every sortable header says it is unsorted.
     for (const name of ["Date", "Gift to", "Fund", "Amount", "Payment"]) {
       await expect(
         grid.getByRole("columnheader", { name: new RegExp(`^${name}`) }),
@@ -2862,7 +2854,6 @@ test.describe("Missionary workspace keyboard and focus in the running app", () =
       await expect(title).toHaveValue("");
       await expect(chip("Update")).toHaveAttribute("aria-pressed", "true");
 
-      // The writable composer passes axe.
       expect(
         await axeViolations(page, testInfo, "missionary-feed-writable"),
       ).toEqual([]);
@@ -3087,7 +3078,6 @@ test.describe("Missionary workspace keyboard and focus in the running app", () =
         "status=published&scope=own&limit=100&offset=0",
       ]);
 
-      // To the Drafts tab from the keyboard.
       await publishedTab.click();
       await expect(publishedTab).toBeFocused();
       await page.keyboard.press("ArrowRight");

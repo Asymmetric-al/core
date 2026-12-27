@@ -11,6 +11,7 @@ import {
   postgresRunArgs,
 } from "../api-contract/stack.mjs";
 import { invokedDirectly } from "../lib/invoked-directly.mjs";
+import { run } from "../lib/run-command.mjs";
 import { isLoopbackDatabaseUrl, psqlConnection } from "../lib/psql.mjs";
 import { readAppliedMigrations } from "../release/lib/ledgers.mjs";
 import { queryJson } from "../release/lib/postgres.mjs";
@@ -92,14 +93,6 @@ FROM (
 const ROLES_WITHOUT_PASSWORD_SQL = `
 SELECT coalesce(json_agg(rolname ORDER BY rolname), '[]'::json)::text
 FROM pg_authid WHERE rolcanlogin AND rolpassword IS NULL;`;
-
-function run(command, args, options = {}) {
-  return execFileSync(command, args, {
-    encoding: "utf-8",
-    stdio: ["ignore", "pipe", "pipe"],
-    ...options,
-  });
-}
 
 function runInherited(command, args) {
   execFileSync(command, args, {

@@ -24,7 +24,7 @@ import {
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { buildTrackedDiff } from "./checkpoint-diff.mjs";
+import { buildTrackedDiff, checkpointChanges } from "./checkpoint-diff.mjs";
 
 const BASE = "8368004b339384eb98129a086ca71b7db88534ed";
 const here = dirname(fileURLToPath(import.meta.url));
@@ -68,20 +68,14 @@ function sha256(buffer) {
 }
 
 function taskOwnedPaths() {
-  const out = git(["status", "--porcelain=v1", "-z", "--untracked-files=all"]);
-  const entries = out.split("\0").filter(Boolean);
-  const paths = [];
-  for (const entry of entries) {
-    const status = entry.slice(0, 2);
-    const path = entry.slice(3);
-    if (status.startsWith("R")) continue; // none expected; renames unsupported
-    if (EXCLUDED_EXACT.has(path)) continue;
-    if (EXCLUDED_PREFIXES.some((prefix) => path.startsWith(prefix))) continue;
-    if (isEvidence(path)) continue;
-    paths.push({ path, status: status.trim() || "M" });
-  }
-  // Tracked files the base has but the working tree deleted.
-  return paths.sort((a, b) => a.path.localeCompare(b.path));
+  return checkpointChanges(git)
+    .filter(
+      ({ path }) =>
+        !EXCLUDED_EXACT.has(path) &&
+        !EXCLUDED_PREFIXES.some((prefix) => path.startsWith(prefix)) &&
+        !isEvidence(path),
+    )
+    .sort((a, b) => a.path.localeCompare(b.path));
 }
 
 function buildDiff(paths) {
@@ -93,7 +87,8 @@ function buildDiff(paths) {
       git(["diff", "--no-index", "--binary", "--", "/dev/null", path]);
     } catch (error) {
       // git diff --no-index exits 1 when files differ; stdout holds the diff.
-      diff += error.stdout ?? "";
+      if (error.status !== 1) throw error;
+      diff += error.stdout;
     }
   }
   return diff;
@@ -129,10 +124,11 @@ if (verify) {
   process.exit(mismatches.length || extra.length ? 1 : 0);
 }
 
+const paths = taskOwnedPaths();
+const diff = buildDiff(paths);
 mkdirSync(snapshots, { recursive: true });
 const checkpointDir = join(snapshots, `${name}-checkpoint`);
 rmSync(checkpointDir, { recursive: true, force: true });
-const paths = taskOwnedPaths();
 const files = [];
 for (const { path, status } of paths) {
   const source = join(root, path);
@@ -145,7 +141,6 @@ for (const { path, status } of paths) {
   copyFileSync(source, target);
   files.push({ path, status, sha256: sha256(readFileSync(source)) });
 }
-const diff = buildDiff(paths);
 writeFileSync(join(snapshots, `${name}.diff`), diff);
 const manifest = {
   checkpoint: name,

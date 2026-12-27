@@ -172,10 +172,6 @@ function donorLookupFailure(lookup: AuthenticatedDonorLookup) {
   }
 }
 
-async function readRequestBody(request: Request) {
-  return await readJsonBodyOrNull(request);
-}
-
 function toFeedPreferencesResponse(
   preferences:
     | Tables<"donor_feed_preferences">
@@ -307,7 +303,7 @@ export async function POST(request: Request) {
     }
 
     const parsed = feedPreferencesUpdateSchema.safeParse(
-      await readRequestBody(request),
+      await readJsonBodyOrNull(request),
     );
 
     if (!parsed.success) {

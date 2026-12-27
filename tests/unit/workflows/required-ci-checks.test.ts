@@ -248,7 +248,6 @@ const jobOf = (w: Workflows, file: string, id: string): WorkflowJob => {
   return job;
 };
 
-/** Problems after applying `mutate` to a fresh copy of the sound fixture. */
 const problemsAfter = (mutate: (w: Workflows) => void): string[] => {
   const w = fixture();
   mutate(w);
@@ -859,10 +858,6 @@ describe("requiredCheckProblems (fixtures)", () => {
           ),
         ]);
       });
-    });
-
-    it("the steps after a local stack start run when every setup step succeeded", () => {
-      expect(requiredCheckProblems(fixture())).toEqual([]);
     });
 
     it("an auth-mail step that also needs a step id the job does not have", () => {

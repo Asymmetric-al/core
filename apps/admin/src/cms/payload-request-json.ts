@@ -1,5 +1,6 @@
-import { ensureJsonBody } from "@asym/api/shared/http-errors";
+import { ApiHttpError, ensureJsonBody } from "@asym/api/shared/http-errors";
 
+import type { JsonBodyValue } from "../../lib/value-guards";
 import type { z } from "zod";
 
 export type PayloadJsonBodyRequest =
@@ -43,4 +44,28 @@ export async function parsePayloadJsonBody<T>(
   const raw = await ensureJsonBody(request);
 
   return schema.parse(raw);
+}
+
+type Parsed<T> = { ok: true; value: T } | { ok: false; response: Response };
+
+export async function readPayloadJsonBody<T>(
+  req: PayloadJsonBodyRequest,
+  schema: z.ZodType<T>,
+  json: (body: JsonBodyValue, status: number) => Response,
+): Promise<Parsed<T>> {
+  try {
+    return { ok: true, value: await parsePayloadJsonBody(req, schema) };
+  } catch (error) {
+    if (error instanceof ApiHttpError && error.status === 415) {
+      return {
+        ok: false,
+        response: json({ errors: [{ message: error.message }] }, 415),
+      };
+    }
+
+    return {
+      ok: false,
+      response: json({ error: "Invalid request body" }, 400),
+    };
+  }
 }

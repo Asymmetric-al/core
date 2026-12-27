@@ -8,23 +8,18 @@
 // Areas: crm, contributions, studio, shell, people, support, tools. Requires
 // the admin server and local CMS database for Web Studio. Candidate fixture
 // type proof, regeneration and verification are mandatory before the browser.
-import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { chromium } from "playwright-core";
 
-import { selectStates } from "./catalogue-inventory.mjs";
-import { prepareFixtureBundle } from "./fixture-preflight.mjs";
 import { installModuleFixtures } from "./fixtures/module-fixtures.mjs";
 import { installApiFixtures } from "./fixtures/route-fixtures.mjs";
 import { savePageMetrics } from "./harness-results.mjs";
-import { createModuleStates } from "./module-states.mjs";
 import { readRouteErrorHeadings } from "./route-errors.mjs";
 import { installStudioFixtures, resetStudioState } from "./studio-fixtures.mjs";
-import { createOptionalCrmStates } from "./workspace-catalogue-setups.mjs";
+import { prepareRun, signIn } from "./workspace-runner.mjs";
 import {
   bounded,
-  createStates,
   missingSetups,
   setCurrentState,
   VIEWPORTS,
@@ -32,29 +27,8 @@ import {
   waitForSettled,
 } from "./workspace-states.mjs";
 
-const outDir = process.argv[2];
-const areas = process.argv[3] ?? "crm,contributions,studio";
-const onlyStates = process.argv[4];
-const base = process.env.CAPTURE_BASE_URL ?? "http://localhost:3030";
-if (!outDir) throw new Error("outDir required");
-const { bundle: fixtures, proof } = prepareFixtureBundle();
-const meta = fixtures.captureMeta;
-const optionalStates = onlyStates
-  ?.split(",")
-  .some((name) => name.trim() === "crm-fund-correction")
-  ? createOptionalCrmStates(fixtures)
-  : [];
+const { outDir, base, fixtures, states } = prepareRun();
 
-/** Each state: route, optional setup, widths, scenario and full-page flag. */
-const STATES = selectStates(
-  [...createStates(meta, fixtures), ...createModuleStates(), ...optionalStates],
-  { areas, names: onlyStates },
-);
-mkdirSync(outDir, { recursive: true });
-writeFileSync(
-  join(outDir, "fixture-proof.json"),
-  JSON.stringify(proof, null, 2) + "\n",
-);
 function measurePage() {
   const root = document.querySelector("main") ?? document.body;
   const focusable = [
@@ -232,21 +206,13 @@ try {
     colorScheme: "light",
     reducedMotion: "reduce",
   });
-  // The demo session expires; a long run signs in again every 15 minutes so
-  // later states never capture the sign-in page instead.
-  const signIn = async () => {
-    const auth = await context.request.post(base + "/api/auth/demo-account", {
-      data: { role: "admin" },
-    });
-    if (!auth.ok()) throw new Error(`demo auth failed: ${auth.status()}`);
-    return Date.now();
-  };
-  let signedInAt = await signIn();
-  if (STATES.some((state) => state.area === "studio"))
+  let signedInAt = await signIn(context, base);
+  if (states.some((state) => state.area === "studio"))
     await resetStudioState(context, base);
 
-  for (const state of STATES) {
-    if (Date.now() - signedInAt > 15 * 60_000) signedInAt = await signIn();
+  for (const state of states) {
+    if (Date.now() - signedInAt > 15 * 60_000)
+      signedInAt = await signIn(context, base);
     const started = Date.now();
     setCurrentState(state.name);
     let page = state.freshPerWidth ? null : await openState(context, state);
@@ -299,7 +265,6 @@ try {
 } finally {
   await bounded(browser.close(), 20000, "browser close");
 }
-savePageMetrics(metricsPath, results);
 if (missingSetups.length > 0) {
   console.warn(
     `setup triggers not found (captured as-is):\n  ${missingSetups.join("\n  ")}`,

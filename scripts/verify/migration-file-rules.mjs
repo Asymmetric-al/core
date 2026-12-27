@@ -3,6 +3,7 @@ import path from "node:path";
 
 import { invokedDirectly } from "../lib/invoked-directly.mjs";
 import {
+  readSqlComment,
   splitStatementsWithLines,
   stripCommentsAndLiteralsFromSql,
 } from "../lib/migration-sql.mjs";
@@ -80,37 +81,11 @@ function stripCommentsAndCaptureLiterals(sql) {
 
   while (i < n) {
     const ch = sql[i];
-    const next = sql[i + 1];
+    const comment = readSqlComment(sql, i);
 
-    if (ch === "-" && next === "-") {
-      while (i < n && sql[i] !== "\n") {
-        i += 1;
-      }
-
-      continue;
-    }
-
-    if (ch === "/" && next === "*") {
-      let depth = 1;
-      i += 2;
-
-      while (i < n && depth > 0) {
-        if (sql[i] === "/" && sql[i + 1] === "*") {
-          depth += 1;
-          i += 2;
-        } else if (sql[i] === "*" && sql[i + 1] === "/") {
-          depth -= 1;
-          i += 2;
-        } else {
-          if (sql[i] === "\n") {
-            out += "\n";
-          }
-
-          i += 1;
-        }
-      }
-
-      out += " ";
+    if (comment) {
+      out += comment.replacement;
+      i = comment.end;
       continue;
     }
 
@@ -226,37 +201,11 @@ function withoutSqlComments(sql) {
 
   while (i < n) {
     const ch = sql[i];
-    const next = sql[i + 1];
+    const comment = readSqlComment(sql, i);
 
-    if (ch === "-" && next === "-") {
-      while (i < n && sql[i] !== "\n") {
-        i += 1;
-      }
-
-      continue;
-    }
-
-    if (ch === "/" && next === "*") {
-      let depth = 1;
-      i += 2;
-
-      while (i < n && depth > 0) {
-        if (sql[i] === "/" && sql[i + 1] === "*") {
-          depth += 1;
-          i += 2;
-        } else if (sql[i] === "*" && sql[i + 1] === "/") {
-          depth -= 1;
-          i += 2;
-        } else {
-          if (sql[i] === "\n") {
-            out += "\n";
-          }
-
-          i += 1;
-        }
-      }
-
-      out += " ";
+    if (comment) {
+      out += comment.replacement;
+      i = comment.end;
       continue;
     }
 

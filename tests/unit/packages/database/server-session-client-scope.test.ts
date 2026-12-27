@@ -51,7 +51,6 @@ function lastRestHeaders(): Headers {
     String(input instanceof Request ? input.url : input).includes("/rest/v1/"),
   );
 
-  expect(call).toBeDefined();
   assert.isDefined(call);
   const [input, init] = call;
 

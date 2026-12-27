@@ -324,3 +324,11 @@ export async function writeRouteWithRefusal<Schema extends z.ZodType>(
 
   return parsed.data;
 }
+
+export function isNoAccess(error: Error | null) {
+  return (
+    error !== null &&
+    "status" in error &&
+    (error.status === 403 || error.status === 404)
+  );
+}

@@ -40,6 +40,7 @@ import {
   runPsqlQuery,
   spawnPsql,
 } from "../../../scripts/lib/psql.mjs";
+import { HOSTILE_PG_ENV } from "./support/hostile-pg-env";
 
 function compareNames(a: string, b: string) {
   if (a === b) {
@@ -1027,50 +1028,6 @@ describe("the allowlist holds only what the repository uses (review L3)", () => 
     );
   });
 });
-
-/**
- * Review M3: every ambient libpq setting a hostile environment could hold.
- * Only PGPASSWORD and PGSSLROOTCERT may survive a builder, and a builder that
- * sets either from the address overrides the ambient one.
- */
-const HOSTILE_PG_ENV = {
-  PGHOST: "evil.example",
-  PGHOSTADDR: "203.0.113.9",
-  PGPORT: "1",
-  PGDATABASE: "evil",
-  PGUSER: "evil",
-  PGSERVICE: "evil",
-  PGSERVICEFILE: "/evil/pg_service.conf",
-  PGSYSCONFDIR: "/evil",
-  PGPASSFILE: "/evil/pgpass",
-  PGOPTIONS: "-c role=postgres",
-  PGSSLMODE: "disable",
-  PGSSLKEY: "engine:evil:key",
-  PGSSLCERT: "/evil/client.crt",
-  PGSSLCRL: "/evil/crl.pem",
-  PGSSLCRLDIR: "/evil/crls",
-  PGSSLSNI: "0",
-  PGSSLNEGOTIATION: "direct",
-  PGSSLCOMPRESSION: "1",
-  PGSSLMINPROTOCOLVERSION: "TLSv1",
-  PGSSLMAXPROTOCOLVERSION: "TLSv1",
-  PGCHANNELBINDING: "disable",
-  PGGSSENCMODE: "require",
-  PGGSSLIB: "sspi",
-  PGKRBSRVNAME: "evil",
-  PGREQUIREAUTH: "password",
-  PGTARGETSESSIONATTRS: "read-only",
-  PGLOADBALANCEHOSTS: "random",
-  PGAPPNAME: "evil",
-  PGCONNECT_TIMEOUT: "999",
-  PGCLIENTENCODING: "SQL_ASCII",
-  PGDATESTYLE: "evil",
-  PGTZ: "evil",
-  PGGEQO: "off",
-  PGLOCALEDIR: "/evil",
-  PGPASSWORD: "ambient-password",
-  PGSSLROOTCERT: "/ambient/ca.crt",
-};
 
 const pgOnly = (env: Record<string, string | undefined>) =>
   Object.fromEntries(

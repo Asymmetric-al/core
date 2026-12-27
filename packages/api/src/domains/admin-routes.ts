@@ -9,6 +9,7 @@ import {
   adminCancelAttemptBodySchema,
   adminCheckDomainBodySchema,
   decorateDomainView,
+  findMatchingAttempt,
   homeDesignationClosed,
   isWebsiteName,
   parseJsonBody,
@@ -17,11 +18,7 @@ import {
   tenantOnboardingEnvelopeSchema,
   withDomainNoStore,
 } from "./contract";
-import type {
-  DomainAttemptRecord,
-  DomainRpcClient,
-  ParsedTenantOnboarding,
-} from "./contract";
+import type { DomainRpcClient, ParsedTenantOnboarding } from "./contract";
 import {
   normalizeDomainHost,
   validateDomainHostForOnboarding,
@@ -370,26 +367,6 @@ export async function executeAdminActivateDomain(
         p_host: host,
       }),
   });
-}
-
-function findMatchingAttempt(
-  attempts: readonly DomainAttemptRecord[],
-  attemptId: string | undefined,
-  host: string | null,
-): DomainAttemptRecord | undefined {
-  if (attemptId) {
-    return attempts.find(
-      (item) => item.id === attemptId && (host === null || item.host === host),
-    );
-  }
-
-  if (host) {
-    return attempts.find(
-      (item) => item.host === host && item.attempt_status === "pending",
-    );
-  }
-
-  return undefined;
 }
 
 export function createAdminDomainRouteHandlers(options?: {

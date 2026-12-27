@@ -2,12 +2,11 @@ import { rpcArgs } from "@asym/database/types";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
+import { dispatchInbound, dispatchRowSchema } from "./inbound-dispatch";
+import type { DispatchRow } from "./inbound-dispatch";
 import { ApiHttpError, ensureJsonBody } from "../../shared/http-errors";
 import { withOperation } from "../../shared/with-operation";
 import { listInboundRoutes } from "../../workflows/adapters/inbound-routing";
-import { dispatchWorkflowEvent } from "../../workflows/dispatch";
-import { workflowDispatchEventId } from "../../workflows/ledger";
-
 import type { RequestSessionClient } from "../../shared/request-session-client";
 
 const saveRouteSchema = z
@@ -20,22 +19,6 @@ const saveRouteSchema = z
   })
   .strict();
 
-const dispatchRowSchema = z.object({
-  id: z.string(),
-  tenant_id: z.string(),
-  workflow_name: z.string(),
-  subject_type: z.string(),
-  subject_id: z.string(),
-  idempotency_key: z.string(),
-  status: z.string(),
-  context: z
-    .record(
-      z.string(),
-      z.union([z.string(), z.number(), z.boolean(), z.null()]),
-    )
-    .nullable(),
-});
-
 const saveRouteCommandPayloadSchema = z.object({
   status: z.enum(["saved", "confirmation_required"]),
   route_id: z.string().nullable().optional().default(null),
@@ -43,8 +26,6 @@ const saveRouteCommandPayloadSchema = z.object({
   resumed_requests: z.array(dispatchRowSchema).optional().default([]),
   resumed_pending_reviews: z.number().optional().default(0),
 });
-
-type DispatchRow = z.infer<typeof dispatchRowSchema>;
 
 const finishDispatchPayloadSchema = z.object({
   outcome: z.string().optional(),
@@ -76,35 +57,7 @@ async function sendAndFinish(
     return "already_dispatched";
   }
 
-  let dispatched = false;
-  let errorCode: string | null = null;
-  let errorMessage: string | null = null;
-
-  try {
-    const result = await dispatchWorkflowEvent({
-      name: row.workflow_name,
-      dedupeId: workflowDispatchEventId(row.workflow_name, row.id),
-      envelope: {
-        tenantId: row.tenant_id,
-        workflowName: row.workflow_name,
-        schemaVersion: 1,
-        subject: { type: row.subject_type, id: row.subject_id },
-        dispatchRequestId: row.id,
-        context: row.context ?? {},
-      },
-    });
-
-    dispatched = result.dispatched;
-
-    if (!dispatched) {
-      errorCode = "workflow_dispatch_failed";
-      errorMessage = "workflow dispatch failed";
-    }
-  } catch {
-    dispatched = false;
-    errorCode = "workflow_dispatch_failed";
-    errorMessage = "workflow dispatch failed";
-  }
+  const { dispatched, errorCode, errorMessage } = await dispatchInbound(row);
 
   if (dispatched) {
     return "dispatched";

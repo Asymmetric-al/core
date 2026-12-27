@@ -1,4 +1,5 @@
 import { RESEND_ERROR_CODES, RESEND_LIMITS, RETRY_CONFIG } from "../constants";
+import { escapeHtmlValue } from "../escape-html";
 import {
   calculateResendRetryDelayMs,
   extractResendErrorDetails,
@@ -37,15 +38,6 @@ function formatAddress(email: string, name?: string, legacy = false): string {
   const escaped = shown.replaceAll("\\", "\\\\").replaceAll('"', '\\"');
 
   return `"${escaped}" <${email}>`;
-}
-
-function escapeHtmlValue(value: string): string {
-  return value
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;")
-    .replaceAll("'", "&#39;");
 }
 
 function stripHtml(html: string): string {

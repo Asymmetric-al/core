@@ -12,8 +12,6 @@ function rootOf(name: string) {
     .getByRole("checkbox", { name })
     .closest<HTMLElement>('[data-slot="checkbox"]');
 
-  expect(root).not.toBeNull();
-
   assert.isNotNull(root);
 
   return root;

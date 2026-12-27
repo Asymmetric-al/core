@@ -1,4 +1,4 @@
-import { describe, expect, expectTypeOf, it } from "vitest";
+import { describe, expectTypeOf, it } from "vitest";
 
 import type {
   AdminSupabaseFilterBuilder,
@@ -81,6 +81,5 @@ describe("supabase filter builder type contract", () => {
       .toEqualTypeOf<
         AdminSupabaseFluentFilterBuilder<TableRow, SelectedQuery>
       >();
-    expect(true).toBe(true);
   });
 });

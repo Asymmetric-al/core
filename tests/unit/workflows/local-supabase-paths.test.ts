@@ -120,7 +120,6 @@ describe("the local Supabase workflow starts on these changes (D-18, AL-2671 lan
   it.each([
     "tests/e2e/auth-add-partner.spec.ts",
     "packages/missionary/components/add-partner-*",
-    "packages/api/src/missionary-portal/**",
     "apps/missionary/app/donors/**",
     "apps/missionary/app/api/missionary/donors/**",
   ])(
@@ -135,7 +134,6 @@ describe("the local Supabase workflow starts on these changes (D-18, AL-2671 lan
     "packages/missionary/components/worker-record-not-set-up.tsx",
     "packages/missionary/components/dashboard-home.tsx",
     "apps/missionary/app/analytics/**",
-    "apps/missionary/app/donors/**",
     "apps/missionary/app/tasks/**",
     "apps/missionary/app/feed/**",
     "apps/missionary/app/profile/**",
@@ -146,20 +144,16 @@ describe("the local Supabase workflow starts on these changes (D-18, AL-2671 lan
     },
   );
 
-  it.each([
-    "tests/unit/acceptance/issue-2678/added-partner-visibility.postgrest.acceptance.test.ts",
-    "packages/api/src/missionary-portal/**",
-  ])(
-    "starts the added partner's visibility proof when %s, the suite or the module it drives, changes (AL-2678 WP5 rest, fix round F7)",
-    (file) => {
-      expect(localSupabaseStarts(file), file).toBe(true);
-    },
-  );
+  it("starts the added partner's visibility proof when its suite changes", () => {
+    const file =
+      "tests/unit/acceptance/issue-2678/added-partner-visibility.postgrest.acceptance.test.ts";
+
+    expect(localSupabaseStarts(file), file).toBe(true);
+  });
 
   it.each([
     "tests/unit/acceptance/issue-2678/worker-gift.postgrest.acceptance.test.ts",
     "packages/api/src/donate/**",
-    "packages/api/src/donations/**",
   ])(
     "starts the worker's stored-gift proof when %s, the suite or an entry point it drives, changes (AL-2678 WP5 rest 2a, fix round F1)",
     (file) => {
@@ -167,15 +161,12 @@ describe("the local Supabase workflow starts on these changes (D-18, AL-2671 lan
     },
   );
 
-  it.each([
-    "tests/unit/acceptance/issue-2678/crm-pages.postgrest.acceptance.test.ts",
-    "packages/api/src/admin/crm/**",
-  ])(
-    "starts the paged-CRM proof when %s, the suite or the CRM module it drives, changes (AL-2678 WP5 rest r6)",
-    (file) => {
-      expect(localSupabaseStarts(file), file).toBe(true);
-    },
-  );
+  it("starts the paged-CRM proof when its suite changes", () => {
+    const file =
+      "tests/unit/acceptance/issue-2678/crm-pages.postgrest.acceptance.test.ts";
+
+    expect(localSupabaseStarts(file), file).toBe(true);
+  });
 
   it.each([
     "tests/unit/acceptance/issue-2678/own-donor-reads.postgrest.acceptance.test.ts",
@@ -192,7 +183,6 @@ describe("the local Supabase workflow starts on these changes (D-18, AL-2671 lan
   it.each([
     "packages/api/src/donor-portal/**",
     "packages/api/src/posts/**",
-    "packages/api/src/donations/**",
     "packages/database/hooks/donor-feed-posts.ts",
     "packages/api/src/admin/contribution-operations/**",
   ])(
@@ -205,11 +195,7 @@ describe("the local Supabase workflow starts on these changes (D-18, AL-2671 lan
   it.each([
     "tests/unit/acceptance/issue-2678/workspace.postgrest.acceptance.test.ts",
     "tests/unit/acceptance/issue-2678/workspace.postgrest-fixture.ts",
-    "packages/api/src/missionary-portal/**",
-    "packages/api/src/follower-requests/**",
-    "packages/api/src/missionaries/**",
     "packages/api/src/profile/**",
-    "packages/api/src/posts/**",
     "packages/api/src/shared/missionary-authority.ts",
   ])(
     "starts the workspace's proof when %s, the suite, its fixture or a route it drives, changes (AL-2678, WP5 rest part C)",
@@ -381,7 +367,6 @@ describe("AL-2671 N6 pull request 1: the session cookie journey starts the stack
   it.each([
     "packages/database/session-cookie.ts",
     "packages/database/document-session.ts",
-    "packages/database/supabase/server.ts",
     "packages/api/src/operator/**",
     "apps/admin/app/api/operator/**",
     "apps/*/app/api/auth/**",

@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 
 import { describe, expect, it } from "vitest";
 
@@ -44,5 +44,30 @@ describe("the OSS scanner's app servers", () => {
         },
       ),
     ).toMatch(/^100755 /);
+  });
+});
+
+const OFFLINE = readFileSync(".oss-scanner/test-offline.sh", "utf-8");
+
+describe("offline scanner lifecycle", () => {
+  it("invalidates the old ready marker when creating a missing database", () => {
+    const create = SCRIPT.slice(SCRIPT.indexOf("if ! as_postgres psql"));
+    expect(create).toMatch(
+      /rm -f "\$state\/database-ready"\s+as_postgres createdb/,
+    );
+  });
+
+  it("registers cleanup before the first app launch can fail", () => {
+    const launch = OFFLINE.indexOf("bash .oss-scanner/start-services.sh apps");
+    expect(launch).toBeGreaterThan(0);
+    expect(OFFLINE.slice(0, launch)).toContain(
+      "trap 'bash .oss-scanner/start-services.sh stop' EXIT",
+    );
+  });
+
+  it("points every unit test filter at a real suite or directory", () => {
+    const filters = OFFLINE.match(/tests\/unit\/[^\s]+/g) ?? [];
+    expect(filters.length).toBeGreaterThan(0);
+    expect(filters.filter((filter) => !existsSync(filter))).toEqual([]);
   });
 });

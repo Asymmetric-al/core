@@ -21,37 +21,8 @@ import {
   QueryClientProvider,
 } from "../../../../packages/ui/node_modules/@tanstack/react-query/build/modern/index.js";
 
-import { z } from "zod";
 import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
-
-function clearClipboardReset() {
-  const {
-    jsdom: { cookieJar },
-  } = z
-    .object({
-      jsdom: z.object({ cookieJar: z.unknown() }),
-    })
-    .parse(globalThis);
-
-  const { setCookieSync } = z
-    .object({
-      setCookieSync: z.function({
-        input: [
-          z.string(),
-          z.string(),
-          z.strictObject({ http: z.literal(false) }),
-        ],
-      }),
-    })
-    .parse(cookieJar);
-
-  setCookieSync.call(
-    cookieJar,
-    "asym_clipboard_reset=; Path=/; Max-Age=0",
-    document.URL,
-    { http: false },
-  );
-}
+import { clearClipboardReset } from "./clear-clipboard-reset";
 
 const router = {
   bfcacheId: "auth-screen",

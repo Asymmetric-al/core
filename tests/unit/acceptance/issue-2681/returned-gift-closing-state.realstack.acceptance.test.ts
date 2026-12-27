@@ -32,6 +32,7 @@ import {
   approveStagedGiftArgs,
   closeReturnedGiftArgs,
 } from "../../../../packages/api/src/admin/contribution-operations/session-command-args";
+import { requiredFixture as must } from "./wp8a-rest1-harness";
 import {
   readCommand,
   readBoolean,
@@ -45,14 +46,6 @@ import type { Tables } from "@asym/database/types";
 
 function isText(value: unknown): value is string {
   return typeof value === "string";
-}
-
-function must<T>(value: T | null | undefined): T {
-  if (value === null || value === undefined) {
-    throw new TypeError("Missing required fixture value");
-  }
-
-  return value;
 }
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires the migrated database", () =>

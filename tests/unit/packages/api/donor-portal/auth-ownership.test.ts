@@ -14,32 +14,13 @@ import {
   GET as getDonorPortal,
   PATCH as patchDonorPortal,
 } from "../../../../../packages/api/src/donor-portal";
+import { hasMethod } from "../file-route-fixture";
 
 const tenant = "00000000-0000-4000-8000-000000000001";
 const assignment = "00000000-0000-4000-8000-000000000002";
 const user = "00000000-0000-4000-8000-000000000003";
 let role: "donor" | "staff";
 const session = vi.fn<typeof fetch>();
-
-function hasMethod<T extends object, K extends keyof T>(
-  prototype: unknown,
-  instance: T,
-  name: K,
-): prototype is Pick<T, K> {
-  if (
-    prototype === null ||
-    typeof prototype !== "object" ||
-    typeof instance[name] !== "function"
-  ) {
-    return false;
-  }
-
-  const method = Object.getOwnPropertyDescriptor(prototype, name);
-
-  return method
-    ? method.value === instance[name]
-    : hasMethod(Reflect.getPrototypeOf(prototype), instance, name);
-}
 
 function observeSession() {
   const client = createServerClient<Database>(

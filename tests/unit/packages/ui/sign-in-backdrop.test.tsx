@@ -29,17 +29,13 @@ const PAINTABLE = new Map([
   [MUTED, [242, 243, 245, 255]],
 ]);
 
-function deferred<T>() {
-  return Promise.withResolvers<T>();
-}
-
 interface Readback {
   pixel: number[];
-  held: ReturnType<typeof deferred<undefined>> | null;
+  held: PromiseWithResolvers<undefined> | null;
 }
 
 function createFakeGpu() {
-  const lost = deferred<{ reason: string; message: string }>();
+  const lost = Promise.withResolvers<{ reason: string; message: string }>();
   const errorListeners = new Set<(event: unknown) => void>();
   const uniforms: number[][] = [];
 
@@ -565,7 +561,7 @@ describe("SignInBackdrop", () => {
   });
 
   it("reveals the canvas only after the first frame is read back", async () => {
-    const readBack = deferred<undefined>();
+    const readBack = Promise.withResolvers<undefined>();
     fake.readback.held = readBack;
     const { container } = renderBackdrop();
     await vi.waitFor(() =>
@@ -761,7 +757,7 @@ describe("SignInBackdrop", () => {
   });
 
   it("asks for no device when unmounted while waiting for an adapter", async () => {
-    const adapterRequest = deferred<typeof fake.adapter | null>();
+    const adapterRequest = Promise.withResolvers<typeof fake.adapter | null>();
     fake.gpu.requestAdapter.mockReturnValue(adapterRequest.promise);
     const { unmount } = renderBackdrop();
     await vi.waitFor(() =>
@@ -779,7 +775,10 @@ describe("SignInBackdrop", () => {
   });
 
   it("releases the device when unmounted while the pipeline builds", async () => {
-    const pipeline = deferred<{ getBindGroupLayout: () => object }>();
+    const pipeline = Promise.withResolvers<{
+      getBindGroupLayout: () => object;
+    }>();
+
     fake.device.createRenderPipelineAsync.mockReturnValue(pipeline.promise);
     const { unmount } = renderBackdrop();
     await vi.waitFor(() =>
@@ -798,7 +797,7 @@ describe("SignInBackdrop", () => {
   });
 
   it("reveals nothing when unmounted while the first frame is read back", async () => {
-    fake.readback.held = deferred<undefined>();
+    fake.readback.held = Promise.withResolvers<undefined>();
     const onRender = vi.fn<() => void>();
 
     const { container, unmount } = render(

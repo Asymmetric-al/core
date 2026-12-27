@@ -42,6 +42,7 @@ import {
   windowEndsIn,
 } from "./wp8a-rest2a-harness";
 import type { Side, Staff } from "./wp8a-rest2a-harness";
+import { requiredFixture as must } from "./wp8a-rest1-harness";
 import {
   readCommand,
   readInteger,
@@ -52,14 +53,6 @@ import {
   readText,
 } from "./postgres-result";
 import type { Tables } from "@asym/database/types";
-
-function must<T>(value: T | null | undefined): T {
-  if (value === null || value === undefined) {
-    throw new TypeError("Missing required fixture value");
-  }
-
-  return value;
-}
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires migrated PostgreSQL", () =>
   expect(ADMIN_URL).toBeTruthy(),

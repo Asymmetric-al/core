@@ -40,6 +40,7 @@ import {
   unwindGiftDateAtPayment,
   unwindImportedGiftCorrections,
   worker,
+  requiredFixture as must,
 } from "./wp8a-rest1-harness";
 import type { Fixture, Side, Staff } from "./wp8a-rest1-harness";
 import { blockedBy, pidOf } from "./wp8a-rest2a-harness";
@@ -68,14 +69,6 @@ async function commandResult(
   } catch (error) {
     return { ok: false, error };
   }
-}
-
-function must<T>(value: T | null | undefined): T {
-  if (value === null || value === undefined) {
-    throw new TypeError("Missing required fixture value");
-  }
-
-  return value;
 }
 
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(

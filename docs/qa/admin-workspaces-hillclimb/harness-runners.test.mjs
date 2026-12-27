@@ -308,8 +308,11 @@ async function runHarness(runner, directory, states, options = {}) {
     );
   const entry = sourceModule(`${runner}-workspaces.mjs`);
   await entry.link((specifier) => {
-    if (specifier === "./harness-results.mjs") {
-      return sourceModule("harness-results.mjs");
+    if (
+      specifier === "./harness-results.mjs" ||
+      specifier === "./workspace-runner.mjs"
+    ) {
+      return sourceModule(specifier.slice(2));
     }
     assert(
       Object.hasOwn(modules, specifier),
@@ -466,6 +469,24 @@ test("a later axe failure preserves completed checks without inventing an unfini
 for (const runner of ["capture", "check"]) {
   const fileName =
     runner === "capture" ? "page-metrics.json" : "workspace-checks.json";
+
+  function assertOnlyCompleted(directory, events) {
+    const saved = JSON.parse(
+      fs.readFileSync(path.join(directory, fileName), "utf8"),
+    );
+    assert.deepEqual(
+      runner === "capture"
+        ? Object.keys(saved)
+        : saved.map((entry) => entry.state),
+      ["completed"],
+    );
+    assert.deepEqual(
+      events
+        .filter((event) => event.stage === "measurement")
+        .map((event) => event.route),
+      ["/completed"],
+    );
+  }
 
   test(`${runner} binds the preflight fixture bundle to the real gift-menu setup`, async (context) => {
     const directory = outputDirectory(context);
@@ -700,21 +721,7 @@ for (const runner of ["capture", "check"]) {
         }),
         /Hub correction entrypoint: NOT_EXERCISED/,
       );
-      const saved = JSON.parse(
-        fs.readFileSync(path.join(directory, fileName), "utf8"),
-      );
-      assert.deepEqual(
-        runner === "capture"
-          ? Object.keys(saved)
-          : saved.map((entry) => entry.state),
-        ["completed"],
-      );
-      assert.deepEqual(
-        events
-          .filter((event) => event.stage === "measurement")
-          .map((event) => event.route),
-        ["/completed"],
-      );
+      assertOnlyCompleted(directory, events);
       assert(!setupEvents.flat().some((event) => event.action === "click"));
       assert(events.some((event) => event.stage === "browser close"));
     });
@@ -756,21 +763,7 @@ for (const runner of ["capture", "check"]) {
         }),
         new RegExp(`${name}: setup unqualified \\(${name}@desktop\\)`),
       );
-      const saved = JSON.parse(
-        fs.readFileSync(path.join(directory, fileName), "utf8"),
-      );
-      assert.deepEqual(
-        runner === "capture"
-          ? Object.keys(saved)
-          : saved.map((entry) => entry.state),
-        ["completed"],
-      );
-      assert.deepEqual(
-        events
-          .filter((event) => event.stage === "measurement")
-          .map((event) => event.route),
-        ["/completed"],
-      );
+      assertOnlyCompleted(directory, events);
       assert.equal(
         events.filter((event) => event.stage === "screenshot").length,
         runner === "capture" ? 1 : 0,

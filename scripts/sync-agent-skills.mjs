@@ -13,10 +13,8 @@ import {
 } from "node:fs/promises";
 import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
-import {
-  annotateSecretScannerMentions,
-  SECRET_SCANNER_SKIP_SUFFIXES,
-} from "./lib/skill-scanner-annotations.mjs";
+import { parseSyncArgs } from "./lib/skill-sync-args.mjs";
+import { annotateSecretScannerFiles } from "./lib/skill-scanner-annotations.mjs";
 import { restoreReviewedEcosystemSkills } from "./lib/ecosystem-skill-adapters.mjs";
 import { restoreStripeCoreGuidance } from "./lib/stripe-skill-adapters.mjs";
 import { applyManagedSkillCompatibility } from "./lib/managed-skill-compatibility.mjs";
@@ -101,44 +99,6 @@ Options:
 Synchronizes canonical skills under docs/ai/skills/ into .agents/skills,
 .cursor/skills, and .claude/skills, and mirrors Cursor commands/agents into
 .claude/.`);
-}
-
-function parseSyncArgs(argv) {
-  let parsedRoot = null;
-
-  for (let index = 0; index < argv.length; index += 1) {
-    const argument = argv[index];
-
-    if (argument === "--help" || argument === "-h") {
-      return { help: true, repoRoot: parsedRoot };
-    }
-
-    if (argument === "--repo-root") {
-      const value = argv[index + 1];
-
-      if (!value || value.startsWith("-")) {
-        throw new Error("Unknown argument: --repo-root requires a path");
-      }
-
-      parsedRoot = value;
-      index += 1;
-      continue;
-    }
-
-    if (argument.startsWith("--repo-root=")) {
-      parsedRoot = argument.slice("--repo-root=".length);
-
-      if (!parsedRoot) {
-        throw new Error("Unknown argument: --repo-root requires a path");
-      }
-
-      continue;
-    }
-
-    throw new Error(`Unknown argument: ${argument}`);
-  }
-
-  return { help: false, repoRoot: parsedRoot };
 }
 
 const CANONICAL_MANIFEST_FILENAME = ".repo-canonical-skills.json";
@@ -585,12 +545,7 @@ async function readCanonicalManifest(targetRoot) {
       canonicalSkillFiles,
     };
   } catch (error) {
-    const errorCode =
-      typeof error === "object" && error !== null && "code" in error
-        ? String(error.code)
-        : "";
-
-    if (errorCode === "ENOENT") {
+    if (getErrorCode(error) === "ENOENT") {
       return {
         version: CANONICAL_MANIFEST_VERSION,
         canonicalSkills: [],
@@ -734,12 +689,7 @@ async function listCanonicalSkillsForSync() {
   try {
     entries = await readdir(sourceRoot, { withFileTypes: true });
   } catch (error) {
-    const errorCode =
-      typeof error === "object" && error !== null && "code" in error
-        ? String(error.code)
-        : "";
-
-    if (errorCode === "ENOENT") {
+    if (getErrorCode(error) === "ENOENT") {
       throw new Error(
         `Canonical skill source directory not found: ${path.relative(repoRoot, sourceRoot)}`,
         { cause: error },
@@ -1030,12 +980,7 @@ async function mirrorDirectoryTree(mirrorSourceRoot, targetRoot, label) {
   try {
     entries = await readdir(mirrorSourceRoot, { withFileTypes: true });
   } catch (error) {
-    const errorCode =
-      typeof error === "object" && error !== null && "code" in error
-        ? String(error.code)
-        : "";
-
-    if (errorCode === "ENOENT") {
+    if (getErrorCode(error) === "ENOENT") {
       console.warn(
         `skipped ${label} mirror: source missing ${path.relative(repoRoot, mirrorSourceRoot)}`,
       );
@@ -1087,40 +1032,6 @@ async function listFilesRecursively(rootDir, currentDir = rootDir) {
   }
 
   return files;
-}
-
-async function annotateSecretScannerMentionsInTree(rootDir) {
-  if (!(await pathExists(rootDir))) {
-    return;
-  }
-
-  const files = await listFilesRecursively(rootDir);
-
-  for (const filePath of files) {
-    if (
-      SECRET_SCANNER_SKIP_SUFFIXES.has(path.extname(filePath).toLowerCase())
-    ) {
-      continue;
-    }
-
-    let original;
-
-    try {
-      original = await readFile(filePath, "utf-8");
-    } catch {
-      continue;
-    }
-
-    if (original.includes("\u0000")) {
-      continue;
-    }
-
-    const patched = annotateSecretScannerMentions(original, filePath);
-
-    if (patched !== original) {
-      await writeFile(filePath, patched, "utf-8");
-    }
-  }
 }
 
 async function listAgentSkillsForMirror() {
@@ -1246,7 +1157,12 @@ async function main() {
   await restoreEcosystemCoreGuidance();
   await restoreShadcnUiDataTable();
   await restoreReviewedEcosystemSkills(repoRoot);
-  await annotateSecretScannerMentionsInTree(targetRoots[0]);
+
+  if (await pathExists(targetRoots[0])) {
+    await annotateSecretScannerFiles(
+      await listFilesRecursively(targetRoots[0]),
+    );
+  }
 
   const agentMirrorSkills = await listAgentSkillsForMirror();
 

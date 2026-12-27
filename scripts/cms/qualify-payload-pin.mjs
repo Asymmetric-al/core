@@ -253,7 +253,6 @@ const FINGERPRINT_SQL = `
     FROM pg_type WHERE typnamespace = 'cms'::regnamespace
   ) items`;
 
-/** Every source file under `dir`, recursively. */
 function sourceFiles(dir) {
   if (!existsSync(dir)) {
     return [];

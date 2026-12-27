@@ -17,8 +17,9 @@ import { Check } from "lucide-react";
 import * as React from "react";
 import { toast } from "sonner";
 
-import { LABEL_BADGE_VARIANTS } from "./label-badge-variants";
+import { LABEL_BADGE_VARIANTS, TONE_DOT_CLASSES } from "./label-badge-variants";
 import { useSaveSupportLabel } from "../../hooks/use-support-mutations";
+import { slugify } from "../../lib/text";
 import { SUPPORT_LABEL_TONES } from "../../types/label";
 import type { SupportLabel, SupportLabelTone } from "../../types/label";
 
@@ -39,23 +40,6 @@ const TONE_LABELS: Record<SupportLabelTone, string> = {
   emerald: "Green",
   violet: "Violet",
 };
-
-const TONE_DOT_CLASSES: Record<SupportLabelTone, string> = {
-  zinc: "bg-muted-foreground",
-  blue: "bg-info",
-  amber: "bg-warning",
-  rose: "bg-destructive",
-  emerald: "bg-success",
-  violet: "bg-chart-3",
-};
-
-function slugify(value: string): string {
-  return value
-    .toLowerCase()
-    .replaceAll(/[^a-z0-9]+/g, "-")
-    .replaceAll(/^-+|-+$/g, "")
-    .slice(0, 60);
-}
 
 /**
  * Label form used by `<LabelManagerDialog />` and the Labels settings panel.

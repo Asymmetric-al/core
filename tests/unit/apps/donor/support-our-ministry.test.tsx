@@ -93,7 +93,6 @@ describe("AL-2681 PR 2: Support our ministry lists the organization's own listed
     const view = await renderSection();
     assert.isNotNull(view);
 
-    expect(view).not.toBeNull();
     expect(state.hosts).toEqual([HOST]);
 
     const section = screen.getByRole("region", {

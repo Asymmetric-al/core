@@ -12,6 +12,10 @@ import { AlertTriangle, Clock, UserRound } from "lucide-react";
 import { useSupportInboxes } from "../../hooks/use-support-inbox-settings";
 import { useSupportNow } from "../../lib/now";
 import { labelsWithoutName } from "../../lib/selectors";
+import {
+  CONVERSATION_PRIORITY_LABELS as PRIORITY_LABELS,
+  CONVERSATION_STATUS_LABELS as STATUS_LABELS,
+} from "../../lib/status-labels";
 import { isPastDue, minutesBetween } from "../../lib/time";
 import { LABEL_BADGE_VARIANTS } from "../labels/label-badge-variants";
 import { RelativeTime } from "../RelativeTime";
@@ -27,13 +31,6 @@ import type { ComponentProps, ReactNode } from "react";
 
 type BadgeVariant = ComponentProps<typeof Badge>["variant"];
 
-const STATUS_LABELS: Record<SupportConversationStatus, string> = {
-  open: "Open",
-  pending: "Pending",
-  snoozed: "Snoozed",
-  resolved: "Resolved",
-};
-
 const STATUS_VARIANTS: Record<SupportConversationStatus, BadgeVariant> = {
   open: "info",
   pending: "secondary",
@@ -46,13 +43,6 @@ const PRIORITY_VARIANTS: Record<SupportPriority, BadgeVariant> = {
   high: "warning",
   normal: "secondary",
   low: "outline",
-};
-
-export const PRIORITY_LABELS: Record<SupportPriority, string> = {
-  urgent: "Urgent",
-  high: "High",
-  normal: "Normal",
-  low: "Low",
 };
 
 export function StatusCell({ status }: { status: SupportConversationStatus }) {

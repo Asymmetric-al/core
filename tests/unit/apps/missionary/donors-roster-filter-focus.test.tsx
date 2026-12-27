@@ -20,6 +20,7 @@ import {
 } from "../../../../apps/missionary/node_modules/@tanstack/react-query/build/modern/index.js";
 
 import type { Donor } from "../../../../apps/missionary/app/donors/donor-types";
+import { createPartner } from "./partner-rows";
 
 const fixture = { rows: new Array<Donor>(), hasMore: false };
 const unexpected: string[] = [];
@@ -46,39 +47,13 @@ function offlineRequest(path: string, init?: RequestInit) {
   throw new Error(request);
 }
 
-function partner(id: string, name: string, overrides: Partial<Donor>): Donor {
-  return {
-    id,
-    name,
-    initials: name.slice(0, 2).toUpperCase(),
-    type: "Individual",
-    status: "Active",
-    total_given: 100,
-    last_gift_date: null,
-    last_gift_amount: null,
-    frequency: "One-time",
-    email: `${id}@example.test`,
-    phone: "555-0100",
-    preferred_contact: "email",
-    location: "Fixture City",
-    address: {},
-    joined_date: "2026-01-01T12:00:00Z",
-    tags: [],
-    score: 0,
-    activities: [],
-    recurring_donations: [],
-    has_active_pledge: false,
-    ...overrides,
-  };
-}
-
 beforeEach(() => {
   vi.stubGlobal("fetch", async (path: string, init?: RequestInit) =>
     offlineRequest(path, init),
   );
   fixture.rows = [
-    partner("filter-a", "Avery Stone", { has_active_pledge: true }),
-    partner("filter-b", "Blake Moore", { status: "Lapsed" }),
+    createPartner("filter-a", "Avery Stone", { has_active_pledge: true }),
+    createPartner("filter-b", "Blake Moore", { status: "Lapsed" }),
   ];
   fixture.hasMore = false;
   // Phone width: the roster lists partner cards without a measured scroll box.
@@ -278,7 +253,7 @@ describe("empty roster results", () => {
 
   it("names a filter miss as filters, with Clear filters", async () => {
     fixture.rows = [
-      partner("filter-b", "Blake Moore", { has_active_pledge: false }),
+      createPartner("filter-b", "Blake Moore", { has_active_pledge: false }),
     ];
     await renderPartners();
     await filterByMonthlyGiving("Gives monthly");
@@ -344,7 +319,7 @@ describe("empty roster results", () => {
 
   it("uses singular grammar when only one partner is loaded and more pages remain", async () => {
     fixture.rows = [
-      partner("filter-a", "Avery Stone", { has_active_pledge: true }),
+      createPartner("filter-a", "Avery Stone", { has_active_pledge: true }),
     ];
     fixture.hasMore = true;
     await renderPartners();

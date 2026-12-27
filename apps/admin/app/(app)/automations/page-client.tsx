@@ -28,25 +28,15 @@ import {
   filterAutomationRules,
 } from "./automation-rules";
 import { AutomationRulesGrid } from "./rules-grid";
-import {
-  hasNonZeroNumber,
-  isBoolean,
-  isNumber,
-  isString,
-  runDetached,
-} from "../_lib/route-guards";
+import { formatQueryErrorMessage, runDetached } from "../_lib/route-guards";
 
-const numberFormatter = new Intl.NumberFormat("en-US");
+const countFormatter = new Intl.NumberFormat("en-US");
 
 const ACTIVITY_LOG_WINDOW = "Last 24 hours, from the automation activity log";
 
 function focusHeading(heading: RefObject<HTMLHeadingElement | null>) {
   heading.current?.focus({ preventScroll: true });
   heading.current?.scrollIntoView?.({ block: "start" });
-}
-
-function formatCount(value: number): string {
-  return numberFormatter.format(value);
 }
 
 function FailedRunsDetail({
@@ -78,7 +68,7 @@ function FailedRunsDetail({
   const showLabel =
     failingRules.length === 1
       ? "Show the failing rule"
-      : `Show the ${formatCount(failingRules.length)} failing rules`;
+      : `Show the ${countFormatter.format(failingRules.length)} failing rules`;
 
   return (
     <>
@@ -121,17 +111,17 @@ function AutomationStatsRow({
     <MetricGrid label="Automation summary">
       <MetricCard
         label="Active rules"
-        value={formatCount(summary.activeRules)}
-        detail={`Of ${formatCount(summary.totalRules)} rules`}
+        value={countFormatter.format(summary.activeRules)}
+        detail={`Of ${countFormatter.format(summary.totalRules)} rules`}
       />
       <MetricCard
         label="Rule runs"
-        value={formatCount(summary.executions24h)}
+        value={countFormatter.format(summary.executions24h)}
         detail={ACTIVITY_LOG_WINDOW}
       />
       <MetricCard
         label="Failed rule runs"
-        value={formatCount(summary.failedRuns24h)}
+        value={countFormatter.format(summary.failedRuns24h)}
         tone={summary.failedRuns24h > 0 ? "critical" : "default"}
         detail={
           <FailedRunsDetail
@@ -144,7 +134,7 @@ function AutomationStatsRow({
       />
       <MetricCard
         label="Rules needing repair"
-        value={formatCount(summary.invalidRules)}
+        value={countFormatter.format(summary.invalidRules)}
         tone={summary.invalidRules > 0 ? "attention" : "default"}
         detail={
           summary.invalidRules > 0
@@ -323,26 +313,6 @@ export function AutomationsPageView({
       </div>
     </PageShell>
   );
-}
-
-function formatQueryErrorMessage(cause: unknown): string | undefined {
-  if (cause instanceof Error) {
-    return cause.message;
-  }
-
-  if (isString(cause)) {
-    return cause || undefined;
-  }
-
-  if (isNumber(cause)) {
-    return hasNonZeroNumber(cause) ? String(cause) : undefined;
-  }
-
-  if (isBoolean(cause)) {
-    return cause ? "true" : undefined;
-  }
-
-  return undefined;
 }
 
 export default function AutomationsPage() {

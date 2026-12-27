@@ -1,3 +1,4 @@
+import { downOf, upOf } from "../shared/migration-sql";
 import { randomUUID } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
 
@@ -21,6 +22,7 @@ import type { Fixture, Line, Side } from "./wp8a-rest2a-harness";
 
 import { postingKit } from "./donor-giving-posting-harness";
 import { restoreMonthLayers, unwindMonthLayers } from "./giving-month-layers";
+import { requiredFixture as must } from "./wp8a-rest1-harness";
 import {
   readBoolean,
   readBlockingPids,
@@ -31,14 +33,6 @@ import {
   readText,
 } from "./postgres-result";
 import { allowOlderEntriesWithoutLine } from "../shared/older-gift-entries";
-
-function must<T>(value: T | null | undefined): T {
-  if (value === null || value === undefined) {
-    throw new TypeError("Missing required fixture value");
-  }
-
-  return value;
-}
 
 const MONTHS =
   "supabase/migrations/20270211010000_al2681_giving_month_upkeep.sql";
@@ -98,28 +92,6 @@ const REQUEST_ROLES = [
 ] as const;
 
 const read = (file: string) => readFileSync(file, "utf-8");
-
-const upOf = (file: string) => {
-  const sql = read(file);
-
-  return sql.slice(
-    sql.indexOf("\nBEGIN;\n") + "\nBEGIN;\n".length,
-    sql.lastIndexOf("\nCOMMIT;"),
-  );
-};
-
-const downOf = (file: string) => {
-  const body =
-    /^-- Down begins\n(?:-- BEGIN;\n)?([\s\S]+?)\n(?:-- COMMIT;\n)?-- Down ends$/m
-      .exec(read(file))?.[1]
-      ?.replaceAll(/^-- ?/gm, "");
-
-  if (!body) {
-    throw new Error(`${file} has no Down block`);
-  }
-
-  return body;
-};
 
 const shardOf = (id: string) => Number.parseInt(id.slice(0, 2), 16) % 16;
 

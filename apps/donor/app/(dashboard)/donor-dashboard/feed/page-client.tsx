@@ -59,6 +59,8 @@ import { updateAnchor, useFeedRecovery } from "./use-feed-recovery";
 
 import type { DonorFeedPost } from "@asym/database/hooks";
 
+import { initials } from "@/lib/donor-display";
+
 const LOAD_FAILURE_REASON = {
   session:
     "We couldn’t verify your access. Try again. If this continues, sign in again.",
@@ -149,18 +151,6 @@ function PostPhotos({ post }: { post: Post }) {
       <CarouselPrevious placement="inside" />
       <CarouselNext placement="inside" />
     </Carousel>
-  );
-}
-
-function initials(name: string) {
-  return (
-    name
-      .split(/\s+/)
-      .filter(Boolean)
-      .slice(0, 2)
-      .map((part) => part.charAt(0))
-      .join("")
-      .toUpperCase() || "?"
   );
 }
 

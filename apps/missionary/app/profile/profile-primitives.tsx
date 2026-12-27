@@ -26,12 +26,6 @@ import {
 } from "lucide-react";
 import * as React from "react";
 
-import {
-  DESKTOP_PREVIEW_HEIGHT,
-  DESKTOP_PREVIEW_WIDTH,
-  MOBILE_PREVIEW_HEIGHT,
-  MOBILE_PREVIEW_WIDTH,
-} from "./profile-model";
 import { fadeInUp, springTransition, gentleTransition } from "./profile-motion";
 
 export function ProfileSkeleton() {
@@ -201,10 +195,14 @@ export function MotionCard({
   );
 }
 
-export function MobilePreviewFrame({
+export function PreviewFrame({
   children,
+  height,
+  width,
 }: {
   children: React.ReactNode;
+  height: number;
+  width: number;
 }) {
   const containerRef = React.useRef<HTMLDivElement>(null);
   const [scale, setScale] = React.useState(1);
@@ -220,7 +218,7 @@ export function MobilePreviewFrame({
       const containerWidth = container.offsetWidth;
       const padding = 16;
       const availableWidth = containerWidth - padding;
-      const newScale = Math.min(1, availableWidth / MOBILE_PREVIEW_WIDTH);
+      const newScale = Math.min(1, availableWidth / width);
       setScale(newScale);
     };
 
@@ -229,77 +227,23 @@ export function MobilePreviewFrame({
     resizeObserver.observe(container);
 
     return () => resizeObserver.disconnect();
-  }, []);
+  }, [width]);
 
   return (
     <div ref={containerRef} className="w-full flex justify-center">
       <div
         className="overflow-hidden"
         style={{
-          width: MOBILE_PREVIEW_WIDTH * scale,
-          height: MOBILE_PREVIEW_HEIGHT * scale,
+          width: width * scale,
+          height: height * scale,
         }}
       >
         <div
           className="origin-top-left"
           style={{
             transform: `scale(${scale})`,
-            width: MOBILE_PREVIEW_WIDTH,
-            height: MOBILE_PREVIEW_HEIGHT,
-          }}
-        >
-          {children}
-        </div>
-      </div>
-    </div>
-  );
-}
-
-export function DesktopPreviewFrame({
-  children,
-}: {
-  children: React.ReactNode;
-}) {
-  const containerRef = React.useRef<HTMLDivElement>(null);
-  const [scale, setScale] = React.useState(1);
-
-  React.useEffect(() => {
-    const container = containerRef.current;
-
-    if (!container) {
-      return () => undefined;
-    }
-
-    const calculateScale = () => {
-      const containerWidth = container.offsetWidth;
-      const padding = 16;
-      const availableWidth = containerWidth - padding;
-      const newScale = Math.min(1, availableWidth / DESKTOP_PREVIEW_WIDTH);
-      setScale(newScale);
-    };
-
-    calculateScale();
-    const resizeObserver = new ResizeObserver(calculateScale);
-    resizeObserver.observe(container);
-
-    return () => resizeObserver.disconnect();
-  }, []);
-
-  return (
-    <div ref={containerRef} className="w-full flex justify-center">
-      <div
-        className="overflow-hidden"
-        style={{
-          width: DESKTOP_PREVIEW_WIDTH * scale,
-          height: DESKTOP_PREVIEW_HEIGHT * scale,
-        }}
-      >
-        <div
-          className="origin-top-left"
-          style={{
-            transform: `scale(${scale})`,
-            width: DESKTOP_PREVIEW_WIDTH,
-            height: DESKTOP_PREVIEW_HEIGHT,
+            width,
+            height,
           }}
         >
           {children}

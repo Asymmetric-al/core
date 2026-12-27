@@ -3,6 +3,7 @@ import type { Observation } from "@tanstack/oracles";
 import * as fc from "fast-check";
 import { z } from "zod";
 
+import { replaceAt, seenAt } from "./observations";
 import { CONTRIBUTION_SOURCE_SURFACES } from "../../src/admin/contribution-operations/types";
 import type {
   ContributionActionType,
@@ -254,20 +255,6 @@ const fold = (plan: Plan, order: readonly Entry[]) =>
     original: { ...plan.original },
     adjustments: order.map(adjustmentRecord),
   });
-
-const seenAt = (trace: readonly Observation[], checkpoint: string) =>
-  trace.find((observation) => observation.checkpoint === checkpoint)?.value;
-
-const replaceAt = (
-  trace: readonly Observation[],
-  checkpoint: string,
-  value: unknown,
-) =>
-  trace.map((observation) =>
-    observation.checkpoint === checkpoint
-      ? { ...observation, value }
-      : observation,
-  );
 
 const SCALAR_FIELDS = [
   "amountCents",

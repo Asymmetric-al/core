@@ -1,3 +1,4 @@
+import { createCheckedFetch } from "../checked-fetch";
 import { expectUnusedAdminClient } from "../../../../fixtures/expect-unused-admin-client";
 import { GoTrueClient } from "@supabase/supabase-js";
 import { isNumeric } from "../../../../../packages/auth/guards";
@@ -41,18 +42,7 @@ const routeMocks = {
     >(),
 };
 
-const transportFailures: unknown[] = [];
-
-function checkedFetch(handler: typeof fetch): typeof fetch {
-  return async (input, init) => {
-    try {
-      return await handler(input, init);
-    } catch (error) {
-      transportFailures.push(error);
-      throw error;
-    }
-  };
-}
+const { checkedFetch, transportFailures } = createCheckedFetch();
 
 function useCaller(tenantId: string, role: "staff" | "donor" = "staff") {
   const summary = vi.fn<() => Response>(() =>

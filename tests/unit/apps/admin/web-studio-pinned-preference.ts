@@ -16,11 +16,8 @@ export function readPinnedPost(init: RequestInit) {
 }
 
 export function holdDocumentUpdate() {
-  let finish: () => void;
+  const { promise, resolve }: PromiseWithResolvers<void> =
+    Promise.withResolvers();
 
-  const promise = new Promise<void>((resolve) => {
-    finish = resolve;
-  });
-
-  return { promise, resolve: () => finish() };
+  return { promise, resolve };
 }

@@ -297,8 +297,7 @@ built from a variable, each on the `profile_backfill` branch of
     seven remaining pins are seven writes in `supabase/seed.sql`. Within
     those seven pins, each of the two profiles upserts reads
     `EXCLUDED.role` and `EXCLUDED.tenant_id` into the corresponding fields.
-    One missionaries upsert reads `EXCLUDED.profile_id` into `profile_id`.
-    The pin records these five uses separately from the column names.
+    The pin records these four uses separately from the column names.
     Other kinds report each read where it stands, so a new read is a new
     finding.
 

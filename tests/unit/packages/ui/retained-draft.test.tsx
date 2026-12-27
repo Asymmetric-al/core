@@ -251,7 +251,6 @@ describe("provider-owned retained drafts", () => {
         return old.beginSave();
       });
 
-      expect(save).not.toBeNull();
       assert.isNotNull(save);
       expect(beforeUnload()).toBe(true);
       view.rerender(

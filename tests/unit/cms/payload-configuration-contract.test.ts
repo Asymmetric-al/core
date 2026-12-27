@@ -208,7 +208,6 @@ describe("Payload's document locks stay inside the organization (AL-2675, counci
       (collection) => collection.slug === "payload-locked-documents",
     );
 
-    expect(locks).toBeDefined();
     assert.isDefined(locks);
     const { access } = locks;
     assert.isDefined(access.create);

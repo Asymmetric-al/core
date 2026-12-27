@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { observeNavigation } from "../helpers/observe-navigation";
 import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
 import { PathnameContext } from "next/dist/shared/lib/hooks-client-context.shared-runtime";
 import {
@@ -24,7 +25,7 @@ const nav = {
   refresh: vi.fn(),
 };
 
-const reloadDocument = vi.fn();
+const reloadDocument = vi.fn<() => void>();
 
 const loadDocument =
   vi.fn<(href: string, options: { replace: boolean }) => void>();
@@ -41,30 +42,6 @@ function Router({ children }: { children: ReactNode }) {
 
 function render(view: ReactNode) {
   return renderView(view, { wrapper: Router });
-}
-
-function observeNavigation() {
-  const location = window.location;
-
-  const navigation = {
-    get pathname() {
-      return location.pathname;
-    },
-    get origin() {
-      return location.origin;
-    },
-    get href() {
-      return location.href;
-    },
-    reload: reloadDocument,
-    assign: (href: string) => loadDocument(href, { replace: false }),
-    replace: (href: string) => loadDocument(href, { replace: true }),
-  };
-
-  vi.stubGlobal(
-    "window",
-    Object.create(window, { location: { value: navigation } }),
-  );
 }
 
 const TA = "00000000-0000-0000-0000-000000000001";
@@ -114,7 +91,7 @@ class Boundary extends Component<
 }
 
 beforeEach(() => {
-  observeNavigation();
+  observeNavigation(loadDocument, reloadDocument);
   vi.restoreAllMocks();
   vi.stubEnv("CORE_SERVE_UNDER_PATHS", "1");
   vi.stubEnv("CORE_APP_BASE_PATH", "/admin");

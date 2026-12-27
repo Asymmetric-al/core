@@ -18,6 +18,7 @@ import {
 } from "../../../../apps/missionary/node_modules/@tanstack/react-query/build/modern/index.js";
 
 import type { Donor } from "../../../../apps/missionary/app/donors/donor-types";
+import { createPartner } from "./partner-rows";
 
 const fixture = { rows: new Array<Donor>() };
 const unexpected: string[] = [];
@@ -44,39 +45,13 @@ function offlineRequest(path: string, init?: RequestInit) {
   throw new Error(request);
 }
 
-function partner(id: string, name: string, overrides: Partial<Donor>): Donor {
-  return {
-    id,
-    name,
-    initials: name.slice(0, 2).toUpperCase(),
-    type: "Individual",
-    status: "Active",
-    total_given: 100,
-    last_gift_date: null,
-    last_gift_amount: null,
-    frequency: "One-time",
-    email: `${id}@example.test`,
-    phone: "555-0100",
-    preferred_contact: "email",
-    location: "Fixture City",
-    address: {},
-    joined_date: "2026-01-01T12:00:00Z",
-    tags: [],
-    score: 0,
-    activities: [],
-    recurring_donations: [],
-    has_active_pledge: false,
-    ...overrides,
-  };
-}
-
 beforeEach(() => {
   vi.stubGlobal("fetch", async (path: string, init?: RequestInit) =>
     offlineRequest(path, init),
   );
   fixture.rows = [
-    partner("menu-a", "Avery Stone", { has_active_pledge: true }),
-    partner("menu-b", "Blake Moore", { status: "Lapsed" }),
+    createPartner("menu-a", "Avery Stone", { has_active_pledge: true }),
+    createPartner("menu-b", "Blake Moore", { status: "Lapsed" }),
   ];
   // Phone width: the roster lists partner cards without a measured scroll box.
   vi.stubGlobal("matchMedia", (query: string) => ({
@@ -194,7 +169,7 @@ test("sorts by one field at a time, with direction as its own on/off choice", as
 test.each(["Active", "Lapsed", "New", "At Risk"] as const)(
   "offers no status or tag filter and shows no status for a partner stored as %s",
   async (status) => {
-    fixture.rows = [partner("menu-a", "Avery Stone", { status })];
+    fixture.rows = [createPartner("menu-a", "Avery Stone", { status })];
     await renderRoster();
     expect(screen.queryByText(status)).toBeNull();
 

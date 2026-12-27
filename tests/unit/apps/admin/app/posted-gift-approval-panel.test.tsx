@@ -67,11 +67,8 @@ function postedGiftBody(init: RequestInit | undefined) {
 }
 
 function delayed() {
-  let finish!: (value: Response) => void;
-
-  const response = new Promise<Response>((resolve) => {
-    finish = resolve;
-  });
+  const { promise: response, resolve: finish } =
+    Promise.withResolvers<Response>();
 
   return { write: vi.fn(() => response), finish };
 }

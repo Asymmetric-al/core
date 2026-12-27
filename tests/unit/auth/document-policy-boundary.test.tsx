@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { observeNavigation } from "../helpers/observe-navigation";
 import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
 import { PathnameContext } from "next/dist/shared/lib/hooks-client-context.shared-runtime";
 import { readFileSync } from "node:fs";
@@ -40,7 +41,7 @@ const nav = {
   refresh: vi.fn(),
 };
 
-const reloadDocument = vi.fn();
+const reloadDocument = vi.fn<() => void>();
 
 const loadDocument =
   vi.fn<(href: string, options: { replace: boolean }) => void>();
@@ -57,30 +58,6 @@ function Router({ children }: { children: ReactNode }) {
 
 function render(view: ReactNode) {
   return renderView(view, { wrapper: Router });
-}
-
-function observeNavigation() {
-  const location = window.location;
-
-  const navigation = {
-    get pathname() {
-      return location.pathname;
-    },
-    get origin() {
-      return location.origin;
-    },
-    get href() {
-      return location.href;
-    },
-    reload: reloadDocument,
-    assign: (href: string) => loadDocument(href, { replace: false }),
-    replace: (href: string) => loadDocument(href, { replace: true }),
-  };
-
-  vi.stubGlobal(
-    "window",
-    Object.create(window, { location: { value: navigation } }),
-  );
 }
 
 async function documentLoadedAt(pathname: string, timed = true) {
@@ -140,7 +117,7 @@ function Website({ mod, children }: { mod: Loaded; children: ReactNode }) {
 }
 
 beforeEach(() => {
-  observeNavigation();
+  observeNavigation(loadDocument, reloadDocument);
   vi.restoreAllMocks();
 
   for (const fn of [nav.push, nav.replace, nav.prefetch, nav.refresh]) {

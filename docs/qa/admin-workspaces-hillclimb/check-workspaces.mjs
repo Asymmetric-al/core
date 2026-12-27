@@ -19,24 +19,20 @@
 // Usage (Git Bash: prefix MSYS_NO_PATHCONV=1; CAPTURE_BASE_URL picks the
 // server, default http://localhost:3030):
 //   node docs/qa/admin-workspaces-hillclimb/check-workspaces.mjs <outDir> [area,...] [state,...]
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import AxeBuilder from "@axe-core/playwright";
 import { chromium } from "playwright-core";
 
-import { selectStates } from "./catalogue-inventory.mjs";
-import { prepareFixtureBundle } from "./fixture-preflight.mjs";
 import { installModuleFixtures } from "./fixtures/module-fixtures.mjs";
 import { installApiFixtures } from "./fixtures/route-fixtures.mjs";
 import { writeEvidenceJson } from "./harness-results.mjs";
-import { createModuleStates } from "./module-states.mjs";
 import { readRouteErrorHeadings } from "./route-errors.mjs";
 import { installStudioFixtures, resetStudioState } from "./studio-fixtures.mjs";
-import { createOptionalCrmStates } from "./workspace-catalogue-setups.mjs";
+import { prepareRun, signIn } from "./workspace-runner.mjs";
 import {
   bounded,
-  createStates,
   missingSetups,
   setCurrentState,
   VIEWPORTS,
@@ -44,27 +40,7 @@ import {
   waitForSettled,
 } from "./workspace-states.mjs";
 
-const outDir = process.argv[2];
-const areas = process.argv[3] ?? "crm,contributions,studio";
-const onlyStates = process.argv[4];
-const base = process.env.CAPTURE_BASE_URL ?? "http://localhost:3030";
-if (!outDir) throw new Error("outDir required");
-const { bundle: fixtures, proof } = prepareFixtureBundle();
-const meta = fixtures.captureMeta;
-const optionalStates = onlyStates
-  ?.split(",")
-  .some((name) => name.trim() === "crm-fund-correction")
-  ? createOptionalCrmStates(fixtures)
-  : [];
-const STATES = selectStates(
-  [...createStates(meta, fixtures), ...createModuleStates(), ...optionalStates],
-  { areas, names: onlyStates },
-);
-mkdirSync(outDir, { recursive: true });
-writeFileSync(
-  join(outDir, "fixture-proof.json"),
-  JSON.stringify(proof, null, 2) + "\n",
-);
+const { outDir, base, fixtures, states } = prepareRun();
 
 /** Grids whose rows the keyboard probe walks. */
 const ROW_STATES = new Set([
@@ -213,7 +189,10 @@ function inspect() {
             )?.textContent ??
             null,
           contained:
-            r.left >= -1 && r.right <= window.innerWidth + 1 && r.top >= -1,
+            r.left >= -1 &&
+            r.right <= window.innerWidth + 1 &&
+            r.top >= -1 &&
+            r.bottom <= window.innerHeight + 1,
           width: Math.round(r.width),
           internalOverflowX: dialog.scrollWidth > dialog.clientWidth + 1,
         }
@@ -296,20 +275,12 @@ try {
     colorScheme: "light",
     reducedMotion: "reduce",
   });
-  // The demo session expires; a long run signs in again every 15 minutes so
-  // later states never capture the sign-in page instead.
-  const signIn = async () => {
-    const auth = await context.request.post(base + "/api/auth/demo-account", {
-      data: { role: "admin" },
-    });
-    if (!auth.ok()) throw new Error(`demo auth failed: ${auth.status()}`);
-    return Date.now();
-  };
-  let signedInAt = await signIn();
-  if (STATES.some((state) => state.area === "studio"))
+  let signedInAt = await signIn(context, base);
+  if (states.some((state) => state.area === "studio"))
     await resetStudioState(context, base);
-  for (const state of STATES) {
-    if (Date.now() - signedInAt > 15 * 60_000) signedInAt = await signIn();
+  for (const state of states) {
+    if (Date.now() - signedInAt > 15 * 60_000)
+      signedInAt = await signIn(context, base);
     for (const vp of VIEWPORTS) {
       if (!state.widths.includes(vp.name)) continue;
       setCurrentState(`${state.name}@${vp.name}`);
@@ -373,7 +344,6 @@ try {
 } finally {
   await bounded(browser.close(), 20000, "browser close");
 }
-save();
 if (missingSetups.length > 0) {
   console.warn(`setup triggers not found:\n  ${missingSetups.join("\n  ")}`);
 }

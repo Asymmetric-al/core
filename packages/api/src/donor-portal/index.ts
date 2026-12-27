@@ -6,6 +6,7 @@ import type { JsonObject } from "@asym/database/types";
 import { NextResponse } from "next/server";
 
 import { getDemoDonorPortalSnapshot } from "./demo-snapshot";
+import type { DonorPortalSnapshot } from "./model";
 import {
   getDonorPortalSnapshot,
   readCurrentDonorAvatarState,
@@ -62,6 +63,23 @@ async function resolvePatchDonorAvatarState(
   });
 }
 
+function portalForClient(
+  request: Request,
+  portal: DonorPortalSnapshot,
+  organizationWebsiteHost?: string | null,
+) {
+  const acceptsPledgeMethods =
+    request.headers.get("x-asym-pledge-methods") === "1";
+
+  return {
+    ...portal,
+    organizationWebsiteHost,
+    paymentMethods: acceptsPledgeMethods
+      ? portal.paymentMethods
+      : portal.paymentMethods.filter((method) => method.source !== "pledge"),
+  };
+}
+
 const getDonorPortal = withOperation(
   async ({ sessionClient, auth, request }) => {
     const ctx = auth;
@@ -78,7 +96,7 @@ const getDonorPortal = withOperation(
     ]);
 
     return NextResponse.json({
-      portal: { ...portal, organizationWebsiteHost },
+      portal: portalForClient(request, portal, organizationWebsiteHost),
     });
   },
   { roleClasses: ["donor"] },
@@ -101,7 +119,10 @@ export function createDonorPortalGetHandler(
           requireRoleClass(authContext, ["donor"]);
 
           return NextResponse.json({
-            portal: getDemoDonorPortalSnapshot(authContext.tenantId, build),
+            portal: portalForClient(
+              request,
+              getDemoDonorPortalSnapshot(authContext.tenantId, build),
+            ),
           });
         }
       } catch (error) {
@@ -342,7 +363,7 @@ export function donorPortalProfileWriter({
       ]);
 
       return NextResponse.json({
-        portal: { ...portal, organizationWebsiteHost },
+        portal: portalForClient(request, portal, organizationWebsiteHost),
         saved: true,
       });
     } catch (error) {

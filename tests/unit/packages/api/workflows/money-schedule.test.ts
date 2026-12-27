@@ -282,15 +282,17 @@ function deps(
   };
 }
 
+const expectedParts = [
+  "worker",
+  "sweep",
+  "events",
+  "posting",
+  "reconciliation",
+];
+
 describe("AL-2681 PR 2a: the money schedule, one step-free function on the */30 cadence (D-18, AL-2681 PR 2b: every tick first purges the limit's expired attempts)", () => {
   it("has five parts in a fixed order, posting after the events and before the reconciliation (AL-2681 WP8b 2a-worker)", () => {
-    expect(MONEY_SCHEDULE_PARTS).toEqual([
-      "worker",
-      "sweep",
-      "events",
-      "posting",
-      "reconciliation",
-    ]);
+    expect(MONEY_SCHEDULE_PARTS).toEqual(expectedParts);
   });
 
   it("with nothing due it reads once, every part leaves at once, and no provider or account client is made", async () => {
@@ -584,7 +586,9 @@ describe("AL-2681 PR 2a: the money schedule, one step-free function on the */30 
   it("a failed read fails every part, quietly, for the next tick", async () => {
     const { rpc } = fakeRpc({ error: "database down" });
     const result = await runMoneySchedule(deps({}, rpc));
-    expect(result.parts.every((p) => p.status === "failed")).toBe(true);
+    expect(result.parts).toMatchObject(
+      expectedParts.map((part) => ({ part, status: "failed" })),
+    );
   });
 
   it("the Inngest function: one cron, every thirty minutes, no retries, one at a time, and no step", async () => {
@@ -782,7 +786,9 @@ describe("AL-2681 PR 2b: the schedule purges the limit's expired rows and keeps 
 
     const result = await runMoneySchedule(deps({}, rpc));
     expect(calls.map((c) => c.fn)).toContain("money_due_work");
-    expect(result.parts.every((p) => p.status === "idle")).toBe(true);
+    expect(result.parts).toMatchObject(
+      expectedParts.map((part) => ({ part, status: "idle" })),
+    );
   });
 
   it("item 34: an operation is handed the time left of the budget, and none starts with less than a send and its report left", async () => {

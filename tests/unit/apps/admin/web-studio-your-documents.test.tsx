@@ -635,7 +635,6 @@ test("explains where pinning happens when nothing is pinned", async () => {
   ).toBeTruthy();
   // One short line, so an empty list never pushes Collections down.
   const note = title.closest('[data-slot="your-documents-empty"]');
-  expect(note).not.toBeNull();
   assert.isNotNull(note);
   expect(note.querySelector('[data-slot="empty"]')).toBeNull();
   // No picker button that could fail: pins are made from each document.

@@ -36,29 +36,12 @@ import {
 } from "lucide-react";
 import { useRef, useState } from "react";
 
+import { organizationGivingHref } from "@/lib/donor-display";
+
 import { MonthlyGifts } from "../pledges/recurring-controls";
 
 const BILLING_UNAVAILABLE_SENTENCE =
   "Saved payment methods and billing settings aren't available here yet.";
-
-const CANONICAL_HOST =
-  /^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]([a-z0-9-]{0,61}[a-z0-9])?$/;
-
-function organizationGivingHref(
-  host: string | null | undefined,
-): string | null {
-  const normalized = host?.trim().toLowerCase() ?? "";
-
-  if (
-    !normalized ||
-    normalized.length > 253 ||
-    !CANONICAL_HOST.test(normalized)
-  ) {
-    return null;
-  }
-
-  return `https://${normalized}/#support-our-ministry`;
-}
 
 const FREQUENCY_WORDS = new Map<string, string>([
   ["weekly", "a week"],

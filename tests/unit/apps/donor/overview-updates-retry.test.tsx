@@ -86,10 +86,6 @@ function DonorDashboardMainBody() {
   );
 }
 
-function deferred<T>() {
-  return Promise.withResolvers<T>();
-}
-
 afterEach(() => {
   cleanup();
   feed.isLoading = false;
@@ -148,7 +144,7 @@ test("one failed overview request shows one message and retry for all updates", 
 });
 
 test("keeps focus on Try again while updates load again, then moves it to the heading", async () => {
-  const pending = deferred<unknown>();
+  const pending = Promise.withResolvers<unknown>();
   feed.refetch.mockReturnValue(pending.promise);
   const view = failToLoad();
   const retry = latest().getByRole("button", { name: "Try again" });
@@ -182,7 +178,7 @@ test("keeps focus on Try again while updates load again, then moves it to the he
 });
 
 test("returns to Try again and says so again when updates still don’t load", async () => {
-  const pending = deferred<unknown>();
+  const pending = Promise.withResolvers<unknown>();
   feed.refetch.mockReturnValue(pending.promise);
   const view = failToLoad();
   const firstAlert = screen.getByRole("alert");
@@ -210,7 +206,7 @@ test("returns to Try again and says so again when updates still don’t load", a
 });
 
 test("leaves focus alone when updates recover on their own after a retry that failed again", async () => {
-  const pending = deferred<unknown>();
+  const pending = Promise.withResolvers<unknown>();
   feed.refetch.mockReturnValue(pending.promise);
   const view = failToLoad();
   // A tap on Safari does not focus the button; nothing holds focus.
@@ -261,7 +257,7 @@ test("shows updates loading, not an empty feed, while a first load waits offline
 });
 
 test("moves focus to the heading on automatic recovery from an uncached failure", async () => {
-  const pending = deferred<unknown>();
+  const pending = Promise.withResolvers<unknown>();
   feed.refetch.mockReturnValue(pending.promise);
   const view = failToLoad();
   const retry = latest().getByRole("button", { name: "Try again" });
@@ -288,7 +284,7 @@ test("moves focus to the heading on automatic recovery from an uncached failure"
 });
 
 test("moves focus to the heading when updates recover on their own while the latest update's Try again has focus", async () => {
-  const pending = deferred<unknown>();
+  const pending = Promise.withResolvers<unknown>();
   feed.refetch.mockReturnValue(pending.promise);
   // A refresh failed over a cached update, so the error shows while the
   // update is kept.
@@ -313,7 +309,7 @@ test("moves focus to the heading when updates recover on their own while the lat
 });
 
 test("moves focus to the heading when updates recover on their own to an empty feed while the latest update's Try again has focus", async () => {
-  const pending = deferred<unknown>();
+  const pending = Promise.withResolvers<unknown>();
   feed.refetch.mockReturnValue(pending.promise);
   // A refresh of a loaded, empty feed failed.
   feed.error = new Error("Offline fixture");

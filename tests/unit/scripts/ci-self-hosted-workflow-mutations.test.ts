@@ -322,7 +322,6 @@ function mutateRejectRunsOn(text: string, expression: string): string {
   return updated;
 }
 
-/** Add a step-level key line right after the step's `- name:` line. */
 function addStepKey(text: string, stepName: string, keyLine: string): string {
   const nameLine = `      - name: ${stepName}\n`;
 
@@ -398,7 +397,6 @@ function requireEnforcingStep(jobId: string): EnforcingStep {
 
 function enforcementProblems(text: string, gate: EnforcingStep): string[] {
   const job = jobsOf(text, gate.file)[gate.job];
-  expect(job, `${gate.file} ${gate.job}`).toBeDefined();
   assert.isDefined(job, `${gate.file} ${gate.job}`);
   const scenarios = eventsWhereJobRuns(job);
   expect(scenarios.length, `${gate.job} runs for some event`).toBeGreaterThan(
@@ -815,7 +813,6 @@ describe("MAJOR-3: fork-reject steps are matched by executing them", () => {
 const REVIEW_GUARD = 'if [ "$REVIEW_ALLOW" = yes ]; then exit 0; fi';
 const REVIEW_ALLOW = 'REVIEW_ALLOW: "yes"';
 
-/** Add a key line to the workflow-level `env:` map. */
 function addWorkflowEnv(text: string, keyLine: string): string {
   return mutate(text, "\nenv:\n", `\nenv:\n  ${keyLine}\n`, 1);
 }
@@ -839,11 +836,9 @@ function mutateJob(
   );
 }
 
-/** Add a key line to a job's existing job-level `env:` map. */
 const addToJobEnv = (keyLine: string) => (block: string) =>
   mutate(block, "\n    env:\n", `\n    env:\n      ${keyLine}\n`, 1);
 
-/** Add a step-level `env:` map with one key right after the step's `- name:` line. */
 function addStepEnv(
   text: string,
   stepName: string,

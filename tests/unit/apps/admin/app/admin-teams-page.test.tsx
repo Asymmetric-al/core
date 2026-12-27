@@ -556,11 +556,8 @@ describe("Members screen", () => {
   });
 
   it("ignores an invitation response that resolves after Cancel during Creating and never shows its outcome on reopen", async () => {
-    let resolveInvite!: (value: MemberReply) => void;
-
-    const pendingInvite = new Promise<MemberReply>((resolve) => {
-      resolveInvite = resolve;
-    });
+    const { promise: pendingInvite, resolve: resolveInvite } =
+      Promise.withResolvers<MemberReply>();
 
     fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
       if (url === "/api/admin/members/invitations" && init?.method === "POST") {

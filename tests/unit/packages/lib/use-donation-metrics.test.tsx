@@ -14,16 +14,6 @@ const requestSignal: unknown = expect.any(AbortSignal);
 const MISSIONARY_A = "missionary-a";
 const MISSIONARY_B = "missionary-b";
 
-function createDeferred<T>() {
-  let settle!: (value: T) => void;
-
-  const promise = new Promise<T>((resolve) => {
-    settle = resolve;
-  });
-
-  return { promise, resolve: settle };
-}
-
 function midMonthIso() {
   const now = new Date();
 
@@ -267,7 +257,11 @@ describe("useDonationMetrics", () => {
   });
 
   it("does not let a late limited response for A poison B's successful data", async () => {
-    const lateLimited = createDeferred<{ donations: []; limited: true }>();
+    const lateLimited = Promise.withResolvers<{
+      donations: [];
+      limited: true;
+    }>();
+
     const readLateLimited = vi.fn(() => lateLimited.promise);
 
     const fetchMock = vi
@@ -315,12 +309,10 @@ describe("useDonationMetrics", () => {
   it("does not let missionary A overwrite B when A's json() resolves later", async () => {
     const jsonById = new Map<
       string,
-      ReturnType<
-        typeof createDeferred<{
-          currency: string;
-          donations: ReturnType<typeof donation>[];
-        }>
-      >
+      PromiseWithResolvers<{
+        currency: string;
+        donations: ReturnType<typeof donation>[];
+      }>
     >();
 
     const fetchMock = vi.fn((input: RequestInfo | URL) => {
@@ -332,7 +324,7 @@ describe("useDonationMetrics", () => {
       let deferred = jsonById.get(missionaryId);
 
       if (!deferred) {
-        deferred = createDeferred();
+        deferred = Promise.withResolvers();
         jsonById.set(missionaryId, deferred);
       }
 
@@ -496,7 +488,7 @@ describe("donation metrics period windows", () => {
       },
     ];
 
-    const response = createDeferred<{
+    const response = Promise.withResolvers<{
       currency: string;
       donations: typeof donations;
     }>();
@@ -788,7 +780,7 @@ describe("donation metrics currency", () => {
 
 describe("donation metrics missionary transitions", () => {
   it("withholds missionary A's totals, chart, and gifts on every render after switching to missionary B", async () => {
-    const pendingB = createDeferred<{
+    const pendingB = Promise.withResolvers<{
       currency: string;
       donations: {
         id: string;
@@ -886,7 +878,7 @@ describe("donation metrics missionary transitions", () => {
   });
 
   it("does not carry missionary A's no-gifts state onto missionary B on the transition commit", async () => {
-    const pendingB = createDeferred<{
+    const pendingB = Promise.withResolvers<{
       currency: string;
       donations: {
         id: string;
@@ -953,7 +945,7 @@ describe("donation metrics missionary transitions", () => {
   });
 
   it("drops missionary A's error on switch and never keeps A's money when B fails", async () => {
-    const pendingB = createDeferred<{ ok: boolean; status: number }>();
+    const pendingB = Promise.withResolvers<{ ok: boolean; status: number }>();
 
     const fetchMock = vi
       .fn()
@@ -1020,7 +1012,7 @@ describe("donation metrics missionary transitions", () => {
   });
 
   it("clears previous money when missionaryId becomes empty and enters loading immediately when an ID arrives", async () => {
-    const pendingA = createDeferred<{
+    const pendingA = Promise.withResolvers<{
       currency: string;
       donations: ReturnType<typeof donation>[];
     }>();
@@ -1095,7 +1087,7 @@ describe("donation metrics missionary transitions", () => {
   });
 
   it("does not resurface A's old totals after switching A -> B (pending) -> A, and resets on months changes", async () => {
-    const pendingB = createDeferred<{
+    const pendingB = Promise.withResolvers<{
       currency: string;
       donations: {
         id: string;
@@ -1107,12 +1099,12 @@ describe("donation metrics missionary transitions", () => {
       }[];
     }>();
 
-    const pendingA2 = createDeferred<{
+    const pendingA2 = Promise.withResolvers<{
       currency: string;
       donations: ReturnType<typeof donation>[];
     }>();
 
-    const pendingMonths = createDeferred<{
+    const pendingMonths = Promise.withResolvers<{
       currency: string;
       donations: ReturnType<typeof donation>[];
     }>();

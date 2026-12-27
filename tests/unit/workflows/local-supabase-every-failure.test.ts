@@ -334,7 +334,6 @@ test("assigns every configured mail spec to exactly one of the independent mail 
 
   const assigned = MAIL_JOBS.flatMap((id) => {
     const job = jobs[id];
-    expect(job, id).toBeDefined();
     assert.isDefined(job, id);
     expect(job.needs).toBeUndefined();
     expect(job["runs-on"]).toBe("ubuntu-latest");
@@ -413,7 +412,6 @@ test.each(MAIL_JOBS)(
   "%s reports failed setup, browser or journeys and respects cancellation",
   (id) => {
     const job = jobs[id];
-    expect(job, id).toBeDefined();
     assert.isDefined(job, id);
     assert.isDefined(job.steps, id);
     const mailSteps = job.steps;

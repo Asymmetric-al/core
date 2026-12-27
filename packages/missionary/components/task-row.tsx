@@ -32,12 +32,6 @@ import { TaskActionsMenu } from "./task-actions-menu";
 
 import type { Task, TaskType, TaskStatus, TaskPriority } from "../types";
 
-function makeDisplayDate(value?: string | number | Date): Date {
-  return value === undefined
-    ? new globalThis.Date()
-    : new globalThis.Date(value);
-}
-
 const TASK_TYPE_CONFIG: Record<
   TaskType,
   { label: string; icon: React.ElementType; color: string; bgColor: string }
@@ -125,9 +119,7 @@ function getDueDateStatus(dueDate: string | null | undefined) {
     return null;
   }
 
-  const date = makeDisplayDate(dueDate);
-  const now = makeDisplayDate();
-  now.setHours(0, 0, 0, 0);
+  const date = new Date(dueDate);
 
   if (isPast(date) && !isToday(date)) {
     return {
@@ -301,7 +293,7 @@ function TaskRowMeta({
         <div className="flex items-center gap-1.5 px-2 py-1 rounded-full bg-info/10 border border-info/20 text-info text-xs font-medium">
           <Bell className="size-3" />
           <span className="sr-only">Reminder </span>
-          {format(makeDisplayDate(task.reminder_date), "MMM d")}
+          {format(new Date(task.reminder_date), "MMM d")}
         </div>
       )}
       <Badge variant={statusConfig.variant}>{statusConfig.label}</Badge>

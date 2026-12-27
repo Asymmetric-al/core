@@ -8,6 +8,7 @@ import {
   SelectValue,
 } from "@asym/ui/components/shadcn/select";
 
+import { CONVERSATION_STATUS_LABELS } from "../../lib/status-labels";
 import { SUPPORT_CONVERSATION_STATUSES } from "../../types/conversation";
 import type { SupportConversationStatus } from "../../types/conversation";
 
@@ -20,10 +21,7 @@ interface StatusFilterProps {
 
 const STATUS_LABELS: Record<StatusFilterValue, string> = {
   all: "All statuses",
-  open: "Open",
-  pending: "Pending",
-  snoozed: "Snoozed",
-  resolved: "Resolved",
+  ...CONVERSATION_STATUS_LABELS,
 };
 
 export function StatusFilter({ value, onValueChange }: StatusFilterProps) {

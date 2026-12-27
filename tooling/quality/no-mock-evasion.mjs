@@ -14,7 +14,7 @@ const MOCK_METHODS = new Set([
   "importMock",
 ]);
 
-function hasSequenceWrapper(node) {
+function unwrapSyntax(node) {
   let current = node;
 
   while (current) {
@@ -27,36 +27,6 @@ function hasSequenceWrapper(node) {
       current.type === "ParenthesizedExpression"
     ) {
       current = current.expression;
-      continue;
-    }
-
-    return current.type === "SequenceExpression";
-  }
-
-  return false;
-}
-
-function unwrap(node) {
-  let current = node;
-
-  while (current) {
-    if (
-      current.type === "ChainExpression" ||
-      current.type === "TSAsExpression" ||
-      current.type === "TSTypeAssertion" ||
-      current.type === "TSNonNullExpression" ||
-      current.type === "TSSatisfiesExpression" ||
-      current.type === "ParenthesizedExpression"
-    ) {
-      current = current.expression;
-      continue;
-    }
-
-    if (
-      current.type === "SequenceExpression" &&
-      current.expressions.length > 0
-    ) {
-      current = current.expressions.at(-1);
       continue;
     }
 
@@ -64,6 +34,23 @@ function unwrap(node) {
   }
 
   return null;
+}
+
+function hasSequenceWrapper(node) {
+  return unwrapSyntax(node)?.type === "SequenceExpression";
+}
+
+function unwrap(node) {
+  let current = unwrapSyntax(node);
+
+  while (
+    current?.type === "SequenceExpression" &&
+    current.expressions.length > 0
+  ) {
+    current = unwrapSyntax(current.expressions.at(-1));
+  }
+
+  return current;
 }
 
 function staticPropertyName(property, computed) {

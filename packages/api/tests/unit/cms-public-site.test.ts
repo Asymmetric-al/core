@@ -1,12 +1,12 @@
 import { VERIFIED_NAME_TIMEOUT_MS } from "@asym/auth/verified-name";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { z } from "zod";
 
 import { entryAt } from "../fixtures/defined";
 import {
-  parsePostgrestJsonBody,
-  postgrestRequestUrl,
-} from "../fixtures/fake-supabase-client";
+  restorePublicCmsRpc,
+  stubPublicCmsRpc,
+} from "../fixtures/public-cms-rpc";
+import type { PublicCmsRpc } from "../fixtures/public-cms-rpc";
 import { NAME_MAX_CODE_POINTS } from "../../src/admin/sites/contract";
 import { readPublicSite } from "../../src/cms/public";
 
@@ -14,81 +14,26 @@ const HOST = "site-a.localhost:3168";
 const SITE_ID = "00000000-0000-4000-8000-0000000000b1";
 const GEN = 3;
 
-type RpcAnswer = { data: unknown; error: unknown };
-
-const rpcArgsSchema = z.record(z.string(), z.string());
-
-type SiteTestState = {
-  answer: RpcAnswer;
-  stalled: boolean;
-  calls: { fn: string; args: Record<string, string> }[];
-  signals: AbortSignal[];
-};
-
-const state: SiteTestState = {
-  answer: { data: [], error: null },
-  stalled: false,
-  calls: [],
-  signals: [],
-};
+let state: PublicCmsRpc;
 
 const menu = (items: unknown[]) => ({ label: "Main", items });
 
 beforeEach(() => {
-  state.answer = {
-    data: [
-      {
-        name: "Harbor Light Mission",
-        navigation: menu([
-          { label: "About us", href: "/about-us" },
-          { label: "Our partners", href: "https://example.org/partners" },
-        ]),
-        footer_credit: false,
-        site_id: SITE_ID,
-        generation: GEN,
-      },
-    ],
-    error: null,
-  };
-  state.stalled = false;
-  state.calls = [];
-  state.signals = [];
-  vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://example.supabase.co");
-  vi.stubEnv("NEXT_PUBLIC_SUPABASE_ANON_KEY", "anon-key");
-  vi.stubEnv("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY", undefined);
-  vi.stubGlobal(
-    "fetch",
-    async (input: RequestInfo | URL, init?: RequestInit) => {
-      const fn = postgrestRequestUrl(input).pathname.replace(
-        /^\/rest\/v1\/rpc\//,
-        "",
-      );
-
-      const args = await parsePostgrestJsonBody(init, rpcArgsSchema);
-      state.calls.push({ fn, args });
-
-      if (init?.signal) {
-        state.signals.push(init.signal);
-      }
-
-      if (state.stalled) {
-        return await new Promise<Response>(() => {});
-      }
-
-      if (state.answer.error !== null && state.answer.error !== undefined) {
-        return Response.json(state.answer.error, { status: 500 });
-      }
-
-      return Response.json(state.answer.data);
+  state = stubPublicCmsRpc([
+    {
+      name: "Harbor Light Mission",
+      navigation: menu([
+        { label: "About us", href: "/about-us" },
+        { label: "Our partners", href: "https://example.org/partners" },
+      ]),
+      footer_credit: false,
+      site_id: SITE_ID,
+      generation: GEN,
     },
-  );
+  ]);
 });
 
-afterEach(() => {
-  vi.unstubAllGlobals();
-  vi.unstubAllEnvs();
-  vi.useRealTimers();
-});
+afterEach(restorePublicCmsRpc);
 
 describe("readPublicSite", () => {
   it("reads the Site's name, menu, footer credit, site ID and generation through read_public_site with the host alone", async () => {

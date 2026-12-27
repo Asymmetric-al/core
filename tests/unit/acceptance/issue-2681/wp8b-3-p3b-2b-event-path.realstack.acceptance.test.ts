@@ -72,6 +72,7 @@ import {
   authMailConsent,
   deliverAuthMail,
 } from "../../../../packages/api/src/identity/auth-mail-store";
+import { requiredFixture as must } from "./wp8a-rest1-harness";
 import {
   readBoolean,
   readCommand,
@@ -82,14 +83,6 @@ import {
   readText,
 } from "./postgres-result";
 import type { JsonObject, Tables } from "@asym/database/types";
-
-function must<T>(value: T | null | undefined): T {
-  if (value === null || value === undefined) {
-    throw new TypeError("Missing required fixture value");
-  }
-
-  return value;
-}
 
 const signingKey = vi.hoisted(() => {
   const key = Buffer.from("fixture-not-a-secret");

@@ -50,11 +50,8 @@ test.each([
 ])(
   "keeps only the manual $status initiator focusable and preserves its callback",
   async ({ status, name, pendingName, peerName }) => {
-    let finish!: () => void;
-
-    const promise = new Promise<void>((resolve) => {
-      finish = resolve;
-    });
+    const { promise, resolve: finish }: PromiseWithResolvers<void> =
+      Promise.withResolvers();
 
     const handlePost = vi.fn(() => promise);
 

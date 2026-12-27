@@ -63,7 +63,7 @@ const attentionItemsSchema = z.array(
   }),
 );
 
-const attentionSchema: z.ZodType<{
+export const attentionSchema: z.ZodType<{
   groups: MissionControlNeedsAttentionGroup[];
   items: MissionControlNeedsAttentionItem[];
   hasMore?: boolean | undefined;
