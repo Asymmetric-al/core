@@ -7,7 +7,15 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import { z } from "zod";
 
 import FieldAccountsPage from "../../../../../apps/admin/app/(app)/field-accounts/page-client";
@@ -40,6 +48,7 @@ const MANAGE = [...VIEW, "field_accounts.manage_people"];
 const ASSOCIATED = "Associated with this support balance";
 const MAY_USE = "Can use the Support Workspace";
 const NO_ACCESS = "No workspace access";
+const BETWEEN = "2026-12-23T10:10:00Z";
 const LAST_LINE = "No balance moves. No closed history changes.";
 
 const PROHIBITED =
@@ -306,6 +315,20 @@ async function openEnd(association: Partial<Association>, name: string) {
 
 const tick = (panel: Panel, name: string) =>
   fireEvent.click(panel.getByRole("checkbox", { name }));
+
+function problemOf(control: HTMLElement) {
+  if (control.getAttribute("aria-invalid") !== "true") {
+    return null;
+  }
+
+  return (control.getAttribute("aria-describedby") ?? "")
+    .split(" ")
+    .map(
+      (name) =>
+        document.querySelector(`#${CSS.escape(name)}`)?.textContent ?? "",
+    )
+    .join(" ");
+}
 
 async function openAdd(view: View) {
   const panel = await openPeople(view);
@@ -631,7 +654,8 @@ describe("AL-1137: who takes part and who may look", () => {
         .map((box) => box.getAttribute("aria-checked")),
     ).toEqual(["false", "false"]);
     press(panel, "Save");
-    const summary = await panel.findByRole("alert");
+    const [summary] = await panel.findAllByRole("alert");
+    assert(summary);
     await waitFor(() => expect(document.activeElement).toBe(summary));
     expect(
       within(summary)
@@ -711,6 +735,42 @@ describe("AL-1137: who takes part and who may look", () => {
     press(panel, "Save");
     await waitFor(() => expect(sent).toHaveLength(1));
     expect(sent[0]?.startsAt).toBe(new Date(2099, 0, 1, 9).toISOString());
+  });
+
+  it("marks each answer that is missing or wrong at its own control", async () => {
+    const view = show();
+    const panel = await openAdd(view);
+    const picker = view.getByRole("combobox", { name: "Missionary" });
+    const first = panel.getByRole("checkbox", { name: ASSOCIATED });
+    expect(problemOf(picker)).toBeNull();
+    expect(problemOf(first)).toBeNull();
+    press(panel, "Save");
+    await panel.findByRole("link", { name: "Choose a missionary." });
+    expect(problemOf(picker)).toContain("Choose a missionary.");
+    expect(problemOf(first)).toContain("Choose at least one.");
+    await pick(view, "Avery Stone");
+    tick(panel, ASSOCIATED);
+    expect(problemOf(picker)).toBeNull();
+    expect(problemOf(first)).toBeNull();
+    const starts = panel.getByLabelText("Starts");
+    expect(problemOf(starts)).toBeNull();
+    fireEvent.change(starts, { target: { value: "2020-01-01T09:00" } });
+    press(panel, "Save");
+    await waitFor(() =>
+      expect(problemOf(starts)).toBe("Choose a time that hasn’t passed."),
+    );
+  });
+
+  it("marks a missing reason and a wrong end at their own controls", async () => {
+    const form = await openEnd({}, "End association");
+    const ends = form.getByLabelText("Ends");
+    fireEvent.change(ends, { target: { value: "2020-01-01T09:00" } });
+    fireEvent.click(form.getByRole("button", { name: "End association" }));
+    await form.findByRole("link", { name: "Choose a reason." });
+    expect(problemOf(form.getByRole("radiogroup", { name: "Reason" }))).toBe(
+      "Choose a reason.",
+    );
+    expect(problemOf(ends)).toBe("Choose a time that hasn’t passed.");
   });
 
   it("sends no start for somebody it doesn’t associate", async () => {
@@ -922,6 +982,28 @@ describe("AL-1137: who takes part and who may look", () => {
     vi.restoreAllMocks();
     await waitFor(() => expect(sent).toHaveLength(2));
     expect(sent[1]).toEqual(sent[0]);
+  });
+
+  it("holds a time that was changed after a lost answer against the clock of now", async () => {
+    const view = show();
+    const panel = await openAdd(view);
+    await pick(view, "Avery Stone");
+    tick(panel, ASSOCIATED);
+    const starts = panel.getByLabelText("Starts");
+    fireEvent.change(starts, { target: { value: "2099-01-01T09:00" } });
+    save = () => Promise.reject(new TypeError("offline"));
+    press(panel, "Save");
+    await panel.findByText("It may have been saved");
+    vi.spyOn(Date, "now").mockReturnValue(
+      new Date(2099, 0, 1, 9, 20).getTime(),
+    );
+    fireEvent.change(starts, { target: { value: "2099-01-01T09:15" } });
+    press(panel, "Save");
+    vi.restoreAllMocks();
+    await expect(
+      panel.findByRole("link", { name: "Choose a time that hasn’t passed." }),
+    ).resolves.toBeTruthy();
+    expect(sent).toHaveLength(1);
   });
 
   it("says that it wasn’t saved once the server refuses after a lost answer", async () => {
@@ -1235,6 +1317,38 @@ describe("AL-1137: who takes part and who may look", () => {
     await waitFor(() =>
       expect(document.activeElement?.textContent).toContain("Blake Reed"),
     );
+  });
+
+  it("judges each person by the clock of the reading that named them", async () => {
+    people = (query) =>
+      query.get("before") === id(1)
+        ? says({
+            ...peoplePage([
+              person(2, "Blake Reed", takesPart({ endsAt: BETWEEN })),
+            ]),
+            observedAt: "2026-12-23T10:20:00Z",
+          })
+        : says(
+            peoplePage(
+              [person(1, "Avery Stone", takesPart({ endsAt: BETWEEN }))],
+              true,
+            ),
+          );
+    const panel = await openPeople(show());
+    await panel.findByRole("listitem");
+    press(panel, "Show more people");
+    await waitFor(() => expect(panel.getAllByRole("listitem")).toHaveLength(2));
+    const [avery, blake] = panel.getAllByRole("listitem");
+    expect(avery?.textContent).toContain(ASSOCIATED);
+    expect(blake?.textContent).toContain(
+      "Not associated with this support balance",
+    );
+    expect(
+      panel.getByRole("button", { name: "Change the end of Avery Stone" }),
+    ).toBeTruthy();
+    expect(
+      panel.queryByRole("button", { name: "Change the end of Blake Reed" }),
+    ).toBeNull();
   });
 
   it("reads the list again from the start when the last person shown has gone from it", async () => {

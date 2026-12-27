@@ -8,6 +8,7 @@ import {
   Field,
   FieldContent,
   FieldDescription,
+  FieldError,
   FieldLabel,
   FieldLegend,
   FieldSet,
@@ -152,7 +153,10 @@ function useSave(
     error,
     isPending,
     answerLost,
-    askedAt: () => unanswered.current?.sentAt ?? Date.now(),
+    askedAt: (change: SupportPersonChange | null) =>
+      unanswered.current?.content === JSON.stringify(change)
+        ? unanswered.current.sentAt
+        : Date.now(),
     send: (change: SupportPersonChange, time: SavedTime = "now") =>
       flight.start(() =>
         mutate({ change, name, time }, { onSettled: flight.settle }),
@@ -165,8 +169,9 @@ function FormShell<Name extends string>({
   problemsAt,
   save,
   submitText,
+  change,
+  timeAt,
   onChoose,
-  onSubmit,
   onCancel,
   children,
 }: {
@@ -174,10 +179,11 @@ function FormShell<Name extends string>({
   problemsAt: (now: number) => readonly Problem<Name>[];
   save: ReturnType<typeof useSave>;
   submitText: string;
+  change: SupportPersonChange | null;
+  timeAt?: (now: number) => SavedTime;
   onChoose: (field: Name) => void;
-  onSubmit: (now: number) => void;
   onCancel: () => void;
-  children: ReactNode;
+  children: (problemOf: (field: Name) => string | undefined) => ReactNode;
 }) {
   const headingId = useId();
   const heading = useRef<HTMLHeadingElement>(null);
@@ -190,6 +196,9 @@ function FormShell<Name extends string>({
 
   const problems = checkedAt === null ? [] : problemsAt(checkedAt);
 
+  const problemOf = (name: Name) =>
+    problems.find(({ field }) => field === name)?.text;
+
   const submit = (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
 
@@ -197,7 +206,7 @@ function FormShell<Name extends string>({
       return;
     }
 
-    const now = save.askedAt();
+    const now = save.askedAt(change);
 
     if (problemsAt(now).length > 0) {
       setCheckedAt(now);
@@ -206,7 +215,9 @@ function FormShell<Name extends string>({
       return;
     }
 
-    onSubmit(now);
+    if (change) {
+      save.send(change, timeAt?.(now));
+    }
   };
 
   return (
@@ -237,7 +248,7 @@ function FormShell<Name extends string>({
         }}
         onChoose={onChoose}
       />
-      {children}
+      {children(problemOf)}
       <p className="font-medium">{LAST_LINE}</p>
       <div className="flex flex-wrap gap-2">
         <Button
@@ -263,6 +274,7 @@ function FormShell<Name extends string>({
 function TimeField({
   label,
   description,
+  problem,
   value,
   readOnly,
   onChange,
@@ -270,13 +282,14 @@ function TimeField({
 }: {
   label: string;
   description: string;
+  problem: string | undefined;
   value: string;
   readOnly?: boolean;
   onChange: (value: string) => void;
   ref: RefObject<HTMLInputElement | null>;
 }) {
   return (
-    <LabeledField label={label} description={description}>
+    <LabeledField label={label} description={description} error={problem}>
       <Input
         ref={ref}
         type="datetime-local"
@@ -289,6 +302,7 @@ function TimeField({
 }
 
 function StartField(props: {
+  problem: string | undefined;
   value: string;
   readOnly?: boolean;
   onChange: (value: string) => void;
@@ -306,6 +320,7 @@ function StartField(props: {
 function Question({
   label,
   description,
+  problem,
   checked,
   readOnly,
   onChange,
@@ -313,6 +328,7 @@ function Question({
 }: {
   label: string;
   description: string;
+  problem?: string;
   checked: boolean;
   readOnly: boolean;
   onChange: (checked: boolean) => void;
@@ -321,14 +337,17 @@ function Question({
   const id = useId();
 
   return (
-    <Field orientation="horizontal">
+    <Field orientation="horizontal" data-invalid={problem !== undefined}>
       <Checkbox
         ref={ref}
         id={id}
         checked={checked}
         readOnly={readOnly}
         onCheckedChange={onChange}
-        aria-describedby={`${id}-description`}
+        aria-invalid={problem !== undefined}
+        aria-describedby={
+          problem ? `${id}-description ${id}-problem` : `${id}-description`
+        }
         expandTouchTarget
       />
       <FieldContent className="min-w-0">
@@ -336,6 +355,9 @@ function Question({
         <FieldDescription id={`${id}-description`}>
           {description}
         </FieldDescription>
+        {problem ? (
+          <FieldError id={`${id}-problem`}>{problem}</FieldError>
+        ) : null}
       </FieldContent>
     </Field>
   );
@@ -343,12 +365,14 @@ function Question({
 
 function MissionaryField({
   listed,
+  problem,
   value,
   readOnly,
   onChange,
   fieldRef,
 }: {
   listed: readonly SupportPerson[];
+  problem: string | undefined;
   value: Worker | null;
   readOnly: boolean;
   onChange: (worker: Worker | null) => void;
@@ -387,14 +411,15 @@ function MissionaryField({
   const choices = value ? [value, ...offered] : offered;
 
   return (
-    <Field ref={fieldRef}>
+    <Field ref={fieldRef} data-invalid={problem !== undefined}>
       <FieldLabel id={`${id}-label`} htmlFor={id}>
         Missionary
       </FieldLabel>
       <SearchableSelect
         id={id}
         aria-labelledby={`${id}-label`}
-        aria-describedby={`${id}-hint`}
+        aria-invalid={problem !== undefined}
+        aria-describedby={problem ? `${id}-hint ${id}-problem` : `${id}-hint`}
         searchLabel="Search missionaries by name or alias"
         items={choices.map(({ assignmentId, displayName, publicAlias }) => ({
           value: assignmentId,
@@ -416,6 +441,7 @@ function MissionaryField({
       <FieldDescription id={`${id}-hint`}>
         People already on this list aren’t offered.
       </FieldDescription>
+      {problem ? <FieldError id={`${id}-problem`}>{problem}</FieldError> : null}
       {value && !value.hasLogin ? <p>{NO_SIGN_IN}</p> : null}
     </Field>
   );
@@ -474,52 +500,55 @@ function AddForm({
           (field === "starts" ? startField : associateField).current?.focus();
         }
       }}
-      onSubmit={() => {
-        if (worker) {
-          save.send(
-            {
-              action: "add",
-              supportAssignmentId,
-              workerId: worker.assignmentId,
-              associate,
-              giveAccess,
-              startsAt: startsAt?.toISOString(),
-            },
-            startsAt && "chosen",
-          );
+      change={
+        worker && {
+          action: "add",
+          supportAssignmentId,
+          workerId: worker.assignmentId,
+          associate,
+          giveAccess,
+          startsAt: startsAt?.toISOString(),
         }
-      }}
+      }
+      timeAt={() => (startsAt ? "chosen" : "now")}
     >
-      <MissionaryField
-        fieldRef={missionaryField}
-        listed={listed}
-        value={worker}
-        readOnly={save.isPending}
-        onChange={setWorker}
-      />
-      <Question
-        ref={associateField}
-        label={ASSOCIATED}
-        description="This person takes part in this support. It doesn’t let them see anything."
-        checked={associate}
-        readOnly={save.isPending}
-        onChange={setAssociate}
-      />
-      {associate ? (
-        <StartField
-          ref={startField}
-          value={starts}
-          readOnly={save.isPending}
-          onChange={setStarts}
-        />
-      ) : null}
-      <Question
-        label={MAY_USE}
-        description="This person can open this support account when they sign in."
-        checked={giveAccess}
-        readOnly={save.isPending}
-        onChange={setGiveAccess}
-      />
+      {(problemOf) => (
+        <>
+          <MissionaryField
+            fieldRef={missionaryField}
+            listed={listed}
+            problem={problemOf("missionary")}
+            value={worker}
+            readOnly={save.isPending}
+            onChange={setWorker}
+          />
+          <Question
+            ref={associateField}
+            label={ASSOCIATED}
+            description="This person takes part in this support. It doesn’t let them see anything."
+            problem={problemOf("answer")}
+            checked={associate}
+            readOnly={save.isPending}
+            onChange={setAssociate}
+          />
+          {associate ? (
+            <StartField
+              ref={startField}
+              problem={problemOf("starts")}
+              value={starts}
+              readOnly={save.isPending}
+              onChange={setStarts}
+            />
+          ) : null}
+          <Question
+            label={MAY_USE}
+            description="This person can open this support account when they sign in."
+            checked={giveAccess}
+            readOnly={save.isPending}
+            onChange={setGiveAccess}
+          />
+        </>
+      )}
     </FormShell>
   );
 }
@@ -547,22 +576,27 @@ function AssociateForm({
       save={save}
       onCancel={onCancel}
       onChoose={() => startField.current?.focus()}
-      onSubmit={() =>
-        save.send(
-          {
-            action: "add",
-            supportAssignmentId,
-            workerId: person.workerId,
-            associate: true,
-            giveAccess: false,
-            startsAt: startsAt?.toISOString(),
-          },
-          startsAt && "chosen",
-        )
-      }
+      change={{
+        action: "add",
+        supportAssignmentId,
+        workerId: person.workerId,
+        associate: true,
+        giveAccess: false,
+        startsAt: startsAt?.toISOString(),
+      }}
+      timeAt={() => (startsAt ? "chosen" : "now")}
     >
-      <p>Starting this doesn’t change what they can see.</p>
-      <StartField ref={startField} value={starts} onChange={setStarts} />
+      {(problemOf) => (
+        <>
+          <p>Starting this doesn’t change what they can see.</p>
+          <StartField
+            ref={startField}
+            problem={problemOf("starts")}
+            value={starts}
+            onChange={setStarts}
+          />
+        </>
+      )}
     </FormShell>
   );
 }
@@ -583,20 +617,20 @@ function GiveForm({
       save={save}
       onCancel={onCancel}
       onChoose={onCancel}
-      onSubmit={() =>
-        save.send({
-          action: "add",
-          supportAssignmentId,
-          workerId: person.workerId,
-          associate: false,
-          giveAccess: true,
-        })
-      }
+      change={{
+        action: "add",
+        supportAssignmentId,
+        workerId: person.workerId,
+        associate: false,
+        giveAccess: true,
+      }}
     >
-      <p>
-        They can open this support account when they sign in. Giving access
-        doesn’t associate them with this support balance.
-      </p>
+      {() => (
+        <p>
+          They can open this support account when they sign in. Giving access
+          doesn’t associate them with this support balance.
+        </p>
+      )}
     </FormShell>
   );
 }
@@ -686,91 +720,101 @@ function EndForm({
             ?.focus();
         }
       }}
-      onSubmit={(now) => {
-        if (reason) {
-          save.send(
-            {
-              action: "end_association",
-              supportAssignmentId,
-              participantId: association.participantId,
-              reason,
-              endsAt: endsAt?.toISOString(),
-            },
-            timeAt(now),
-          );
+      change={
+        reason && {
+          action: "end_association",
+          supportAssignmentId,
+          participantId: association.participantId,
+          reason,
+          endsAt: endsAt?.toISOString(),
         }
-      }}
+      }
+      timeAt={timeAt}
     >
-      <div className="flex flex-col gap-2">
-        <p>
-          From <Moment at={association.startsAt} />
-          {presentEnd ? (
-            <>
-              {" "}
-              until <Moment at={presentEnd} />
-            </>
-          ) : null}
-        </p>
-        <p>Ending this doesn’t change what they can see.</p>
-        {person.access.length === 0 ? <p>{NO_ACCESS}</p> : null}
-        {person.access.map(({ membershipId }) => (
-          <div
-            key={membershipId}
-            className="flex flex-wrap items-center justify-between gap-2"
-          >
-            <p>{MAY_USE}</p>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              disabled={save.isPending}
-              onClick={() =>
-                onWithdraw({
-                  kind: "withdraw",
-                  name: person.name,
-                  membershipId,
-                })
-              }
-            >
-              Withdraw access
-            </Button>
+      {(problemOf) => (
+        <>
+          <div className="flex flex-col gap-2">
+            <p>
+              From <Moment at={association.startsAt} />
+              {presentEnd ? (
+                <>
+                  {" "}
+                  until <Moment at={presentEnd} />
+                </>
+              ) : null}
+            </p>
+            <p>Ending this doesn’t change what they can see.</p>
+            {person.access.length === 0 ? <p>{NO_ACCESS}</p> : null}
+            {person.access.map(({ membershipId }) => (
+              <div
+                key={membershipId}
+                className="flex flex-wrap items-center justify-between gap-2"
+              >
+                <p>{MAY_USE}</p>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={save.isPending}
+                  onClick={() =>
+                    onWithdraw({
+                      kind: "withdraw",
+                      name: person.name,
+                      membershipId,
+                    })
+                  }
+                >
+                  Withdraw access
+                </Button>
+              </div>
+            ))}
           </div>
-        ))}
-      </div>
-      <FieldSet ref={reasonField}>
-        <FieldLegend id={`${id}-reason`} variant="label">
-          Reason
-        </FieldLegend>
-        <RadioGroup
-          aria-labelledby={`${id}-reason`}
-          value={reason}
-          onValueChange={(next) => {
-            const chosen = supportAssociationEndReasonSchema.safeParse(next);
-            setReason(chosen.success ? chosen.data : null);
-          }}
-        >
-          {REASONS.map((option) => (
-            <Field key={option} orientation="horizontal">
-              <RadioGroupItem id={`${id}-${option}`} value={option} />
-              <FieldLabel htmlFor={`${id}-${option}`}>
-                {END_REASONS[option]}
-              </FieldLabel>
-            </Field>
-          ))}
-        </RadioGroup>
-      </FieldSet>
-      <TimeField
-        ref={endField}
-        label="Ends"
-        description={
-          start > openedAt
-            ? "In your own time zone. Leave it empty and it won’t start."
-            : "In your own time zone. Leave it empty to end it now."
-        }
-        value={ends}
-        onChange={setEnds}
-      />
-      <p>An end can only be moved to an earlier time.</p>
+          <FieldSet ref={reasonField}>
+            <FieldLegend id={`${id}-reason`} variant="label">
+              Reason
+            </FieldLegend>
+            <RadioGroup
+              aria-labelledby={`${id}-reason`}
+              aria-invalid={problemOf("reason") !== undefined}
+              aria-describedby={problemOf("reason") && `${id}-reason-problem`}
+              value={reason}
+              onValueChange={(next) => {
+                const chosen =
+                  supportAssociationEndReasonSchema.safeParse(next);
+
+                setReason(chosen.success ? chosen.data : null);
+              }}
+            >
+              {REASONS.map((option) => (
+                <Field key={option} orientation="horizontal">
+                  <RadioGroupItem id={`${id}-${option}`} value={option} />
+                  <FieldLabel htmlFor={`${id}-${option}`}>
+                    {END_REASONS[option]}
+                  </FieldLabel>
+                </Field>
+              ))}
+            </RadioGroup>
+            {problemOf("reason") ? (
+              <FieldError id={`${id}-reason-problem`}>
+                {problemOf("reason")}
+              </FieldError>
+            ) : null}
+          </FieldSet>
+          <TimeField
+            ref={endField}
+            label="Ends"
+            problem={problemOf("ends")}
+            description={
+              start > openedAt
+                ? "In your own time zone. Leave it empty and it won’t start."
+                : "In your own time zone. Leave it empty to end it now."
+            }
+            value={ends}
+            onChange={setEnds}
+          />
+          <p>An end can only be moved to an earlier time.</p>
+        </>
+      )}
     </FormShell>
   );
 }
@@ -792,16 +836,16 @@ function WithdrawAccessForm({
       save={save}
       onCancel={onCancel}
       onChoose={onCancel}
-      onSubmit={() =>
-        save.send({
-          action: "withdraw_access",
-          supportAssignmentId,
-          membershipId,
-        })
-      }
+      change={{ action: "withdraw_access", supportAssignmentId, membershipId }}
     >
-      <p>They can’t open this support account from their next request on.</p>
-      <p>Withdrawing access doesn’t end their association.</p>
+      {() => (
+        <>
+          <p>
+            They can’t open this support account from their next request on.
+          </p>
+          <p>Withdrawing access doesn’t end their association.</p>
+        </>
+      )}
     </FormShell>
   );
 }

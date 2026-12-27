@@ -1069,14 +1069,15 @@ describe.skipIf(!ADMIN_URL)(
           "2020-01-01T08:00:00Z",
         );
 
+        const other = await worker(db, org, "standard");
+
         const { rows } = await db.query<{ soon: string }>(
-          "SELECT (clock_timestamp() + interval '3 seconds')::text AS soon",
+          "SELECT (clock_timestamp() + interval '5 seconds')::text AS soon",
         );
 
         const soon = rows[0]?.soon ?? "";
         await plantEnd(db, org, x, participant, soon);
 
-        const other = await worker(db, org, "standard");
         await callFieldAccounts(
           s1,
           org.finance,
@@ -1100,6 +1101,13 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         await expect(blockedBy(db, pid)).resolves.toBe(true);
+
+        const { rows: clock } = await db.query<{ ahead: boolean }>(
+          "SELECT clock_timestamp() < $1::timestamptz AS ahead",
+          [soon],
+        );
+
+        expect(clock).toEqual([{ ahead: true }]);
         await db.query(
           "SELECT pg_sleep(GREATEST(0, extract(epoch FROM $1::timestamptz - clock_timestamp())) + 0.2)",
           [soon],

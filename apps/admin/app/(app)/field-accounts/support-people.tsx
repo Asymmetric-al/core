@@ -37,16 +37,12 @@ import type { SupportPerson } from "@asym/api/field-accounts/answer";
 
 const FIRST_PAGE: string | null = null;
 
+type ObservedPerson = SupportPerson & { observedAt: string };
+
 type OpenForm = (event: MouseEvent, form: PersonForm) => void;
 
-function AssociationFacts({
-  person,
-  observedAt,
-}: {
-  person: SupportPerson;
-  observedAt: string;
-}) {
-  const { present, later } = associationsOf(person, observedAt);
+function AssociationFacts({ person }: { person: ObservedPerson }) {
+  const { present, later } = associationsOf(person, person.observedAt);
 
   let state = "Not associated with this support balance";
 
@@ -118,16 +114,14 @@ function RowAction({
 
 function PersonActions({
   person,
-  observedAt,
   disabled,
   onOpen,
 }: {
-  person: SupportPerson;
-  observedAt: string;
+  person: ObservedPerson;
   disabled: boolean;
   onOpen: OpenForm;
 }) {
-  const { name, workerId, access } = person;
+  const { name, workerId, access, observedAt } = person;
   const { open, unended } = associationsOf(person, observedAt);
   const plannedEnds = open.filter(({ endsAt }) => endsAt !== null).length;
 
@@ -194,18 +188,16 @@ function PersonActions({
 
 function PersonItem({
   person,
-  observedAt,
   children,
 }: {
-  person: SupportPerson;
-  observedAt: string;
+  person: ObservedPerson;
   children: ReactNode;
 }) {
   return (
     <Item variant="muted" size="sm" tabIndex={-1}>
       <ItemContent className="min-w-0 basis-full gap-2 sm:basis-0">
         <ItemTitle>{person.name}</ItemTitle>
-        <AssociationFacts person={person} observedAt={observedAt} />
+        <AssociationFacts person={person} />
         <AccessFacts access={person.access} />
       </ItemContent>
       {children}
@@ -233,9 +225,11 @@ function usePeople(supportAssignmentId: string) {
 
   const noAccess = !askingForMore && isNoAccess(query.error);
 
-  const people = noAccess
+  const people: ObservedPerson[] = noAccess
     ? []
-    : (query.data?.pages.flatMap((page) => page.people) ?? []);
+    : (query.data?.pages.flatMap(({ people: named, observedAt }) =>
+        named.map((person) => ({ ...person, observedAt })),
+      ) ?? []);
 
   const askForMore = async () => {
     setAskingForMore(true);
@@ -254,7 +248,7 @@ function usePeople(supportAssignmentId: string) {
     items,
     query,
     people,
-    observedAt: query.data?.pages[0]?.observedAt,
+    readable: query.data !== undefined && !noAccess,
     noAccess,
     askingForMore,
     showMore: useShowMore(items, people.length, askForMore),
@@ -326,17 +320,8 @@ export function SupportPeople({
   const [form, setForm] = useState<PersonForm | null>(null);
   const [notice, setNotice] = useState("");
 
-  const {
-    items,
-    query,
-    people,
-    observedAt,
-    noAccess,
-    askingForMore,
-    showMore,
-  } = usePeople(supportAssignmentId);
-
-  const readable = observedAt !== undefined && !noAccess;
+  const { items, query, people, readable, noAccess, askingForMore, showMore } =
+    usePeople(supportAssignmentId);
 
   const openForm: OpenForm = (event, next) => {
     if (event.currentTarget instanceof HTMLElement) {
@@ -425,15 +410,10 @@ export function SupportPeople({
       {readable && people.length > 0 ? (
         <ItemGroup ref={items} aria-labelledby={headingId} className="gap-2">
           {people.map((person) => (
-            <PersonItem
-              key={person.personId}
-              person={person}
-              observedAt={observedAt}
-            >
+            <PersonItem key={person.personId} person={person}>
               {canManage ? (
                 <PersonActions
                   person={person}
-                  observedAt={observedAt}
                   disabled={form !== null || query.isRefetchError}
                   onOpen={openForm}
                 />
