@@ -78,9 +78,13 @@ function TransferDialog({
             <div className="flex flex-col gap-2">
               <p>
                 Use this for a private or pastoral matter that came to Support.
-                The whole conversation goes to the people who receive these for
-                Member Care, with its internal notes. Unsent drafts are sealed
-                too, and nobody can use them any more.
+                All its messages go to the people who receive these for Member
+                Care, with its internal notes. Files don’t go along. Only their
+                names and sizes do.
+              </p>
+              <p>
+                Saved drafts are sealed too, and nobody can use them any more.
+                Text you haven’t saved is lost.
               </p>
               <p>
                 It leaves Support right away. Nobody in Support can read it any

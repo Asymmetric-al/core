@@ -15,6 +15,7 @@ import { toast } from "sonner";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { ConversationDetail } from "../../../../../../../apps/admin/features/support-hub/components/detail/ConversationDetail";
+import { useSupportConversations } from "../../../../../../../apps/admin/features/support-hub/hooks/use-support-conversations";
 import { SupportFailureRecoveryProvider } from "../../../../../../../apps/admin/features/support-hub/hooks/use-support-failure-recovery";
 import {
   forgetSupportWrites,
@@ -145,6 +146,12 @@ describe("Transfer to Member Care & Seal", () => {
     expect(dialog.textContent).toContain("Nobody in Support can read it");
     expect(dialog.textContent).toContain("you can’t undo this");
     expect(dialog.textContent).toContain("Replies to it go to Member Care too");
+    expect(dialog.textContent).toContain(
+      "Files don’t go along. Only their names and sizes do.",
+    );
+    expect(dialog.textContent).toContain(
+      "Saved drafts are sealed too, and nobody can use them any more. Text you haven’t saved is lost.",
+    );
     fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
     expect(screen.getByText(SECRET)).toBeTruthy();
@@ -347,6 +354,131 @@ describe("another window on a transferred conversation", () => {
       late.resolve(gone());
       await reread;
     });
+  });
+});
+
+describe("reads that are still under way", () => {
+  const cached = (client: ReturnType<typeof mount>["client"]) =>
+    JSON.stringify(
+      client
+        .getQueryCache()
+        .getAll()
+        .map(({ state }) => state.data),
+    );
+
+  it("puts no message back when the thread’s read ends after the refusal", async () => {
+    const { client, fetchSupport } = mount();
+    const late = pendingSupportResponse();
+
+    fetchSupport.mockImplementation(async (path) => {
+      if (path.endsWith("/messages")) {
+        return await late.promise;
+      }
+
+      return path === "/api/admin/support/conversations"
+        ? Response.json({ conversations: [other] })
+        : gone();
+    });
+    await act(async () => focusManager.setFocused(false));
+    await act(async () => focusManager.setFocused(true));
+    await screen.findByRole("heading", {
+      name: "This conversation was transferred",
+    });
+    expect(fetchSupport.mock.calls.map(([path]) => path)).toContain(
+      `${base}/messages`,
+    );
+    expect(cached(client)).not.toContain(SECRET);
+
+    await act(async () => late.resolve(Response.json({ messages: [message] })));
+    expect(cached(client)).not.toContain(SECRET);
+    expect(cached(client)).not.toContain(supportConversation.subject);
+  });
+
+  it("puts nothing back when reads from before the transfer end after it", async () => {
+    const { client, fetchSupport } = mount();
+    const thread = pendingSupportResponse();
+    const facts = pendingSupportResponse();
+    let transferred = false;
+
+    fetchSupport.mockImplementation(async (path) => {
+      if (path === `${base}/transfer`) {
+        transferred = true;
+
+        return Response.json({ transferred: true });
+      }
+
+      if (path === "/api/admin/support/conversations") {
+        return Response.json({ conversations: [other] });
+      }
+
+      if (transferred) {
+        return gone();
+      }
+
+      return await (path.endsWith("/messages") ? thread : facts).promise;
+    });
+    await act(async () => focusManager.setFocused(false));
+    await act(async () => focusManager.setFocused(true));
+    send(await ask());
+    await screen.findByRole("heading", {
+      name: "This conversation was transferred",
+    });
+    await act(async () => {
+      thread.resolve(Response.json({ messages: [message] }));
+      facts.resolve(Response.json({ conversation: supportConversation }));
+    });
+    expect(cached(client)).not.toContain(SECRET);
+    expect(cached(client)).not.toContain(supportConversation.subject);
+    expect(
+      screen.getByRole("heading", {
+        name: "This conversation was transferred",
+      }),
+    ).toBeTruthy();
+  });
+
+  it("reads the inbox anew when its first read began before the transfer", async () => {
+    const { client, fetchSupport, staffWrapper } = supportQueries();
+    const old = pendingSupportResponse();
+    let transferred = false;
+
+    fetchSupport.mockImplementation(async (path) => {
+      if (path === `${base}/transfer`) {
+        transferred = true;
+
+        return Response.json({ transferred: true });
+      }
+
+      return transferred
+        ? Response.json({ conversations: [other] })
+        : await old.promise;
+    });
+
+    const { result } = renderHook(
+      () => ({
+        list: useSupportConversations(),
+        transfer: useTransferSupportConversation(),
+      }),
+      { wrapper: staffWrapper },
+    );
+
+    await waitFor(() => expect(fetchSupport).toHaveBeenCalledOnce());
+    await act(async () => {
+      const sent = result.current.transfer.mutateAsync({
+        conversationId: supportConversation.id,
+      });
+
+      await vi.waitFor(() => expect(transferred).toBe(true));
+      old.resolve(
+        Response.json({ conversations: [supportConversation, other] }),
+      );
+      await sent;
+    });
+    await waitFor(() =>
+      expect(client.getQueryData(keys.conversations)).toEqual({
+        conversations: [other],
+      }),
+    );
+    expect(cached(client)).not.toContain(supportConversation.subject);
   });
 });
 

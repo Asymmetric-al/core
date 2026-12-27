@@ -55,7 +55,11 @@ export function useSupportConversation(
           conversationId &&
           (isSupportNotFoundError(error) || isSupportTransferredError(error))
         ) {
-          forgetSupportConversation(context.client, conversationId);
+          forgetSupportConversation(
+            context.client,
+            conversationId,
+            context.queryKey,
+          );
         }
 
         throw error;

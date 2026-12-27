@@ -36,6 +36,7 @@ const YOU = id("e1");
 const OTHER = id("e2");
 const AT = "2026-12-24T10:00:00.000Z";
 const API = "/api/admin/member-care";
+const NEXT_PAGE = `GET ${API}/intakes?closed=false&${new URLSearchParams({ before: AT, intake_id: INTAKE })}`;
 const SECRET = "Lantern-word: I can’t go on like this.";
 const EARLIER = "Harbour-word: this is where it began.";
 
@@ -235,10 +236,10 @@ describe("conversations from Support on the Member Care overview (AL-2899)", () 
 
   it("loads the next page from where the last one ended", async () => {
     answer(`GET ${API}/intakes?closed=false`, { ...list, has_more: true });
-    answer(
-      `GET ${API}/intakes?closed=false&${new URLSearchParams({ before: AT, id: INTAKE })}`,
-      { ...list, items: [{ ...waiting, id: id("a2"), subject: "Older" }] },
-    );
+    answer(NEXT_PAGE, {
+      ...list,
+      items: [{ ...waiting, id: id("a2"), subject: "Older" }],
+    });
     show(<SupportIntakes />);
     await screen.findByText("A private matter");
     press("Load more conversations");
@@ -272,6 +273,41 @@ describe("conversations from Support on the Member Care overview (AL-2899)", () 
     expect(screen.queryByRole("region")).toBeNull();
   });
 
+  it.each([
+    ["the list", "Load more conversations", NEXT_PAGE],
+    [
+      "the closed ones",
+      "Show closed conversations",
+      `GET ${API}/intakes?closed=true`,
+    ],
+  ])(
+    "starts again when a carer turns out to receive no longer while they open more of %s",
+    async (_, more, call) => {
+      answer(`GET ${API}/intakes?closed=false`, { ...list, has_more: true });
+      show(<SupportIntakes />);
+      await screen.findByText("A private matter");
+
+      const now = {
+        ...list,
+        receives: false,
+        items: [{ ...waiting, id: id("a3"), subject: "On my case" }],
+      };
+
+      answer(call, { ...now, items: [] });
+      answer(`GET ${API}/intakes?closed=false`, now);
+      press(more);
+      await screen.findByText("On my case");
+      expect(screen.queryByText("A private matter")).toBeNull();
+      expect(kept()).not.toContain("A private matter");
+      expect(
+        screen.getByText("A new reply came for a sealed case you are on."),
+      ).toBeTruthy();
+      expect(
+        screen.queryByRole("button", { name: /closed conversations/ }),
+      ).toBeNull();
+    },
+  );
+
   it("shows nothing to a carer who receives nothing", async () => {
     answer(`GET ${API}/intakes?closed=false`, {
       ...list,
@@ -285,6 +321,33 @@ describe("conversations from Support on the Member Care overview (AL-2899)", () 
 });
 
 describe("one conversation from Support", () => {
+  it("says what the newest answer says of it, not what the first one said", async () => {
+    answer(`GET ${API}/intakes/${INTAKE}`, { ...intake, next_before_no: 2 });
+    answer(`GET ${API}/intakes/${INTAKE}?before=2`, {
+      ...intake,
+      messages: [{ ...message, id: id("b1"), message_no: 1, text: EARLIER }],
+      closed_at: AT,
+      case: {
+        id: CASE,
+        personnel_id: WORKER,
+        purpose: "Support after a loss",
+      },
+      people: [intake.people[0]],
+    });
+    show(<SealedIntakeView intakeId={INTAKE} />);
+    await screen.findByText("Rae Receiver");
+    press("Show earlier messages");
+    await screen.findByText(EARLIER);
+    expect(screen.getByText(SECRET)).toBeTruthy();
+    expect(screen.queryByText("Rae Receiver")).toBeNull();
+    expect(
+      screen.getByRole("link", { name: "Support after a loss" }),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: "Reopen conversation" }),
+    ).toBeTruthy();
+  });
+
   it("reads oldest first, says who can see it and that files stayed behind", async () => {
     answer(`GET ${API}/intakes/${INTAKE}`, {
       ...intake,

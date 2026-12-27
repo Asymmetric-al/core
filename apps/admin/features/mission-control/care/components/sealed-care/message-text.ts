@@ -33,7 +33,7 @@ function linkTarget(element: Element): string {
     .trim()
     .replace(/^mailto:/i, "");
 
-  return address === "" || element.textContent.includes(address)
+  return ["", element.textContent.trim()].includes(address)
     ? ""
     : ` (${address})`;
 }
@@ -67,26 +67,39 @@ function around(element: Element): [before: string, after: string] {
   }
 }
 
-type Step = { write: string } | { visit: Node };
+type Step = { write: string } | { visit: Node; laidOut: boolean };
 
 function htmlToText(html: string): string {
   const { body } = new DOMParser().parseFromString(html, "text/html");
-  const waiting: Step[] = [{ visit: body }];
+  const waiting: Step[] = [{ visit: body, laidOut: false }];
   const parts: string[] = [];
 
   for (let next = waiting.pop(); next !== undefined; next = waiting.pop()) {
     if ("write" in next) {
       parts.push(next.write);
     } else if (next.visit.nodeType === TEXT_NODE) {
-      parts.push((next.visit.textContent ?? "").replaceAll(/\s+/g, " "));
+      parts.push(
+        (next.visit.textContent ?? "").replaceAll(
+          next.laidOut ? /[^\S\n]+/g : /\s+/g,
+          " ",
+        ),
+      );
     } else if (
       next.visit instanceof Element &&
       !LEFT_OUT.has(next.visit.localName)
     ) {
       const [before, after] = around(next.visit);
-      const inside = [...next.visit.childNodes].reverse();
+      const laidOut = next.laidOut || next.visit.localName === "pre";
       parts.push(before);
-      waiting.push({ write: after }, ...inside.map((visit) => ({ visit })));
+      waiting.push({ write: after });
+
+      for (
+        let visit = next.visit.lastChild;
+        visit !== null;
+        visit = visit.previousSibling
+      ) {
+        waiting.push({ visit, laidOut });
+      }
     }
   }
 

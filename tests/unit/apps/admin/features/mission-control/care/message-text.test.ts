@@ -28,6 +28,21 @@ describe("the text of a conversation from Support", () => {
       "here (https://x.test/a) or me@x.test",
     ],
     [
+      "where a link goes, when its words only contain that address",
+      '<a href="https://x.test">https://bank.test/?next=https://x.test</a>',
+      "https://bank.test/?next=https://x.test (https://x.test)",
+    ],
+    [
+      "an address once, when it is all a link says",
+      '<a href="https://x.test/a">\n https://x.test/a </a>',
+      "https://x.test/a",
+    ],
+    [
+      "the lines of text that was laid out by hand",
+      "<p>Before</p><pre>One\nTwo  words\n\n<b>Three\nFour</b></pre><p>Af\nter</p>",
+      "Before\n\nOne\nTwo words\n\nThree\nFour\n\nAf ter",
+    ],
+    [
       "nothing that runs or only styles",
       "<style>p{color:red}</style><script>alert(1)</script><p onclick='x()'>Hi &amp; bye<img src=x onerror=alert(1)></p>",
       "Hi & bye",
@@ -36,6 +51,12 @@ describe("the text of a conversation from Support", () => {
     ["nothing of an empty message", "<p>&nbsp;</p>", ""],
   ])("keeps %s", (_, html, text) => {
     expect(fromHtml(html)).toBe(text);
+  });
+
+  it("reads a message of very many pieces", () => {
+    const pieces = 200_000;
+
+    expect(fromHtml("a<br>".repeat(pieces)).split("\n")).toHaveLength(pieces);
   });
 
   it("prefers the plain text the sender wrote", () => {

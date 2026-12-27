@@ -88,6 +88,10 @@ guarded functions are in `20270357366570_al2899_support_handover.sql`;
   reports and exports need no filter for it. A visit to the old address answers
   410 with a neutral sentence, and the open windows drop what they held. Support
   screens, messages, history and errors never say where the conversation went.
+- **Moves of several conversations:** the record of such a move belongs to all of
+  them. The transferred conversation's line goes into the sealed record with the
+  reason, and the record in Support keeps the other lines and their reason. A
+  move of this conversation alone leaves Support.
 - **Who receives:** `/care/settings` names the people with Member Care access
   who receive conversations. With nobody named who has access now, the transfer
   is refused before anything changes.

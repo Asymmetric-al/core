@@ -182,7 +182,7 @@ function IntakePeople({ intake }: { intake: SealedCareIntake }) {
 export function SealedIntakeView({ intakeId }: { intakeId: string }) {
   const query = useSealedCareIntake(intakeId);
   const pages = query.data?.pages ?? [];
-  const intake = pages[0];
+  const intake = pages.at(-1);
 
   const clock = useEmergencyClock(
     intake?.standing === "emergency"

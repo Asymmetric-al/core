@@ -30,8 +30,15 @@ import { parseJsonResponse } from "../http/parse-json-response";
 import { useListLoadOptions } from "../load-failure";
 import { getAdminSurfaceQueryKey } from "../query-keys";
 
-import type { SealedCareRole } from "@asym/database/sealed-care";
-import type { QueryClient, QueryKey } from "@tanstack/react-query";
+import type {
+  SealedCareIntakes,
+  SealedCareRole,
+} from "@asym/database/sealed-care";
+import type {
+  InfiniteData,
+  QueryClient,
+  QueryKey,
+} from "@tanstack/react-query";
 import type { z, ZodType } from "zod";
 
 const CARE_API = "/api/admin/member-care";
@@ -225,24 +232,47 @@ export function useSealedCareReceiving() {
   });
 }
 
+const intakesKey = (closed: boolean) =>
+  sealedKey("intakes", closed ? "closed" : "open");
+
+function startAgainWhenReceivingChanged(
+  client: QueryClient,
+  { receives }: SealedCareIntakes,
+) {
+  const [first] =
+    client.getQueryData<InfiniteData<SealedCareIntakes>>(intakesKey(false))
+      ?.pages ?? [];
+
+  if (first && first.receives !== receives) {
+    runDetached(client.resetQueries({ queryKey: sealedKey("intakes") }));
+  }
+}
+
 export function useSealedCareIntakes(closed: boolean) {
-  const queryKey = sealedKey("intakes", closed ? "closed" : "open");
+  const queryKey = intakesKey(closed);
 
   return useInfiniteQuery({
     ...useSealedCareRead(queryKey),
     queryKey,
     initialPageParam: "",
-    queryFn: ({ pageParam, signal }) =>
-      read(
+    queryFn: async ({ client, pageParam, signal }) => {
+      const page = await read(
         `intakes?closed=${closed}${pageParam}`,
         sealedCareIntakesSchema,
         signal,
-      ),
+      );
+
+      if (closed || pageParam !== "") {
+        startAgainWhenReceivingChanged(client, page);
+      }
+
+      return page;
+    },
     getNextPageParam: (page) => {
       const last = page.items.at(-1);
 
       return page.has_more && last
-        ? `&${new URLSearchParams({ before: last.last_arrived_at, id: last.id })}`
+        ? `&${new URLSearchParams({ before: last.last_arrived_at, intake_id: last.id })}`
         : null;
     },
   });

@@ -26,7 +26,7 @@ const CARE_ACCESS = { capability: "care.access" } as const;
 const listPageSchema = z.object({
   closed: z.stringbool().default(false),
   before: z.iso.datetime({ offset: true }).optional(),
-  id: z.guid().optional(),
+  intake_id: z.guid().optional(),
 });
 
 const messagePageSchema = z.object({
@@ -78,7 +78,7 @@ export const GET_LIST = withOperation(async ({ request, sessionClient }) => {
         sessionClient.rpc("sealed_care_intakes", {
           p_closed: page.data.closed,
           p_before: page.data.before ?? null,
-          p_before_id: page.data.id ?? null,
+          p_before_id: page.data.intake_id ?? null,
         }),
         sealedCareIntakesSchema,
         { failure: "Couldn’t load the conversations from Support." },

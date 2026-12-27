@@ -1,6 +1,6 @@
 import type { SupportConversation } from "@asym/database/hooks";
 import { hashKey } from "@tanstack/react-query";
-import type { QueryClient } from "@tanstack/react-query";
+import type { Query, QueryClient, QueryKey } from "@tanstack/react-query";
 import { z } from "zod";
 
 import { supportHubQueryKeys } from "./query-keys";
@@ -12,18 +12,39 @@ interface ConversationList {
 export function forgetSupportConversation(
   client: QueryClient,
   conversationId: string,
+  answering?: QueryKey,
 ) {
   const reads = [
     supportHubQueryKeys.conversation(conversationId),
     supportHubQueryKeys.messages(conversationId),
   ];
 
+  const isAboutSomethingElse = ({ queryKey }: Pick<Query, "queryKey">) =>
+    !reads.some((read) => hashKey(read) === hashKey(queryKey));
+
+  const isAnswering = ({ queryKey }: Pick<Query, "queryKey">) =>
+    answering !== undefined && hashKey(answering) === hashKey(queryKey);
+
+  client
+    .cancelQueries(
+      {
+        queryKey: supportHubQueryKeys.root,
+        type: "active",
+        predicate: (query) => !isAnswering(query),
+      },
+      { revert: false, silent: true },
+    )
+    .catch(globalThis.reportError);
+
   for (const queryKey of reads) {
-    client.getQueryCache().find({ queryKey, exact: true })?.setState({
+    const query = client.getQueryCache().find({ queryKey, exact: true });
+
+    query?.setState({
       data: undefined,
       dataUpdatedAt: 0,
       error: null,
       status: "pending",
+      fetchStatus: isAnswering(query) ? query.state.fetchStatus : "idle",
     });
   }
 
@@ -53,8 +74,7 @@ export function forgetSupportConversation(
   client
     .invalidateQueries({
       queryKey: supportHubQueryKeys.root,
-      predicate: ({ queryKey }) =>
-        !reads.some((read) => hashKey(read) === hashKey(queryKey)),
+      predicate: isAboutSomethingElse,
     })
     .catch(globalThis.reportError);
 }

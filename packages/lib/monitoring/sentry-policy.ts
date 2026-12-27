@@ -40,6 +40,7 @@ const CARE_RECORD_ADDRESSES = [
   "care/cases/",
   "care/intakes/",
   "member-care/intakes/",
+  "intake_id=",
   "member-care/sealed-cases/",
   "member-care/emergency-access/",
   "member-care/emergency-access/reviews/",

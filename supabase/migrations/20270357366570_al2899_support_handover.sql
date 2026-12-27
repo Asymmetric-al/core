@@ -350,6 +350,7 @@ AS $$
 DECLARE
   v_conversation_id TEXT;
   v_history UUID[];
+  v_moves UUID[];
 BEGIN
   IF p_tenant_id IS DISTINCT FROM
      NULLIF(pg_catalog.current_setting('app.current_tenant_id', true), '')::UUID THEN
@@ -374,6 +375,17 @@ BEGIN
        AND m.conversation_id = v_conversation_id
   );
 
+  v_moves := ARRAY(
+    SELECT b.id
+      FROM public.support_bulk_move_operations AS b
+     WHERE b.tenant_id = p_tenant_id
+       AND b.items @> pg_catalog.jsonb_build_array(
+             pg_catalog.jsonb_build_object('conversationId', v_conversation_id)
+           )
+     ORDER BY b.id
+       FOR UPDATE
+  );
+
   UPDATE private.sealed_care_intakes AS i
      SET support_record = i.support_record || pg_catalog.jsonb_build_object(
            'history', (
@@ -385,9 +397,49 @@ BEGIN
              SELECT COALESCE(pg_catalog.jsonb_agg(pg_catalog.to_jsonb(r) ORDER BY r.created_at, r.related_id), '[]'::JSONB)
                FROM public.communication_event_relations AS r
               WHERE r.tenant_id = p_tenant_id AND r.event_id = ANY (v_history)
+           ),
+           'bulk_moves', (
+             SELECT COALESCE(pg_catalog.jsonb_agg(
+                      pg_catalog.to_jsonb(b) || pg_catalog.jsonb_build_object('items', own.items)
+                      ORDER BY b.created_at, b.id
+                    ), '[]'::JSONB)
+               FROM public.support_bulk_move_operations AS b
+              CROSS JOIN LATERAL (
+                SELECT pg_catalog.jsonb_agg(item.value ORDER BY item.ordinality) AS items
+                  FROM pg_catalog.jsonb_array_elements(b.items) WITH ORDINALITY AS item
+                 WHERE item.value ->> 'conversationId' = v_conversation_id
+              ) AS own
+              WHERE b.tenant_id = p_tenant_id AND b.id = ANY (v_moves)
            )
          )
    WHERE i.tenant_id = p_tenant_id AND i.id = p_intake_id;
+
+  -- A move of several conversations at once stays for the others, as if this
+  -- one had never been in it. A move of this one alone goes.
+  UPDATE public.support_bulk_move_operations AS b
+     SET items = others.items,
+         status = others.status
+    FROM (
+      SELECT kept.id,
+             pg_catalog.jsonb_agg(item.value ORDER BY item.ordinality) AS items,
+             CASE
+               WHEN pg_catalog.bool_or(item.value ->> 'status' = 'failed') THEN 'partial'
+               ELSE 'completed'
+             END AS status
+        FROM public.support_bulk_move_operations AS kept
+       CROSS JOIN LATERAL pg_catalog.jsonb_array_elements(kept.items) WITH ORDINALITY AS item
+       WHERE kept.tenant_id = p_tenant_id
+         AND kept.id = ANY (v_moves)
+         AND item.value ->> 'conversationId' IS DISTINCT FROM v_conversation_id
+       GROUP BY kept.id
+    ) AS others
+   WHERE b.tenant_id = p_tenant_id AND b.id = others.id;
+  DELETE FROM public.support_bulk_move_operations AS b
+   WHERE b.tenant_id = p_tenant_id
+     AND b.id = ANY (v_moves)
+     AND b.items @> pg_catalog.jsonb_build_array(
+           pg_catalog.jsonb_build_object('conversationId', v_conversation_id)
+         );
 
   DELETE FROM public.communication_events AS e
    WHERE e.tenant_id = p_tenant_id AND e.id = ANY (v_history);
@@ -397,7 +449,7 @@ END;
 $$;
 
 COMMENT ON FUNCTION private.withdraw_support_conversation(UUID, UUID) IS
-  'Removes from Support the one conversation this intake is the sealed copy of, with its history lines, which it adds to the sealed record first (AL-2899). EXECUTE for tenant_guard only.';
+  'Removes from Support the one conversation this intake is the sealed copy of, with its history lines and its place in earlier bulk moves, which it adds to the sealed record first (AL-2899). EXECUTE for tenant_guard only.';
 ALTER FUNCTION private.withdraw_support_conversation(UUID, UUID) OWNER TO postgres;
 REVOKE ALL ON FUNCTION private.withdraw_support_conversation(UUID, UUID)
   FROM PUBLIC, anon, authenticated, service_role;
@@ -1314,12 +1366,12 @@ DECLARE
 BEGIN
   v_ctx := tenant_guard.begin_human_command(p_tenant_id, 'care.access');
   LOOP
-    v_standing := tenant_guard.sealed_care_intake_standing(v_ctx.tenant_id, p_intake_id, v_ctx.actor_id);
+    v_standing := tenant_guard.lock_sealed_care_intake(v_ctx.tenant_id, p_intake_id, v_ctx.actor_id);
     SELECT i.case_id INTO v_case_id
       FROM private.sealed_care_intakes AS i
      WHERE i.tenant_id = v_ctx.tenant_id AND i.id = p_intake_id;
     v_emergency_id := tenant_guard.sealed_care_open_emergency(v_ctx.tenant_id, v_case_id, v_ctx.actor_id);
-    IF v_standing IS NULL OR (v_standing = 'emergency' AND v_emergency_id IS NULL) THEN
+    IF v_standing = 'emergency' AND v_emergency_id IS NULL THEN
       RAISE EXCEPTION 'Not found' USING ERRCODE = 'P0002';
     END IF;
 
@@ -1555,6 +1607,17 @@ BEGIN
   v_case := tenant_guard.start_sealed_care_case(v_ctx.tenant_id, p_personnel_id, p_request_id, p_purpose);
 
   IF v_intake.case_id IS NULL THEN
+    -- The same request may have started this case for another conversation
+    -- just now. The unique key made this call wait until that was committed.
+    IF EXISTS (
+      SELECT 1
+        FROM private.sealed_care_intakes AS i
+       WHERE i.tenant_id = v_ctx.tenant_id AND i.case_id = (v_case ->> 'id')::UUID
+    ) THEN
+      RAISE EXCEPTION 'This request id was used for something else'
+        USING ERRCODE = '55000', HINT = 'SEALED_CARE_REQUEST_REUSED';
+    END IF;
+
     UPDATE private.sealed_care_intakes AS i
        SET case_id = (v_case ->> 'id')::UUID,
            linked_by = v_ctx.actor_id,
