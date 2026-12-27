@@ -3,7 +3,10 @@
 "use no memo";
 
 import { custodyImageSource } from "@asym/database/media-address";
-import { useLocaleFormat } from "@asym/lib/hooks";
+import {
+  useIsHydrated,
+  useLocaleFormat,
+} from "@asym/lib/hooks/use-locale-format";
 import {
   WorkerRecordNotSetUp,
   WorkerRecordStatus,
@@ -439,7 +442,7 @@ function PostComposerCard({
           onChange={(event) => vm.setPostTitle(event.target.value)}
         />
         <RichTextEditor
-          aria-label="Ministry post content"
+          aria-label="Update content"
           aria-describedby={readOnlyNoticeId}
           imagePurpose="feed"
           value={vm.postContent ?? ""}
@@ -831,6 +834,7 @@ export function WorkerFeedPageView({
 }: {
   vm: ReturnType<typeof useWorkerFeedPageView>;
 }) {
+  const hydrated = useIsHydrated();
   const checkingAccount = useRetainedDraftSessionPending();
 
   const {
@@ -840,6 +844,10 @@ export function WorkerFeedPageView({
     requestDelete,
     finalFocus,
   } = useDeleteFocusReturn(vm);
+
+  if (!hydrated) {
+    return <UpdatesLoadingState />;
+  }
 
   if (!vm.canRead) {
     return checkingAccount ? (

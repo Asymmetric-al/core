@@ -7,7 +7,8 @@ half, `packages/api/src/files/` and
 `packages/api/src/storage/private-file-store.ts` (AL-2437, reworked from
 AL-3564). It has no page of its own. Its first kind is `bank_statement`, the file
 a person imports into Accounting (`20270357357500_al1086_bank_evidence.sql`,
-AL-1086). No browser role can reach the bucket `private-files`.
+AL-1086). Its second is `opening_evidence`, a file that shows a balance with which
+books in Asym open (`20270357366130_al3702_openings.sql`, AL-3702). No browser role can reach the bucket `private-files`.
 
 ## What happens to a file
 
@@ -22,8 +23,10 @@ AL-1086). No browser role can reach the bucket `private-files`.
 bytes of a file, and for a CSV all of them, with the type it was declared as. It
 does not look for harmful content. Until the scanner of task 2.3 in
 `openspec/changes/add-files-documents` exists, no page, status or document may
-call such a file scanned, safe or clean. Files are always sent as a download,
-never shown inside a page of Core.
+call such a file scanned, safe or clean. A page that takes in or offers such a
+file says so beside it; Bank activity does at the file field and above the list
+of statements. Files are always sent as a download, never shown inside a page of
+Core.
 
 Between Check and Keep, `readUploadedPrivateFile` gives a feature's server code
 the bytes of a checked file and their recorded digest, for example to read the
@@ -38,7 +41,9 @@ The name of a file is kept and comes back in the download. A kind whose names ca
 hold something private takes a fixed one. `bank_statement` does: banks often put
 the account number in the name of an export, so the server names every such file
 `bank-statement.csv`, the database refuses any other name, and the page does not
-send the one the file has.
+send the one the file has. `opening_evidence` does the same with
+`opening-evidence` and the ending of its type, because such a file is often named
+after a donor.
 
 ## Links
 

@@ -60,21 +60,6 @@ function freshDeadlines(): StaffDeadlines {
   return { idleEndsAt: at(60), endsAt: at(600), checkedAt: at(0) };
 }
 
-function pendingResponse() {
-  let respond: (response: Response) => void;
-
-  const promise = new Promise<Response>((resolve) => {
-    respond = resolve;
-  });
-
-  return {
-    promise,
-    resolve(response: Response) {
-      respond(response);
-    },
-  };
-}
-
 function expired() {
   return Response.json({ code: "SESSION_EXPIRED" }, { status: 401 });
 }
@@ -177,9 +162,6 @@ async function closed(name?: string) {
 
 const concealed = () =>
   document.querySelector("[data-staff-session-concealed]") !== null;
-
-const concealedInPrint = () =>
-  document.querySelector("[data-staff-session-ended]") !== null;
 
 function endedDialog() {
   return screen.getByRole("alertdialog", { name: "Your session has ended" });
@@ -782,11 +764,25 @@ describe("confirming a staff session", () => {
     },
   );
 
+  it("hides the page without loading an external stylesheet", async () => {
+    const pending = Promise.withResolvers<Response>();
+    h.activity.mockReturnValueOnce(pending.promise);
+
+    const { container } = render(
+      <StaffIdleLimit deadlines={{ ...due }} appName="Mission Control" />,
+    );
+
+    await advance(0);
+    expect(getComputedStyle(container).display).toBe("none");
+    await act(async () => pending.resolve(answer(at(60))));
+    expect(getComputedStyle(container).display).not.toBe("none");
+  });
+
   it("conceals in the same task as the deadline GET and as scheduling the unavailable retry", async () => {
     const marker = () =>
       document.querySelector("[data-staff-session-concealed]") !== null;
 
-    const pending = pendingResponse();
+    const pending = Promise.withResolvers<Response>();
     const observations: [string, boolean][] = [];
     h.activity.mockImplementationOnce(() => {
       observations.push(["deadline GET", marker()]);
@@ -850,7 +846,7 @@ describe("confirming a staff session", () => {
 
     stay.focus();
     expect(document.activeElement).toBe(stay);
-    const renewal = pendingResponse();
+    const renewal = Promise.withResolvers<Response>();
     h.activity.mockReturnValueOnce(renewal.promise);
     await advance(4 * MINUTE + 50_000);
     expect(calls("GET")).toHaveLength(2);
@@ -868,7 +864,7 @@ describe("confirming a staff session", () => {
   });
 
   it("says once, inside the dialog, that the session could not be verified, and leaves focus on its button through the retries", async () => {
-    const first = pendingResponse();
+    const first = Promise.withResolvers<Response>();
 
     const delayedUnavailable = () =>
       new Promise<Response>((resolve) => {
@@ -955,7 +951,6 @@ describe("confirming a staff session", () => {
         '[role="status"][aria-live="polite"]',
       );
 
-      expect(region).not.toBeNull();
       assert.isNotNull(region);
       expect(region.textContent).toBe("");
       const events: string[] = [];
@@ -1609,7 +1604,6 @@ describe("round 2 of the reporter's notes", () => {
     await advance(30 * MINUTE);
     endedDialog();
     expect(concealed()).toBe(true);
-    expect(concealedInPrint()).toBe(true);
   });
 });
 
@@ -1617,7 +1611,7 @@ describe("a session the server has ended", () => {
   const due = { idleEndsAt: at(0), endsAt: at(600), checkedAt: at(0) };
 
   const ENDED =
-    "Sign in again to continue. Nothing on this page can be saved now. If you have unsaved work here, show the page and copy it first.";
+    "Sign in again to continue. Nothing on this page can be saved now.";
 
   function watchTheEnd(claim: "granted" | "refused") {
     const seen: [string, boolean][] = [];
@@ -1639,7 +1633,7 @@ describe("a session the server has ended", () => {
     return { seen, stop };
   }
 
-  async function offersBothActions() {
+  async function offersOnlySignIn() {
     const dialog = endedDialog();
 
     const descriptionNode = dialog.querySelector(
@@ -1649,11 +1643,12 @@ describe("a session the server has ended", () => {
     assert.isNotNull(descriptionNode);
     expect(descriptionNode.textContent).toBe(ENDED);
 
-    const signIn = within(dialog).getByRole("button", {
-      name: "Sign in again",
-    });
-
-    within(dialog).getByRole("button", { name: "Show page to copy work" });
+    const [signIn, ...others] = within(dialog).getAllByRole("button");
+    assert.isDefined(signIn);
+    expect(signIn.textContent).toBe("Sign in again");
+    expect(others).toEqual([]);
+    expect(within(dialog).queryAllByRole("link")).toEqual([]);
+    expect(document.querySelector("[data-staff-session-status]")).toBeNull();
     await expect(initialFocusIn(dialog)).resolves.toBe(signIn);
   }
 
@@ -1671,7 +1666,7 @@ describe("a session the server has ended", () => {
     ["an activity signal", "granted"],
     ["an activity signal", "refused"],
   ] as const)(
-    "a 401 SESSION_EXPIRED to %s, with the reload claim %s, keeps the page hidden through the cleanups and the reload request and offers both actions",
+    "a 401 SESSION_EXPIRED to %s, with the reload claim %s, keeps the page hidden through the cleanups and the reload request and offers only sign-in",
     async (way, claim) => {
       const { seen, stop } = watchTheEnd(claim);
       h.activity.mockImplementation(async () => expired());
@@ -1701,8 +1696,7 @@ describe("a session the server has ended", () => {
         );
         await advance(MINUTE);
         expect(concealed()).toBe(true);
-        expect(concealedInPrint()).toBe(true);
-        await offersBothActions();
+        await offersOnlySignIn();
       } finally {
         stop();
       }
@@ -1710,7 +1704,7 @@ describe("a session the server has ended", () => {
   );
 
   it.each(["granted", "refused"] as const)(
-    "a Sign out the server confirms, with the reload claim %s, keeps the page hidden through the cleanups and the reload request and offers both actions",
+    "a Sign out the server confirms, with the reload claim %s, keeps the page hidden through the cleanups and the reload request and offers only sign-in",
     async (claim) => {
       const { seen, stop } = watchTheEnd(claim);
 
@@ -1733,8 +1727,7 @@ describe("a session the server has ended", () => {
         ]);
         await advance(MINUTE);
         expect(concealed()).toBe(true);
-        expect(concealedInPrint()).toBe(true);
-        await offersBothActions();
+        await offersOnlySignIn();
       } finally {
         stop();
       }
@@ -1755,7 +1748,7 @@ describe("a session the server has ended", () => {
     );
     await advance(55 * MINUTE);
     fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
-    const renewal = pendingResponse();
+    const renewal = Promise.withResolvers<Response>();
     h.activity.mockReturnValueOnce(renewal.promise);
     await advance(5 * MINUTE);
     expect(calls("GET")).toHaveLength(2);
@@ -1780,7 +1773,6 @@ describe("a session the server has ended", () => {
     });
     await advance(0);
     expect(concealed()).toBe(confirmed);
-    expect(concealedInPrint()).toBe(confirmed);
   }
 
   it.each(["confirmed"] as const)(
@@ -1790,7 +1782,7 @@ describe("a session the server has ended", () => {
       expect(h.requestDocumentReload).toHaveBeenCalledExactlyOnceWith(
         "refused",
       );
-      await offersBothActions();
+      await offersOnlySignIn();
     },
   );
 
@@ -1879,54 +1871,12 @@ describe("a session the server has ended", () => {
     );
     await advance(0);
     expect(concealed()).toBe(false);
-    expect(concealedInPrint()).toBe(false);
     expect(screen.getByRole("alert").textContent).toBe(
       "Unable to sign out. Please try again.",
     );
     fireEvent.keyDown(document.body, { key: "Shift" });
     expect(heard).toHaveBeenCalledOnce();
     document.removeEventListener("keydown", heard, true);
-  });
-
-  it("Show page to copy work shows the page on screen and not in print, as a non-modal notice, and sends nothing", async () => {
-    render(<input aria-label="Draft" defaultValue="Unfinished" />);
-    const field = screen.getByRole("textbox", { name: "Draft" });
-    field.focus();
-    const dialog = await endIt();
-    h.activity.mockClear();
-    h.reloadDocument.mockClear();
-    h.requestDocumentReload.mockClear();
-    fireEvent.click(
-      within(dialog).getByRole("button", { name: "Show page to copy work" }),
-    );
-    expect(concealed()).toBe(false);
-    expect(concealedInPrint()).toBe(true);
-    await expect(closed()).resolves.toBeNull();
-    const notice = screen.getByRole("alert");
-    expect(notice.textContent).toContain("Your session has ended");
-    expect(notice.textContent).toContain(
-      "Copy anything you want to keep, then sign in again. Nothing on this page can be saved.",
-    );
-    expect(
-      notice.closest("[aria-modal], [role=dialog], [role=alertdialog]"),
-    ).toBeNull();
-    expect(screen.getByRole("textbox", { name: "Draft" })).toBe(field);
-    expect(field.closest("[inert]")).toBeNull();
-    assert.instanceOf(field, HTMLInputElement);
-    expect(field.value).toBe("Unfinished");
-    expect(document.activeElement).toBe(field);
-    await advance(61 * MINUTE);
-    expect(concealed()).toBe(false);
-    expect(concealedInPrint()).toBe(true);
-    expect(h.activity).not.toHaveBeenCalled();
-    expect(h.signOutOnServer).not.toHaveBeenCalled();
-    expect(h.requestDocumentReload).not.toHaveBeenCalled();
-    expect(h.reloadDocument).not.toHaveBeenCalled();
-    fireEvent.click(
-      within(notice).getByRole("button", { name: "Sign in again" }),
-    );
-    expect(h.reloadDocument).toHaveBeenCalledOnce();
-    expect(h.activity).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -2005,7 +1955,6 @@ describe("a session the server has ended", () => {
       h.requestDocumentReload.mockClear();
       await happen();
       expect(concealed()).toBe(true);
-      expect(concealedInPrint()).toBe(true);
       endedDialog();
       expect(screen.queryByRole("alert")).toBeNull();
       expect(h.activity).not.toHaveBeenCalled();
@@ -2014,6 +1963,42 @@ describe("a session the server has ended", () => {
       expect(h.reloadDocument).not.toHaveBeenCalled();
     },
   );
+
+  it("keeps the page out of view without the shared theme, with whatever is added beside the notice afterwards", async () => {
+    h.activity.mockImplementation(async () => expired());
+
+    const { container } = render(
+      <StaffIdleLimit deadlines={{ ...due }} appName="Mission Control" />,
+    );
+
+    await advance(0);
+    endedDialog();
+    expect(getComputedStyle(container).display).toBe("none");
+
+    const late = document.createElement("div");
+    late.dataset.staffSessionStatus = "";
+    late.textContent = "A page shown again";
+    document.body.append(late);
+    await advance(0);
+
+    try {
+      expect(getComputedStyle(late).display).toBe("none");
+      expect(getComputedStyle(container).display).toBe("none");
+      await advance(30 * MINUTE);
+      expect(getComputedStyle(late).display).toBe("none");
+      expect(getComputedStyle(container).display).toBe("none");
+    } finally {
+      late.remove();
+    }
+  });
+
+  it("promises nothing about what was on the page", async () => {
+    const dialog = await endIt();
+
+    expect(dialog.textContent).not.toMatch(
+      /cop(?:y|ied)|recover|restor|comes? back|still (?:on|here)|kept|show/i,
+    );
+  });
 
   it.each([
     ["while the session is checked", () => new Promise<Response>(() => {})],
@@ -2033,11 +2018,7 @@ describe("a session the server has ended", () => {
       await advance(wait);
       screen.getByRole("alertdialog");
       expect(screen.queryByText("Your session has ended")).toBeNull();
-      expect(
-        screen.queryByRole("button", { name: "Show page to copy work" }),
-      ).toBeNull();
       expect(concealed()).toBe(true);
-      expect(concealedInPrint()).toBe(false);
     }
   });
 });

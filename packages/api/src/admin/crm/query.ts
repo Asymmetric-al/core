@@ -1,7 +1,11 @@
 import { z } from "zod";
 
-const DEFAULT_LIMIT = 50;
-const MAX_LIMIT = 100;
+import {
+  decodeBase64Url,
+  encodeBase64Url,
+  getNormalizedValues,
+  parseLimit,
+} from "../shared/list-query";
 
 export const SUPPORTED_CRM_SORT_FIELDS = [
   "updatedAt",
@@ -48,28 +52,6 @@ function isSortField(value: string): value is CrmSortField {
   return fields.includes(value);
 }
 
-function getNormalizedValues(searchParams: URLSearchParams, key: string) {
-  return [
-    ...new Set(
-      searchParams
-        .getAll(key)
-        .flatMap((value) => value.split(","))
-        .map((value) => value.trim())
-        .filter(Boolean),
-    ),
-  ];
-}
-
-function parseLimit(value: string | null) {
-  const parsed = Number.parseInt(value || "", 10);
-
-  if (!Number.isFinite(parsed) || parsed <= 0) {
-    return DEFAULT_LIMIT;
-  }
-
-  return Math.min(parsed, MAX_LIMIT);
-}
-
 function parseSort(
   fieldValue: string | null,
   directionValue: string | null,
@@ -85,25 +67,6 @@ function parseSort(
     field: fieldValue,
     direction: directionValue === "asc" ? "asc" : "desc",
   };
-}
-
-function decodeBase64Url(value: string) {
-  const normalized = value.replaceAll("-", "+").replaceAll("_", "/");
-
-  const padded = normalized.padEnd(
-    normalized.length + ((4 - (normalized.length % 4)) % 4),
-    "=",
-  );
-
-  return Buffer.from(padded, "base64").toString("utf-8");
-}
-
-function encodeBase64Url(value: string) {
-  return Buffer.from(value, "utf-8")
-    .toString("base64")
-    .replaceAll("+", "-")
-    .replaceAll("/", "_")
-    .replaceAll(/[=]+$/g, "");
 }
 
 const crmCursorSchema = z.object({
@@ -166,9 +129,3 @@ export function parseAdminCrmParams(
     },
   };
 }
-
-export const adminCrmQueryConfig = {
-  defaultLimit: DEFAULT_LIMIT,
-  maxLimit: MAX_LIMIT,
-  supportedSortFields: SUPPORTED_CRM_SORT_FIELDS,
-} as const;

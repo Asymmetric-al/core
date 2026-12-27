@@ -1280,7 +1280,7 @@ describe.skipIf(!ADMIN_URL)(
         const lock = body.indexOf("private.share_lock_tenant(");
 
         const target = body.search(
-          /FOR UPDATE|INSERT INTO|UPDATE public\.|UPDATE private\./,
+          /FOR UPDATE|INSERT INTO|UPDATE public\.|UPDATE private\.|private\.write_worker_identity\(/,
         );
 
         expect(lock, name).toBeGreaterThan(-1);
@@ -1294,15 +1294,16 @@ describe.skipIf(!ADMIN_URL)(
           "v_request_tenant_id := authz.request_tenant_id()",
         );
 
-        expect(scope, name).toBeGreaterThan(
-          body.indexOf("tenant_guard.begin_human_command("),
-        );
+        const begin = body.indexOf("tenant_guard.begin_human_command(");
+        expect(begin, name).toBeGreaterThanOrEqual(0);
+        expect(scope, name).toBeGreaterThan(begin);
         expect(scope, name).toBeLessThan(lock);
 
         const recheck = body.indexOf(
           "the caller no longer holds the authority this command requires",
         );
 
+        expect(recheck, name).toBeGreaterThan(lock);
         expect(body.slice(lock, recheck), name).toMatch(
           /FROM authz\.memberships AS m[\s\S]*FOR SHARE/,
         );
@@ -1310,7 +1311,7 @@ describe.skipIf(!ADMIN_URL)(
           "'safety.restrict_publication' = ANY (authz.assignment_capabilities(v_ctx.assignment_id))",
         );
         expect(recheck, name).toBeLessThan(
-          body.indexOf("A reason is required"),
+          body.search(/A reason is required|private\.write_worker_identity\(/),
         );
         expect(recheck, name).toBeLessThan(target);
       }

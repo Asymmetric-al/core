@@ -2,6 +2,7 @@ import { rpcArgs } from "@asym/database/types";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
+import { mapPaymentAndSourceCodeErrorStatus } from "../shared/database-error-status";
 import {
   ensureJsonBody,
   logApiError,
@@ -34,26 +35,6 @@ const updateSourceCodeSchema = z
     { error: "Supply label or is_active to update." },
   );
 
-function mapDatabaseErrorStatus(code: string | undefined): number {
-  if (code === "42501") {
-    return 403;
-  }
-
-  if (code === "P0002") {
-    return 404;
-  }
-
-  if (code === "22023") {
-    return 400;
-  }
-
-  if (code === "23505" || code === "23503") {
-    return 409;
-  }
-
-  return 500;
-}
-
 function safeSourceCodeErrorMessage(status: number, fallback: string): string {
   if (status === 403) {
     return "You do not have permission to manage source codes.";
@@ -83,7 +64,7 @@ export const GET = withOperation(
         .order("code", { ascending: true });
 
       if (error) {
-        const status = mapDatabaseErrorStatus(error.code);
+        const status = mapPaymentAndSourceCodeErrorStatus(error.code);
 
         if (status >= 500) {
           logApiError("admin.source_codes.list", error);
@@ -139,7 +120,7 @@ export const POST = withOperation(
       );
 
       if (error || data === null) {
-        const status = mapDatabaseErrorStatus(error?.code);
+        const status = mapPaymentAndSourceCodeErrorStatus(error?.code);
 
         if (status >= 500 && error) {
           logApiError("admin.source_codes.create", error);
@@ -196,7 +177,7 @@ export const PATCH = withOperation(
       );
 
       if (error || data === null) {
-        const status = mapDatabaseErrorStatus(error?.code);
+        const status = mapPaymentAndSourceCodeErrorStatus(error?.code);
 
         if (status >= 500 && error) {
           logApiError("admin.source_codes.update", error);

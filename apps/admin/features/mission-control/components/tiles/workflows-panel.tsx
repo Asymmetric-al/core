@@ -9,9 +9,8 @@ import {
   ItemDescription,
   ItemTitle,
 } from "@asym/ui/components/shadcn/item";
+import { ChevronRight } from "lucide-react";
 import { useId } from "react";
-
-import { ChevronRight } from "../icons";
 
 import type { Workflow } from "@asym/lib/mission-control/types";
 

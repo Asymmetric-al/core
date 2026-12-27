@@ -36,19 +36,33 @@ export async function fetchStudioFunds(
   const funds: StudioFundRow[] = [];
 
   for (let offset = 0; ; offset += PAGE_SIZE) {
-    const response = await fetcher(
-      `/api/admin/funds?limit=${PAGE_SIZE}&offset=${offset}`,
-      { credentials: "include", signal },
-    );
+    let response: Response;
 
-    if (!response.ok) {
-      throw new Error(LOAD_ERROR);
+    try {
+      response = await fetcher(
+        `/api/admin/funds?limit=${PAGE_SIZE}&offset=${offset}`,
+        { credentials: "include", signal },
+      );
+    } catch (error) {
+      throw new Error(LOAD_ERROR, { cause: error });
     }
 
-    const parsed = studioFundsPageSchema.safeParse(await response.json());
+    if (!response.ok) {
+      throw Object.assign(new Error(LOAD_ERROR), { status: response.status });
+    }
+
+    let body: unknown;
+
+    try {
+      body = await response.json();
+    } catch (error) {
+      throw new Error(LOAD_ERROR, { cause: error });
+    }
+
+    const parsed = studioFundsPageSchema.safeParse(body);
 
     if (!parsed.success) {
-      throw new Error(LOAD_ERROR);
+      throw new Error(LOAD_ERROR, { cause: parsed.error });
     }
 
     funds.push(...parsed.data.funds);

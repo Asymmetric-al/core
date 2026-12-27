@@ -342,7 +342,7 @@ file applied and not recorded, and the next run applies it again (see
    `20270152000100`–`20270152000500`, `20270155010000`, `20270157010000`,
    `20270207010000`, `20270260010000`–`20270260050000`, `20270328010000`,
    `20270332010000`, `20270347510000`, `20270347520000`, `20270356005000`,
-   `20270357105000`, and `20270357336000`
+   `20270357105000`, `20270357336000`, and `20270357366120`
    apply this way) and nothing later in the file can
    roll it back. A build that
    fails, as a unique build over duplicate rows does, leaves the index in place
@@ -438,6 +438,13 @@ file applied and not recorded, and the next run applies it again (see
    `SHARE UPDATE EXCLUSIVE` on the table: payment events still arrive and are
    processed, while other DDL, `VACUUM` and `ANALYZE` on it wait. Recover an
    interrupted build as above.
+   `20270357366120` (AL-3702) builds
+   `public.stripe_connect_events_reversal_messages_idx` on
+   `public.stripe_connect_events` the same way. The index holds only the
+   messages about refunds and disputes, but the build reads the whole table
+   twice. While it runs it holds `SHARE UPDATE EXCLUSIVE` on the table: payment
+   events still arrive and are processed, while other DDL, `VACUUM` and
+   `ANALYZE` on it wait. Recover an interrupted build as above.
    `20270357336000` (AL-2671, foundation review FR-52) builds
    `public.recurring_groups_tenant_donor_idx` on `public.recurring_groups` the
    same way. While it runs it holds `SHARE UPDATE EXCLUSIVE` on the table:
@@ -791,6 +798,14 @@ When a CI or CI Integration job on the release source pull request (`migrate`, `
 **Stage verified canvas prebuild** downloads the pinned Linux archive with two bounded retries for transient errors. **Verify installed canvas prebuild** checks its checksum, compares the complete staged build tree with the installed files and renders a PNG. Investigate the reported fetch, checksum or file difference. Dispatch Release anew after correcting the cause.
 
 ### If "Install PostgreSQL client" fails
+
+When only the PostgreSQL client is requested, the installer skips apt if
+`pg_dump --version` succeeds and the shared version check accepts the
+runner's `psql` on `PATH`. Each check gets at most 10 seconds and counts
+toward the same step budget as apt. If either fails, installation uses
+the time left. A request for extra packages such as `pgbouncer` skips
+the checks and runs the installation below.
+Hosted steps still check the client they use.
 
 `scripts/github/prepare-apt.sh` (called by `install-postgresql-client.sh`) runs a strict `apt-get update` scoped only to that invocation against Ubuntu's official HTTPS archive first, ignores unrelated third-party feed failures (including third-party PPA source files whose names start with `ubuntu` when they use their own keyring and host) with a warning, and leaves `/etc/apt` strictness unchanged for later steps. If an Ubuntu index fails during the first refresh, it falls back once to an active, credential-free mirror saved from the runner image with package signatures unchanged (journaling its own rewrites so a later run reverses only those entries), or repeats the official refresh once when no qualifying fallback mirror exists, and stops without attempting an install if that retry fails. If the first package install fails, the script first ends, by process id, any package process that install started and left running (`scripts/github/apt-own-processes.sh` records each process below a command while it runs; a process the script did not start is never touched), and stops with the first install's status if one survives TERM and then KILL. Then, if more than 15 seconds remain in the step budget and the attempt hit its time bound, exited from a signal (`>= 128`), logged interrupted or unpacked dpkg state, or left a process that had to be ended, the script runs `dpkg --configure -a`; even if that fails (provided more than 15 seconds remain), it refreshes the index on the runner image mirror when the official archive was in use and a qualified mirror exists (otherwise on the source that last answered) and runs `apt-get install -f -y`. A failed refresh or a failed repair is reported and does not stop the second install, as in `install-chromium.sh`; only the step budget, or a process of its own that cannot be ended, does (when no interrupted dpkg state is detected, it skips the repair and runs only that refresh before retrying the install once). The install script bounds the whole step with a 480-second default monotonic budget (240 seconds default per install or repair attempt, 180 seconds default per refresh, each capped to leave a 10-second kill grace; process setup outside bounded commands — `sudo` startup, file rewrites, and log handling — lies outside the attempt timer), and on the first refresh when a fallback mirror is available `resolve_attempt_timeout` (`reserve_for_second=1`) reserves time for the fallback by capping the first attempt to `(remaining - 26) / 2` seconds and stopping before the first refresh when fewer than 28 seconds remain. A red **Install PostgreSQL client** step therefore points to one of five failure points in the step log: the first refresh (against the official archive, plus the fallback mirror when one exists), the first package install or `dpkg --configure -a` repair, the refresh before the retry, `apt-get install -f -y` or the second package install, or the step budget and monotonic clock check. On a CI run for a pull request or `develop`, wait for the package outage to clear and re-run the failed jobs (`gh run rerun <run-id> --failed`); on a failed `Release` workflow run, never use GitHub's **Re-run all jobs** or **Re-run failed jobs** — dispatch **Release** anew from branch `production` once package sources recover.
 
@@ -1379,6 +1394,7 @@ For each row that reads `f`, run, outside any transaction, `DROP INDEX CONCURREN
 - **`20270347510000` and `20270347520000` (AL-2671, FR-41) are idempotent on direct fresh dispatch** in the same way: each drops its one index (`public.posted_gift_lines_report_idx`, `public.posted_gifts_report_idx`) with `DROP INDEX CONCURRENTLY IF EXISTS`, valid or invalid, and builds it again concurrently. Resolve any blocking cause (for example a long transaction or lock contention on `public.posted_gift_lines` or `public.posted_gifts`) and start a fresh dispatch; never mark either applied while its index has `indisvalid = false`.
 - **`20270356005000` (AL-2671, FR-54) is idempotent on direct fresh dispatch** in the same way: it drops `public.stripe_connect_events_card_updates` with `DROP INDEX CONCURRENTLY IF EXISTS`, valid or invalid, and builds it again concurrently. Resolve any blocking cause (for example a long transaction or lock contention on `public.stripe_connect_events`) and start a fresh dispatch; never mark it applied while the index has `indisvalid = false`.
 - **`20270357105000` (AL-3702) is idempotent on direct fresh dispatch** in the same way: it drops `public.stripe_connect_events_unapplied_payment_idx` with `DROP INDEX CONCURRENTLY IF EXISTS`, valid or invalid, and builds it again concurrently. Resolve any blocking cause (for example a long transaction or lock contention on `public.stripe_connect_events`) and start a fresh dispatch; never mark it applied while the index has `indisvalid = false`.
+- **`20270357366120` (AL-3702) is idempotent on direct fresh dispatch** in the same way: it drops `public.stripe_connect_events_reversal_messages_idx` with `DROP INDEX CONCURRENTLY IF EXISTS`, valid or invalid, and builds it again concurrently. Resolve any blocking cause (for example a long transaction or lock contention on `public.stripe_connect_events`) and start a fresh dispatch; never mark it applied while the index has `indisvalid = false`.
 - **`20270357336000` (AL-2671, FR-52) is idempotent on direct fresh dispatch** in the same way: it drops `public.recurring_groups_tenant_donor_idx` with `DROP INDEX CONCURRENTLY IF EXISTS`, valid or invalid, and builds it again concurrently. Resolve any blocking cause (for example a long transaction or lock contention on `public.recurring_groups`) and start a fresh dispatch; never mark it applied while the index has `indisvalid = false`.
 - **`20270326010000` (AL-2671, worker alias rule) requires a committed-check before ledger repair.** It runs in one transaction and starts by comparing the functions it replaces with the text it expects, so a second run after a commit-before-ledger-write gap fails at that first statement (`P0001`, "Unexpected definition of private.withheld_folded_names_for_parties") and changes nothing. Run the read-only check in its header, under "Recovery.", first: it reads `false`, never an error, before the file has committed and `true` after. Repair with `supabase migration repair --status applied 20270326010000` only when it reads `true`; when it reads `false`, resolve the blocking cause and start a fresh dispatch.
 - **`20270357348200` (AL-2671, pages a restriction takes down) requires a committed-check before ledger repair.** It runs in one transaction and starts by comparing the functions it replaces with the text it expects, so a second run after a commit-before-ledger-write gap fails at that first statement (`P0001`, "Unexpected definition of private.withheld_folded_names_for_parties(uuid,uuid[])") and changes nothing. Run the read-only check in its header, under "Recovery.", first: it reads `false`, never an error, before the file has committed and `true` after. Repair with `supabase migration repair --status applied 20270357348200` only when it reads `true`; when it reads `false`, resolve the blocking cause and start a fresh dispatch.
@@ -3405,9 +3421,27 @@ the missing prerequisite before retrying.
 step. It ships report-only: it finds and reports what it would delete and
 deletes nothing until the owner turns deletion on (ADR-IM-015 point 12).
 
-Once `apps/admin` is promoted, each ten-minute `import-schedule` run first
-works on active imports as before, then runs the purge with its own budget of
-10 seconds. It always reads the report first. The run output carries it as
+Once `apps/admin` is promoted, each `import-schedule` run first works on
+active imports, then runs the purge with its own budget of 10 seconds. A run
+starts every ten minutes. When staff check, commit, reverse, stop or resume
+an import, the server also requests a run. One run works at a time. If the
+request fails, the server logs `[imports] run_not_requested`. Repeating an
+action on the same batch, at the same state and row count, within 24 hours
+can count as a duplicate without a log message. In either case the next
+scheduled run can pick up the work.
+
+The import part takes one chunk from each active import in turn for up to 180
+seconds. When a chunk fails, its import keeps its 60-second lease, and the run
+takes no new chunk later than 30 seconds after it claimed the failed one, so an
+import loses at most one lease a run. The fifth lost lease in a row pauses the
+import. With only scheduled runs that can take about 50 minutes from the
+first failure. With back-to-back runs requested by staff in any organization
+it can take as little as five minutes.
+
+Allow at least 240 seconds for the function. A shorter limit can end a run in
+the middle of a chunk, which also costs a lease.
+
+The purge always reads its report first. The run output carries it as
 `purge.deletes`, `purge.total` (batches due now) and `purge.due` (the first
 100 in the order the purge takes them: batch, organization, state, date and
 any purge problem, no row content). While `purge.deletes` is false the run
@@ -3625,8 +3659,9 @@ payments are recorded, but none of them posts. Automatic posting answers
 `waiting` and skips them, and staff approval is refused with
 `staged_gift_issuer_tax_time_zone_missing`. The gift's page says that the legal
 entity has no tax time zone. Once the zone is set, each waiting gift is dated
-from its own payment time, its intake row takes the same date, and it posts at
-the next run or approval. A later change of zone leaves dated gifts as they are.
+from its own payment time and its intake row takes the same date. Eligible
+gifts can then post at the next run. Adopted gifts still need finance approval.
+A later change of zone leaves dated gifts as they are.
 
 For each undated, unposted line-based gift, the migration recovers a missing
 payment time (`paid_at`) from the gift's own stored provider evidence when
@@ -3638,8 +3673,9 @@ first legal entity's zone from the last argument. The 6-argument form leaves it
 unset, so set it in Payments. [Platform operators](platform-operators.md#provision-an-organization)
 says how an operator runs the command.
 
-Read-only checks after the release, both expected to answer no rows once every
-zone is set:
+After release, check for missing issuer zones and undated gifts. Once every
+zone is set the first query should return no rows. Check each row from the
+second query for missing payment evidence.
 
 ```sql
 SELECT le.tenant_id, le.id, le.legal_name
@@ -3672,8 +3708,7 @@ If this returns no row, recheck the organization and case before proceeding.
 An empty time means the gift will wait. Another comparison for the same
 PaymentIntent cannot supply a missing time. If an adopted case lacks the time,
 keep the gift on hold for finance review. Repeating the decision or changing
-the issuer's zone cannot add evidence. There is no supported command to add
-that evidence to a completed decision yet.
+the issuer's zone cannot add evidence.
 
 Both files set `lock_timeout` to `5s`. They add nullable columns with no default
 and create triggers on `public.legal_entities`, `public.staged_gifts`,
@@ -3699,14 +3734,76 @@ then post with its intake date, and posting or reissuing a receipt can omit
 the issuer zone even for a dated gift. Such writes cannot be fixed by
 restoring the triggers later.
 
-With writers stopped, run `rollback_20270257020000_al2671_gift_date_at_payment.sql`
-first, then `rollback_20270257010000_al2671_issuer_tax_time_zone.sql`, both as
-role `postgres`. The added columns and every value already resolved stay,
+With writers stopped, roll back `20270357366406` first if it is installed.
+Then run `rollback_20270257020000_al2671_gift_date_at_payment.sql` followed by
+`rollback_20270257010000_al2671_issuer_tax_time_zone.sql` as role `postgres`. The added columns and every value already resolved stay,
 including each `paid_at` the migration recorded and each intake row's date it
 wrote, so the forward files cannot be applied again as they stand.
 Resume writes only after a compatible forward repair has restored the guards.
 In a disposable rehearsal, verify that an undated gift still waits and that
 posting and reissuing a dated gift preserve both its date and issuer zone.
+
+### A signed payment success after adoption (AL-2671 FR-121)
+
+After `20270357366406_al2671_adopted_gift_late_success.sql`, an adopted gift
+without a payment time can take it from its own later signed
+`payment_intent.succeeded`. When the reducer accepts the matching success, it
+records the event and its creation time on the gift. The gift gets its date
+once the issuer has a tax time zone. Look for one
+`adopted_gift_payment_time_recorded` entry in `audit_logs`. All holds keep
+their existing state. Finance must still approve posting.
+
+An open contradiction blocks the date even if the case still names the
+original intake. Match the organization, connected account, mode and
+PaymentIntent across both intakes. When finance closes the last contradiction
+about that payment, the same decision applies the stored success.
+The audit entry then names the person who closed the case. A gift
+that a refund or a lost dispute already closed also takes its date. It stays
+closed, and it has the date if the refund fails or the dispute is won.
+
+Keep the staff RPC at the default `READ COMMITTED`. At `REPEATABLE READ`,
+two concurrent dismissals can each see the other case as open and leave the
+gift undated.
+
+The migration does not apply a success processed before it. Redelivery returns
+`no_change`. A new time zone, a repeated decision, a failed refund or a won
+dispute does not apply it either. One action does: finance closes a payment
+contradiction about that payment after the migration. That is a new decision
+that dismisses the evidence against the stored success, so the age of the
+success does not matter. If the payment has no open contradiction, there is no
+command. Keep those gifts for finance review.
+
+This read-only query identifies stored successes to check. If
+`open_contradictions` is above zero, the date waits for finance to close those
+cases.
+
+```sql
+SELECT g.tenant_id, g.id AS staged_gift_id, g.status, o.event_id,
+       (SELECT count(*)
+          FROM public.payment_event_cases AS c
+         WHERE c.tenant_id = g.tenant_id
+           AND c.payment_object_id = g.stripe_payment_intent_id
+           AND c.kind = 'payment_contradiction'
+           AND c.resolved_at IS NULL
+           AND (o.provider_account_ref, o.livemode) = (
+             SELECT disputed.provider_account_id, disputed.livemode
+               FROM public.stripe_connect_events AS disputed
+              WHERE disputed.tenant_id = c.tenant_id AND disputed.id = c.event_id
+           )) AS open_contradictions
+  FROM public.staged_gifts AS g
+  JOIN public.payment_observations AS o
+    ON o.tenant_id = g.tenant_id AND o.donation_id = g.donation_id
+   AND o.payment_object_id = g.stripe_payment_intent_id
+   AND o.effect_kind = 'succeeded'
+ WHERE g.intake_format = 'line_based'
+   AND g.status IN ('needs_review', 'refunded', 'voided')
+   AND g.stripe_event_id IS NULL AND g.paid_at IS NULL AND g.gift_date IS NULL;
+```
+
+The paired `rollback_20270357366406_al2671_adopted_gift_late_success.sql`
+restores the earlier reducer and the earlier staff decision command. It
+preserves recorded dates and audit entries. After a reinstall, a success
+processed during the rollback counts as one from before the migration.
 
 ### How each gift's date was decided (AL-573: `20270271020000`)
 
@@ -3830,6 +3927,116 @@ function must keep its `auto_post` rows coming from
 `public.auto_post_due_work`, or automatic posting goes back to taking the
 platform's oldest gifts first.
 
+### Turns for outgoing receipt mail (AL-2671 FR-33: `20270357366500`)
+
+`20270357366500_al2671_fair_mail_turns.sql` makes each run of the mail schedule
+take one due receipt mail from each organization before a second one from any,
+oldest first within an organization. It replaces four functions only, so it
+needs no backfill and takes no table lock. The release before it keeps working
+on the migrated database.
+
+A run still takes at most 25 mails of each kind, every 30 minutes. While more
+than 25 organizations have due mail, a run reaches the 25 whose first due mail
+is oldest. An organization whose mail came later waits until some of those have
+caught up, which can take many runs when each of them has a large backlog.
+
+`rollback_20270357366500_al2671_fair_mail_turns.sql`, run as role `postgres`,
+restores the four functions at any time. A later repair that replaces
+`public.mail_delivery_sweep` or one of its three lists must keep the turns, or
+one organization's bulk holds back everyone's mail again.
+
+### When a Giving contract check fails (AL-695)
+
+`giving-contract-check` tells accounting, for each Legal Entity, that Giving's
+posted gifts can be used. It runs at minute 17 of every hour. An entity with a
+sound record is looked at once a night, between 01:00 and 05:00 of its own time
+zone, or of UTC where it has none. One run takes at most 500 entities, about
+2,000 of one time zone in a night. `due` of 500 or `left` above 0 means that
+some wait for a later night. `busy` means that a release held the lock, and the
+check tries again the next time the entity is due. A run fails when it found a
+fault or could not check an entity. Only the runs of every other hour may show as failed in
+Inngest, because Inngest can pause a function that fails 20 times in a row. In
+the other hour the run completes with the same reason in `failed`.
+
+Every failed run sends Sentry one message, `Giving contract check failed`, with
+counts and rule names. Where `SENTRY_DSN` is not set for the admin project,
+nothing is sent. Then only the log line `[giving-contract-check] run_failed` and
+Inngest show it. The log has counts, rule names and codes. The result of a
+completed run in Inngest also names the Legal Entities in `faults` and `errors`.
+None of them names a gift, a person or an amount.
+
+- `faults` with `rule:<table>.<name>`: that rule is missing, not validated,
+  switched off, or no longer the rule the check knows. This holds for every
+  organization. It can be a required column, a foreign key, a `CHECK`, a unique
+  constraint or index, a trigger, or the policy `tenant_guard_isolation` through
+  which the check reads the table. Find the migration or the manual change and
+  put the rule back in a new migration. If rows were written by hand or by a
+  migration while a trigger was missing, look at them before you put it back;
+  the check doesn't compare them with the intake.
+- `faults` with `rule:private.<function>`: the text of a function behind one of
+  these triggers changed.
+- `faults` with `rows:<what>`: posted rows of that entity break the rule. No
+  gift of the entity can be released until a migration repairs them.
+- `errors` with `environment_not_marked`: the database has no environment
+  marker. Nothing is recorded until it has one.
+- `errors` with `no_answer`: the call was cut off after ten seconds, or the
+  database could not be reached.
+- `errors` with `answer_unknown` or `api_refused`: the answer was not one the
+  job knows, or the API refused the call. The application and the database are
+  probably not of the same release.
+- `errors` with another code: PostgreSQL's code for that call. `57014` is a
+  check that ran out of time.
+- `failed` with `due_unavailable`: the run could not read which entities are
+  due, and nothing was checked. `dueError` has the code. `22023` means that a
+  Legal Entity has a `tax_time_zone` that PostgreSQL doesn't know. Correct it.
+- `failed` with `run_stopped`: the run could not start.
+
+A migration that changes on purpose a rule or one of the six functions the check
+knows must also replace `tenant_guard.check_posted_gifts_contract`. It grants
+`EXECUTE` to `tenant_guard` before that and revokes it after. Otherwise the
+releases of every entity stop within a day. The tests that expect "ready" in
+`giving-declares-posted-gifts.realstack.acceptance.test.ts` are red until it does.
+
+Nobody has to press anything after the repair: an entity with a fault is
+checked again every hour and is ready after the first check that passes. This
+read-only query shows the newest record of each entity:
+
+```sql
+SELECT DISTINCT ON (h.tenant_id, h.legal_entity_id)
+       h.tenant_id, h.legal_entity_id, h.environment, h.is_enabled,
+       h.change_reason, h.proved_at, h.valid_until
+  FROM private.accounting_source_readiness_changes AS h
+ WHERE h.source_family = 'posted_contributions'
+ ORDER BY h.tenant_id, h.legal_entity_id, h.revision DESC;
+```
+
+A run that never starts sends nothing. Inngest shows when the schedule last ran.
+This read-only query names every active entity that the check has not reached.
+It answers with no row while the schedule works:
+
+```sql
+SELECT e.tenant_id, e.id AS legal_entity_id, h.proved_at, h.valid_until
+  FROM public.legal_entities AS e
+  JOIN public.tenants AS t
+    ON t.id = e.tenant_id
+  LEFT JOIN LATERAL (
+    SELECT c.is_enabled, c.proved_at, c.valid_until
+      FROM private.accounting_source_readiness_changes AS c
+     WHERE c.tenant_id = e.tenant_id
+       AND c.legal_entity_id = e.id
+       AND c.source_family = 'posted_contributions'
+     ORDER BY c.revision DESC
+     LIMIT 1
+  ) AS h ON true
+ WHERE t.status = 'active'
+   AND (h.proved_at IS NULL
+        OR (h.is_enabled AND h.proved_at < pg_catalog.now() - INTERVAL '9 days'));
+```
+
+Nine days, because a sound check writes nothing for seven days and then renews in
+the next night. An entity made in the last hours can still be in the list. If the
+schedule stops, entities stay ready until 35 days after their last check.
+
 ### When a money schedule run fails (AL-2671 FR-117)
 
 A `money-schedule` run in Inngest fails when its work could not be done, and
@@ -3901,8 +4108,9 @@ could not be read, so do not use it to judge whether payments were compared.
 ### When a settlement schedule run fails (AL-1080)
 
 `settlement-schedule` reads the balance movements and payouts of connected
-test-mode accounts while `SETTLEMENT_EVIDENCE_ENABLED` is `true`. It fails only
-in the ticks of every other half hour, as `money-schedule` does, and logs
+test-mode accounts at minute 43 of every hour while
+`SETTLEMENT_EVIDENCE_ENABLED` is `true`. It fails only in the ticks of every
+other hour, so that Inngest doesn't pause it, and logs
 `[settlement-schedule] run_failed` in both. The error reads
 `settlement_evidence_failed` and names each reason once. One account's failure
 does not stop the others. What was kept stays kept, and the next run goes on
@@ -3942,6 +4150,24 @@ code.
 and that Stripe no longer knows, with the class `missing`. That is no failure of
 the run. Core asks again after an
 hour, two, four and so on up to 30 days, or sooner when an event names it.
+
+After the payouts, a pass reads what each one is made of (AL-1081), at most 50
+lists, the newest payouts first. Stripe lists the movements only of an automatic,
+standard payout whose `reconciliation_status` is `completed`. A list that can't be
+read ends alone: the pass goes on, the run counts as failed, and
+`private.settlement_member_lists` names the payout, the reason in `class`,
+since when there has been no answer, also if the reason changed meanwhile, and
+when Core asks again (after an hour, two, four and so on up to a day). Three
+answers belong to the account and not to one list: `rate_limited`, `key_refused`
+and `access_refused`. They end the pass with its other lists, and the table does
+not name them. Look at the failure of the account instead. `arithmetic` means that a movement of that page doesn't add up,
+and nothing of the page was kept. `changed` means that a movement came twice, so
+the list changed while it was read; Core asks again in the same rhythm and the run
+does not fail for it. A list that was read to its end is kept in
+`private.settlement_snapshots` even when it doesn't explain the payout. Then
+`problems` says why, finance staff see the difference, and Core asks again in the
+same rhythm. `in_another_payout` means that Stripe listed the same movement for two
+payouts: neither is proved until one of the lists changes. Never edit a snapshot: every role is refused.
 
 An account whose access is lost or whose binding is disconnected is no failure
 of the run. Its reading stops with the next page. A page that was read before the
@@ -4205,8 +4431,8 @@ also stops unless its `psql` is version 16 or later, because an older libpq
 ignores `PGREQUIREAUTH` without a word. The same floor holds wherever one of
 the three builders that start `psql` from an address connects to a hosted
 one: the job's own SQL, the CMS runner, and `scripts/lib/psql.mjs`, which the
-reset guard uses (review N6). The workflow installs Ubuntu's
-`postgresql-client` on `ubuntu-latest`, whose image carries PostgreSQL 16.
+reset guard uses (review N6). The workflow reuses a suitable runner client
+or installs Ubuntu's `postgresql-client` on `ubuntu-latest`.
 Each client checks the chain to that CA and the host name:
 
 - The job's own psql and the reset guard's marker read: libpq, with the file
@@ -4471,7 +4697,7 @@ below follow those decisions.
    5. In the release window, Vercel shows no other deployment of the candidate. Distinguish any earlier development checkpoint of the same SHA.
    6. Run `bun run verify:vercel-production -- --commit <sha>`. Keep its actual exit status. At switch-on it returned BLOCKED (1): CLI 66.6.0 wrote `[SENSITIVE]` for values it could not read and the verifier checked that literal as a value. Since #2758 the verifier accepts the marker, in either letter case, for a variable whose type is sensitive, and reports it only where the type is not sensitive or cannot be confirmed; it returned READY (0) at the release of 24 November 2026 (`aac2b6c0f`). Still require matching READY deployments, normal and detailed health and protected runtime validation, and check both Inngest names separately. Never waive a failure or report the verifier as READY when it is not.
    7. In Web Studio choose the organization and read its pages and media lists; an empty list can be a successful scoped read. Production checks that write demonstration rows (such as uploading/deleting a Web Studio image or creating a Site or page draft) require owner leave when avoiding production writes.
-   8. When registration is enabled, check the production Inngest app, sync, functions and schedules from Inngest itself. Since release 11, `packages/api/src/workflows/serve.ts` declares nine functions, one in each file of `packages/api/src/workflows/functions`: `workflow-smoke`, `inbound-email-processing`, `workflow-dispatch-recovery-scan`, `money-schedule`, `mail-schedule`, `member-invitation-dispatch`, `receipt-file-schedule`, `media-purge` and `website-recheck`, plus two SDK failure handlers (of `inbound-email-processing` and `member-invitation-dispatch`). Four run every half hour (`workflow-dispatch-recovery-scan`, `money-schedule`, `mail-schedule` and `receipt-file-schedule`), `website-recheck` on `0 */6 * * *` and `media-purge` on `0 4 * * *`; the other three run on events. Release 11 adds `mail-schedule`, `member-invitation-dispatch`, `receipt-file-schedule`, `media-purge` and `website-recheck` to the four functions plus one SDK failure handler of releases 9 and 10 (#2891, #2892), whose two half-hour schedules were `workflow-dispatch-recovery-scan` and `money-schedule`. The first release with #2437 adds `file-cleanup`, every half hour: it deletes the bytes of refused and abandoned private uploads, never those of a kept file. The first release with #1080 adds `settlement-schedule`, every half hour: it returns at once while `SETTLEMENT_EVIDENCE_ENABLED` is not `true`. Earlier, at release 7 (`#2860`, `money-schedule`), it declared eight functions plus two SDK failure handlers with four half-hour schedules, and at switch-on seven declared plus two SDK failure handlers with three half-hour recovery schedules. An unsigned serve request answers 401, a sync (`PUT`) included, unless it carries the release's proof.
+   8. When registration is enabled, check the production Inngest app, sync, functions and schedules from Inngest itself. Since release 11, `packages/api/src/workflows/serve.ts` declares nine functions, one in each file of `packages/api/src/workflows/functions`: `workflow-smoke`, `inbound-email-processing`, `workflow-dispatch-recovery-scan`, `money-schedule`, `mail-schedule`, `member-invitation-dispatch`, `receipt-file-schedule`, `media-purge` and `website-recheck`, plus two SDK failure handlers (of `inbound-email-processing` and `member-invitation-dispatch`). Four run every half hour (`workflow-dispatch-recovery-scan`, `money-schedule`, `mail-schedule` and `receipt-file-schedule`), `website-recheck` on `0 */6 * * *` and `media-purge` on `0 4 * * *`; the other three run on events. Release 11 adds `mail-schedule`, `member-invitation-dispatch`, `receipt-file-schedule`, `media-purge` and `website-recheck` to the four functions plus one SDK failure handler of releases 9 and 10 (#2891, #2892), whose two half-hour schedules were `workflow-dispatch-recovery-scan` and `money-schedule`. The first release with #2437 adds `file-cleanup`, every half hour: it deletes the bytes of refused and abandoned private uploads, never those of a kept file. The first release with #1080 adds `settlement-schedule`, at minute 43 of every hour: it returns at once while `SETTLEMENT_EVIDENCE_ENABLED` is not `true`. The first release with `20270357365510` adds `giving-contract-check`, at minute 17 of every hour (see "When a Giving contract check fails"). Earlier, at release 7 (`#2860`, `money-schedule`), it declared eight functions plus two SDK failure handlers with four half-hour schedules, and at switch-on seven declared plus two SDK failure handlers with three half-hour recovery schedules. An unsigned serve request answers 401, a sync (`PUT`) included, unless it carries the release's proof.
    9. While Production reads disposable demo data, check Stripe’s **test** publishable mode in its delivered bundles. That does not reveal the secret key’s mode.
    10. Check that the signed-in staff header shows no assistant and that `/settings/eve` is inaccessible on the staff host. Check Eve's session endpoint separately. For each row below, sign in on the indicated host as the indicated caller. Use an account whose only live staff assignment is a tenant administrator membership in each case: the probe names no assignment, and Eve's session check (`packages/api/src/eve/session-ownership/identity.ts`) refuses an account with a second live staff assignment as ambiguous before the operator check, so the last row would fail for a reason that is not the operator's. Run this in that tab's browser console so the request carries the session cookie and uses the same origin. Keep the JSON body empty so the probe cannot start a conversation.
 

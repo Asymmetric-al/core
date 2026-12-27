@@ -154,4 +154,42 @@ describe("Needs you", () => {
     expect(screen.getByText("You’re all caught up.")).toBeTruthy();
     expect(screen.queryByRole("button")).toBeNull();
   });
+
+  it("says follow requests are still being checked instead of claiming nothing is waiting", () => {
+    render(
+      <NeedsYouCard items={[]} tasks={countsWith({})} checkingFollowRequests />,
+    );
+    expect(screen.getByText("Checking follow requests…")).toBeTruthy();
+    expect(screen.queryByText("You’re all caught up.")).toBeNull();
+    expect(
+      screen.queryByText("Nothing is waiting on you right now."),
+    ).toBeNull();
+  });
+
+  it("keeps items already found visible while follow requests are checked", () => {
+    render(
+      <NeedsYouCard
+        items={[item(1)]}
+        tasks={countsWith({})}
+        checkingFollowRequests
+      />,
+    );
+    expect(screen.getByRole("link", { name: "Review" })).toBeTruthy();
+    expect(screen.queryByText("Checking follow requests…")).toBeNull();
+  });
+
+  it("keeps already-loaded open task counts visible while follow requests are checked", () => {
+    render(
+      <NeedsYouCard
+        items={[]}
+        tasks={countsWith({ in_progress: 1 })}
+        checkingFollowRequests
+      />,
+    );
+    expect(screen.getByText("Checking follow requests…")).toBeTruthy();
+    expect(
+      screen.getByRole("link", { name: "1 open task" }).getAttribute("href"),
+    ).toBe("/tasks");
+    expect(screen.queryByText("You’re all caught up.")).toBeNull();
+  });
 });
