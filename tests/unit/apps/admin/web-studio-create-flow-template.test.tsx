@@ -653,6 +653,184 @@ describe("New page from a starter (D-18: WP6 part 2b replaces the page-templates
     },
   );
 
+  it.each([
+    ["Site", "refused", "standard", "sites"],
+    ["Site", "empty", "standard", "sites"],
+    ["Site", "single", "standard", "sites"],
+    ["Fund", "refused", "project", "funds"],
+    ["Missionary", "refused", "missionary-giving", "missionaries"],
+  ] as const)(
+    "closes an open %s popup and lands focus on New page if a pending retry makes the picker unavailable (%s)",
+    async (name, outcome, template, directory) => {
+      fixture.search = `template=${template}`;
+
+      const { client, fetchMock } = renderFlow(() =>
+        Response.json({ [directory]: [{ id: "first" }] }),
+      );
+
+      const queryKey = [
+        "web-studio",
+        directory === "sites" ? "sites" : `admin-${directory}`,
+      ];
+
+      await waitFor(() => expect(client.isFetching()).toBe(0));
+      const first = { id: SITE, label: "Site 1" };
+
+      if (directory === "sites") {
+        fetchMock.mockResolvedValueOnce(
+          Response.json({ sites: [first, { id: "second", label: "Site 2" }] }),
+        );
+        await act(async () => {
+          await client.refetchQueries({ queryKey });
+        });
+      }
+
+      fetchMock.mockResolvedValueOnce(Response.json({}, { status: 500 }));
+      await act(async () => {
+        await client.refetchQueries({ queryKey });
+      });
+
+      const retry = await screen.findByRole("button", {
+        name: `Retry ${directory}`,
+      });
+
+      const picker = screen.getByRole("combobox", { name });
+
+      fireEvent.click(picker);
+
+      const initialSearch = await screen.findByRole("combobox", {
+        name: `Search ${name.toLowerCase()}`,
+      });
+
+      fireEvent.keyDown(initialSearch, { key: "Escape" });
+      await waitFor(() => expect(screen.queryByRole("listbox")).toBeNull());
+      await waitFor(() => expect(document.activeElement).toBe(picker));
+
+      const pending = Promise.withResolvers<Response>();
+      fetchMock.mockReturnValueOnce(pending.promise);
+      retry.focus();
+      fireEvent.click(retry);
+      await waitFor(() =>
+        expect(retry.getAttribute("aria-disabled")).toBe("true"),
+      );
+
+      if (template === "standard") {
+        screen.getByRole("textbox", { name: "Title" }).focus();
+      }
+
+      fireEvent.click(picker);
+
+      const search = await screen.findByRole("combobox", {
+        name: `Search ${name.toLowerCase()}`,
+      });
+
+      await waitFor(() => expect(document.activeElement).toBe(search));
+
+      pending.resolve(
+        outcome === "refused"
+          ? Response.json({}, { status: 403 })
+          : Response.json({ sites: outcome === "single" ? [first] : [] }),
+      );
+
+      await waitFor(() => expect(retry.isConnected).toBe(false));
+      await waitFor(() => expect(screen.queryByRole("listbox")).toBeNull());
+      expect(
+        screen.queryByRole("combobox", {
+          name: `Search ${name.toLowerCase()}`,
+        }),
+      ).toBeNull();
+      await waitFor(() =>
+        expect(document.activeElement).toBe(
+          screen.getByRole("heading", { name: "New page" }),
+        ),
+      );
+      client.clear();
+    },
+  );
+
+  it("drops a removed Site and removed Fund choice after refresh instead of submitting stale IDs", async () => {
+    fixture.search = "template=standard";
+    const { create, fetchMock, form, client } = renderFlow();
+    const sitesKey = ["web-studio", "sites", "/api/cms"];
+    await waitFor(() => expect(client.getQueryData(sitesKey)).toBeDefined());
+    const first = { id: SITE, label: "Site 1" };
+    fetchMock.mockResolvedValueOnce(
+      Response.json({ sites: [first, { id: "second", label: "Site 2" }] }),
+    );
+    await act(async () => {
+      await client.refetchQueries({ queryKey: sitesKey });
+    });
+
+    const sitePicker = await screen.findByRole("combobox", { name: "Site" });
+    fireEvent.click(sitePicker);
+    fireEvent.click(await screen.findByRole("option", { name: "Site 2" }));
+    expect(sitePicker.textContent).toContain("Site 2");
+
+    fetchMock.mockResolvedValueOnce(Response.json({ sites: [first] }));
+    await act(async () => {
+      await client.refetchQueries({ queryKey: sitesKey });
+    });
+    await waitFor(() =>
+      expect(screen.queryByRole("combobox", { name: "Site" })).toBeNull(),
+    );
+
+    fireEvent.change(screen.getByRole("textbox", { name: "Title" }), {
+      target: { value: "About us" },
+    });
+    await act(async () => {
+      fireEvent.submit(form());
+    });
+    await waitFor(() => expect(create).toHaveBeenCalledOnce());
+    const siteCall = create.mock.calls[0];
+    assert.isDefined(siteCall);
+    expect(JSON.parse(z.string().parse(siteCall[1]?.body))).toEqual({
+      starterKey: "standard",
+      site: SITE,
+      title: "About us",
+      slug: "about-us",
+    });
+    client.clear();
+    cleanup();
+
+    fixture.search = "template=project";
+
+    const project = renderFlow(() =>
+      Response.json({
+        funds: [
+          { id: "f-1", name: "Water Wells" },
+          { id: "f-2", name: "Clinics" },
+        ],
+      }),
+    );
+
+    const fundPicker = screen.getByRole("combobox", { name: "Fund" });
+    await waitFor(() =>
+      expect(fundPicker.hasAttribute("disabled")).toBe(false),
+    );
+    fireEvent.click(fundPicker);
+    fireEvent.click(await screen.findByRole("option", { name: "Clinics" }));
+    expect(fundPicker.textContent).toContain("Clinics");
+
+    project.fetchMock.mockResolvedValueOnce(
+      Response.json({ funds: [{ id: "f-1", name: "Water Wells" }] }),
+    );
+    await act(async () => {
+      await project.client.refetchQueries({
+        queryKey: ["web-studio", "admin-funds"],
+      });
+    });
+    await waitFor(() =>
+      expect(fundPicker.textContent).toContain("Choose a fund"),
+    );
+
+    await act(async () => {
+      fireEvent.submit(project.form());
+    });
+    expect(project.create).not.toHaveBeenCalled();
+    expect(screen.getByText("Choose a fund.")).toBeTruthy();
+    project.client.clear();
+  });
+
   it("keeps the loaded missionary picker usable on a transient 500 refresh with an honest retained notice", async () => {
     fixture.search = "template=missionary-giving";
 

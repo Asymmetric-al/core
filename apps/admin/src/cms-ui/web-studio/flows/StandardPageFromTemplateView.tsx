@@ -13,13 +13,20 @@ import {
   FieldLabel,
 } from "@asym/ui/components/shadcn/field";
 import { Input } from "@asym/ui/components/shadcn/input";
-import { focusOn, pageHeading, useFocusHandoff } from "@asym/ui/hooks";
+import { focusIsLost, focusOn, pageHeading } from "@asym/ui/hooks";
 import { useConfig } from "@payloadcms/ui";
 import { useForm, useSelector } from "@tanstack/react-form";
 import { useQuery } from "@tanstack/react-query";
 import type { UseQueryResult } from "@tanstack/react-query";
 import { formatAdminURL } from "payload/shared";
-import { Suspense, useLayoutEffect, useMemo, useState } from "react";
+import {
+  Suspense,
+  useCallback,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { z } from "zod";
 
 import { runDetached } from "../../../../lib/detached";
@@ -81,22 +88,106 @@ const RETAINED_REFERENCE_NOTE = {
 
 type ChoiceQuery = Pick<UseQueryResult, "isFetching" | "refetch">;
 
-function useChoiceHandoff(fieldId: string, disabled: boolean) {
-  useLayoutEffect(() => {
-    const active = document.activeElement;
+function elementById(doc: Document, id: string): HTMLElement | null {
+  return doc.querySelector<HTMLElement>(
+    `[id="${id.replaceAll("\\", "\\\\").replaceAll('"', '\\"')}"]`,
+  );
+}
 
-    if (disabled && active?.id === fieldId) {
-      focusOn(pageHeading(active));
+function popupOf(trigger: Element | null): HTMLElement | null {
+  if (!trigger) {
+    return null;
+  }
+
+  const popupId = trigger.getAttribute("aria-controls");
+
+  return popupId ? elementById(trigger.ownerDocument, popupId) : null;
+}
+
+function choiceFocusHolder(fieldId: string): HTMLElement | null {
+  const active = document.activeElement;
+
+  if (!(active instanceof HTMLElement)) {
+    return null;
+  }
+
+  if (active.id === fieldId) {
+    return active;
+  }
+
+  const trigger = elementById(document, fieldId);
+
+  return popupOf(trigger)?.contains(active) ? trigger : null;
+}
+
+function viewOwnsChoiceFocus(
+  view: HTMLElement,
+  fieldId: string,
+  active: Element | null,
+): boolean {
+  if (!active) {
+    return false;
+  }
+
+  if (view.contains(active)) {
+    return true;
+  }
+
+  const trigger = elementById(view.ownerDocument, fieldId);
+
+  return Boolean(
+    trigger && view.contains(trigger) && popupOf(trigger)?.contains(active),
+  );
+}
+
+function useChoiceHandoff(fieldId: string, disabled: boolean) {
+  const removedFrom = useRef<HTMLElement | null>(null);
+
+  useLayoutEffect(() => {
+    if (!disabled) {
+      return;
+    }
+
+    const holder = choiceFocusHolder(fieldId);
+
+    if (holder) {
+      focusOn(pageHeading(holder));
     }
   }, [disabled, fieldId]);
 
-  return useFocusHandoff(
-    (from) =>
-      (!disabled &&
-        focusOn(
-          from.ownerDocument.querySelector<HTMLElement>(`#${fieldId}`),
-        )) ||
-      focusOn(pageHeading(from)),
+  useLayoutEffect(() => {
+    const from = removedFrom.current;
+
+    if (!from) {
+      return;
+    }
+
+    if (
+      focusIsLost() &&
+      !(
+        (!disabled && focusOn(elementById(from.ownerDocument, fieldId))) ||
+        focusOn(pageHeading(from))
+      )
+    ) {
+      return;
+    }
+
+    removedFrom.current = null;
+  });
+
+  return useCallback(
+    (view: HTMLElement | null): (() => void) | undefined => {
+      if (!view) {
+        return undefined;
+      }
+
+      return () => {
+        if (viewOwnsChoiceFocus(view, fieldId, document.activeElement)) {
+          removedFrom.current = view.parentElement;
+        }
+      };
+    },
+    [fieldId],
   );
 }
 
@@ -214,7 +305,11 @@ function StandardPageFromTemplateViewContent() {
 
   const defaultSiteId = sitesData?.length === 1 && onlySite ? onlySite.id : "";
 
-  const siteId = chosenSite || defaultSiteId;
+  const activeChosenSite = sitesData?.some((site) => site.id === chosenSite)
+    ? chosenSite
+    : "";
+
+  const siteId = activeChosenSite || defaultSiteId;
 
   const noSite = sitesData !== undefined && sitesData.length === 0;
   const siteDisabled = sitesFailure.blocking !== null || noSite;
@@ -254,9 +349,11 @@ function StandardPageFromTemplateViewContent() {
       ? missionariesData !== undefined
       : fundsData !== undefined);
 
+  const referenceDisabled = !referenceReady;
+
   const referenceNotice = useChoiceHandoff(
     FIELD_IDS.reference,
-    !referenceReady,
+    referenceDisabled,
   );
 
   const referenceOptions =
@@ -266,6 +363,12 @@ function StandardPageFromTemplateViewContent() {
           value: fund.id,
           label: fund.name?.trim() || fund.id,
         }));
+
+  const activeReference = referenceOptions.some(
+    (option) => option.value === reference,
+  )
+    ? reference
+    : "";
 
   const {
     config: { routes },
@@ -301,7 +404,7 @@ function StandardPageFromTemplateViewContent() {
 
       let referenceError: string | undefined;
 
-      if (!standard && !reference) {
+      if (!standard && !activeReference) {
         referenceError =
           family === "missionary" ? "Choose a missionary." : "Choose a fund.";
       }
@@ -326,9 +429,9 @@ function StandardPageFromTemplateViewContent() {
       if (standard) {
         targetPayload = { title: value.title, slug: value.slug };
       } else if (family === "missionary") {
-        targetPayload = { missionaryId: reference };
+        targetPayload = { missionaryId: activeReference };
       } else {
-        targetPayload = { fundId: reference };
+        targetPayload = { fundId: activeReference };
       }
 
       const res = await fetch(createUrl, {
@@ -566,18 +669,14 @@ function StandardPageFromTemplateViewContent() {
           id={FIELD_IDS.reference}
           label={family === "missionary" ? "Missionary" : "Fund"}
           items={referenceOptions}
-          value={reference}
+          value={activeReference}
           onValueChange={(id) => {
             setReference(id);
             fieldErrors.clear("reference");
           }}
           required
           error={fieldErrors.errors.reference}
-          disabled={
-            family === "missionary"
-              ? missionaries.isPending || missionariesFailure.blocking !== null
-              : funds.isPending || fundsFailure.blocking !== null
-          }
+          disabled={referenceDisabled}
           placeholder={
             family === "missionary" ? "Choose a missionary" : "Choose a fund"
           }
