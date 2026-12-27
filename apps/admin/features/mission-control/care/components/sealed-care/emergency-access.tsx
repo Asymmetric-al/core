@@ -26,10 +26,16 @@ import {
   CardHeader,
   CardTitle,
 } from "@asym/ui/components/shadcn/card";
-import { focusOn, pageHeading, useFocusHandoff } from "@asym/ui/hooks";
+import {
+  focusIsLost,
+  focusOn,
+  pageHeading,
+  useFocusHandoff,
+  useLoadRetry,
+} from "@asym/ui/hooks";
 import { ShieldAlert } from "lucide-react";
-import { useId, useLayoutEffect, useRef, useState } from "react";
-import type { ReactElement, ReactNode } from "react";
+import { useCallback, useId, useLayoutEffect, useRef, useState } from "react";
+import type { ReactElement, ReactNode, RefObject } from "react";
 import { toast } from "sonner";
 
 import {
@@ -317,14 +323,31 @@ const reviewKey = (review: EmergencyReview) => `${review.id}:${review.case_id}`;
 function ReviewList({
   children,
   hidden,
+  sectionRef,
+  onFocusState,
 }: {
   children: ReactNode;
   hidden: boolean;
+  sectionRef: RefObject<HTMLElement | null>;
+  onFocusState: (focused: boolean) => void;
 }) {
   const headingId = useId();
 
   return (
-    <section aria-labelledby={headingId} hidden={hidden}>
+    <section
+      ref={sectionRef}
+      aria-labelledby={headingId}
+      hidden={hidden}
+      onFocusCapture={() => onFocusState(true)}
+      onBlurCapture={(event) => {
+        if (
+          !(event.relatedTarget instanceof Node) ||
+          !event.currentTarget.contains(event.relatedTarget)
+        ) {
+          onFocusState(false);
+        }
+      }}
+    >
       <Card>
         <CardHeader>
           <CardTitle>
@@ -345,44 +368,140 @@ function ReviewList({
 
 export function EmergencyReviews({ caseId }: { caseId?: string }) {
   const [editing, setEditing] = useState<string | null>(null);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const listRef = useRef<HTMLElement>(null);
+  const retryRef = useRef<HTMLButtonElement>(null);
+  const listHadFocus = useRef(false);
+  const wasHidden = useRef(false);
+  const wasEditing = useRef(false);
   const query = useEmergencyReviews();
-  const { data, loadError, refreshError } = readKeptLoad(query);
+
+  const findVisibleRetry = useCallback(
+    () =>
+      retryRef.current ??
+      rootRef.current?.querySelector<HTMLElement>(
+        "[data-slot='emergency-reviews-refresh-notice'] button",
+      ) ??
+      null,
+    [],
+  );
+
+  const isFetchingReviews = query.fetchStatus !== "idle";
+
+  const landInReviews = useCallback(
+    (from: HTMLElement | null) => {
+      const dialog = from?.closest<HTMLElement>('[role="dialog"]');
+
+      if (dialog?.isConnected) {
+        return dialog.querySelector<HTMLElement>("textarea");
+      }
+
+      if (isFetchingReviews) {
+        return null;
+      }
+
+      return (
+        findVisibleRetry() ??
+        rootRef.current?.querySelector<HTMLElement>(
+          "section:not([hidden]) button",
+        ) ??
+        pageHeading(from ?? rootRef.current)
+      );
+    },
+    [findVisibleRetry, isFetchingReviews],
+  );
+
+  const {
+    error: retryError,
+    retrying,
+    retry,
+    failureView,
+  } = useLoadRetry({
+    error: query.error,
+    loading: query.isFetching,
+    onRetry: () => query.refetch({ cancelRefetch: false }),
+    landing: landInReviews,
+    retryRef,
+    resetKey: caseId ?? "",
+  });
+
+  const { data, loadError, refreshError } = readKeptLoad({
+    data: query.data,
+    error: query.isPending ? retryError : query.error,
+  });
 
   const reviews = (data?.reviews ?? []).filter(
     (review) => caseId === undefined || review.case_id === caseId,
   );
 
   const current = reviews.find((review) => reviewKey(review) === editing);
-
-  const leavingRetry = useFocusHandoff((from) => {
-    const dialog = from.closest('[role="dialog"]');
-
-    return focusOn(
-      dialog ? dialog.querySelector("textarea") : pageHeading(from),
-    );
-  });
-
-  const retry = () => {
-    query.refetch({ cancelRefetch: false }).catch(globalThis.reportError);
-  };
+  const listHidden = refreshError !== null;
 
   if (editing !== null && !current) {
     setEditing(null);
   }
 
+  useLayoutEffect(() => {
+    const becameHidden = !wasHidden.current && listHidden;
+    wasHidden.current = listHidden;
+
+    if (
+      becameHidden &&
+      !current &&
+      (listRef.current?.contains(document.activeElement) ||
+        (listHadFocus.current && focusIsLost()))
+    ) {
+      listHadFocus.current = false;
+      focusOn(findVisibleRetry() ?? pageHeading(rootRef.current));
+    }
+  }, [current, findVisibleRetry, listHidden]);
+
+  useLayoutEffect(() => {
+    const closed = wasEditing.current && !current;
+    wasEditing.current = current !== undefined;
+
+    if (
+      closed &&
+      (listHidden || loadError !== null) &&
+      (focusIsLost() ||
+        Boolean(listRef.current?.contains(document.activeElement)))
+    ) {
+      focusOn(
+        findVisibleRetry() ??
+          rootRef.current?.querySelector<HTMLElement>(
+            "section:not([hidden]) button",
+          ) ??
+          pageHeading(rootRef.current),
+      );
+    }
+  }, [current, findVisibleRetry, listHidden, loadError]);
+
   if (loadError) {
     return (
-      <Alert variant="destructive">
-        <AlertTitle>Couldn’t load the reviews</AlertTitle>
-        <AlertDescription>
-          <p>
-            There may be emergency access to sealed cases for you to review.
-          </p>
-          <Button variant="outline" size="sm" onClick={retry}>
-            Try again
-          </Button>
-        </AlertDescription>
-      </Alert>
+      <div ref={rootRef}>
+        <Alert
+          key="emergency-reviews-load-error"
+          ref={failureView}
+          variant="destructive"
+        >
+          <AlertTitle>Couldn’t load the reviews</AlertTitle>
+          <AlertDescription>
+            <p>
+              There may be emergency access to sealed cases for you to review.
+            </p>
+            <Button
+              ref={retryRef}
+              variant="outline"
+              size="sm"
+              disabled={retrying || query.isFetching}
+              focusableWhenDisabled
+              onClick={retry}
+            >
+              Try again
+            </Button>
+          </AlertDescription>
+        </Alert>
+      </div>
     );
   }
 
@@ -392,7 +511,11 @@ export function EmergencyReviews({ caseId }: { caseId?: string }) {
     notice = <p role="status">Checking for updated reviews…</p>;
   } else if (refreshError) {
     notice = (
-      <div ref={leavingRetry}>
+      <div
+        key="emergency-reviews-refresh-notice"
+        ref={failureView}
+        data-slot="emergency-reviews-refresh-notice"
+      >
         <DataGridRefreshNotice
           className="px-0"
           error={{
@@ -407,7 +530,7 @@ export function EmergencyReviews({ caseId }: { caseId?: string }) {
   }
 
   return (
-    <>
+    <div ref={rootRef}>
       {current ? (
         <ReviewDialog
           review={current}
@@ -419,7 +542,13 @@ export function EmergencyReviews({ caseId }: { caseId?: string }) {
         notice
       )}
       {reviews.length > 0 ? (
-        <ReviewList hidden={refreshError !== null}>
+        <ReviewList
+          hidden={listHidden}
+          sectionRef={listRef}
+          onFocusState={(focused) => {
+            listHadFocus.current = focused;
+          }}
+        >
           {reviews.map((review) => (
             <ReviewItem
               key={reviewKey(review)}
@@ -429,6 +558,6 @@ export function EmergencyReviews({ caseId }: { caseId?: string }) {
           ))}
         </ReviewList>
       ) : null}
-    </>
+    </div>
   );
 }

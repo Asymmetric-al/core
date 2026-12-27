@@ -437,24 +437,70 @@ describe("a sealed case page (AL-2899)", () => {
     ).toContain("Choose a person");
   });
 
-  it("blocks adding a selected person while refocus rechecks who is eligible", async () => {
+  it("blocks adding a selected person while refocus rechecks who is eligible and keeps Add-person controls focusable", async () => {
     const read = `GET ${API}/sealed-cases/${CASE}/people`;
     const reread = Promise.withResolvers<Response>();
     answer(`PUT ${API}/sealed-cases/${CASE}/people`, { changed: true });
     await selectCandidate();
-    answers.set(read, () => reread.promise);
-    comeBack();
+
+    const picker = screen.getByRole("combobox", { name: "Add somebody" });
+
+    const roleSelect = screen.getByRole("combobox", {
+      name: "Role on this case",
+    });
 
     const submit = screen.getByRole<HTMLButtonElement>("button", {
       name: "Add to case",
     });
 
-    await waitFor(() => expect(submit.disabled).toBe(true));
+    picker.focus();
+    expect(document.activeElement).toBe(picker);
+    answers.set(read, () => reread.promise);
+    comeBack();
+
+    await waitFor(() =>
+      expect(submit.getAttribute("aria-disabled")).toBe("true"),
+    );
+    expect(picker.hasAttribute("disabled")).toBe(false);
+    expect(roleSelect.hasAttribute("disabled")).toBe(false);
+    expect(submit.disabled).toBe(false);
+    expect(document.activeElement).toBe(picker);
     assert.isNotNull(submit.form);
     fireEvent.submit(submit.form);
     reread.resolve(Response.json({ people: [] }));
     await screen.findByText(/There is nobody else/);
     expect(sent).not.toHaveBeenCalled();
+  });
+
+  it("hands focus between Add-person Retry and the recovered form while keeping Retry mounted during a reload", async () => {
+    const read = `GET ${API}/sealed-cases/${CASE}/people`;
+    await selectCandidate();
+
+    const picker = screen.getByRole("combobox", { name: "Add somebody" });
+    picker.focus();
+    answer(read, { error: "x" }, 500);
+    comeBack();
+
+    const retry = await screen.findByRole("button", { name: "Retry" });
+    await waitFor(() => expect(document.activeElement).toBe(retry));
+
+    const pending = Promise.withResolvers<Response>();
+    answers.set(read, () => pending.promise);
+    fireEvent.click(retry);
+    await waitFor(() =>
+      expect(retry.getAttribute("aria-disabled")).toBe("true"),
+    );
+    expect(document.activeElement).toBe(retry);
+
+    pending.resolve(
+      Response.json({ people: [{ user_id: USE, name: "Sol Second" }] }),
+    );
+
+    const recovered = await screen.findByRole("combobox", {
+      name: "Add somebody",
+    });
+
+    await waitFor(() => expect(document.activeElement).toBe(recovered));
   });
 
   it("rechecks a selection after a 500 but forgets it on a 403 even if the same person returns", async () => {
@@ -1270,6 +1316,115 @@ describe("emergency access to review (AL-2899)", () => {
     const link = await screen.findByRole("link", { name: "Loss" });
     expect(link.getAttribute("href")).toBe(`/care/cases/${CASE}`);
     expect(screen.getByText(/They also took over this case/)).toBeTruthy();
+  });
+
+  it("moves focus to Retry when a failed refresh hides a focused Review trigger, or when Cancel or Escape closes an open review dialog during a refresh error", async () => {
+    answer(read, { reviews: [review] });
+    show(
+      <main>
+        <h1>Care</h1>
+        <EmergencyReviews />
+      </main>,
+    );
+
+    const trigger = await screen.findByRole("button", {
+      name: "Review access by Ode Outsider",
+    });
+
+    trigger.focus();
+    answer(read, { error: "x" }, 500);
+    comeBack();
+    const pageRetry = await screen.findByRole("button", { name: "Retry" });
+    await waitFor(() => expect(document.activeElement).toBe(pageRetry));
+
+    answer(read, { reviews: [review] });
+    fireEvent.click(pageRetry);
+
+    const restored = await screen.findByRole("button", {
+      name: "Review access by Ode Outsider",
+    });
+
+    fireEvent.click(restored);
+    const dialog = await screen.findByRole("dialog");
+    answer(read, { error: "x" }, 500);
+    comeBack();
+    await within(dialog).findByRole("button", { name: "Retry" });
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+
+    const afterCancelRetry = await screen.findByRole("button", {
+      name: "Retry",
+    });
+
+    await waitFor(() => expect(document.activeElement).toBe(afterCancelRetry));
+
+    answer(read, { reviews: [review] });
+    fireEvent.click(afterCancelRetry);
+
+    const reopen = await screen.findByRole("button", {
+      name: "Review access by Ode Outsider",
+    });
+
+    fireEvent.click(reopen);
+    const secondDialog = await screen.findByRole("dialog");
+    answer(read, { error: "x" }, 500);
+    comeBack();
+
+    const dialogRetry = await within(secondDialog).findByRole("button", {
+      name: "Retry",
+    });
+
+    dialogRetry.focus();
+    fireEvent.keyDown(dialogRetry, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+
+    const afterEscapeRetry = await screen.findByRole("button", {
+      name: "Retry",
+    });
+
+    await waitFor(() => expect(document.activeElement).toBe(afterEscapeRetry));
+  });
+
+  it("keeps blocking Try again mounted during a no-data retry and lands focus on Try again when a refusal closes an open review dialog", async () => {
+    answer(read, { error: "x" }, 500);
+    show(
+      <main>
+        <h1>Care</h1>
+        <EmergencyReviews />
+      </main>,
+    );
+
+    const tryAgain = await screen.findByRole("button", { name: "Try again" });
+    tryAgain.focus();
+    const pending = Promise.withResolvers<Response>();
+    answers.set(read, () => pending.promise);
+    fireEvent.click(tryAgain);
+
+    await waitFor(() =>
+      expect(tryAgain.getAttribute("aria-disabled")).toBe("true"),
+    );
+    expect(document.activeElement).toBe(tryAgain);
+
+    pending.resolve(Response.json({ reviews: [review] }));
+
+    const trigger = await screen.findByRole("button", {
+      name: "Review access by Ode Outsider",
+    });
+
+    await waitFor(() => expect(document.activeElement).toBe(trigger));
+
+    fireEvent.click(trigger);
+    await screen.findByRole("dialog");
+    answer(read, { error: "x" }, 403);
+    comeBack();
+
+    const refusedTryAgain = await screen.findByRole("button", {
+      name: "Try again",
+    });
+
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await waitFor(() => expect(document.activeElement).toBe(refusedTryAgain));
   });
 });
 
