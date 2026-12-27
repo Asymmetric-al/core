@@ -357,7 +357,7 @@ Both need `people.manage_members`; anyone else reads whom to ask.
 
 - **With the setting off nobody can make an agent.** Changing rights, stopping and disconnecting still work.
 - **Administration shows the entry "Agents"** once connecting is on, the organization has an agent, or the list can't be read. It is not in the side navigation yet.
-- **The consent page puts the program's host first.** The name the program gives itself stands alone under words that say Core can't check it, so neither its writing direction nor a quotation mark in it can change the words around it.
+- **The consent page puts the program's host first.** The name the program gives itself stands alone under words that say Core can't check it, so neither its writing direction nor a quotation mark in it can change the words around it. Core's own command line (`asym`) has no web address, so the page says that Core can't check that it is the real one.
 - **The code goes from the answer straight to the browser's address.** The page never shows it and never puts it in a link. The page is not cached, sends no referrer and can't be framed (`apps/admin/next.config.ts`).
 - **A right needs words of its own** in `apps/admin/app/(app)/settings/agents/agent-text.ts` before agents may have it. A test fails without them.
 
