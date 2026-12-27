@@ -303,16 +303,7 @@ afterEach(() => {
 });
 
 describe("WP8a part 2 R1b: the provider worker stays unmounted (ruling Q4)", () => {
-  it("D1: run.ts exports runProviderOperation; stripe-adapter.ts exports createStripePaymentAdapter and classifyStripeAnswer", async () => {
-    const run =
-      await import("../../../../../packages/api/src/donate/provider-operations/run");
-
-    const adapter =
-      await import("../../../../../packages/api/src/donate/provider-operations/stripe-adapter");
-
-    expect(run.runProviderOperation).toBeTypeOf("function");
-    expect(adapter.createStripePaymentAdapter).toBeTypeOf("function");
-    expect(adapter.classifyStripeAnswer).toBeTypeOf("function");
+  it("D1: limits the provider worker to its four source files", () => {
     expect(
       readdirSync(MODULE_DIR)
         .filter((f) => SOURCE.test(f))

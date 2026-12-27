@@ -22098,6 +22098,28 @@ export type Database = {
         };
         Returns: Json;
       };
+      mail_frozen_claim: {
+        Args: {
+          p_credential_sha256: string | null;
+          p_environment: string | null;
+          p_expected_tenant_id: string;
+          p_id: string | null;
+          p_key_ids: string[] | null;
+        };
+        Returns: Json;
+      };
+      mail_frozen_settle: {
+        Args: {
+          p_answer: string | null;
+          p_call: number | null;
+          p_code: string | null;
+          p_expected_tenant_id: string;
+          p_id: string | null;
+          p_message: string | null;
+          p_message_id: string | null;
+        };
+        Returns: Json;
+      };
       mail_inbound_store: { Args: { p_message: Json | null }; Returns: Json };
       mail_link_source_id: {
         Args: { p_kind: string | null; p_selector: string | null };
@@ -25647,6 +25669,10 @@ export type Database = {
         };
         Returns: Json;
       };
+      set_starting_guide_invitation_hidden: {
+        Args: { p_hidden: boolean | null; p_tenant_id: string };
+        Returns: boolean;
+      };
       set_tenant_status: {
         Args: {
           p_reason: string | null;
@@ -26452,6 +26478,10 @@ export type Database = {
       start_settlement_read: {
         Args: { p_account_id: string | null };
         Returns: Json;
+      };
+      starting_guide_invitation_hidden: {
+        Args: { p_tenant_id: string };
+        Returns: boolean;
       };
       stash_protected_landing_session: {
         Args: {

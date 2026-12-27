@@ -13,8 +13,10 @@ import {
   ItemMedia,
   ItemTitle,
 } from "@asym/ui/components/shadcn/item";
+import { ChevronRight } from "lucide-react";
+import { createElement } from "react";
 
-import { ChevronRight, DynamicIcon } from "../icons";
+import { getIcon } from "../icon-map";
 
 import type { Tile } from "@asym/lib/mission-control/types";
 
@@ -25,6 +27,10 @@ interface TileCardProps {
 // Keeps " · " separators on the preceding feature so wrapped lines never start with "·".
 const FEATURE_SEPARATOR = " · ";
 const ATTACHED_FEATURE_SEPARATOR = " · ";
+
+function renderIcon(name: string) {
+  return createElement(getIcon(name), { "aria-hidden": "true" });
+}
 
 function distinctShortcuts(
   tile: Tile,
@@ -53,9 +59,7 @@ export function TileCard({ tile }: TileCardProps) {
     // The directory is a grid of ~350px cards, so the shortcuts always take
     // their own row: beside the text they squeezed it to a word per line.
     <Item render={<li />} variant="outline" size="sm">
-      <ItemMedia variant="icon">
-        <DynamicIcon name={tile.icon} aria-hidden="true" />
-      </ItemMedia>
+      <ItemMedia variant="icon">{renderIcon(tile.icon)}</ItemMedia>
       <ItemContent className="min-w-0 self-start">
         <ItemTitle>
           <Link
@@ -96,9 +100,7 @@ export function TileCard({ tile }: TileCardProps) {
                 size="sm"
                 render={
                   <Link href={action.href}>
-                    {action.icon && (
-                      <DynamicIcon name={action.icon} aria-hidden="true" />
-                    )}
+                    {action.icon && renderIcon(action.icon)}
                     {action.label}
                   </Link>
                 }

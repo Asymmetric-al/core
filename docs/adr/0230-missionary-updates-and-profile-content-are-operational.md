@@ -33,9 +33,12 @@ cross-review.
    through Core's public projection.
 3. **The tenant's review rule is a publication policy in Core:** one row per
    missionary content path (update, profile), either review required or
-   automatic, changed by a tenant administrator. With no row, review is required.
-   Under automatic, the submit command marks the update or revision approved in
-   the same transaction and writes its media uses as an approval does.
+   automatic, changed by a tenant administrator. With no row, a non-restricted
+   missionary's update or revision is published after checks; a restricted,
+   high-risk, sensitive or not-yet-reviewed worker's always needs review or is
+   withheld (ADR-0121, ADR-0242; amended 2026-12-22, see Amendments).
+   Under automatic, for a worker who passes those checks, the submit command
+   marks the update or revision approved in the same transaction and writes its media uses as an approval does.
 4. **Review capabilities.** Approving needs `updates.review`, which every staff
    sub-role holds by default; the author cannot approve their own, and rejecting
    needs a reason. The author may withdraw their own; a reviewer needs
@@ -65,6 +68,17 @@ cross-review.
   submission waits for review, or is refused or withheld as the worker's level
   requires ([ADR-0242](0242-epistle-style-party-keyed-ministry-update-access.md),
   decision 1). The stored policy does not change.
+
+### 2026-12-22: Publish after checks is the default (ADR-0121)
+
+The founder ruling of 2026-11-30, recorded in
+[ADR-0121](0121-tenant-chosen-public-content-review-and-release-profiles.md) and
+[ADR-0242](0242-epistle-style-party-keyed-ministry-update-access.md), made
+`Publish after checks` the built-in default for non-restricted missionaries. A
+policy that cannot be read still falls back to review. _(Dated history: Decision
+3 originally said "With no row, review is required.")_ This is not built: the
+database still requires review when no row exists, until
+[AL-2911](https://github.com/Asymmetric-al/core/issues/2911) changes it.
 
 ## Source
 

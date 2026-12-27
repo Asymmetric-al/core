@@ -40,6 +40,7 @@ import type {
 
 const GIFT_HISTORY_LIMIT = 100;
 const TIMELINE_ACTIVITY_LIMIT = 50;
+const DUPLICATE_WARNING_LIMIT = 10;
 
 const crmNoteContent = z.object({ title: z.string(), body: z.string() });
 
@@ -328,7 +329,7 @@ export async function getAdminCrmDonorDetail(input: {
         `existing_donor_id.eq.${input.donorId},incoming_donor_id.eq.${input.donorId}`,
       )
       .order("id")
-      .limit(10),
+      .limit(DUPLICATE_WARNING_LIMIT + 1),
     loadCrmCommunications(input),
   ]);
 
@@ -343,6 +344,11 @@ export async function getAdminCrmDonorDetail(input: {
 
   const timelineActivityTruncated =
     activityRows.length > TIMELINE_ACTIVITY_LIMIT;
+
+  const duplicateRows = duplicateResult.data ?? [];
+
+  const duplicateWarningsTruncated =
+    duplicateRows.length > DUPLICATE_WARNING_LIMIT;
 
   const { donor, donations, staged_gifts: stagedGifts } = record;
   const sharedInputs = giftRowInputs(record);
@@ -548,9 +554,8 @@ export async function getAdminCrmDonorDetail(input: {
       new Date(left.occurredAt || 0).getTime(),
   );
 
-  const parsedDuplicates = duplicateCandidateRowsSchema.safeParse(
-    duplicateResult.data ?? [],
-  );
+  const parsedDuplicates =
+    duplicateCandidateRowsSchema.safeParse(duplicateRows);
 
   if (!parsedDuplicates.success) {
     throw new ApiHttpError(500, "Failed to load duplicate warnings.");
@@ -605,7 +610,8 @@ export async function getAdminCrmDonorDetail(input: {
       type: donor.type,
       updatedAt: donor.updated_at,
     },
-    duplicateWarnings,
+    duplicateWarnings: duplicateWarnings.slice(0, DUPLICATE_WARNING_LIMIT),
+    duplicateWarningsTruncated,
     giftHistory,
     giftHistoryTruncated: record.gifts_truncated,
     privacy: {

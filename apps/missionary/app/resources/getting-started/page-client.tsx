@@ -10,6 +10,7 @@ import { ArrowLeft } from "lucide-react";
 import { NothingOffered, ReadProblem } from "../resource-states";
 
 import { useStartingGuide } from "@/components/starting-guide-data";
+import { StartingGuideHomeChoice } from "@/components/starting-guide-invitation";
 
 export default function GettingStartedPage() {
   const guide = useStartingGuide();
@@ -28,7 +29,12 @@ export default function GettingStartedPage() {
       </ButtonLink>
       <PageHeader title={offered?.title ?? "Getting started"} />
       <ReadProblem load={guide} />
-      {offered ? <StartingGuideContent guide={offered} headings="h2" /> : null}
+      {offered ? (
+        <>
+          <StartingGuideContent guide={offered} headings="h2" />
+          <StartingGuideHomeChoice />
+        </>
+      ) : null}
       {guide.data?.state === "not_offered" ? <NothingOffered /> : null}
       {guide.isPending ? (
         <Skeleton aria-busy="true" className="h-64 max-w-prose rounded-lg" />
