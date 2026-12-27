@@ -51,6 +51,7 @@ const mocks = vi.hoisted(() => ({
     (rows: Donor[], _init: RequestInit): Response | Promise<Response> =>
       Response.json({ donors: rows, hasMore: false, nextOffset: null }),
   ),
+  monthly: vi.fn<() => Response>(),
   transport: vi.fn<(path: string, init: RequestInit) => Promise<Response>>(),
 }));
 
@@ -107,6 +108,10 @@ async function renderPage(nextPage?: (init: RequestInit) => Promise<Response>) {
   serveWorkspace("missionary-1", (path, init) => {
     if (init.method === "PUT") {
       return mocks.transport(path, init);
+    }
+
+    if (path === "/api/missionary/recurring?donorId=donor-1") {
+      return mocks.monthly();
     }
 
     if (path === "/api/missionary/donors?limit=50&offset=50") {
@@ -184,9 +189,30 @@ async function startChange(action: "remove" | "restore") {
   }
 }
 
+async function returnBeforeRestoreAnswers() {
+  const restore = Promise.withResolvers<Response>();
+  mocks.rows[0] = donor({ updates_removed: true });
+  mocks.transport.mockReturnValueOnce(restore.promise);
+  const { client, leave, openPartners } = await renderPage();
+  await startChange("restore");
+  expect(mocks.transport).toHaveBeenCalledExactlyOnceWith(
+    PATH,
+    expect.objectContaining({ body: JSON.stringify({ removed: false }) }),
+  );
+  leave();
+  mocks.rows[0] = donor();
+  vi.setSystemTime(Date.now() + 31_000);
+  await openPartners();
+  await waitFor(() => expect(screen.queryByText(STANDING)).toBeNull());
+  expect(mocks.read).toHaveBeenCalledTimes(2);
+
+  return { client, restore };
+}
+
 beforeEach(() => {
   mocks.rows = [donor(), donor({ id: "donor-2", name: "Partner Two" })];
   mocks.read.mockReset();
+  mocks.monthly.mockReset();
   mocks.transport.mockReset();
   vi.stubGlobal(
     "matchMedia",
@@ -205,6 +231,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
@@ -285,6 +312,321 @@ describe("AL-3534 a missionary decides who reads their partners-only updates", (
     expect(
       within(restored.menu).getByRole("menuitem", { name: REMOVE }),
     ).toBeDefined();
+  });
+
+  it("keeps the roster warning after restoring access until fresh partners arrive", async () => {
+    const refresh = Promise.withResolvers<Response>();
+    mocks.rows[0] = donor({ updates_removed: true });
+    const { client } = await renderPage(() => refresh.promise);
+    mocks.read.mockReturnValueOnce(new Response(null, { status: 500 }));
+    await act(async () => {
+      await client.refetchQueries({ queryKey: ["donors"] });
+    });
+    const warning = await screen.findByRole("alert");
+    expect(warning.textContent).toContain("partners");
+    expect(screen.getByText(STANDING)).toBeDefined();
+
+    mocks.read.mockReturnValueOnce(refresh.promise);
+    answer(200, { ok: true }, false);
+    await startChange("restore");
+    await waitFor(() => expect(screen.queryByText(STANDING)).toBeNull());
+    expect(mocks.read).toHaveBeenCalledTimes(3);
+    expect(screen.getByRole("heading", { name: "Partner One" })).toBeDefined();
+    expect(screen.queryAllByRole("alert")).toHaveLength(1);
+
+    await act(async () => {
+      refresh.resolve(
+        Response.json({ donors: [donor({ name: "Updated Partner" })] }),
+      );
+    });
+    await screen.findByRole("heading", { name: "Updated Partner" });
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it.each([200, 503])(
+    "keeps the newer removal and its %i refresh when a restore answers after remount",
+    async (status) => {
+      const success = vi.spyOn(toast, "success");
+      const { restore } = await returnBeforeRestoreAnswers();
+      const recheck = Promise.withResolvers<Response>();
+      mocks.read
+        .mockReturnValueOnce(recheck.promise)
+        .mockReturnValue(new Response(null, { status: 503 }));
+      answer(200, { ok: true }, true);
+      await startChange("remove");
+      await waitFor(() => expect(mocks.read).toHaveBeenCalledTimes(3));
+      expect(mocks.transport).toHaveBeenNthCalledWith(
+        2,
+        PATH,
+        expect.objectContaining({ body: JSON.stringify({ removed: true }) }),
+      );
+      await screen.findByText(STANDING);
+      const signal = mocks.read.mock.calls[2]?.[1].signal;
+      expect(signal?.aborted).toBe(false);
+
+      await act(async () => restore.resolve(Response.json({ ok: true })));
+      expect(signal?.aborted).toBe(false);
+      expect(mocks.read).toHaveBeenCalledTimes(3);
+      expect(screen.getByText(STANDING)).toBeDefined();
+      const updated = donor({ name: "Updated Partner", updates_removed: true });
+      await act(async () =>
+        recheck.resolve(Response.json({ donors: [updated] }, { status })),
+      );
+      await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+      const name = status === 200 ? "Updated Partner" : "Partner One";
+      await screen.findByRole("heading", { name });
+      expect(screen.getByText(STANDING)).toBeDefined();
+      const { menu } = await openMenu();
+      expect(
+        within(menu).getByRole("menuitem", { name: LET_BACK }),
+      ).toBeDefined();
+      expect(success).toHaveBeenCalledExactlyOnceWith(
+        "Partner One is removed from your partners-only updates",
+      );
+    },
+  );
+
+  it("keeps the newer roster and monthly gifts when a restore answers after the removal refresh", async () => {
+    const { restore } = await returnBeforeRestoreAnswers();
+    mocks.monthly.mockReturnValueOnce(
+      Response.json({
+        support: [
+          {
+            donor_id: null,
+            amount_cents: 4235,
+            currency: "usd",
+            status: "active",
+            next_date: null,
+            invoice_status: "paid",
+          },
+        ],
+      }),
+    );
+    fireEvent.click(screen.getByRole("tab", { name: "Recurring" }));
+    fireEvent.click(screen.getByRole("button", { name: "Monthly gifts" }));
+    await screen.findByText(/\$42\.35 a month/);
+
+    const updated = donor({ name: "Updated Partner", updates_removed: true });
+    mocks.read.mockReturnValueOnce(Response.json({ donors: [updated] }));
+    answer(200, { ok: true });
+    await startChange("remove");
+    await screen.findByRole("heading", { name: "Updated Partner" });
+    await screen.findByText(STANDING);
+
+    await act(async () => restore.resolve(Response.json({ ok: true })));
+    expect(mocks.read).toHaveBeenCalledTimes(3);
+    expect(
+      screen.getByRole("heading", { name: "Updated Partner" }),
+    ).toBeDefined();
+    expect(screen.getByText(STANDING)).toBeDefined();
+    expect(mocks.monthly).toHaveBeenCalledOnce();
+    expect(screen.getByText(/\$42\.35 a month/)).toBeDefined();
+  });
+
+  it.each([403, 503])(
+    "checks the roster when a newer removal returns %i and an older restore succeeds",
+    async (status) => {
+      const success = vi.spyOn(toast, "success");
+      const { client, restore } = await returnBeforeRestoreAnswers();
+      const prior = Promise.withResolvers<Response>();
+      const check = Promise.withResolvers<Response>();
+      mocks.read
+        .mockReturnValueOnce(prior.promise)
+        .mockReturnValueOnce(check.promise);
+
+      const reading =
+        status === 403
+          ? client.refetchQueries({ queryKey: ["donors"] })
+          : Promise.resolve();
+
+      answer(status, { error: "Removal failed" });
+      await startChange("remove");
+      const dialog = await screen.findByRole("alertdialog");
+      await within(dialog).findByRole("alert");
+      expect(mocks.read).toHaveBeenCalledTimes(3);
+      await act(async () => restore.resolve(Response.json({ ok: true })));
+      expect(mocks.read).toHaveBeenCalledTimes(4);
+      expect(mocks.read.mock.calls[2]?.[1].signal?.aborted).toBe(true);
+      expect(mocks.read.mock.calls[3]?.[1].signal?.aborted).toBe(false);
+      expect(success).not.toHaveBeenCalled();
+      fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+      await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+      expect(screen.queryByText(STANDING)).toBeNull();
+
+      await act(async () => {
+        prior.resolve(Response.json({ donors: [] }));
+        check.resolve(
+          Response.json({
+            donors: [donor({ name: "Checked Partner", updates_removed: true })],
+          }),
+        );
+        await reading;
+      });
+      await screen.findByRole("heading", { name: "Checked Partner" });
+      expect(screen.getByText(STANDING)).toBeDefined();
+      expect(mocks.transport).toHaveBeenCalledTimes(2);
+    },
+  );
+
+  it.each([
+    { action: "restore", status: 403 },
+    { action: "restore", status: 503 },
+    { action: "remove", status: 403 },
+    { action: "remove", status: 503 },
+  ] as const)(
+    "shows the original $action result when the retry returns $status and refreshes fail",
+    async ({ action, status }) => {
+      const success = vi.spyOn(toast, "success");
+      const error = vi.spyOn(toast, "error");
+      const original = Promise.withResolvers<Response>();
+      const removed = action === "remove";
+      mocks.rows[0] = donor({ updates_removed: !removed });
+      mocks.transport.mockReturnValueOnce(original.promise);
+      const { leave, openPartners } = await renderPage();
+      await startChange(action);
+      leave();
+      await openPartners();
+      mocks.read.mockReturnValue(new Response(null, { status: 503 }));
+      answer(status, { error: "Retry failed" });
+      await startChange(action);
+
+      if (removed) {
+        const dialog = await screen.findByRole("alertdialog");
+        await within(dialog).findByRole("alert");
+        fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+      }
+
+      await waitFor(() => {
+        expect(screen.queryByRole("alertdialog")).toBeNull();
+        expect(error).toHaveBeenCalledTimes(removed ? 0 : 1);
+      });
+      expect(mocks.transport).toHaveBeenCalledTimes(2);
+      await act(async () => original.resolve(Response.json({ ok: true })));
+      expect(mocks.read).toHaveBeenCalledTimes(status === 403 ? 2 : 3);
+      expect(success).not.toHaveBeenCalled();
+      await waitFor(() =>
+        expect(screen.queryAllByText(STANDING)).toHaveLength(removed ? 1 : 0),
+      );
+      const { menu } = await openMenu();
+      expect(
+        within(menu).getByRole("menuitem", {
+          name: removed ? LET_BACK : REMOVE,
+        }),
+      ).toBeDefined();
+    },
+  );
+
+  it("checks again when the original removal succeeds after an uncertain retry started a read", async () => {
+    const first = Promise.withResolvers<Response>();
+    const beforeSave = Promise.withResolvers<Response>();
+    mocks.transport.mockReturnValueOnce(first.promise);
+    const { leave, openPartners } = await renderPage();
+    await startChange("remove");
+    leave();
+    await openPartners();
+    mocks.read.mockReturnValueOnce(beforeSave.promise);
+    answer(503, { error: "Retry failed" });
+    await startChange("remove");
+    const dialog = await screen.findByRole("alertdialog");
+    await within(dialog).findByRole("alert");
+    expect(mocks.read).toHaveBeenCalledTimes(2);
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+
+    mocks.rows[0] = donor({ updates_removed: true });
+    await act(async () => first.resolve(Response.json({ ok: true })));
+    await act(async () =>
+      beforeSave.resolve(Response.json({ donors: [donor()] })),
+    );
+    expect(mocks.read).toHaveBeenCalledTimes(3);
+    await screen.findByText(STANDING);
+  });
+
+  it("keeps both partners' successful restores across remounts when reads fail", async () => {
+    const first = Promise.withResolvers<Response>();
+    mocks.rows = mocks.rows.map((row) => ({ ...row, updates_removed: true }));
+    mocks.transport.mockReturnValueOnce(first.promise);
+    const { leave, openPartners } = await renderPage();
+    await startChange("restore");
+    leave();
+    await openPartners();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Select second partner" }),
+    );
+    await screen.findByRole("heading", { name: "Partner Two" });
+    mocks.read
+      .mockReturnValueOnce(new Response(null, { status: 503 }))
+      .mockReturnValueOnce(new Response(null, { status: 503 }));
+    answer(200, { ok: true });
+    await startChange("restore");
+    await waitFor(() => expect(screen.queryByText(STANDING)).toBeNull());
+    expect(mocks.transport).toHaveBeenNthCalledWith(
+      2,
+      "/api/missionary/donors/donor-2/update-access",
+      expect.objectContaining({ body: JSON.stringify({ removed: false }) }),
+    );
+
+    await act(async () => first.resolve(Response.json({ ok: true })));
+    expect(mocks.read).toHaveBeenCalledTimes(3);
+    expect(screen.getByRole("heading", { name: "Partner Two" })).toBeDefined();
+    expect(screen.queryByText(STANDING)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Select partner" }));
+    await screen.findByRole("heading", { name: "Partner One" });
+    expect(screen.queryByText(STANDING)).toBeNull();
+  });
+
+  it("does not apply an old save to a replacement roster with the same key", async () => {
+    const success = vi.spyOn(toast, "success");
+    const restore = Promise.withResolvers<Response>();
+    mocks.rows[0] = donor({ updates_removed: true });
+    mocks.transport.mockReturnValueOnce(restore.promise);
+    const { client, leave, openPartners } = await renderPage();
+    await startChange("restore");
+    leave();
+    client.removeQueries({ queryKey: ["donors"] });
+    await openPartners();
+    await screen.findByText(STANDING);
+    const fresh = Promise.withResolvers<Response>();
+    mocks.read.mockReturnValueOnce(fresh.promise);
+    const reading = client.refetchQueries({ queryKey: ["donors"] });
+    await act(async () => restore.resolve(Response.json({ ok: true })));
+    expect(mocks.read.mock.calls[2]?.[1].signal?.aborted).toBe(false);
+    expect(mocks.read).toHaveBeenCalledTimes(3);
+    expect(screen.getByText(STANDING)).toBeDefined();
+    expect(success).not.toHaveBeenCalled();
+    await act(async () => {
+      fresh.resolve(Response.json({ donors: [donor()] }));
+      await reading;
+    });
+    await waitFor(() => expect(screen.queryByText(STANDING)).toBeNull());
+  });
+
+  it("keeps a saved removal ahead of a background read while Partners is closed", async () => {
+    const save = Promise.withResolvers<Response>();
+    const prior = Promise.withResolvers<Response>();
+    mocks.transport.mockReturnValueOnce(save.promise);
+    const { client, leave, openPartners } = await renderPage();
+    await startChange("remove");
+    leave();
+    mocks.read.mockReturnValueOnce(prior.promise);
+
+    const reading = client.refetchQueries({
+      queryKey: ["donors"],
+      type: "inactive",
+    });
+
+    const signal = mocks.read.mock.calls[1]?.[1].signal;
+    expect(signal?.aborted).toBe(false);
+    await act(async () => save.resolve(Response.json({ ok: true })));
+    expect(signal?.aborted).toBe(true);
+    await act(async () => {
+      prior.resolve(Response.json({ donors: [donor()] }));
+      await reading;
+    });
+    mocks.read.mockReturnValueOnce(new Response(null, { status: 503 }));
+    await openPartners();
+    await screen.findByText(STANDING);
+    expect(mocks.read).toHaveBeenCalledTimes(3);
   });
 
   it.each([

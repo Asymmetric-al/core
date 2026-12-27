@@ -6,6 +6,7 @@ import { toast } from "sonner";
 
 import { setPartnerUpdateAccess } from "./donor-mutation-client";
 
+import type { DonorMutationResult } from "./donor-mutation-client";
 import type { Donor } from "./donor-types";
 
 const NOT_SAVED = "This couldn’t be saved. Please try again.";
@@ -22,11 +23,14 @@ export type PartnerUpdateAccess = {
 
 export function usePartnerUpdateAccess({
   partner,
-  onChanged,
+  beginChange,
   onNotSetUp,
 }: {
   partner: Donor | null;
-  onChanged: (donorId: string, removed: boolean) => Promise<void>;
+  beginChange: (
+    donorId: string,
+    removed: boolean,
+  ) => ((answer: DonorMutationResult) => Promise<boolean>) | null;
   onNotSetUp: () => void;
 }): PartnerUpdateAccess {
   const partnerId = partner && !partner.is_anonymous ? partner.id : null;
@@ -45,6 +49,12 @@ export function usePartnerUpdateAccess({
       return false;
     }
 
+    const finish = beginChange(donorId, removed);
+
+    if (!finish) {
+      return false;
+    }
+
     inFlight.current = true;
     setIsSaving(true);
     setError(null);
@@ -52,9 +62,11 @@ export function usePartnerUpdateAccess({
     try {
       const outcome = await setPartnerUpdateAccess({ donorId, removed });
 
-      if (outcome.ok) {
-        await onChanged(donorId, removed).catch(() => undefined);
+      if (!(await finish(outcome))) {
+        return false;
+      }
 
+      if (outcome.ok) {
         return true;
       }
 

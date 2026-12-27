@@ -9,10 +9,14 @@ import { z } from "zod";
 
 import { ownApiFetch } from "@asym/database/own-api";
 
+import { isFinalAnswer } from "../command-keys";
+import { runDetached } from "../detached";
 import {
   isWorkerRecordNotSetUpError,
   readRouteRefusal,
 } from "../worker-record-state";
+
+import type { InfiniteData, Query } from "@tanstack/react-query";
 
 /**
  * Missionary "Partners" donor rows.
@@ -186,6 +190,21 @@ const partnersPageSchema = z.looseObject({
 
 const MISSIONARY_DONOR_PAGE_SIZE = 50;
 
+type RosterData = InfiniteData<MissionaryDonorRowsPage>;
+
+type RosterQuery = Query<MissionaryDonorRowsPage, Error, RosterData>;
+
+interface AccessChanges {
+  latestStarted: number;
+  latestConfirmed: number;
+  pending: number;
+}
+
+const accessChangesByRoster = new WeakMap<
+  RosterQuery,
+  Map<string, AccessChanges>
+>();
+
 async function fetchMissionaryDonorRowsPage(
   offset: number,
   signal: AbortSignal,
@@ -243,18 +262,26 @@ export function useMissionaryDonorRows(
 
   const data = query.data?.pages.flatMap((page) => page.donors) ?? [];
 
-  function setCachedUpdateRemoval(donorId: string, removed: boolean) {
-    const cached = client.getQueryState(options.queryKey);
+  const roster = { queryKey: options.queryKey, exact: true };
 
-    if (!cached?.data || isWorkerRecordNotSetUpError(cached.error)) {
+  const findRoster = () =>
+    client
+      .getQueryCache()
+      .find<MissionaryDonorRowsPage, Error, RosterData>(roster);
+
+  function setCachedUpdateRemoval(
+    cached: RosterQuery,
+    donorId: string,
+    removed: boolean,
+  ) {
+    if (!cached.state.data || isWorkerRecordNotSetUpError(cached.state.error)) {
       return;
     }
 
-    client.setQueryData(
-      options.queryKey,
-      {
-        ...cached.data,
-        pages: cached.data.pages.map((page) => ({
+    cached.setState({
+      data: {
+        ...cached.state.data,
+        pages: cached.state.data.pages.map((page) => ({
           ...page,
           donors: page.donors.map((row) =>
             row.id === donorId && !row.is_anonymous
@@ -263,8 +290,70 @@ export function useMissionaryDonorRows(
           ),
         })),
       },
-      { updatedAt: cached.dataUpdatedAt },
-    );
+    });
+  }
+
+  function beginUpdateRemoval(donorId: string, removed: boolean) {
+    const cached = findRoster();
+
+    if (!cached) {
+      return null;
+    }
+
+    const changes =
+      accessChangesByRoster.get(cached) ?? new Map<string, AccessChanges>();
+
+    const order = changes.get(donorId) ?? {
+      latestStarted: 0,
+      latestConfirmed: 0,
+      pending: 0,
+    };
+
+    accessChangesByRoster.set(cached, changes);
+    changes.set(donorId, order);
+    order.latestStarted += 1;
+    order.pending += 1;
+    const attempt = order.latestStarted;
+
+    return async (answer: { ok: boolean; status?: number }) => {
+      try {
+        if (findRoster() !== cached || attempt < order.latestConfirmed) {
+          return false;
+        }
+
+        const latest = attempt === order.latestStarted;
+
+        if (
+          !answer.ok &&
+          answer.status !== undefined &&
+          isFinalAnswer(answer.status)
+        ) {
+          return latest;
+        }
+
+        if (!cached.isActive()) {
+          runDetached(cached.cancel({ revert: true }));
+        }
+
+        if (!answer.ok) {
+          runDetached(client.invalidateQueries(roster));
+
+          return latest;
+        }
+
+        order.latestConfirmed = attempt;
+        setCachedUpdateRemoval(cached, donorId, removed);
+        await client.invalidateQueries(roster);
+
+        return attempt === order.latestStarted && findRoster() === cached;
+      } finally {
+        order.pending -= 1;
+
+        if (order.pending === 0) {
+          changes.delete(donorId);
+        }
+      }
+    };
   }
 
   async function loadMore() {
@@ -280,7 +369,7 @@ export function useMissionaryDonorRows(
     hasMore: query.hasNextPage,
     isLoadingMore: query.isFetchingNextPage,
     loadMore,
-    setCachedUpdateRemoval,
+    beginUpdateRemoval,
     /**
      * Nothing has loaded and a load is running or waiting. Offline, a load
      * with nothing cached waits for the connection: pending and paused, not

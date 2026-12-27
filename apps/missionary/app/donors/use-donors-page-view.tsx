@@ -224,11 +224,7 @@ function useDonorsPageView(): DonorsPageViewModel {
 
   const updateAccess = usePartnerUpdateAccess({
     partner: selectedDonor,
-    onChanged: (donorId, removed) => {
-      donorsQuery.setCachedUpdateRemoval(donorId, removed);
-
-      return handleRefreshDonors();
-    },
+    beginChange: donorsQuery.beginUpdateRemoval,
     onNotSetUp: refusedNotSetUp,
   });
 
