@@ -1259,6 +1259,21 @@ describe("CRM record drawer", () => {
     expect(screen.queryByText("Type not known")).toBeNull();
   });
 
+  it("keeps the record title outside the scrolling notes and activity", () => {
+    const dialog = within(renderDrawer());
+    const note = dialog.getByLabelText("Add a note");
+
+    const title = dialog.getByRole("heading", {
+      name: "Theodore Lindqvist",
+      level: 2,
+    });
+
+    const body = note.closest('[data-slot="scroll-area-viewport"]');
+    assert.isNotNull(body);
+    expect(body.contains(title)).toBe(false);
+    expect(dialog.queryByText("CRM record")).toBeNull();
+  });
+
   it("titles the drawer with the record name and offers no canned summary", () => {
     const dialog = renderDrawer();
     expect(

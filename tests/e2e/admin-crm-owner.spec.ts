@@ -236,6 +236,35 @@ test.describe("CRM touch controls", () => {
     viewport: { width: 320, height: 640 },
   });
 
+  test("the record name stays visible while staff write a note", async ({
+    page,
+  }) => {
+    await page.route("**/api/admin/crm/records?*", (route) =>
+      route.fulfill({ json: list(row) }),
+    );
+    await page.route(`**/api/admin/crm/records/${row.id}`, (route) =>
+      route.fulfill({
+        json: {
+          ...cleared,
+          donor: { ...cleared.donor, name: row.displayName },
+        },
+      }),
+    );
+    await page.goto(crm.href, { waitUntil: "domcontentloaded" });
+    await page
+      .getByRole("button", { name: row.displayName, exact: true })
+      .tap();
+
+    const dialog = page.getByRole("dialog", { name: row.displayName });
+    const note = dialog.getByRole("textbox", { name: "Add a note" });
+    await note.tap();
+    await expect(note).toBeFocused();
+    await expect(note).toBeInViewport();
+    await expect(
+      dialog.getByRole("heading", { name: row.displayName, level: 2 }),
+    ).toBeInViewport({ ratio: 1 });
+  });
+
   for (const [view, width] of [
     ["table", 320],
     ["board", 390],

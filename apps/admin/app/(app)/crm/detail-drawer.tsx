@@ -134,14 +134,29 @@ function DetailDrawerTitleLine({
 
 function DetailDrawerHeader({
   closeButtonRef,
+  display,
   onClose,
+  recordId,
 }: {
   closeButtonRef: RefObject<HTMLButtonElement | null>;
+  display: string;
   onClose: () => void;
+  recordId: string;
 }) {
   return (
-    <div className="flex shrink-0 items-center justify-between gap-3 border-b px-4 py-3 sm:px-6">
-      <p className="text-sm font-medium text-muted-foreground">CRM record</p>
+    <div className="flex shrink-0 items-center justify-between gap-3 border-b px-4 py-3 wrap-anywhere sm:px-6">
+      <ScrollArea
+        className="min-w-0"
+        contentClassName="pr-3"
+        viewportProps={{ className: "max-h-28" }}
+      >
+        <SharedNamedViewTransition
+          name={crmRecordTitleTransitionName(recordId)}
+        >
+          {/* The record name is the sheet's accessible title. */}
+          <SheetTitle className="text-xl tracking-tight">{display}</SheetTitle>
+        </SharedNamedViewTransition>
+      </ScrollArea>
       <Button
         ref={closeButtonRef}
         variant="ghost"
@@ -296,14 +311,6 @@ function DetailDrawerIdentity({
         </SharedNamedViewTransition>
         {/* wrap-break-word: long names wrap in the title (it inherits). */}
         <div className="flex min-w-0 flex-col gap-1.5 wrap-break-word">
-          <SharedNamedViewTransition
-            name={crmRecordTitleTransitionName(contact.id)}
-          >
-            {/* The record name is the sheet's accessible title. */}
-            <SheetTitle className="text-xl tracking-tight">
-              {display}
-            </SheetTitle>
-          </SharedNamedViewTransition>
           <p className="text-sm text-muted-foreground">
             <DetailDrawerTitleLine
               organization={contact.primaryOrganization}
@@ -1083,7 +1090,9 @@ export function RecordDrawer({
         <div className="flex min-h-0 flex-1 flex-col">
           <DetailDrawerHeader
             closeButtonRef={closeButtonRef}
+            display={display}
             onClose={onClose}
+            recordId={contact.id}
           />
 
           <ScrollArea className="min-h-0 flex-1">
