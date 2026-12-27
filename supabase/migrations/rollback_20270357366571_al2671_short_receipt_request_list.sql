@@ -1,4 +1,4 @@
--- Rollback of 20270357423200_al2671_short_receipt_request_list.sql (AL-2671 FR-33).
+-- Rollback of 20270357366571_al2671_short_receipt_request_list.sql (AL-2671 FR-33).
 -- The function returns to the text of 20270357366500, with owner, marks and
 -- grants as they were. No row changes. Take back the release that asks for 100
 -- mails first: with it, a run could list 100 requests and count a try for those

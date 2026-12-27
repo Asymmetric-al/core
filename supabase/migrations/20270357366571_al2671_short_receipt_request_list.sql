@@ -21,7 +21,7 @@
 -- pg_catalog.pg_get_functiondef('private.due_receipt_requests(integer)'::regprocedure)
 -- LIKE '%LEAST(p_limit, 25)%'.
 --
--- Down: rollback_20270357423200_al2671_short_receipt_request_list.sql, after
+-- Down: rollback_20270357366571_al2671_short_receipt_request_list.sql, after
 -- the release that asks for 100 is taken back.
 
 BEGIN;

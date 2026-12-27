@@ -3937,7 +3937,7 @@ There are four kinds of due mail: requests from staff, unfinished mails, receipt
 issued again and new receipts. The run takes them in turn, one of each. The turns
 between organizations hold inside each kind. It asks the database for up to 100
 mails of each kind, and asks again when a list was full. A list of requests holds
-at most 25 (`20270357423200_al2671_short_receipt_request_list.sql`), because being
+at most 25 (`20270357366571_al2671_short_receipt_request_list.sql`), because being
 listed already counts as one of a request's three tries.
 
 Each organization sends with its own Resend key. After 5 mails in a row that the
@@ -3953,7 +3953,7 @@ others of its organization.
 
 `rollback_20270357366500_al2671_fair_mail_turns.sql`, run as role `postgres`,
 restores the four functions at any time. If
-`20270357423200_al2671_short_receipt_request_list.sql` is applied too, take back
+`20270357366571_al2671_short_receipt_request_list.sql` is applied too, take back
 the application first, then run its own rollback, then this one. A later repair
 that replaces `public.mail_delivery_sweep` or one of its three lists must keep the
 turns, or one organization's bulk holds back everyone's mail again.
