@@ -10,6 +10,7 @@ import type {
   OrganizationFundRestrictionClass,
   OrganizationFundSummary,
 } from "@asym/database/types";
+import { useIsHydrated } from "@asym/lib/hooks/use-locale-format";
 import {
   MetricCard,
   MetricGrid,
@@ -213,6 +214,8 @@ export function OrganizationFundShortcuts({
   periodLabel: string;
   enabled?: boolean;
 }) {
+  const hydrated = useIsHydrated();
+
   const { summary, isError } = useOrganizationFundsSummary(period, {
     enabled,
   });
@@ -220,7 +223,7 @@ export function OrganizationFundShortcuts({
   const nothingPinned =
     summary !== null && pinnedOrganizationFunds(summary.funds).length === 0;
 
-  if (!enabled || nothingPinned) {
+  if (!hydrated || !enabled || nothingPinned) {
     return null;
   }
 
