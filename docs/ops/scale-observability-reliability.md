@@ -476,6 +476,71 @@ Official references:
 - [Pausing a Vercel project](https://vercel.com/docs/projects/managing-projects#pausing-a-project)
 - [Pausing Inngest functions](https://www.inngest.com/docs/guides/pause-functions)
 
+## Bringing Back One Organization's Updates
+
+When one organization has lost ministry updates and the rest of the database is
+fine, do not restore the database. That would take every other organization back to
+the restore point too. Put the lost updates back into the live database instead. The
+others are not touched, nobody has to stop working, and a donor can stop a monthly
+gift at any moment.
+
+**It reaches databases on this machine only**, like the other recovery tools. It may
+reach a hosted one when the owner has approved the hosted rehearsal of #2683. The
+intent and the further steps are in the change
+[recover-one-organization](../../openspec/changes/recover-one-organization/proposal.md).
+
+1. **Restore a backup from before the loss** into a database that nothing uses. It
+   holds every organization's records, so guard it like the live one. First read
+   [what will act on its own](#2-restore) in a restored copy.
+2. **Compare.** This changes nothing. Keep the plan outside the repository:
+
+   ```bash
+   COPY_URL=postgresql://postgres:postgres@127.0.0.1:55432/postgres \
+   LIVE_URL=postgresql://postgres:postgres@127.0.0.1:54322/postgres \
+     node scripts/ops/organization-recovery.mts compare \
+     --organization <organization id> --plan ~/recovery-plan.json \
+     --copy-url-env COPY_URL --live-url-env LIVE_URL
+   ```
+
+   It prints for each table how many records are missing, changed or new, and writes
+   the missing updates to the plan: title, date, and when each was deleted and by which
+   login, if the audit log says so.
+
+3. **Let the organization choose.** Missionaries delete updates on purpose. Take
+   those out of `updates` in the plan. Every update that stays in the plan comes
+   back.
+4. **Put back.** Run `put-back` with the same `--plan` and both `-url-env` options.
+   It says what it would do. Run it again with `--apply`. Each update goes back whole
+   or not at all. A second run finds the updates there and leaves them, so run it again
+   if it broke off.
+5. **Tell the staff.** Approved updates wait for their review again. Until then nobody
+   else sees them. They and their comments come back as they were at the backup, so a
+   later correction is lost. Approving an update shows its comments too, so staff read
+   both first.
+6. **Delete the copy and the plan.** A title can name a protected worker.
+
+What does not come back:
+
+- **Records that changed.** They are counted and stay as they are. Staff correct them
+  by hand.
+- **Other kinds of records**, also when they are missing. `put-back` knows only
+  ministry updates with their comments, likes, prayers and fires. If the update itself
+  still exists, a comment that is missing on it stays away too.
+- Comments that staff deleted, and comments and reactions of a person whose login is
+  gone, with the replies to them. The command says how many.
+- Picture files. A database holds only their names. See
+  [the second copy of stored files](#the-second-copy-of-stored-files).
+
+The website's pages (`cms`) and tables without an organization's id are not compared.
+
+| Message                                                  | What to do                                                                    |
+| -------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| `Not put back: 1`, then the update and a reason          | The others are back. Remove the reason and run it again, or leave that update |
+| `Its author isn't known, so staff could not approve it.` | It would stay hidden for good. Have somebody write it again                   |
+| `The organization is closed, and it stays closed.`       | Nothing. A closed organization is not repaired                                |
+| `The database login can't read every record.`            | Use a login that row security does not limit, such as `postgres`              |
+| `… exists already.`                                      | Name another file for the plan, so that nobody's choices are overwritten      |
+
 ## Deployment Cost And Reliability Control
 
 Vercel affected-project deployments are the first monorepo spend-control gate

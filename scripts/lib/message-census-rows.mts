@@ -46,6 +46,10 @@ export type NonproductionClass = {
 export const SEND_FUNCTIONS: readonly SendFunction[] = [
   { file: "packages/api/src/email/gateway-core.ts", symbol: "deliverMail" },
   {
+    file: "packages/api/src/email/frozen-mail.ts",
+    symbol: "deliverFrozenMail",
+  },
+  {
     file: "packages/api/src/identity/auth-mail-store.ts",
     symbol: "deliverAuthMail",
   },
@@ -114,6 +118,10 @@ export const MESSAGE_CENSUS_ROWS: readonly CensusRow[] = [
       {
         file: "packages/email/resend/sdk.ts",
         symbol: "createResendClientInstance",
+      },
+      {
+        file: "packages/email/resend/prepared.ts",
+        symbol: "sendPreparedEmail",
       },
       { file: "packages/email/resend/send.ts", symbol: "sendEmail" },
       {
@@ -645,6 +653,10 @@ export const MESSAGE_CENSUS_ROWS: readonly CensusRow[] = [
         symbol: "buildMailDependencies",
       },
       { file: "packages/api/src/email/gateway-core.ts", symbol: "deliverMail" },
+      {
+        file: "packages/api/src/email/frozen-mail.ts",
+        symbol: "deliverFrozenMail",
+      },
     ],
     owner: "Email",
     disposition: "not_a_message",
@@ -832,6 +844,14 @@ export const MESSAGE_CENSUS_ROWS: readonly CensusRow[] = [
       {
         file: "supabase/migrations/20261221010200_mail_event_outcomes.sql",
         symbol: "private.mail_delivery_apply_status",
+      },
+      {
+        file: "supabase/migrations/20270357366540_al2113_frozen_mail.sql",
+        symbol: "private.expire_frozen_mail",
+      },
+      {
+        file: "supabase/migrations/20270357366540_al2113_frozen_mail.sql",
+        symbol: "tenant_guard.mail_frozen_claim",
       },
     ],
     owner: "Email",
