@@ -4300,6 +4300,7 @@ export type Database = {
           subject: string | null;
           support_message_id: string | null;
           tenant_id: string | null;
+          thread_review_required: boolean;
           to_recipients: string[];
           withdrawn_at: string | null;
         };
@@ -4335,6 +4336,7 @@ export type Database = {
           subject?: string | null;
           support_message_id?: string | null;
           tenant_id?: string | null;
+          thread_review_required?: boolean;
           to_recipients?: string[];
           withdrawn_at?: string | null;
         };
@@ -4369,6 +4371,7 @@ export type Database = {
           subject?: string | null;
           support_message_id?: string | null;
           tenant_id?: string | null;
+          thread_review_required?: boolean;
           to_recipients?: string[];
           withdrawn_at?: string | null;
         };

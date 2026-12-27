@@ -81,7 +81,7 @@ export const inboundEmailEnvelopeSchema = z.object({
 export type InboundEmailEnvelope = z.infer<typeof inboundEmailEnvelopeSchema>;
 
 export interface InboundRouterResult {
-  status: "deferred" | "routed" | "skipped";
+  status: "deferred" | "review_pending" | "routed" | "skipped";
   conversationId: string | null;
   messageId: string | null;
   reason: string;
@@ -94,6 +94,7 @@ const routeReplySchema = z.discriminatedUnion("outcome", [
     message_id: z.string().min(1),
     created: z.boolean(),
   }),
+  z.object({ outcome: z.literal("review_pending") }),
   z.object({ outcome: z.literal("tenant_inactive") }),
 ]);
 
@@ -260,6 +261,15 @@ export async function routeInboundToSupportHub(
 
   if (routed.outcome === "tenant_inactive") {
     throw new Error("inbound_tenant_inactive");
+  }
+
+  if (routed.outcome === "review_pending") {
+    return {
+      status: "review_pending",
+      conversationId: null,
+      messageId: null,
+      reason: "Held for tenant routing review.",
+    };
   }
 
   return {

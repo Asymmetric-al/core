@@ -876,7 +876,7 @@ export async function routeReadyInboundEmail(
   }
 
   return {
-    status: "skipped",
+    status: routing.status === "review_pending" ? "review_pending" : "skipped",
     conversationId: null,
     messageId: null,
     reason: routing.reason,

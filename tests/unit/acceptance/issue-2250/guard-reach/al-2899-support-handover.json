@@ -7,6 +7,7 @@
     "private.record_withdrawn_mail_files(uuid,uuid,text,integer,integer,text) EXECUTE",
     "private.withdraw_sealed_mail(uuid,uuid) EXECUTE",
     "private.withdraw_support_conversation(uuid,uuid) EXECUTE",
+    "tenant_guard.hold_support_thread(uuid,uuid,text[]) EXECUTE",
     "tenant_guard.holds_care_access(uuid,uuid) EXECUTE",
     "tenant_guard.lock_sealed_care_intake(uuid,uuid,uuid) EXECUTE",
     "tenant_guard.lock_support_handover(uuid,boolean) EXECUTE",

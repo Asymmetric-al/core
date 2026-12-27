@@ -1,15 +1,20 @@
 -- Rollback of 20270357366570_al2899_support_handover.sql.
--- Refuses while a receiving carer, a handed over conversation or withdrawn mail
--- is on record: the sealed copy is the only one, and nothing else holds it.
+-- Refuses while a receiving carer, a handed over conversation, held mail
+-- or withdrawn mail is on record. Ordinary routing cannot preserve a hold.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 
-LOCK TABLE private.sealed_care_receivers, private.sealed_care_intakes
+LOCK TABLE private.sealed_care_receivers, private.sealed_care_intakes, public.email_inbound_messages
   IN ACCESS EXCLUSIVE MODE;
 
 DO $$
 BEGIN
+  IF pg_catalog.row_security_active('public.email_inbound_messages'::regclass)
+     OR EXISTS (SELECT 1 FROM public.email_inbound_messages WHERE thread_review_required OR withdrawn_at IS NOT NULL) THEN
+    RAISE EXCEPTION 'Held or withdrawn mail cannot be returned to ordinary routing'
+      USING ERRCODE = '55000';
+  END IF;
   IF EXISTS (SELECT 1 FROM private.sealed_care_receivers)
      OR EXISTS (SELECT 1 FROM private.sealed_care_intakes) THEN
     RAISE EXCEPTION 'Handed over conversations or receiving carers exist: this migration cannot be rolled back'
@@ -30,6 +35,56 @@ DROP FUNCTION public.start_sealed_care_case_from_intake(UUID, UUID, UUID, TEXT);
 
 GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
 SET LOCAL ROLE tenant_guard;
+
+DO $human_retries$
+DECLARE
+  target REGPROCEDURE;
+  definition TEXT;
+  previous TEXT := 'AND m.id = p_inbound_email_id AND NOT m.thread_review_required';
+  replacement TEXT := 'AND m.id = p_inbound_email_id';
+BEGIN
+  FOREACH target IN ARRAY ARRAY[
+    'tenant_guard.support_request_inbound_retry(uuid,uuid,text)'::REGPROCEDURE,
+    'tenant_guard.support_retry_inbound_routing(uuid,uuid,uuid)'::REGPROCEDURE
+  ] LOOP
+    definition := pg_catalog.pg_get_functiondef(target);
+    IF pg_catalog.cardinality(pg_catalog.string_to_array(definition, previous)) <> 2 THEN
+      RAISE EXCEPTION 'AL-2899: unexpected inbound retry definition for %', target;
+    END IF;
+    EXECUTE pg_catalog.replace(definition, previous, replacement);
+  END LOOP;
+END;
+$human_retries$;
+
+DO $save_route$
+DECLARE
+  definition TEXT := pg_catalog.pg_get_functiondef(
+    'tenant_guard.support_save_inbound_route_and_resume(uuid,uuid,text,text,text,boolean)'::regprocedure);
+  primary_before TEXT := $primary$  PERFORM tenant_guard.lock_support_handover(v_ctx.tenant_id, TRUE);
+
+  PERFORM 1
+    FROM public.email_inbound_messages AS m
+   WHERE m.tenant_id = v_ctx.tenant_id
+     AND m.id = p_inbound_email_id
+     AND NOT m.thread_review_required;$primary$;
+  primary_after TEXT := $primary$  PERFORM 1
+    FROM public.email_inbound_messages AS m
+   WHERE m.tenant_id = v_ctx.tenant_id
+     AND m.id = p_inbound_email_id;$primary$;
+  siblings_before TEXT := $siblings$       AND rev.inbound_email_id <> p_inbound_email_id
+       AND NOT m.thread_review_required$siblings$;
+  siblings_after TEXT := $siblings$       AND rev.inbound_email_id <> p_inbound_email_id$siblings$;
+BEGIN
+  IF pg_catalog.cardinality(pg_catalog.string_to_array(definition, primary_before)) <> 2
+     OR pg_catalog.cardinality(pg_catalog.string_to_array(definition, siblings_before)) <> 2 THEN
+    RAISE EXCEPTION 'AL-2899: unexpected Support route save definition';
+  END IF;
+  EXECUTE pg_catalog.replace(
+    pg_catalog.replace(definition, primary_before, primary_after),
+    siblings_before, siblings_after
+  );
+END;
+$save_route$;
 
 DO $retry$
 DECLARE
@@ -60,6 +115,61 @@ DROP FUNCTION tenant_guard.set_sealed_care_receiver(UUID, UUID, BOOLEAN);
 DROP FUNCTION tenant_guard.sealed_care_receiving(UUID);
 DROP FUNCTION tenant_guard.support_conversation_was_transferred(UUID, TEXT);
 DROP FUNCTION tenant_guard.transfer_support_conversation(UUID, TEXT);
+
+CREATE OR REPLACE FUNCTION tenant_guard.set_sealed_care_case_closed(
+  p_tenant_id UUID,
+  p_case_id UUID,
+  p_closed BOOLEAN
+)
+RETURNS JSONB
+LANGUAGE plpgsql
+VOLATILE
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_ctx tenant_guard.command_context;
+  v_standing TEXT;
+  v_closed BOOLEAN;
+BEGIN
+  v_ctx := tenant_guard.begin_human_command(p_tenant_id, 'care.access');
+  PERFORM tenant_guard.lock_live_assignment(v_ctx, 'care.access');
+
+  IF p_closed IS NULL THEN
+    RAISE EXCEPTION 'Say whether the case is closed or reopened' USING ERRCODE = '22023';
+  END IF;
+
+  v_standing := tenant_guard.lock_sealed_care_case(v_ctx.tenant_id, p_case_id, v_ctx.actor_id);
+  IF v_standing <> 'lead' THEN
+    RAISE EXCEPTION 'Only a lead of this case can do this'
+      USING ERRCODE = '55000', HINT = 'SEALED_CARE_LEAD_ONLY';
+  END IF;
+
+  IF p_closed AND tenant_guard.sealed_care_awaits_review(v_ctx.tenant_id, p_case_id, v_ctx.actor_id) THEN
+    RAISE EXCEPTION 'Your emergency access to this case waits for its review'
+      USING ERRCODE = '55000', HINT = 'SEALED_CARE_REVIEW_FIRST';
+  END IF;
+
+  SELECT c.closed_at IS NOT NULL INTO v_closed
+    FROM private.sealed_care_cases AS c
+   WHERE c.tenant_id = v_ctx.tenant_id AND c.id = p_case_id;
+  IF v_closed = p_closed THEN
+    RETURN pg_catalog.jsonb_build_object('changed', false);
+  END IF;
+
+  UPDATE private.sealed_care_cases AS c
+     SET closed_at = CASE WHEN p_closed THEN pg_catalog.clock_timestamp() END
+   WHERE c.tenant_id = v_ctx.tenant_id AND c.id = p_case_id;
+
+  INSERT INTO private.sealed_care_log (tenant_id, case_id, actor_user_id, action)
+  VALUES (
+    v_ctx.tenant_id, p_case_id, v_ctx.actor_id,
+    CASE WHEN p_closed THEN 'case_closed' ELSE 'case_reopened' END
+  );
+
+  RETURN pg_catalog.jsonb_build_object('changed', true);
+END;
+$$;
 
 CREATE OR REPLACE FUNCTION tenant_guard.sealed_care_case_log(
   p_tenant_id UUID,
@@ -463,6 +573,7 @@ RESET ROLE;
 REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
 
 DROP FUNCTION tenant_guard.seal_later_reply(UUID, UUID);
+DROP FUNCTION tenant_guard.hold_support_thread(UUID, UUID, TEXT[]);
 DROP FUNCTION tenant_guard.seal_received_mail(UUID, UUID, UUID, BOOLEAN);
 DROP FUNCTION tenant_guard.sealed_care_intake_of_mail(UUID, TEXT[], TEXT);
 DROP FUNCTION tenant_guard.mail_thread_key(TEXT, TEXT);
@@ -477,13 +588,23 @@ DROP FUNCTION private.withdraw_support_conversation(UUID, UUID);
 DROP FUNCTION private.withdraw_sealed_mail(UUID, UUID);
 DROP FUNCTION private.inbound_email_is_withdrawn(UUID, UUID);
 
--- Undo only the three changes to the Mission Control workflow reader.
+-- Undo only the changes to the Mission Control workflow reader.
 DO $patch$
 DECLARE
   definition TEXT := pg_catalog.pg_get_functiondef('public.admin_workflow_run_summaries()'::regprocedure);
   change RECORD;
 BEGIN
   FOR change IN SELECT * FROM (VALUES
+    ($before$         AND r.subject_type NOT IN ('import_sweep', 'import_legal_hold')
+         AND NOT EXISTS (
+           SELECT 1 FROM public.email_inbound_messages AS held
+            WHERE r.subject_type = 'email_inbound_message'
+              AND held.tenant_id = r.tenant_id
+              AND held.thread_review_required
+              AND held.id = CASE WHEN pg_catalog.pg_input_is_valid(r.subject_id, 'uuid')
+                                 THEN r.subject_id::UUID END
+         )$before$,
+     $after$         AND r.subject_type NOT IN ('import_sweep', 'import_legal_hold')$after$),
     ($before$             WHEN inbound.routing_outcome = 'failed' THEN 'failed'
              WHEN inbound.routing_outcome = 'unconfirmed' THEN 'processing'
              WHEN inbound.routing_outcome = 'completed' THEN 'completed'
@@ -518,7 +639,12 @@ END;
 $patch$;
 
 DROP POLICY withdrawn_mail_is_closed ON public.email_inbound_messages;
-ALTER TABLE public.email_inbound_messages DROP COLUMN withdrawn_at;
+DROP POLICY hold_uncertain_history ON public.support_audit_log;
+DROP POLICY hold_uncertain_reviews ON public.support_inbound_routing_reviews;
+DROP POLICY hold_uncertain_mail ON public.email_inbound_messages;
+ALTER TABLE public.email_inbound_messages
+  DROP COLUMN thread_review_required,
+  DROP COLUMN withdrawn_at;
 
 DROP INDEX private.sealed_care_log_intake_opened_once_a_day_key;
 ALTER TABLE private.sealed_care_log
