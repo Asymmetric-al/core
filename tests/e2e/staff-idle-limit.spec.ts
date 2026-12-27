@@ -79,12 +79,7 @@ async function readSentDeadlines(page: Page) {
   return parsed.success ? parsed.data.deadlines : null;
 }
 
-async function tabUntilFocused(
-  page: Page,
-  target: Locator,
-  maxTabs: number,
-  runClockMs?: number,
-) {
+async function tabUntilFocused(page: Page, target: Locator, maxTabs: number) {
   for (let press = 0; press < maxTabs; press += 1) {
     if (
       await target.evaluate((element) => element === document.activeElement)
@@ -93,10 +88,6 @@ async function tabUntilFocused(
     }
 
     await page.keyboard.press("Tab");
-
-    if (runClockMs !== undefined) {
-      await page.clock.runFor(runClockMs);
-    }
   }
 }
 
@@ -358,7 +349,7 @@ async function openDraft(page: Page) {
   await field.fill(draft);
   await expect(field).toHaveValue(draft);
 
-  return { field, draft };
+  return field;
 }
 
 async function holdTheDeadlineCheck(page: Page, pass = passTime) {
@@ -379,7 +370,7 @@ async function holdTheDeadlineCheck(page: Page, pass = passTime) {
   return check;
 }
 
-test("an ended session keeps the page and an open draft hidden on screen and in print until a person chooses to show them", async ({
+test("an ended session keeps the page and an open draft hidden on screen and in print, and offers only sign-in", async ({
   page,
 }) => {
   await openHome(page);
@@ -388,7 +379,7 @@ test("an ended session keeps the page and an open draft hidden on screen and in 
     .locator("main h1")
     .filter({ hasText: "Mission Control" });
 
-  const { field, draft } = await openDraft(page);
+  const field = await openDraft(page);
   await page.evaluate(() => {
     const seen: { media: string; shell: boolean; draft: boolean }[] = [];
     Object.assign(window, { staffPromptViews: seen });
@@ -429,7 +420,7 @@ test("an ended session keeps the page and an open draft hidden on screen and in 
   });
 
   const signIn = ended.getByRole("button", { name: "Sign in again" });
-  const show = ended.getByRole("button", { name: "Show page to copy work" });
+  await expect(ended.getByRole("button")).toHaveCount(1);
 
   for (const media of ["screen", "print"] as const) {
     await page.emulateMedia({ media });
@@ -457,45 +448,11 @@ test("an ended session keeps the page and an open draft hidden on screen and in 
   expect(axe.violations).toEqual([]);
 
   await expect(signIn).toBeFocused();
-  await tabUntilFocused(page, show, 3, FRAMES_FOR_FOCUS_MS);
-
-  await expect(show).toBeFocused();
-  const requests: string[] = [];
-  page.on("request", (request) => {
-    if (
-      request.isNavigationRequest() ||
-      new URL(request.url()).pathname === ACTIVITY
-    ) {
-      requests.push(request.url());
-    }
-  });
-  await page.keyboard.press("Enter");
-  await expect(ended).toBeHidden();
-  await expect(heading).toBeVisible();
-  await expect(field).toBeVisible();
-  await expect(field).toHaveValue(draft);
-  await expect(field).toBeFocused();
-
-  const notice = page.getByRole("alert").filter({
-    hasText:
-      "Copy anything you want to keep, then sign in again. Nothing on this page can be saved.",
-  });
-
-  await expect(notice).toBeVisible();
-  await page.emulateMedia({ media: "print" });
-  await expect(heading, "shown: shell in print").toBeHidden();
-  await expect(field, "shown: draft in print").toBeHidden();
-  await page.emulateMedia({ media: "screen" });
-  await expect(heading).toBeVisible();
-  expect(requests, "showing the page sends nothing").toEqual([]);
-
-  await page.keyboard.press("Escape");
-  await expect(field).toBeHidden();
   page.off("dialog", stay);
   page.once("dialog", async (prompt) => {
     await prompt.accept();
   });
-  await notice.getByRole("button", { name: "Sign in again" }).click();
+  await signIn.click();
   await expect(page).toHaveURL(/\/login(?:\?|$)/);
   await expect(
     page.getByRole("heading", { level: 1, name: "Sign in" }),

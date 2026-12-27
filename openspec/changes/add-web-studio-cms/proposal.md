@@ -11,17 +11,19 @@ or a second permission, data, routing, or publication authority.
 
 The current repository proves a Payload-backed admin application, Supabase
 staff identity, a Web Studio shell, one published-content reader, and a strict
-local CMS harness. It does not implement Phase 23's coherent Page, locale,
+local CMS harness. Web Studio publishes immutable per-page releases (#2929,
+#3019), with public serving held behind a closed release gate. It does not
+implement Phase 23's coherent Page, locale,
 generation, Preview, discovery, form, media, health, portability, or cutover
-contracts. Current CMS records and mutable published reads collapse authorities
-that Phase 23 deliberately separates. Treating Payload drafts, versions,
+contracts. Treating Payload drafts, versions,
 folders, Trash, jobs, APIs, search, or plugins as product authority would risk
 mixed public output, draft leakage, scope confusion, hidden provider coupling,
 and irreversible technical debt.
 
 Phase 23 therefore needs one provider-neutral Web Studio capability. Private
 editing must remain recoverable and simple, while public serving must consume
-only one complete immutable generation. Every failure must preserve the last
+only one complete immutable release: per page in the first release, a whole-Site
+generation as the later target ([ADR-0229](../../../docs/adr/0229-per-page-releases-and-two-publish-commands.md)). Every failure must preserve the last
 safe public result and identify one owner and next action. Healthy operation
 must remain quiet.
 
@@ -34,7 +36,8 @@ must remain quiet.
   **Article** family, exact-locale `Editorial Revision` and Page Placement
   Revision lineages, staged hierarchy and paths, exact-path continuity, and
   independently curated `Navigation Revision` state.
-- Add D1's deterministic Site Plan compiler, immutable content-addressed
+- First release: per-page immutable releases whose heads move together in one
+  transaction (ADR-0229). Later target: add D1's deterministic Site Plan compiler, immutable content-addressed
   `Public Site Generation`, expected-head compare-and-swap activation, and the
   sole public `PublishedContentReader` boundary.
 - Add a small family-qualified semantic section catalog, explicit shallow

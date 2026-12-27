@@ -312,6 +312,7 @@ export function buildCommands({
               path.join(root, "node_modules", "oxfmt", "bin", "oxfmt"),
               "--no-error-on-unmatched-pattern",
               "--disable-nested-config",
+              ...(formatFiles.length <= 4 ? ["--threads=1"] : []),
               "--write",
               ...formatFiles,
             ],
