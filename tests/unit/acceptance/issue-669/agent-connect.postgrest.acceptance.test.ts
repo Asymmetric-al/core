@@ -1,7 +1,6 @@
-import { randomBytes, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { inspect } from "node:util";
 
-import { createClient } from "@supabase/supabase-js";
 import { auth } from "@modelcontextprotocol/sdk/client/auth.js";
 import type {
   OAuthClientProvider,
@@ -27,11 +26,11 @@ import { z } from "zod";
 
 import { removeTenantsAndLogins } from "../issue-2681/money-proofs-lane-harness";
 import { readRows, readText } from "../issue-2681/postgres-result";
-import { proveOnlyProviderSession } from "../shared/provider-session";
 import { agentWithBooks } from "./agent-reads-harness";
 import type { AgentWithBooks } from "./agent-reads-harness";
 import { requireLocalStack } from "./local-stack";
 import { one } from "./nhi-harness";
+import { signInForReal } from "./real-sign-in";
 
 const url = process.env.WP3_TENANT_IT_URL;
 const database = process.env.WP3_TENANT_IT_DATABASE_URL;
@@ -143,7 +142,6 @@ describe.skipIf(!ready)(
   "AL-2898: the MCP library's client connects as Anna's agent, reads, renews and is ended",
   () => {
     const db = new Client({ connectionString: database });
-    const password = randomBytes(24).toString("base64url");
     const written: string[] = [];
     const sent: string[] = [];
 
@@ -186,36 +184,13 @@ describe.skipIf(!ready)(
       await db.connect();
       await db.query("BEGIN");
       world = await agentWithBooks(db, `a-${randomUUID()}.example`);
-      const email = `anna-${randomUUID()}@example.test`;
-      await db.query(
-        `UPDATE auth.users
-            SET instance_id = '00000000-0000-0000-0000-000000000000', aud = 'authenticated', role = 'authenticated',
-                email = $2, encrypted_password = extensions.crypt($3, extensions.gen_salt('bf')),
-                email_confirmed_at = now(), created_at = now(), updated_at = now(),
-                raw_app_meta_data = '{"provider":"email","providers":["email"]}', raw_user_meta_data = '{}',
-                confirmation_token = '', recovery_token = '', email_change_token_new = '', email_change = '',
-                phone_change = '', phone_change_token = '', email_change_token_current = '', reauthentication_token = ''
-          WHERE id = $1`,
-        [world.anna.user, email, password],
-      );
-      await db.query(
-        `INSERT INTO auth.identities (id, user_id, provider_id, provider, identity_data, created_at, updated_at)
-         VALUES (gen_random_uuid(), $1::uuid, $1::uuid::text, 'email',
-                 jsonb_build_object('sub', $1::uuid::text, 'email', $2::text, 'email_verified', true), now(), now())`,
-        [world.anna.user, email],
-      );
-      await db.query("DELETE FROM auth.sessions WHERE user_id = $1", [
-        world.anna.user,
-      ]);
       await db.query("COMMIT");
 
-      const { data, error } = await createClient(url, anon, {
-        auth: { persistSession: false, autoRefreshToken: false },
-      }).auth.signInWithPassword({ email, password });
-
-      assert(data.session, error?.message);
-      session = data.session.access_token;
-      await proveOnlyProviderSession(db, world.anna.user, world.tenant);
+      session = await signInForReal(
+        db,
+        { url, anon },
+        { user: world.anna.user, tenant: world.tenant },
+      );
     }, 90_000);
 
     afterAll(async () => {
