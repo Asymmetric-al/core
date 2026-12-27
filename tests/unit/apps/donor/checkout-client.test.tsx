@@ -735,6 +735,28 @@ async function alerted() {
   });
 }
 
+async function withScroll(
+  run: (scrolled: ReturnType<typeof vi.fn>) => Promise<void>,
+) {
+  const original = Object.getOwnPropertyDescriptor(
+    Element.prototype,
+    "scrollIntoView",
+  );
+
+  const scrolled = vi.fn<Element["scrollIntoView"]>();
+  Element.prototype.scrollIntoView = scrolled;
+
+  try {
+    await run(scrolled);
+  } finally {
+    if (original) {
+      Object.defineProperty(Element.prototype, "scrollIntoView", original);
+    } else {
+      Reflect.deleteProperty(Element.prototype, "scrollIntoView");
+    }
+  }
+}
+
 async function waitForEnabledGive() {
   await waitFor(() =>
     expect(giveButton()).not.toHaveProperty("disabled", true),
@@ -1520,26 +1542,27 @@ describe("AL-2681 PR 2b: the guest checkout page", () => {
         await alerted();
         window.sessionStorage.clear();
         await comeBackWith(first, [SCHOOLS]);
-        await giveNow();
+        await withScroll(async (scrolled) => {
+          await giveNow();
 
-        const notice = await screen.findByText(
-          `${CHECKOUT_WORDS.earlierTerms} ${CHECKOUT_WORDS.earlierUnconfirmed}`,
-        );
+          const notice = await screen.findByText(
+            `${CHECKOUT_WORDS.earlierTerms} ${CHECKOUT_WORDS.earlierUnconfirmed}`,
+          );
 
-        expect(notice).toBeTruthy();
-        expect(purpose().textContent).toContain(WATER.text);
-        const scroll = vi.fn<Element["scrollIntoView"]>();
-        screen.getByRole("alert").scrollIntoView = scroll;
-        fireEvent.change(screen.getByLabelText("Amount (USD)"), {
-          target: { value: "40" },
+          expect(notice).toBeTruthy();
+          expect(purpose().textContent).toContain(WATER.text);
+          await waitFor(() => expect(scrolled).toHaveBeenCalledOnce());
+          fireEvent.change(screen.getByLabelText("Amount (USD)"), {
+            target: { value: "40" },
+          });
+          await screen.findByRole("button", { name: "Give $40.00" });
+          expect((await alerted()).textContent).toBe(
+            CHECKOUT_WORDS.earlierUnconfirmed,
+          );
+          expect(scrolled).toHaveBeenCalledOnce();
+          expect(purpose().textContent).toContain(SCHOOLS.text);
+          expect(sent()).toHaveLength(1);
         });
-        await screen.findByRole("button", { name: "Give $40.00" });
-        expect((await alerted()).textContent).toBe(
-          CHECKOUT_WORDS.earlierUnconfirmed,
-        );
-        expect(scroll).not.toHaveBeenCalled();
-        expect(purpose().textContent).toContain(SCHOOLS.text);
-        expect(sent()).toHaveLength(1);
       },
     );
 
@@ -3548,28 +3571,6 @@ describe("AL-2681 first real runs N2: the same gift re-sends its key until Give 
 });
 
 describe("AL-2681: checkout feedback after Give", () => {
-  async function withScroll(
-    run: (scrolled: ReturnType<typeof vi.fn>) => Promise<void>,
-  ) {
-    const original = Object.getOwnPropertyDescriptor(
-      Element.prototype,
-      "scrollIntoView",
-    );
-
-    const scrolled = vi.fn<Element["scrollIntoView"]>();
-    Element.prototype.scrollIntoView = scrolled;
-
-    try {
-      await run(scrolled);
-    } finally {
-      if (original) {
-        Object.defineProperty(Element.prototype, "scrollIntoView", original);
-      } else {
-        Reflect.deleteProperty(Element.prototype, "scrollIntoView");
-      }
-    }
-  }
-
   it("reveals each new in-form alert without moving focus or scrolling during edits", async () => {
     await withScroll(async (scrolled) => {
       stripe.outcomes = ["decline", "decline"];
@@ -3581,7 +3582,9 @@ describe("AL-2681: checkout feedback after Give", () => {
       give.focus();
       fireEvent.click(give);
       const alert = await alerted();
-      expect(scrolled).toHaveBeenCalledExactlyOnceWith({ block: "nearest" });
+      await waitFor(() =>
+        expect(scrolled).toHaveBeenCalledExactlyOnceWith({ block: "nearest" }),
+      );
       expect(scrolled.mock.contexts[0]).toBe(alert);
       expect(document.activeElement).toBe(give);
 
@@ -4048,11 +4051,8 @@ describe("AL-2681 part C fix round 2: a page confirms a payment only when it hol
       sourceSiteId: null,
     });
 
-    let letGo!: () => void;
-
-    const otherTab = new Promise<void>((resolve) => {
-      letGo = resolve;
-    });
+    const { promise: otherTab, resolve: letGo }: PromiseWithResolvers<void> =
+      Promise.withResolvers();
 
     const hold = pageLocks.request(
       GIFT_KEY_PREFIX + digest,
@@ -4766,11 +4766,9 @@ describe("AL-2681 WP8c second addendum A10: a gift closed while its payment may 
         ? { status: 409, body: { error: "gift_closed" } }
         : { status: 409, body: { error: "gift_already_completed" } },
     ];
-    let refreshed: (deliver: () => void) => void;
 
-    const refresh = new Promise<() => void>((resolve) => {
-      refreshed = resolve;
-    });
+    const { promise: refresh, resolve: refreshed } =
+      Promise.withResolvers<() => void>();
 
     await secondTab({}, false, () => {
       turnstile.onRefresh = refreshed;
@@ -5355,11 +5353,9 @@ describe("AL-2681 item 61 addendum: after Stop nothing is sent, a prompt belongs
 
   function gateFirstDonate() {
     const original = globalThis.fetch;
-    let open: () => void = () => undefined;
 
-    const gate = new Promise<void>((resolve) => {
-      open = resolve;
-    });
+    const { promise: gate, resolve: open }: PromiseWithResolvers<void> =
+      Promise.withResolvers();
 
     const state = { calls: 0 };
     vi.stubGlobal(
@@ -5525,11 +5521,9 @@ describe("AL-2681 item 61 last list: a dropped answer forgets no key, the gift's
 
   function gateDonate(which: number) {
     const original = globalThis.fetch;
-    let open: () => void = () => undefined;
 
-    const gate = new Promise<void>((resolve) => {
-      open = resolve;
-    });
+    const { promise: gate, resolve: open }: PromiseWithResolvers<void> =
+      Promise.withResolvers();
 
     const state = { calls: 0 };
     vi.stubGlobal(
@@ -6684,11 +6678,8 @@ describe("AL-2671 N5 part 2 PR 2 round 2: an earlier payment that may exist keep
   }
 
   function gate() {
-    let open!: () => void;
-
-    const shut = new Promise<void>((resolve) => {
-      open = resolve;
-    });
+    const { promise: shut, resolve: open }: PromiseWithResolvers<void> =
+      Promise.withResolvers();
 
     return { shut, open };
   }

@@ -6,6 +6,7 @@ import {
   render as renderScreen,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import {
   assert,
@@ -25,37 +26,8 @@ import {
   QueryClientProvider,
 } from "../../../../packages/ui/node_modules/@tanstack/react-query/build/modern/index.js";
 
-import { z } from "zod";
 import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
-
-function clearClipboardReset() {
-  const {
-    jsdom: { cookieJar },
-  } = z
-    .object({
-      jsdom: z.object({ cookieJar: z.unknown() }),
-    })
-    .parse(globalThis);
-
-  const { setCookieSync } = z
-    .object({
-      setCookieSync: z.function({
-        input: [
-          z.string(),
-          z.string(),
-          z.strictObject({ http: z.literal(false) }),
-        ],
-      }),
-    })
-    .parse(cookieJar);
-
-  setCookieSync.call(
-    cookieJar,
-    "asym_clipboard_reset=; Path=/; Max-Age=0",
-    document.URL,
-    { http: false },
-  );
-}
+import { clearClipboardReset } from "./clear-clipboard-reset";
 
 const router = {
   bfcacheId: "auth-screen",
@@ -75,10 +47,6 @@ function render(screenElement: React.ReactElement) {
       </AppRouterContext.Provider>
     ),
   });
-}
-
-function deferred<T>() {
-  return Promise.withResolvers<T>();
 }
 
 function fillCredentials() {
@@ -165,6 +133,15 @@ describe("auth form pending submissions", () => {
       .closest("form");
 
     assert.isNotNull(form);
+    const registration = within(form);
+
+    const email = registration.getByText<HTMLLabelElement>("Email", {
+      selector: "label",
+    });
+
+    expect(email.control).toBe(
+      registration.getByRole("textbox", { name: "Email" }),
+    );
 
     for (const label of form.querySelectorAll("label")) {
       expect(form.contains(label.control), label.textContent ?? "").toBe(true);
@@ -200,7 +177,7 @@ describe("auth form pending submissions", () => {
   );
 
   it("locks login with a natively disabled submit button and unlocks after failure", async () => {
-    const pending = deferred<Response>();
+    const pending = Promise.withResolvers<Response>();
 
     const signIn = vi
       .fn<(body: unknown) => Promise<Response>>()
@@ -287,7 +264,7 @@ describe("auth form pending submissions", () => {
   });
 
   it("keeps registration loading until Core's route answers", async () => {
-    const pending = deferred<Response>();
+    const pending = Promise.withResolvers<Response>();
     answerRegistration(() => pending.promise);
     const view = renderRegistration();
     const button = screen.getByRole("button", { name: "Create account" });
@@ -312,7 +289,7 @@ describe("auth form pending submissions", () => {
   });
 
   it("blocks repeated submissions and allows a retry after a refusal", async () => {
-    const pending = deferred<Response>();
+    const pending = Promise.withResolvers<Response>();
 
     const answers = [() => pending.promise, async () => registrationSent()];
 

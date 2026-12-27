@@ -1294,15 +1294,16 @@ describe.skipIf(!ADMIN_URL)(
           "v_request_tenant_id := authz.request_tenant_id()",
         );
 
-        expect(scope, name).toBeGreaterThan(
-          body.indexOf("tenant_guard.begin_human_command("),
-        );
+        const begin = body.indexOf("tenant_guard.begin_human_command(");
+        expect(begin, name).toBeGreaterThanOrEqual(0);
+        expect(scope, name).toBeGreaterThan(begin);
         expect(scope, name).toBeLessThan(lock);
 
         const recheck = body.indexOf(
           "the caller no longer holds the authority this command requires",
         );
 
+        expect(recheck, name).toBeGreaterThan(lock);
         expect(body.slice(lock, recheck), name).toMatch(
           /FROM authz\.memberships AS m[\s\S]*FOR SHARE/,
         );

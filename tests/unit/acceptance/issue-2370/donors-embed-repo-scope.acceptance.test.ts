@@ -69,7 +69,6 @@ const BASE = {
   "README.md": "fixture\n",
 };
 
-/** Runs `git` in `cwd`; throws on failure. */
 function git(cwd: string, ...args: string[]) {
   const r = spawnSync("git", args, { cwd, encoding: "utf-8" });
 

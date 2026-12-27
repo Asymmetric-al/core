@@ -1,12 +1,14 @@
 import { z } from "zod";
 
+import {
+  decodeBase64Url,
+  encodeBase64Url,
+  parseLimit,
+} from "../../shared/list-query";
 import type {
   CrmNoteSortDirection,
   CrmNoteSortField,
 } from "@asym/database/types";
-
-const DEFAULT_LIMIT = 50;
-const MAX_LIMIT = 100;
 
 export const SUPPORTED_CRM_NOTE_SORT_FIELDS = [
   "updatedAt",
@@ -34,16 +36,6 @@ function isNoteSortField(value: string): value is CrmNoteSortField {
   return fields.includes(value);
 }
 
-function parseLimit(value: string | null) {
-  const parsed = Number.parseInt(value || "", 10);
-
-  if (!Number.isFinite(parsed) || parsed <= 0) {
-    return DEFAULT_LIMIT;
-  }
-
-  return Math.min(parsed, MAX_LIMIT);
-}
-
 function parseSort(
   fieldValue: string | null,
   directionValue: string | null,
@@ -62,25 +54,6 @@ function parseSort(
 }
 
 const MAX_OFFSET = 2_147_483_647;
-
-function decodeBase64Url(value: string) {
-  const normalized = value.replaceAll("-", "+").replaceAll("_", "/");
-
-  const padded = normalized.padEnd(
-    normalized.length + ((4 - (normalized.length % 4)) % 4),
-    "=",
-  );
-
-  return Buffer.from(padded, "base64").toString("utf-8");
-}
-
-function encodeBase64Url(value: string) {
-  return Buffer.from(value, "utf-8")
-    .toString("base64")
-    .replaceAll("+", "-")
-    .replaceAll("/", "_")
-    .replaceAll(/[=]+$/g, "");
-}
 
 const crmNoteCursorSchema = z.object({
   offset: z.number().int().min(0).max(MAX_OFFSET),
@@ -118,9 +91,3 @@ export function parseAdminCrmNotesParams(
     cursor: decodeCrmNoteCursor(searchParams.get("after")),
   };
 }
-
-export const adminCrmNotesQueryConfig = {
-  defaultLimit: DEFAULT_LIMIT,
-  maxLimit: MAX_LIMIT,
-  supportedSortFields: SUPPORTED_CRM_NOTE_SORT_FIELDS,
-} as const;
