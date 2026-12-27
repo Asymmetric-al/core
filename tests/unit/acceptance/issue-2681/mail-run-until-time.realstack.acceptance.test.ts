@@ -119,7 +119,7 @@ describe.skipIf(!ADMIN_URL)(
         name === "mail_delivery_sweep"
           ? {
               error: null,
-              data: await sweepOnly(db, tenants(), Number(args.p_limit)),
+              data: await sweepOnly(db, tenants(), Number(args?.p_limit)),
             }
           : await service.rpc(name, args);
 
