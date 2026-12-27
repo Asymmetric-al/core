@@ -287,11 +287,7 @@ async function renderActivity(detail: CrmDonorDetailResponse) {
 
   const activity = within(dialog).getByRole("tabpanel", { name: "Activity" });
   // Wait for the public loading state to finish, including empty responses.
-  await waitFor(() => {
-    if (within(activity).queryByText("Loading donor workflow history...")) {
-      throw new Error("Donor detail is still loading");
-    }
-  });
+  await within(activity).findByRole("group", { name: "Filter timeline" });
 
   return within(activity);
 }

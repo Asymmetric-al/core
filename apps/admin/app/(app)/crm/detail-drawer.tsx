@@ -353,7 +353,7 @@ function DetailDrawerIdentity({
 function topRecipientName(
   detail: CrmDonorDetailResponse | undefined,
 ): string | null {
-  let top: { name: string; amountCents: number } | null = null;
+  let top: { name: string | null; amountCents: number } | null = null;
 
   const recipients = [
     ...(detail?.support.byMissionary ?? [])
@@ -363,7 +363,7 @@ function topRecipientName(
         amountCents: row.amountCents,
       })),
     ...(detail?.support.byFund ?? []).map((row) => ({
-      name: row.fundName,
+      name: row.fundId === null ? null : row.fundName,
       amountCents: row.amountCents,
     })),
   ].filter((recipient) => recipient.amountCents > 0);
@@ -375,7 +375,10 @@ function topRecipientName(
   }
 
   for (const recipient of recipients) {
-    if (recipient.amountCents > (top?.amountCents ?? 0)) {
+    if (
+      recipient.amountCents > (top?.amountCents ?? 0) ||
+      (recipient.amountCents === top?.amountCents && recipient.name === null)
+    ) {
       top = recipient;
     }
   }
@@ -707,19 +710,23 @@ function DetailDrawerSupportStatus({
 
   // Lifetime giving already leads the summary above the tabs; this field
   // describes ongoing support.
-  const { activeRecurringCommitments, atRiskCommitments, lapsedCommitments } =
-    detail.support;
+  const {
+    activeRecurringCommitments: active,
+    atRiskCommitments: atRisk,
+    lapsedCommitments: lapsed,
+  } = detail.support;
 
   return (
     <span className="flex flex-col gap-0.5">
       <span className="font-medium tabular-nums">
-        {`${activeRecurringCommitments} recurring / ${atRiskCommitments} at risk`}
+        {active === 0 ? "None active" : `${active} active`}
+        {atRisk > 0 ? `, including ${atRisk} at risk` : null}
       </span>
-      <span className="text-xs text-muted-foreground tabular-nums">
-        {lapsedCommitments === 1
-          ? "1 lapsed commitment"
-          : `${lapsedCommitments} lapsed commitments`}
-      </span>
+      {lapsed > 0 ? (
+        <span className="text-xs text-muted-foreground tabular-nums">
+          {lapsed} lapsed or cancelled
+        </span>
+      ) : null}
     </span>
   );
 }
@@ -812,9 +819,7 @@ function DetailDrawerProperties({
         </DetailDrawerProperty>
         <DetailDrawerProperty label="Privacy">
           <span className="text-muted-foreground">
-            {detail?.privacy.missionaryContactDataExposed === false
-              ? "Missionary users do not receive restricted donor contact data."
-              : "Staff-only donor data."}
+            Missionary users do not receive restricted donor contact data.
           </span>
         </DetailDrawerProperty>
         <DetailDrawerProperty label="Missionaries supported by gifts">
@@ -823,7 +828,7 @@ function DetailDrawerProperties({
             detailState={detailState}
           />
         </DetailDrawerProperty>
-        <DetailDrawerProperty label="Support status">
+        <DetailDrawerProperty label="Commitments visible to you">
           <DetailDrawerSupportStatus
             detail={detail}
             detailState={detailState}
