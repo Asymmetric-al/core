@@ -78,7 +78,13 @@ export async function missingSupportConversation(
     throw error;
   }
 
-  return z.boolean().parse(data)
+  const answer = z.boolean().safeParse(data);
+
+  if (!answer.success) {
+    throw new Error("Could not confirm the Support conversation transfer.");
+  }
+
+  return answer.data
     ? refuse(410, {
         error: SUPPORT_CONVERSATION_TRANSFERRED,
         code: "SUPPORT_CONVERSATION_TRANSFERRED",

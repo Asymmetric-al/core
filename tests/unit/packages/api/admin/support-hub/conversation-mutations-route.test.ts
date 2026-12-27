@@ -32,7 +32,7 @@ let conversationState: "present" | "withdrawn" | "failure" | "empty" =
 let unavailable: { table: string; method: string; status: number } | null =
   null;
 
-const transferCheck = vi.fn();
+const transferCheck = vi.fn(() => Response.json(false));
 
 const insertChild = vi.fn<(table: string, row: unknown) => Response>(() => {
   throw new Error("Unexpected conversation insert");
@@ -42,9 +42,7 @@ const staff = staffRequests("support-actions", async (url, request) => {
   const table = url.pathname.slice("/rest/v1/".length);
 
   if (table === "rpc/support_conversation_was_transferred") {
-    transferCheck();
-
-    return Response.json(false);
+    return transferCheck();
   }
 
   if (unavailable?.table === table && unavailable.method === request.method) {
@@ -122,7 +120,7 @@ describe("Support conversation actions", () => {
     staff.select(administrator);
     conversationState = "present";
     unavailable = null;
-    transferCheck.mockClear();
+    transferCheck.mockReset();
     insertChild.mockReset();
   });
 
@@ -226,6 +224,27 @@ describe("Support conversation actions", () => {
       );
     },
   );
+
+  it("keeps a bodyless transfer lookup unconfirmed when a conversation is missing", async () => {
+    transferCheck.mockReturnValueOnce(new Response(null, { status: 204 }));
+
+    const response = await detail(
+      new Request(
+        "https://admin.example.test/api/admin/support/conversations/missing",
+        {
+          headers: staff.headers(),
+        },
+      ),
+      { params: Promise.resolve({ id: "missing" }) },
+    );
+
+    expect(transferCheck).toHaveBeenCalledOnce();
+    expect(response.status).toBe(500);
+    expect(response.headers.has(ROUTE_REFUSAL_HEADER)).toBe(false);
+    await expect(response.json()).resolves.toEqual({
+      error: "Failed to load conversation.",
+    });
+  });
 
   it.each([200, 204, 404])(
     "rejects a bodyless Data API %i instead of confirming a missing or empty conversation",
