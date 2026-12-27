@@ -1,13 +1,21 @@
 "use client";
 
 import {
+  isPlainClick,
   TenantFragmentLink,
   TenantLink as Link,
   useRoutePathname,
 } from "@asym/auth/tenant-navigation";
 import { useIsHydrated } from "@asym/lib/hooks/use-locale-format";
 import { ExternalLink, Menu } from "lucide-react";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import type { ComponentProps, ReactNode } from "react";
 
 import { SkipLink } from "../primitives/skip-link";
@@ -42,6 +50,25 @@ const BAR_CLASS =
 
 const PUBLIC_SKIP_LINK_CLASS =
   "focus:absolute focus:left-4 focus:outline-none focus:ring-2 focus:ring-ring";
+
+const SkipLinkInLayout = createContext(false);
+
+function PublicSkipLink() {
+  return useContext(SkipLinkInLayout) ? null : (
+    <SkipLink targetId="main-content" className={PUBLIC_SKIP_LINK_CLASS} />
+  );
+}
+
+export function SiteSkipLinkProvider({ children }: { children: ReactNode }) {
+  return (
+    <>
+      <PublicSkipLink />
+      <SkipLinkInLayout.Provider value={true}>
+        {children}
+      </SkipLinkInLayout.Provider>
+    </>
+  );
+}
 
 const BAR_ROW_CLASS =
   "container-responsive flex min-h-10 items-center justify-between gap-4";
@@ -145,6 +172,7 @@ function MenuBar({
   const canShowLinks = navLinks.length <= MOST_LINKS_IN_THE_BAR;
   const available = useRef<HTMLDivElement>(null);
   const links = useRef<HTMLDivElement>(null);
+  const followed = useRef<string>(null);
   const [linksFit, setLinksFit] = useState(true);
 
   const currentPage = (href: string) => {
@@ -188,10 +216,16 @@ function MenuBar({
   }, [canShowLinks]);
 
   return (
-    <Sheet open={isMobileMenuOpen} onOpenChange={setIsMobileMenuOpen}>
+    <Sheet
+      open={isMobileMenuOpen}
+      onOpenChange={(open) => {
+        followed.current = null;
+        setIsMobileMenuOpen(open);
+      }}
+    >
       {isHydrated ? <CurrentPathname onChange={setPathname} /> : null}
       <header>
-        <SkipLink targetId="main-content" className={PUBLIC_SKIP_LINK_CLASS} />
+        <PublicSkipLink />
         <nav className={BAR_CLASS} aria-label="Main navigation">
           <div className={BAR_ROW_CLASS}>
             {brand}
@@ -236,6 +270,10 @@ function MenuBar({
             id="mobile-menu"
             side="left"
             className="w-full sm:max-w-none pointer-coarse:[&>button]:min-w-11"
+            finalFocus={() =>
+              followed.current !== window.location.href ||
+              document.querySelector(":target") === null
+            }
           >
             <SheetHeader className="sr-only">
               <SheetTitle>Main navigation</SheetTitle>
@@ -250,7 +288,12 @@ function MenuBar({
                     key={link.href}
                     href={link.href}
                     aria-current={currentPage(link.href)}
-                    onClick={() => setIsMobileMenuOpen(false)}
+                    onClick={(event) => {
+                      followed.current = isPlainClick(event)
+                        ? event.currentTarget.href
+                        : null;
+                      setIsMobileMenuOpen(false);
+                    }}
                     className="text-xl font-bold text-foreground wrap-anywhere py-4 border-b border-border touch-target flex items-center focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
                     {...menuLinkTabProps(link)}
                   >
@@ -286,7 +329,7 @@ export function NavbarClient({
 
   return (
     <header>
-      <SkipLink targetId="main-content" className={PUBLIC_SKIP_LINK_CLASS} />
+      <PublicSkipLink />
       <Bar
         className={BAR_CLASS}
         aria-label={Bar === "nav" ? "Main navigation" : undefined}

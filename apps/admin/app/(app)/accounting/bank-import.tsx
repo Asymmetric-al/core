@@ -50,7 +50,7 @@ import {
   rowProblemsShown,
 } from "./bank-reading-words";
 import type { ReadingDraft } from "./bank-reading-words";
-import { accountName, counted } from "./bank-words";
+import { FILES_NOT_SCANNED, accountName, counted } from "./bank-words";
 import { ProblemSummary, focusSoon } from "./books-form";
 import type { ShownProblem } from "./books-form";
 import { NOT_ALLOWED } from "./books-words";
@@ -116,7 +116,7 @@ function FileField({
       />
       <FieldDescription id={`${id}-description`}>
         A CSV export of your statement. Asym keeps the file; only people who may
-        import statements can open it.
+        import statements can open it. {FILES_NOT_SCANNED}
       </FieldDescription>
       {chosen ? (
         <p id={`${id}-chosen`} className="text-sm wrap-anywhere">

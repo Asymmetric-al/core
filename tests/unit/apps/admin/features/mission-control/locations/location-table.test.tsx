@@ -159,6 +159,34 @@ describe("Locations list", () => {
     expect(within(grid).getByText("Nairobi team house")).toBeTruthy();
   });
 
+  it.each(["quinones", "Quiñones"])(
+    "finds a missionary's place by name when staff type %s",
+    (typed) => {
+      render(
+        <LocationTable
+          data={[
+            ...LOCATIONS,
+            location({
+              id: "loc-3",
+              title: "Ana Quiñones",
+              type: "missionary",
+            }),
+          ]}
+          onEdit={vi.fn<() => void>()}
+          onDelete={vi.fn<() => void>()}
+        />,
+      );
+
+      fireEvent.change(
+        screen.getByRole("searchbox", { name: "Search locations" }),
+        { target: { value: typed } },
+      );
+
+      expect(screen.getByText("Ana Quiñones")).toBeTruthy();
+      expect(screen.queryByText("Nairobi team house")).toBeNull();
+    },
+  );
+
   it("edits and asks to delete from each row's actions", async () => {
     const onEdit = vi.fn<() => void>();
     const onDelete = vi.fn<() => void>();
