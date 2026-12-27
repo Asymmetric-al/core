@@ -35,19 +35,33 @@ async function fetchFundPage(
   signal: AbortSignal | undefined,
   fetcher: FundFetcher,
 ): Promise<StudioFundRow[]> {
-  const response = await fetcher(`/api/admin/funds?${query}`, {
-    credentials: "include",
-    signal,
-  });
+  let response: Response;
 
-  if (!response.ok) {
-    throw new Error(LOAD_ERROR);
+  try {
+    response = await fetcher(`/api/admin/funds?${query}`, {
+      credentials: "include",
+      signal,
+    });
+  } catch (error) {
+    throw new Error(LOAD_ERROR, { cause: error });
   }
 
-  const parsed = studioFundsPageSchema.safeParse(await response.json());
+  if (!response.ok) {
+    throw Object.assign(new Error(LOAD_ERROR), { status: response.status });
+  }
+
+  let body: unknown;
+
+  try {
+    body = await response.json();
+  } catch (error) {
+    throw new Error(LOAD_ERROR, { cause: error });
+  }
+
+  const parsed = studioFundsPageSchema.safeParse(body);
 
   if (!parsed.success) {
-    throw new Error(LOAD_ERROR);
+    throw new Error(LOAD_ERROR, { cause: parsed.error });
   }
 
   return parsed.data.funds;

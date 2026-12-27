@@ -133,7 +133,7 @@
       "slug": "document-templates",
       "name": "Receipt & PDF Template System",
       "startingDependencies": "7, **13**, 17",
-      "status": "`PRD exists` (epic #907 + #908\u2013#961; #908\u2013#910 ready frontier)"
+      "status": "`PRD exists` (epic #907 + #908\u2013#961; #908\u2013#910 closed, #911\u2013#961 not dispatched)"
     },
     {
       "phase": 19,

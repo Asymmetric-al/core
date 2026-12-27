@@ -76,6 +76,8 @@ export interface SourceRecordBinding extends BindingKey {
   readonly runId: string;
 }
 
+export type UntargetedBinding = Omit<SourceRecordBinding, "target">;
+
 export type BindingCommandAnswer =
   | {
       readonly outcome: "recorded" | "existing";
