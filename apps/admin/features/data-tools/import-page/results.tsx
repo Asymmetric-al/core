@@ -31,7 +31,13 @@ function OutcomeList({
   const id = useId();
 
   const pages = useRowPages({
-    queryKey: [...importKey(view.id, view.hidden), "outcomes", outcome, count],
+    queryKey: [
+      ...importKey(view.id, view.hidden),
+      "outcomes",
+      outcome,
+      count,
+      view.filing === true,
+    ],
     read: async (afterRow, signal) =>
       await readOutcomes(view.id, outcome, afterRow, signal),
   });

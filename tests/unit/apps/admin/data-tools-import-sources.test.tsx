@@ -116,6 +116,11 @@ const outcomes: OutcomesAnswer = {
   notOpen: null,
 };
 
+const unfiled: OutcomesAnswer = {
+  ...outcomes,
+  rows: outcomes.rows.map(({ duplicate: _, ...row }) => row),
+};
+
 let view: ImportAnswer;
 let sent: unknown[];
 let reads: number;
@@ -207,7 +212,7 @@ beforeEach(() => {
     }
 
     if (pathname.endsWith("/outcomes")) {
-      return Response.json(outcomes);
+      return Response.json(view.filing === true ? unfiled : outcomes);
     }
 
     reads += 1;
@@ -371,6 +376,22 @@ describe("#2569 the possible duplicates in the results", () => {
     expect(links).toHaveLength(1);
     expect(links[0]?.getAttribute("href")).toMatch(/\/duplicates\/one$/);
     expect(links[0]?.closest("li")?.textContent).toContain("Row 3");
+  });
+
+  it("adds the link to an open list once the duplicates are filed", async () => {
+    await open({ ...finished, filing: true });
+    fireEvent.click(screen.getByRole("button", { name: "Show each row" }));
+    await pass();
+    expect(screen.getByText("Row 3")).toBeDefined();
+    expect(
+      screen.queryByRole("link", { name: "Look at both records" }),
+    ).toBeNull();
+
+    view = finished;
+    await pass(12_000);
+    expect(
+      screen.getByRole("link", { name: "Look at both records" }),
+    ).toBeDefined();
   });
 
   it("goes on reading a finished import until the duplicates are listed", async () => {
