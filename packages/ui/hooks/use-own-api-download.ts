@@ -6,9 +6,15 @@ import { toast } from "sonner";
 
 /** Plain words for a download that did not happen; never the route's text. */
 function downloadFailureDescription(
-  status: number | null,
+  refusal: OwnApiDownloadError | null,
   failures: Readonly<Record<number, string>>,
 ): string {
+  if (refusal?.proofRequired) {
+    return "Confirm your identity to download this file.";
+  }
+
+  const status = refusal?.status ?? null;
+
   if (status !== null) {
     const known = failures[status];
 
@@ -67,7 +73,7 @@ export function useOwnApiDownload() {
       } catch (error) {
         toast.error("The file didn't download.", {
           description: downloadFailureDescription(
-            error instanceof OwnApiDownloadError ? error.status : null,
+            error instanceof OwnApiDownloadError ? error : null,
             failures,
           ),
         });

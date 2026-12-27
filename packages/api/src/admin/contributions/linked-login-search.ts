@@ -1,3 +1,5 @@
+import { foldForSearch } from "@asym/lib/search-text";
+
 import { ApiHttpError } from "../../shared/http-errors";
 import { ACCOUNT_LINK_CHUNK } from "../../shared/queries";
 import { loadCrmMemberDirectory } from "../crm/member-labels";
@@ -58,10 +60,10 @@ async function linksOfMatchingLogins(
     links.map((link) => link.user_id),
   );
 
-  const needle = term.toLowerCase();
+  const needle = foldForSearch(term);
 
   const contains = (value: string | null) =>
-    value !== null && value.toLowerCase().includes(needle);
+    value !== null && foldForSearch(value).includes(needle);
 
   return links.filter((link) => {
     const entry = directory.get(link.user_id);
