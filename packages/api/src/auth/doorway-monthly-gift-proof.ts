@@ -37,8 +37,8 @@ type Route =
 
 const pledgesPath = () => `${appBasePath()}/donor-dashboard/pledges`;
 
-const refused = (context: DoorwayContext) =>
-  doorwayRefused({ path: context.path, recoveryPath: pledgesPath() });
+export const refusedMonthlyGiftProof = (path: string) =>
+  doorwayRefused({ path, recoveryPath: pledgesPath() });
 
 async function routeOf(context: DoorwayContext): Promise<Route> {
   const opening = await openProtectedLanding(landingKey(context), KIND);
@@ -96,10 +96,7 @@ async function admit({
   }
 
   if (!recipientUserId) {
-    return doorwayResponse(refusedView(pledgesPath()), {
-      status: 410,
-      cookies: [clearLanding(path)],
-    });
+    return refusedMonthlyGiftProof(path);
   }
 
   const person = await signedInPerson();
@@ -167,7 +164,7 @@ async function prove(
   form: URLSearchParams,
 ): Promise<Response> {
   if (form.get("step") !== "prove") {
-    return refused(context);
+    return refusedMonthlyGiftProof(context.path);
   }
 
   const token = openWithLanding(
@@ -177,7 +174,7 @@ async function prove(
   );
 
   if (!token) {
-    return refused(context);
+    return refusedMonthlyGiftProof(context.path);
   }
 
   const person = await signedInPerson();
@@ -197,7 +194,7 @@ async function prove(
   }
 
   if (outcome === "refused") {
-    return refused(context);
+    return refusedMonthlyGiftProof(context.path);
   }
 
   return doorwayRedirect(pledgesPath(), [
@@ -230,7 +227,7 @@ export const monthlyGiftProofProducer: DoorwayProducer = {
     const route = await routeOf(context);
 
     if (route.to === "refused") {
-      return refused(context);
+      return refusedMonthlyGiftProof(context.path);
     }
 
     return await prove(context, route, form);

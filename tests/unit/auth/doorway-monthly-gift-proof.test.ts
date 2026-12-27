@@ -26,6 +26,7 @@ import {
   sealWithVerifier,
   verifierDigest,
 } from "../../../packages/api/src/auth/link-seal";
+import type { LandingRead } from "../../../packages/api/src/identity/protected-links";
 
 vi.hoisted(() => {
   vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", "fixture-links-key");
@@ -38,6 +39,7 @@ let pressed: string | null = null;
 
 const h = {
   press: vi.fn<(args: unknown) => Record<string, string | number | null>>(),
+  read: vi.fn<() => LandingRead>(),
   open: vi.fn<() => Promise<ReturnType<typeof opening> | { status: string }>>(),
   assignments: vi.fn<() => { data: unknown; error: unknown }>(),
   answer:
@@ -106,6 +108,31 @@ const opening = (awaitsConfirmation = false) => ({
 });
 
 const form = (fields: Record<string, string>) => new URLSearchParams(fields);
+
+function postStep(
+  selector: string,
+  fields: Record<string, string>,
+  landingId?: string,
+) {
+  return POST(
+    new Request(`https://${HOST}/auth/link/${selector}`, {
+      method: "POST",
+      headers: {
+        host: HOST,
+        origin: `https://${HOST}`,
+        "x-asym-role-class": "donor",
+        "sec-fetch-site": "same-origin",
+        "content-type": "application/x-www-form-urlencoded",
+        cookie: [
+          `asym_doorway_csrf=${CSRF}`,
+          ...(landingId === undefined ? [] : [`asym_landing=${landingId}`]),
+        ].join("; "),
+      },
+      body: new URLSearchParams({ csrf: CSRF, ...fields }).toString(),
+    }),
+    { params: Promise.resolve({ selector }) },
+  );
+}
 
 function producer() {
   const result = doorwayProducer("monthly_gift_proof");
@@ -201,6 +228,13 @@ async function linkResponse(endpoint: string, args: unknown) {
 
   if (endpoint === `${RPC}press_protected_link`) {
     return Response.json(h.press(args));
+  }
+
+  if (
+    endpoint === `${RPC}read_protected_landing` &&
+    landing.omit({ p_kind: true }).safeParse(args).success
+  ) {
+    return Response.json(h.read());
   }
 
   if (
@@ -323,7 +357,7 @@ beforeEach(() => {
   h.calls.length = 0;
   h.order.length = 0;
 
-  for (const fn of [h.press, h.open, h.assignments, h.answer]) {
+  for (const fn of [h.press, h.read, h.open, h.assignments, h.answer]) {
     fn.mockReset();
   }
 
@@ -395,8 +429,39 @@ describe("AL-3339 ISM-29: the monthly gift proof link's landing step", () => {
     expect(h.calls).toEqual([]);
   });
 
+  it.each([
+    { reason: "the landing cookie is missing", landingId: undefined, reads: 0 },
+    { reason: "the landing expires", landingId: LANDING, reads: 1 },
+  ])(
+    "offers a new link from pledges when $reason",
+    async ({ landingId, reads }) => {
+      h.read.mockReturnValue({ status: "refused" });
+      const response = await postStep(SELECTOR, { step: "prove" }, landingId);
+
+      expect(response.status).toBe(410);
+      expect(response.headers.get("location")).toBeNull();
+      expect(clearsLanding(response)).toBe(true);
+      const html = await response.text();
+      expect(html).toContain("<h1>This link can’t be used</h1>");
+      expect(html).toContain(
+        '<a href="/donor-dashboard/pledges">Ask for a new link</a>',
+      );
+      expect(html).not.toMatch(/forgot-password|<form/);
+      expect(h.read).toHaveBeenCalledTimes(reads);
+      expect(h.open).not.toHaveBeenCalled();
+      expect(h.assignments).not.toHaveBeenCalled();
+      expect(h.calls).toEqual([]);
+    },
+  );
+
   it("redeems the sealed token as the signed-in login, in the link's own organization, and goes to the pledges page", async () => {
-    const response = await producer().act(context(), form({ step: "prove" }));
+    h.read.mockReturnValue({
+      status: "live",
+      state: "redeemed",
+      kind: "monthly_gift_proof",
+      surface: "donor_account",
+    });
+    const response = await postStep(SELECTOR, { step: "prove" }, LANDING);
     expect(h.calls).toHaveLength(1);
     expect(h.calls[0]?.name).toBe("redeem_recurring_proof");
     expect(h.calls[0]?.args).toMatchObject({
@@ -554,28 +619,7 @@ describe("AL-3339 ISM-29: a press binds the proof link only when the account it 
     });
 
     const press = (landingId?: string) =>
-      POST(
-        new Request(`https://${HOST}/auth/link/${selector}`, {
-          method: "POST",
-          headers: {
-            host: HOST,
-            origin: `https://${HOST}`,
-            "x-asym-role-class": "donor",
-            "sec-fetch-site": "same-origin",
-            "content-type": "application/x-www-form-urlencoded",
-            cookie: [
-              `asym_doorway_csrf=${CSRF}`,
-              ...(landingId === undefined ? [] : [`asym_landing=${landingId}`]),
-            ].join("; "),
-          },
-          body: new URLSearchParams({
-            csrf: CSRF,
-            step: "redeem",
-            verifier,
-          }).toString(),
-        }),
-        { params: Promise.resolve({ selector }) },
-      );
+      postStep(selector, { step: "redeem", verifier }, landingId);
 
     return { selector, verifier, press };
   }
