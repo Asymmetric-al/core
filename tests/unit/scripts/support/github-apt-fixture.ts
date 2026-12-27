@@ -7,6 +7,7 @@ import {
   readdirSync,
   readFileSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import path from "node:path";
@@ -140,6 +141,7 @@ afterEach(() => {
 
 export type AptRunOptions = {
   script?: AptScript;
+  packages?: string[];
   updateStatuses?: number[];
   installStatuses?: number[];
   unreachableHosts?: string[];
@@ -193,14 +195,35 @@ export function aptFixture(files: Record<string, string> = {}) {
     writeFileSync(path.join(aptDir, file), contents);
   }
 
+  symlinkSync(process.execPath, path.join(binDir, "node"));
+
+  for (const file of [
+    "scripts/lib/psql.mjs",
+    "packages/env/src/database-url.mjs",
+  ]) {
+    mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+    writeFileSync(path.join(root, file), readScript(file));
+  }
+
   const fakes = {
+    psql: `if [ -n "\${CLIENT_CLOCK:-}" ]; then printf '%s.00 0.00\\n' "$CLIENT_CLOCK" > "$FIXTURE_STATE/clock"; fi
+[[ "$*" == "--version" && -n "\${CLIENT_VERSION:-}" ]] || exit 1
+echo "psql (PostgreSQL) $CLIENT_VERSION"
+exit "\${CLIENT_STATUS:-0}"`,
+    pg_dump: `if [ -n "\${DUMP_CLOCK:-}" ]; then printf '%s.00 0.00\\n' "$DUMP_CLOCK" > "$FIXTURE_STATE/clock"; fi
+[[ "$*" == "--version" && -n "\${DUMP_VERSION:-}" ]] || exit 1
+echo "pg_dump (PostgreSQL) $DUMP_VERSION"`,
     sudo: `for argument in "$@"; do
   case "$argument" in
     /*) case "$argument" in "$FIXTURE_ROOT"/*) ;; *) echo "refusing host path: $argument" >&2; exit 97 ;; esac ;;
   esac
 done
 exec "$@"`,
-    timeout: `printf 'timeout %s\\n' "$*" >> "$FIXTURE_STATE/calls"
+    timeout: `if [[ "\${3:-}" == pg_dump || "\${3:-}" == node ]]; then
+  printf '%s %s %s\\n' "$1" "$2" "$3" >> "$FIXTURE_STATE/probes"
+  exec /usr/bin/timeout "$@"
+fi
+printf 'timeout %s\\n' "$*" >> "$FIXTURE_STATE/calls"
 if [ "$#" -lt 3 ] || [ "$1" != "--kill-after=10s" ]; then exit 96; fi
 bound_seconds="\${2%s}"
 shift 2
@@ -554,6 +577,7 @@ fi`,
     },
     run({
       script = "prepare-apt.sh",
+      packages = [],
       updateStatuses = [0],
       installStatuses = [0],
       unreachableHosts,
@@ -576,6 +600,7 @@ fi`,
       env = {},
     }: AptRunOptions = {}) {
       writeFileSync(path.join(stateDir, "calls"), "");
+      writeFileSync(path.join(stateDir, "probes"), "");
       writeFileSync(path.join(stateDir, "update-uris"), "");
       writeFileSync(path.join(stateDir, "install-uris"), "");
       writeFileSync(path.join(stateDir, "contacted-hosts"), "");
@@ -666,22 +691,26 @@ fi`,
         rmSync(path.join(stateDir, `${operation}-count`), { force: true });
       }
 
-      const result = spawnSync("bash", [`scripts/github/${script}`], {
-        cwd: root,
-        encoding: "utf-8",
-        timeout: 10_000,
-        env: {
-          PATH: `${binDir}:/usr/bin:/bin`,
-          HOME: root,
-          TMPDIR: root,
-          LANG: "C",
-          FIXTURE_ROOT: root,
-          FIXTURE_STATE: stateDir,
-          APT_ETC_DIR: aptDir,
-          APT_MONOTONIC_CLOCK_FILE: path.join(stateDir, "clock"),
-          ...env,
+      const result = spawnSync(
+        "bash",
+        [`scripts/github/${script}`, ...packages],
+        {
+          cwd: root,
+          encoding: "utf-8",
+          timeout: 10_000,
+          env: {
+            PATH: `${binDir}:/usr/bin:/bin`,
+            HOME: root,
+            TMPDIR: root,
+            LANG: "C",
+            FIXTURE_ROOT: root,
+            FIXTURE_STATE: stateDir,
+            APT_ETC_DIR: aptDir,
+            APT_MONOTONIC_CLOCK_FILE: path.join(stateDir, "clock"),
+            ...env,
+          },
         },
-      });
+      );
 
       const holderPath = path.join(stateDir, "holder");
 
@@ -708,6 +737,9 @@ fi`,
         elapsedSeconds: Number.isNaN(finalClock)
           ? Number.NaN
           : finalClock - 1000,
+        probes: readFileSync(path.join(stateDir, "probes"), "utf-8")
+          .split("\n")
+          .filter(Boolean),
         calls: readFileSync(path.join(stateDir, "calls"), "utf-8")
           .split("\n")
           .filter(Boolean),

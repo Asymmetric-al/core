@@ -139,14 +139,17 @@ function shieldPage(): () => void {
     }
   });
 
+  const fallback = document.createElement("style");
+  fallback.textContent = `
+    body > :not(${COVER}) { display: none !important; transition: none !important; }
+    :root::view-transition { display: none !important; }
+  `;
+  document.head.append(fallback);
   const hidden = new Set<Element>();
 
   function hideExposedContent() {
     for (const child of document.body.children) {
-      if (
-        !child.matches(`${COVER}, [data-staff-session-status], [hidden]`) &&
-        getComputedStyle(child).display !== "none"
-      ) {
+      if (!child.matches(`${COVER}, [hidden]`)) {
         child.setAttribute("hidden", "");
         hidden.add(child);
       }
@@ -159,6 +162,7 @@ function shieldPage(): () => void {
 
   return () => {
     portals.disconnect();
+    fallback.remove();
 
     for (const child of hidden) {
       child.removeAttribute("hidden");

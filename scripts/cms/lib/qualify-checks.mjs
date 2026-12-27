@@ -40,15 +40,38 @@ export function poolingPlan({ poolerUrl, directUrl }) {
   return { kind: "run", url: pooler };
 }
 
+function keptAutosave(page, written) {
+  return (
+    typeof written === "string" &&
+    page.stored === written &&
+    page.versions === 2 &&
+    page.latest === 1 &&
+    page.autosave === true
+  );
+}
+
 export function judgePoolingProbe(probe) {
+  const { pages, race } = probe ?? {};
+  const answers = race?.answers;
+  const winner = answers?.find(({ status }) => status === 200);
+
   return Boolean(
-    probe &&
-    Array.isArray(probe.written) &&
-    probe.written.length > 0 &&
-    Array.isArray(probe.errors) &&
-    probe.errors.length === 0 &&
-    probe.written.includes(probe.stored) &&
-    probe.versions >= probe.written.length,
+    probe?.sharedServer === true &&
+    Array.isArray(pages) &&
+    pages.length === 8 &&
+    new Set(pages.map(({ id }) => id)).size === 8 &&
+    pages.every(
+      (page) => page.status === 200 && keptAutosave(page, page.written),
+    ) &&
+    race?.contended === true &&
+    answers?.length === 2 &&
+    answers.every(({ id }) => id === race.id) &&
+    answers[0].written !== answers[1].written &&
+    winner &&
+    answers.some(
+      ({ status, code }) => status === 409 && code === "stale_document",
+    ) &&
+    keptAutosave(race, winner.written),
   );
 }
 
@@ -68,7 +91,7 @@ export function judgeLedgerKey(ledger) {
   );
 }
 
-export function summarizeQualification(results) {
+export function summarizeQualification(results, { allowSkips = true } = {}) {
   const passed = results.filter((result) => result.outcome === "PASS").length;
   const failed = results.filter((result) => result.outcome === "FAIL").length;
 
@@ -80,6 +103,7 @@ export function summarizeQualification(results) {
     passed,
     failed,
     skipped,
-    exitCode: failed === 0 && passed > 0 ? 0 : 1,
+    exitCode:
+      failed === 0 && passed > 0 && (allowSkips || skipped === 0) ? 0 : 1,
   };
 }

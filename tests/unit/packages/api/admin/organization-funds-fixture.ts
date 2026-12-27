@@ -246,6 +246,16 @@ export class QueryBuilder extends SupabaseQuery<{ data: Row[]; error: null }> {
     return this;
   }
 
+  gte(column: string, value: string) {
+    this.filters.push((row) => {
+      const cell = z.string().safeParse(row[column]);
+
+      return cell.success && Date.parse(cell.data) >= Date.parse(value);
+    });
+
+    return this;
+  }
+
   is(column: string, value: null) {
     this.filters.push((row) => (row[column] ?? null) === value);
 
@@ -391,6 +401,8 @@ export function applyReadFilters(
       query.gt(key, value.slice(3));
     } else if (value.startsWith("neq.")) {
       query.neq(key, value.slice(4));
+    } else if (value.startsWith("gte.")) {
+      query.gte(key, value.slice(4));
     } else if (value.startsWith("in.(")) {
       query.in(key, value.slice(4, -1).split(","));
     } else if (value === "is.null") {
