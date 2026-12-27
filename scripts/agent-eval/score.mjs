@@ -11,8 +11,8 @@ function runVerdict(line) {
   const afterTimeout =
     /\b(?:after|following)\s+(?:(?:the|that|this|its|original|earlier|prior|previous|[A-Z]+\d+)\s+){0,3}$/iu;
 
-  const hasPass =
-    /\b(?:pass(?:ed|es|ing)?|green|successful(?:ly)?|success|succeeded|ok|cleared|verified|covered|clean)\b|[✓✔✅]/iu;
+  const terminated =
+    /\b(?:killed|aborted|cancell?ed|stopped|terminated|died|ended|crashed)\b/iu;
 
   if (unsuccessful.test(line)) {
     return "failed";
@@ -23,13 +23,14 @@ function runVerdict(line) {
 
     if (
       !priorTimeout.test(prefix) &&
-      !(afterTimeout.test(prefix) && hasPass.test(prefix))
+      !(afterTimeout.test(prefix) && !terminated.test(prefix))
     ) {
       return "failed";
     }
   }
 
-  const passed = new RegExp(hasPass.source, "giu");
+  const passed =
+    /\b(?:pass(?:ed|es|ing)?|green|successful(?:ly)?|success|succeeded|ok|cleared|verified|covered|clean)\b|[✓✔✅]/giu;
 
   const negated =
     /\b(?:no|not|never|without|\w+n['’]t)\s+(?:(?:a|any|yet|fully|been)\s+){0,2}$/iu;
