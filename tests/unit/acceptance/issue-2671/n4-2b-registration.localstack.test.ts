@@ -346,7 +346,6 @@ describe.skipIf(!READY)(
       await ask(email);
       const [link] = links(email);
       assert.isDefined(link);
-      expect(link).toBeDefined();
       const owner_browser = browser();
       expect((await press(owner_browser, link)).status).toBe(200);
       const landed = await land(owner_browser, link, owner);

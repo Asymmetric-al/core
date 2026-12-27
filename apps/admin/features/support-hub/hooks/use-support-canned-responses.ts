@@ -14,7 +14,6 @@ interface UseSupportCannedResponsesReturn {
   isLoading: boolean;
   isReady: boolean;
   isError: boolean;
-  /** Loads the data again, e.g. after a failed load. */
   refetch: () => Promise<SupportReadOutcome>;
 }
 

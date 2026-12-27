@@ -177,7 +177,11 @@
       statement text routes, hard-coded receipt sender, receipt snapshots as
       artifact authority, placeholder receipt records, Unlayer/native runtime
       switch, mutable production roots, browser official facts, broad direct
-      writes, provider-URL truth, and every alternate writer/reader.
+      writes, provider-URL truth, and every alternate writer/reader. Do not
+      remove the WP8b receipt records (`gift_receipt_facts`,
+      `legal_entity_receipt_sequences` and `packages/api/src/receipt-files/`)
+      until the owner decides whether they are kept, replaced or migrated
+      (ADR-0033 amendment).
 - [ ] 7.3 Reset/rebuild the disposable environment into only the final schema and
       private custody posture; regenerate types and verify no legacy row,
       adapter, route, flag, dependency, or product surface remains.
@@ -200,9 +204,8 @@
 - [ ] 8.3 Keep the Phase 18 PRD, ADR-0033 through ADR-0039, OpenSpec, Phase
       7/13/17/19 contracts, roadmap, phase map, parity matrix, guides, and published
       tickets congruent. Preserve the published epic #907 and children
-      #908–#961: #908–#910 are the approved `status:todo` +
-      `ready-for-agent` frontier, #911–#961 remain `status:blocked`, and this
-      task authorizes no further dispatch.
+      #908–#961: #908–#910 are closed, #911–#961 remain open and are not
+      dispatched, and this task authorizes no further dispatch.
 - [ ] 8.4 Archive this change only after implementation has shipped, every gate
       is proven, and the delta is merged into the durable capability specs.
 - [ ] 8.5 Add public-seam acceptance tests for the records-admin projection,

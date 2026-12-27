@@ -948,6 +948,9 @@ function DetailDrawerActivityTab({
                 </li>
               ))}
             </ul>
+            {detail?.duplicateWarningsTruncated === true ? (
+              <p>More possible duplicates exist than are listed here.</p>
+            ) : null}
           </AlertDescription>
         </Alert>
       ) : null}

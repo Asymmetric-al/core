@@ -10,7 +10,8 @@ Ministry Updates current from their existing workspace. Staff need bounded
 review, safety, route, lifecycle, search, measurement, and recovery controls
 without maintaining a second CMS workflow.
 
-The current `/workers` prototype renders mock or compatibility data. Existing
+The sample `/workers` prototype was removed (#2958), and Web Studio now
+publishes per-page releases behind a closed release gate (#2929). Other existing
 CMS documents, media paths, preview behavior, feed data, and checkout links do
 not provide one production authority for the exact operational subject,
 contributor, locale release, Phase 10 safety ceiling, Designation, public

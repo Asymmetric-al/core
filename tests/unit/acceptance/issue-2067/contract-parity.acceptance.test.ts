@@ -57,7 +57,6 @@ const PROD_CONTRACT_MODULE =
 /** The package entry that must re-export the same objects. */
 const PROD_CONTRACT_INDEX = "packages/api/src/document-cutover/index.ts";
 
-/** The export holding the function list. */
 const PROD_CONTRACT_EXPORT = "DOCUMENT_CUTOVER_FUNCTIONS";
 
 /** Production names for the schema and reader-role constants (ours: DOCUMENT_CUTOVER_SCHEMA, READER_ROLE). */

@@ -212,6 +212,17 @@ function sessionWith(
           return Response.json(readRows[table]);
         }
 
+        if (
+          table === "donors" &&
+          url.searchParams.get("id") === `eq.${NEW_DONOR_ID}`
+        ) {
+          return Response.json({
+            id: NEW_DONOR_ID,
+            status: "active",
+            tenant_id: TENANT_ID,
+          });
+        }
+
         throw new Error("Unexpected session read");
       }
 
