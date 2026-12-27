@@ -13,7 +13,14 @@ import { act } from "react";
 import { hydrateRoot } from "react-dom/client";
 import type { Root } from "react-dom/client";
 import { renderToString } from "react-dom/server";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import {
+  afterEach,
+  beforeEach,
+  expect,
+  onTestFinished,
+  test,
+  vi,
+} from "vitest";
 
 import {
   SiteChromeProvider,
@@ -152,6 +159,35 @@ test("shows an organization's Site by its own name and initials, links the name 
       .getAllByRole("link")
       .map((link) => link.getAttribute("href")),
   ).toEqual(["/", "/about-us"]);
+});
+
+test("keeps keyboard focus on the skip link when the streamed header replaces its fallback", () => {
+  const view = render(
+    <SiteChromeProvider>
+      <SiteNavbar key="fallback" site={null} />
+    </SiteChromeProvider>,
+  );
+
+  const skip = screen.getByRole("link", { name: "Skip to main content" });
+  skip.focus();
+
+  view.rerender(
+    <SiteChromeProvider>
+      <SiteNavbar
+        key="served"
+        site={{
+          name: "Harbor Light Mission",
+          menu: [{ label: "About us", href: "/about-us" }],
+        }}
+      />
+    </SiteChromeProvider>,
+  );
+
+  expect(screen.getByRole("banner").textContent).toContain(
+    "Harbor Light Mission",
+  );
+  expect(screen.getByRole("link", { name: "Skip to main content" })).toBe(skip);
+  expect(document.activeElement).toBe(skip);
 });
 
 test("shows neither Core's name nor any other while the Site is not known, and no menu", () => {
@@ -379,6 +415,83 @@ test("updates mounted header menu and footer brand immediately when a navigated 
   );
 });
 
+test("AL-3339 ISM-03c: a menu link that opens in a new tab names itself for the screen reader, shows a visible icon, and carries noopener noreferrer in the bar and the phone menu", async () => {
+  render(
+    <RouterContext.Provider value={router}>
+      <NavbarClient
+        navLinks={[
+          { label: "Mission", href: "/about" },
+          {
+            label: "Partner",
+            href: "https://partner.example/team",
+            opensInNewTab: true,
+          },
+        ]}
+        siteName="Give Hope"
+      />
+    </RouterContext.Provider>,
+  );
+
+  const bar = screen.getByRole("navigation", { name: "Main navigation" });
+
+  const partnerBar = within(bar).getByRole("link", {
+    name: "Partner (opens in a new tab)",
+  });
+
+  expect(partnerBar.getAttribute("target")).toBe("_blank");
+  expect(partnerBar.getAttribute("rel")).toBe("noopener noreferrer");
+  expect(partnerBar.querySelector("svg[aria-hidden='true']")).not.toBeNull();
+
+  const missionBar = within(bar).getByRole("link", { name: "Mission" });
+
+  expect(missionBar.hasAttribute("target")).toBe(false);
+  expect(missionBar.hasAttribute("rel")).toBe(false);
+
+  fireEvent.click(screen.getByRole("button", { name: "Open menu" }));
+  const dialog = await screen.findByRole("dialog", { name: "Main navigation" });
+
+  const partnerSheet = within(dialog).getByRole("link", {
+    name: "Partner (opens in a new tab)",
+  });
+
+  expect(partnerSheet.getAttribute("target")).toBe("_blank");
+  expect(partnerSheet.getAttribute("rel")).toBe("noopener noreferrer");
+  expect(partnerSheet.querySelector("svg[aria-hidden='true']")).not.toBeNull();
+});
+
+test("AL-3339 ISM-03c: toggling opensInNewTab updates Site chrome even when name, menu length, labels and hrefs are unchanged", async () => {
+  const partner = { label: "Partner", href: "https://partner.example/team" };
+  const base = { name: "Harbor Light Mission", menu: [partner] };
+
+  const { rerender } = render(
+    <SiteChromeProvider>
+      <SiteNavbar site={base} />
+      <SyncSiteChrome site={base} />
+    </SiteChromeProvider>,
+  );
+
+  const sameTabLink = screen.getByRole("link", { name: "Partner" });
+
+  expect(sameTabLink.hasAttribute("target")).toBe(false);
+
+  rerender(
+    <SiteChromeProvider>
+      <SiteNavbar site={base} />
+      <SyncSiteChrome
+        site={{ ...base, menu: [{ ...partner, opensInNewTab: true }] }}
+      />
+    </SiteChromeProvider>,
+  );
+
+  await waitFor(() =>
+    expect(
+      screen
+        .getByRole("link", { name: "Partner (opens in a new tab)" })
+        .getAttribute("target"),
+    ).toBe("_blank"),
+  );
+});
+
 test("AL-2671: a menu link to a place on a page is the browser's own link, which marks that place as the one asked for, and still closes the menu", async () => {
   const asPublished = `${window.location.origin}/#support-our-ministry`;
   render(
@@ -422,4 +535,105 @@ test("AL-2671: a menu link to a place on a page is the browser's own link, which
     byRouter: true,
     href: "/about",
   });
+});
+
+function letClosingAnimationsLastOneTask() {
+  Object.defineProperty(Element.prototype, "getAnimations", {
+    configurable: true,
+    value: () => [
+      {
+        finished: new Promise((resolve) => {
+          setImmediate(resolve);
+        }),
+      },
+    ],
+  });
+  onTestFinished(() => {
+    Reflect.deleteProperty(Element.prototype, "getAnimations");
+  });
+}
+
+test("AL-2671: a menu link to a place on this page leaves the keyboard at that place, and every other way out of the menu gives it back to the menu button", async () => {
+  letClosingAnimationsLastOneTask();
+  window.history.replaceState(null, "", "/");
+  render(
+    <RouterContext.Provider value={router}>
+      <NavbarClient
+        navLinks={[
+          { label: "Mission", href: "/about" },
+          { label: "Give", href: "/#support-our-ministry" },
+          {
+            label: "Ways to give",
+            href: `${window.location.origin}/#support-our-ministry`,
+          },
+          { label: "Events", href: "/#events" },
+          { label: "Team", href: "/about#support-our-ministry" },
+        ]}
+        siteName="Give Hope"
+      />
+      <main>
+        <section id="support-our-ministry">
+          <a href="/checkout">Give to Mission Fund</a>
+        </section>
+      </main>
+    </RouterContext.Provider>,
+  );
+  const trigger = screen.getByRole("button", { name: "Open menu" });
+
+  const openMenu = async () => {
+    trigger.focus();
+    fireEvent.click(trigger);
+
+    return await screen.findByRole("dialog", { name: "Main navigation" });
+  };
+
+  const focusOnceClosed = async () => {
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await act(async () => {
+      await new Promise<void>((resolve) => {
+        setTimeout(resolve, 0);
+      });
+    });
+
+    return document.activeElement;
+  };
+
+  const follow = async (name: string, keys: MouseEventInit = {}) => {
+    const link = within(await openMenu()).getByRole("link", { name });
+    link.focus();
+    act(() => {
+      link.dispatchEvent(
+        new MouseEvent("click", { bubbles: true, cancelable: true, ...keys }),
+      );
+    });
+
+    return await focusOnceClosed();
+  };
+
+  await expect(follow("Give")).resolves.toBe(document.body);
+  expect(window.location.hash).toBe("#support-our-ministry");
+  await expect(follow("Give")).resolves.toBe(document.body);
+  await expect(follow("Give", { ctrlKey: true })).resolves.toBe(trigger);
+
+  window.history.replaceState(null, "", "/");
+  await expect(follow("Ways to give")).resolves.toBe(document.body);
+
+  await expect(follow("Events")).resolves.toBe(trigger);
+  expect(window.location.hash).toBe("#events");
+  await expect(follow("Mission")).resolves.toBe(trigger);
+
+  window.history.replaceState(null, "", "/#support-our-ministry");
+  await expect(follow("Mission")).resolves.toBe(trigger);
+  await expect(follow("Team")).resolves.toBe(trigger);
+
+  await expect(follow("Give")).resolves.toBe(document.body);
+  await openMenu();
+  fireEvent.keyDown(document, { key: "Escape", code: "Escape" });
+  await expect(focusOnceClosed()).resolves.toBe(trigger);
+
+  await expect(follow("Give")).resolves.toBe(document.body);
+  fireEvent.click(
+    within(await openMenu()).getByRole("button", { name: "Close" }),
+  );
+  await expect(focusOnceClosed()).resolves.toBe(trigger);
 });

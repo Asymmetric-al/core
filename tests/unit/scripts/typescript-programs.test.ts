@@ -1,4 +1,5 @@
 import { execFileSync } from "node:child_process";
+import { channel } from "node:diagnostics_channel";
 import {
   mkdirSync,
   mkdtempSync,
@@ -70,6 +71,32 @@ describe("program inventory", () => {
     } finally {
       rmSync(cwd, { recursive: true, force: true });
     }
+  });
+
+  it("limits parallelism within each native listing and propagates compiler failures", async () => {
+    const config = "missing-program/tsconfig.json";
+    const spawned = channel("tracing:child_process.spawn:end");
+    const launches: unknown[] = [];
+
+    const observe = (message: unknown) => {
+      launches.push(message);
+    };
+
+    spawned.subscribe(observe);
+
+    try {
+      await expect(listMembers(config, [])).rejects.toThrow(
+        `tsc --listFilesOnly -p ${config} exited`,
+      );
+    } finally {
+      spawned.unsubscribe(observe);
+    }
+
+    expect(launches).toHaveLength(1);
+    expect(launches[0]).toHaveProperty(
+      "process.spawnargs",
+      expect.arrayContaining([config, "--listFilesOnly", "--singleThreaded"]),
+    );
   });
 
   it("discovers a workspace config and members with unusual names", async () => {
@@ -625,6 +652,9 @@ describe("root, scripts and tooling programs", () => {
 
     for (const file of [
       "tests/unit/scripts/typescript-programs.test.ts",
+      "apps/donor/AGENTS.md",
+      "apps/donor/CLAUDE.md",
+      "apps/donor/README.md",
       "apps/donor/next.config.ts",
       "scripts/verify/ci-preflight.mjs",
       "tooling/quality/typecheck.mts",
@@ -636,6 +666,9 @@ describe("root, scripts and tooling programs", () => {
     }
 
     for (const file of [
+      "AGENTS.md",
+      "CLAUDE.md",
+      "README.md",
       "docs/ci.md",
       "openspec/project.md",
       ".agents/skills/tdd/SKILL.md",

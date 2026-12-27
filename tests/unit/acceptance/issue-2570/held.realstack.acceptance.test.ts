@@ -149,7 +149,9 @@ describe.skipIf(!ADMIN_URL)("#2570 held rows on a real database", () => {
       [HELD],
     );
 
-    expect(rows).toEqual([{ holder: "tenant_guard", held: "INSERT, SELECT" }]);
+    expect(rows).toEqual([
+      { holder: "tenant_guard", held: "DELETE, INSERT, SELECT" },
+    ]);
 
     const { rows: naming } = await db.query(
       `select p.oid::regprocedure::text as name,
@@ -158,12 +160,15 @@ describe.skipIf(!ADMIN_URL)("#2570 held rows on a real database", () => {
          from pg_proc p where p.prosrc ~ 'imports_migration_held_rows' order by 1`,
     );
 
-    expect(naming).toEqual([
-      {
-        name: "tenant_guard.record_import_plan_rows(uuid,uuid,bigint,jsonb)",
-        people: false,
-      },
-    ]);
+    expect(naming).toEqual(
+      [
+        "tenant_guard.delete_sweep_piece(uuid,text,uuid,integer)",
+        "tenant_guard.list_sweep_artifacts(uuid,text,uuid,integer,uuid)",
+        "tenant_guard.record_import_plan_rows(uuid,uuid,bigint,jsonb)",
+        "tenant_guard.sweep_artifact_size(uuid,text,uuid)",
+        "tenant_guard.sweep_sources()",
+      ].map((name) => ({ name, people: false })),
+    );
 
     const { rows: guard } = await db.query(
       `select r.rolname from pg_roles r

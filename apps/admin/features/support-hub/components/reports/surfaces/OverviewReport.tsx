@@ -1,6 +1,5 @@
 "use client";
 
-import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
 import * as React from "react";
 
 import { useSupportReport } from "../../../hooks/use-support-reports";
@@ -14,8 +13,9 @@ import { ReportFilters } from "../ReportFilters";
 import { ReportLineChart } from "../ReportLineChart";
 import { ReportLoadError } from "../ReportLoadError";
 import { ReportRefreshNotice } from "../ReportRefreshNotice";
-import { ReportSummaryCards } from "../ReportSummaryCards";
+import { ReportSummaryCards, ReportSummaryRow } from "../ReportSummaryCards";
 import { ReportTable } from "../ReportTable";
+import { ReportTrendLoading } from "../ReportTrendLoading";
 import type { SupportReportGroupBy } from "../../../types";
 
 function reportedDuration(count: number, minutes: number): string {
@@ -149,10 +149,28 @@ export function OverviewReportView({
     customerWaiting,
   ]);
 
+  const summary = (
+    <ReportSummaryRow>
+      <ReportSummaryCards
+        cards={cards}
+        label="Support summary"
+        isLoading={reportStatus.isLoading}
+        heading="In this range"
+      />
+      <ReportSummaryCards
+        cards={currentCards}
+        label="Current support summary"
+        isLoading={reportStatus.isLoading}
+        heading="Right now"
+      />
+    </ReportSummaryRow>
+  );
+
   if (reportStatus.isError || reportStatus.isLoading) {
     return (
       <div ref={rootRef} className="flex flex-col gap-6">
         <ReportFilters
+          hideBusinessHours
           trailing={
             <ExportMenu
               items={exports}
@@ -172,11 +190,7 @@ export function OverviewReportView({
             failedRetries={reportStatus.failedRetries}
           />
         ) : (
-          <div role="status" aria-label="Loading report">
-            <ReportSummaryCards cards={cards} isLoading />
-            <Skeleton className="h-64 w-full" />
-            <span className="sr-only">Loading report…</span>
-          </div>
+          <ReportTrendLoading report="overview">{summary}</ReportTrendLoading>
         )}
       </div>
     );
@@ -184,22 +198,16 @@ export function OverviewReportView({
 
   return (
     <div ref={rootRef} className="flex flex-col gap-6">
-      <ReportFilters trailing={<ExportMenu items={exports} />} />
+      <ReportFilters
+        hideBusinessHours
+        trailing={<ExportMenu items={exports} />}
+      />
       <ReportRefreshNotice {...reportStatus} />
       <ConversationWindowNotice
         surface="report"
         truncatedAt={volume.truncatedAt}
       />
-      <ReportSummaryCards
-        cards={cards}
-        label="Support summary"
-        heading="In this range"
-      />
-      <ReportSummaryCards
-        cards={currentCards}
-        label="Current support summary"
-        heading="Right now"
-      />
+      {summary}
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <ReportLineChart

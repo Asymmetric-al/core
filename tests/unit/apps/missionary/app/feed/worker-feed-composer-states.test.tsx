@@ -103,7 +103,6 @@ test("sets the read-only notice in the composer's content, in the card's muted s
   expect(notice.getAttribute("role")).toBe("status");
   // Inside the content spacing, ahead of the controls it describes.
   const content = notice.closest('[data-slot="card-content"]');
-  expect(content).not.toBeNull();
   assert.isNotNull(content);
   expect(content.firstElementChild).toBe(notice);
   expect(notice.className.split(" ")).toEqual(
@@ -142,7 +141,7 @@ test("shows the kept draft read-only at full strength, described by the notice",
   const notice = renderReadOnly();
 
   const editor = await screen.findByRole("textbox", {
-    name: "Ministry post content",
+    name: "Update content",
   });
 
   expect(editor.textContent).toBe("The clinic opens on Monday.");
@@ -158,7 +157,7 @@ test("shows the kept draft read-only at full strength, described by the notice",
 
 test("keeps Save draft and Publish in the read-only editor, reachable but unusable, and says why", async () => {
   const notice = renderReadOnly();
-  await screen.findByRole("textbox", { name: "Ministry post content" });
+  await screen.findByRole("textbox", { name: "Update content" });
   // A read-only editor drops its formatting controls; its actions row stays.
   expect(screen.queryByRole("toolbar", { name: "Text formatting" })).toBeNull();
 
@@ -184,7 +183,7 @@ test("keeps Save draft and Publish in the read-only editor, reachable but unusab
 
 test("keeps the kept draft's word count readable while read-only", async () => {
   renderReadOnly();
-  await screen.findByRole("textbox", { name: "Ministry post content" });
+  await screen.findByRole("textbox", { name: "Update content" });
   const count = screen.getByText("5 words");
   expect(count.closest(".opacity-50")).toBeNull();
   // The editor counts its own words, as it does while writable.
@@ -214,7 +213,7 @@ test("counts the read-only draft's words as the editor does", async () => {
 
   view.canWrite = false;
   render(<WorkerFeed />);
-  await screen.findByRole("textbox", { name: "Ministry post content" });
+  await screen.findByRole("textbox", { name: "Update content" });
   expect(screen.getByText("7 words")).toBeTruthy();
 });
 
@@ -235,7 +234,7 @@ test("keeps Save draft in place, and focused, when write access is revoked under
 
 test("keeps the audience and photo controls focusable but unusable, and says why", async () => {
   const notice = renderReadOnly();
-  await screen.findByRole("textbox", { name: "Ministry post content" });
+  await screen.findByRole("textbox", { name: "Update content" });
 
   const audience = screen.getByRole<HTMLButtonElement>("button", {
     name: /Who can see this/,
@@ -275,7 +274,7 @@ test("leaves the composer usable and undescribed while write access holds", asyn
   expect(title.hasAttribute("aria-describedby")).toBe(false);
 
   const editor = await screen.findByRole("textbox", {
-    name: "Ministry post content",
+    name: "Update content",
   });
 
   expect(editor.hasAttribute("aria-disabled")).toBe(false);
@@ -307,7 +306,7 @@ test("says in the composer that a save went through and the update needs a refre
   expect(notice.closest('[data-slot="card-content"]')).not.toBeNull();
 
   const editor = await screen.findByRole("textbox", {
-    name: "Ministry post content",
+    name: "Update content",
   });
 
   expect(editor.hasAttribute("aria-readonly")).toBe(false);
@@ -382,7 +381,7 @@ test.each([false, true])(
     };
     render(<WorkerFeed />);
 
-    await screen.findByRole("textbox", { name: "Ministry post content" });
+    await screen.findByRole("textbox", { name: "Update content" });
 
     for (const name of ["Save draft", /^Publish/]) {
       const button = screen.getByRole<HTMLButtonElement>("button", { name });
@@ -401,7 +400,7 @@ test.each([false, true])(
 test("moves focus to the composer heading when editing is cancelled", async () => {
   view.editingPostId = "post-1";
   render(<WorkerFeed />);
-  await screen.findByRole("textbox", { name: "Ministry post content" });
+  await screen.findByRole("textbox", { name: "Update content" });
   const cancel = screen.getByRole("button", { name: "Cancel editing" });
   act(() => cancel.focus());
   fireEvent.click(cancel);

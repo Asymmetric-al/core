@@ -80,6 +80,17 @@ function useActor(tenantId: string, denied = false) {
         return Response.json([]);
       }
 
+      if (
+        url.pathname === "/rest/v1/donors" &&
+        url.searchParams.get("id") === `eq.${DONOR_ID}`
+      ) {
+        return Response.json({
+          id: DONOR_ID,
+          status: "active",
+          tenant_id: tenantId,
+        });
+      }
+
       const name = url.pathname.slice("/rest/v1/rpc/".length);
 
       if (

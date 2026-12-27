@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { parseImportChunk } from "../../../../../packages/api/src/admin/crm/imports/parse";
 import {
+  IMPORT_RUN_BUDGET_MS,
   purgeImports,
   runImports,
 } from "../../../../../packages/api/src/admin/crm/imports/run";
@@ -157,6 +158,41 @@ function ports() {
   return { db, store };
 }
 
+const firstChunk = line.repeat(25);
+
+const nextClaim: Claim = {
+  ...claim,
+  attempt: claim.attempt + 1,
+  cursor: claim.cursor + 25,
+  byte_offset: claim.byte_offset + Buffer.byteLength(firstChunk),
+};
+
+function validationQueue(...claims: Claim[]) {
+  const { db, store } = ports();
+
+  vi.mocked(db.claim_import_chunk).mockImplementation(async ({ p_phase }) =>
+    p_phase === "validate" ? (claims.shift() ?? null) : null,
+  );
+
+  const stage = vi.mocked(db.stage_import_chunk);
+  const read = vi.mocked(store.read);
+
+  stage.mockImplementation(async ({ p_eof, p_rows }) => {
+    const last = p_rows.at(-1);
+
+    return {
+      state: p_eof ? "ready" : "validating",
+      cursor: last && "row_no" in last ? last.row_no : 0,
+      problem: null,
+    };
+  });
+
+  return { db, store, stage, read };
+}
+
+const giftLine = `${JSON.stringify(gift)}\r\n`;
+const withTail = { bytes: Buffer.from(firstChunk + giftLine), eof: true };
+
 describe("import schedule", () => {
   beforeEach(() => {
     vi.useFakeTimers();
@@ -165,13 +201,266 @@ describe("import schedule", () => {
     vi.useRealTimers();
   });
 
-  it("rotates validate, apply and reverse for at most twenty chunks without returning input", async () => {
+  it.each([
+    {
+      name: "25 complete CRLF lines before a partial row",
+      rest: line.replace("\n", "\r\n").repeat(25) + "x".repeat(262_144),
+      reads: 1,
+    },
+    {
+      name: "24 lines with a partial 25th row",
+      rest: line.padStart(10_700).repeat(24) + line.padStart(4000),
+      reads: 2,
+    },
+    {
+      name: "an unterminated oversized row",
+      rest: "x".repeat(262_145),
+      reads: 2,
+    },
+    {
+      name: "an invalid, an oversized and a truncated row at EOF",
+      rest: `{\n${"x".repeat(16_385)}\n${line.trim()}`,
+      reads: 1,
+    },
+  ])(
+    "matches fresh staging for $name with $reads read(s)",
+    async ({ rest, reads }) => {
+      const { db, store, stage, read } = validationQueue(claim, nextClaim);
+      const data = Buffer.from(firstChunk + rest);
+
+      const range = (start: number) => ({
+        bytes: data.subarray(start, start + 262_144),
+        eof: start + 262_144 >= data.length,
+      });
+
+      read.mockImplementation(async ({ byte_offset }) =>
+        range(byte_offset - claim.byte_offset),
+      );
+
+      await expect(runImports(db, store)).resolves.toEqual({
+        chunks: 2,
+        failed: 0,
+      });
+      expect(stage.mock.calls).toEqual([
+        [parseImportChunk(claim, range(0))],
+        [parseImportChunk(nextClaim, range(Buffer.byteLength(firstChunk)))],
+      ]);
+      expect(read).toHaveBeenCalledTimes(reads);
+      expect(read).toHaveBeenCalledWith(claim, 262_144);
+    },
+  );
+
+  it("resumes with a slow read, then stages the last gift under its own claim", async () => {
+    const first = giftLine.repeat(5);
+
+    const last = {
+      ...nextClaim,
+      cursor: claim.cursor + 5,
+      byte_offset: claim.byte_offset + Buffer.byteLength(first),
+    };
+
+    const { db, store, stage, read } = validationQueue(claim, last);
+    const file = { bytes: Buffer.from(first + giftLine), eof: true };
+
+    read.mockImplementation(async () => {
+      vi.advanceTimersByTime(7500);
+
+      return file;
+    });
+
+    await expect(runImports(db, store)).resolves.toEqual({
+      chunks: 2,
+      failed: 0,
+    });
+    expect(stage.mock.calls).toEqual([
+      [parseImportChunk(claim, file)],
+      [parseImportChunk(last, { bytes: Buffer.from(giftLine), eof: true })],
+    ]);
+    expect(read).toHaveBeenCalledExactlyOnceWith(claim, 262_144);
+  });
+
+  it.each([
+    ["batch", { batch_id: randomUUID() }],
+    ["object", { object_key: `${randomUUID()}/${batch}/input.ndjson` }],
+    ["cursor", { cursor: nextClaim.cursor + 1 }],
+    ["byte offset", { byte_offset: nextClaim.byte_offset + 1 }],
+    ["old attempt", { attempt: claim.attempt }],
+    ["skipped attempt", { attempt: nextClaim.attempt + 1 }],
+  ] as const)("reads again after a mismatched %s", async (_, change) => {
+    const resumed = { ...nextClaim, ...change };
+    const { db, store, stage, read } = validationQueue(claim, resumed);
+    read.mockResolvedValueOnce(withTail);
+
+    await expect(runImports(db, store)).resolves.toEqual({
+      chunks: 2,
+      failed: 0,
+    });
+    expect(read.mock.calls).toEqual([
+      [claim, 262_144],
+      [resumed, 262_144],
+    ]);
+    expect(stage).toHaveBeenLastCalledWith(
+      parseImportChunk(resumed, { bytes: Buffer.from(line), eof: true }),
+    );
+  });
+
+  it.each([
+    { state: "paused", cursor: claim.cursor, problem: "authority_revoked" },
+    { state: "validating", cursor: claim.cursor, problem: null },
+    { state: "validating", cursor: nextClaim.cursor, problem: "stopped" },
+    { state: "ready", cursor: nextClaim.cursor, problem: null },
+  ] as const)(
+    "discards the tail after a $state response with cursor $cursor and problem $problem",
+    async (tick) => {
+      const { db, store, stage, read } = validationQueue(claim, nextClaim);
+      read.mockResolvedValueOnce(withTail);
+      stage.mockResolvedValueOnce(tick);
+      await runImports(db, store);
+      expect(read).toHaveBeenLastCalledWith(nextClaim, 262_144);
+    },
+  );
+
+  it("recovers on the next tick after a lost stage response and a dropped read", async () => {
+    const { db, store, stage, read } = validationQueue(claim, nextClaim);
+    read
+      .mockResolvedValueOnce(withTail)
+      .mockRejectedValueOnce(new Error("dropped"));
+    stage.mockRejectedValueOnce(new Error("response lost"));
+
+    await expect(runImports(db, store)).resolves.toEqual({
+      chunks: 0,
+      failed: 2,
+    });
+    expect(stage).toHaveBeenCalledExactlyOnceWith(
+      parseImportChunk(claim, withTail),
+    );
+    const retry = { ...nextClaim, attempt: nextClaim.attempt + 1 };
+    vi.mocked(db.claim_import_chunk).mockResolvedValueOnce(retry);
+
+    await expect(runImports(db, store)).resolves.toEqual({
+      chunks: 1,
+      failed: 0,
+    });
+    expect(read).toHaveBeenLastCalledWith(retry, 262_144);
+    expect(stage).toHaveBeenLastCalledWith(
+      parseImportChunk(retry, { bytes: Buffer.from(line), eof: true }),
+    );
+  });
+
+  it("discards the first tenant's tail even when the second tenant's read fails", async () => {
+    const otherBatch = randomUUID();
+
+    const other = {
+      ...nextClaim,
+      batch_id: otherBatch,
+      object_key: `${randomUUID()}/${otherBatch}/input.ndjson`,
+    };
+
+    const { db, store, stage, read } = validationQueue(claim, other, nextClaim);
+    read
+      .mockResolvedValueOnce(withTail)
+      .mockRejectedValueOnce(new Error("dropped"));
+
+    await expect(runImports(db, store)).resolves.toEqual({
+      chunks: 2,
+      failed: 1,
+    });
+    expect(read.mock.calls).toEqual([
+      [claim, 262_144],
+      [other, 262_144],
+      [nextClaim, 262_144],
+    ]);
+    expect(stage.mock.calls).toEqual([
+      [parseImportChunk(claim, withTail)],
+      [parseImportChunk(nextClaim, { bytes: Buffer.from(line), eof: true })],
+    ]);
+  });
+
+  it.each([
+    { failed: 0, wait: IMPORT_RUN_BUDGET_MS - 12_000, chunks: 2 },
+    { failed: 0, wait: IMPORT_RUN_BUDGET_MS - 11_999, chunks: 1 },
+    { failed: 1, wait: 18_000, chunks: 2 },
+    { failed: 1, wait: 18_001, chunks: 1 },
+  ])(
+    "honors the read deadline with buffered input after $failed failures and a $wait ms claim",
+    async ({ failed, wait, chunks }) => {
+      const { db, store, stage, read } = validationQueue();
+      const claimChunk = vi.mocked(db.claim_import_chunk);
+
+      if (failed) {
+        claimChunk
+          .mockResolvedValueOnce({ ...claim, batch_id: randomUUID() })
+          .mockResolvedValueOnce(null)
+          .mockResolvedValueOnce(null);
+        read.mockRejectedValueOnce(new Error("dropped"));
+      }
+
+      read.mockResolvedValueOnce(withTail);
+      claimChunk
+        .mockResolvedValueOnce(claim)
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce(null)
+        .mockImplementationOnce(async () => {
+          vi.advanceTimersByTime(wait);
+
+          return nextClaim;
+        });
+
+      await expect(runImports(db, store)).resolves.toEqual({ chunks, failed });
+      expect(read).toHaveBeenCalledTimes(failed + 1);
+      expect(stage).toHaveBeenCalledTimes(2);
+      expect(stage).toHaveBeenLastCalledWith(
+        chunks === 2
+          ? parseImportChunk(nextClaim, {
+              bytes: Buffer.from(giftLine),
+              eof: true,
+            })
+          : {
+              p_batch_id: batch,
+              p_attempt: nextClaim.attempt,
+              p_offset: nextClaim.byte_offset,
+              p_next: nextClaim.byte_offset,
+              p_rows: [],
+              p_eof: false,
+            },
+      );
+    },
+  );
+
+  it("never carries an unread tail over to the next invocation", async () => {
+    const { db, store, read } = validationQueue(claim);
+    read.mockResolvedValueOnce(withTail);
+    await runImports(db, store);
+    vi.mocked(db.claim_import_chunk).mockResolvedValueOnce(nextClaim);
+    await runImports(db, store);
+    expect(read.mock.calls).toEqual([
+      [claim, 262_144],
+      [nextClaim, 262_144],
+    ]);
+  });
+
+  it("takes validate, apply and reverse in turns past twenty chunks until its three minutes are used, without returning input", async () => {
     const { db, store } = ports();
+    const started = Date.now();
+    vi.mocked(db.claim_import_chunk).mockImplementation(async ({ p_phase }) => {
+      vi.advanceTimersByTime(500);
+
+      return { ...claim, phase: p_phase };
+    });
+
     const result = await runImports(db, store);
-    expect(db.claim_import_chunk).toHaveBeenCalledTimes(20);
-    expect(db.stage_import_chunk).toHaveBeenCalledTimes(7);
-    expect(db.apply_import_chunk).toHaveBeenCalledTimes(7);
-    expect(db.reverse_import_chunk).toHaveBeenCalledTimes(6);
+    const elapsed = Date.now() - started;
+
+    expect(result.failed).toBe(0);
+    expect(result.chunks).toBeGreaterThan(300);
+    expect(elapsed).toBeGreaterThan(170_000);
+    expect(elapsed).toBeLessThanOrEqual(180_000);
+    expect(
+      vi
+        .mocked(db.claim_import_chunk)
+        .mock.calls.slice(0, 6)
+        .map(([arg]) => arg.p_phase),
+    ).toEqual(["validate", "apply", "reverse", "validate", "apply", "reverse"]);
     expect(db.reverse_import_chunk).toHaveBeenCalledWith({
       p_batch_id: batch,
       p_attempt: 2,
@@ -215,7 +504,7 @@ describe("import schedule", () => {
   it("finishes the fenced stage when a successful read crosses the deadline", async () => {
     const { db, store } = ports();
     vi.mocked(store.read).mockImplementation(async () => {
-      vi.advanceTimersByTime(21_000);
+      vi.advanceTimersByTime(IMPORT_RUN_BUDGET_MS + 1000);
 
       return { bytes: Buffer.from(line), eof: true };
     });
@@ -239,7 +528,7 @@ describe("import schedule", () => {
     vi.mocked(db.claim_import_chunk)
       .mockResolvedValue(null)
       .mockImplementationOnce(async () => {
-        vi.advanceTimersByTime(9000);
+        vi.advanceTimersByTime(IMPORT_RUN_BUDGET_MS - 11_000);
 
         return claim;
       })
@@ -259,14 +548,17 @@ describe("import schedule", () => {
     ).toEqual(["validate", "apply", "reverse", "apply", "reverse"]);
   });
 
-  it.each([11_000, 20_001])(
-    "yields a validation claim returned after %i ms without reading or recording progress",
-    async (elapsed) => {
+  it.each([
+    [9000, ["validate", "apply", "reverse"]],
+    [-1, ["validate"]],
+  ])(
+    "yields a validation claim returned with %i ms left without reading or recording progress",
+    async (left, phases) => {
       const { db, store } = ports();
       vi.mocked(db.claim_import_chunk)
         .mockResolvedValue(null)
         .mockImplementationOnce(async () => {
-          vi.advanceTimersByTime(elapsed);
+          vi.advanceTimersByTime(IMPORT_RUN_BUDGET_MS - left);
 
           return claim;
         });
@@ -285,9 +577,7 @@ describe("import schedule", () => {
       });
       expect(
         vi.mocked(db.claim_import_chunk).mock.calls.map(([arg]) => arg.p_phase),
-      ).toEqual(
-        elapsed === 11_000 ? ["validate", "apply", "reverse"] : ["validate"],
-      );
+      ).toEqual(phases);
     },
   );
 
@@ -300,7 +590,7 @@ describe("import schedule", () => {
           return null;
         }
 
-        vi.advanceTimersByTime(20_001);
+        vi.advanceTimersByTime(IMPORT_RUN_BUDGET_MS + 1);
 
         return { ...claim, phase, object_key: null };
       });
@@ -319,7 +609,7 @@ describe("import schedule", () => {
   it("does not claim another validation without time for a full storage read", async () => {
     const { db, store } = ports();
     vi.mocked(db.stage_import_chunk).mockImplementationOnce(async () => {
-      vi.advanceTimersByTime(11_000);
+      vi.advanceTimersByTime(IMPORT_RUN_BUDGET_MS - 9000);
 
       return { state: "validating", cursor: 5, problem: null };
     });
@@ -358,6 +648,120 @@ describe("import schedule", () => {
     expect(db.stage_import_chunk).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({ p_batch_id: other.batch_id }),
     );
+  });
+
+  it.each([
+    ["answers at once", 0],
+    ["waits ten seconds for the database", 10_000],
+  ])(
+    "claims a batch whose chunk failed once in a run, and still works for the other organization, when a later claim %s",
+    async (_case, wait) => {
+      const { db, store } = ports();
+      const started = Date.now();
+      const failing = { id: randomUUID(), due: started, claims: 0, chunks: 0 };
+      const healthy = { id: randomUUID(), due: started, claims: 0, chunks: 0 };
+      const queue = [failing, healthy];
+
+      vi.mocked(db.claim_import_chunk).mockImplementation(
+        async ({ p_phase }) => {
+          if (p_phase !== "apply") {
+            return null;
+          }
+
+          if (failing.claims > 0) {
+            vi.advanceTimersByTime(wait);
+          }
+
+          const [next] = queue
+            .filter(({ due }) => due <= Date.now())
+            .toSorted((a, b) => a.due - b.due);
+
+          if (!next) {
+            return null;
+          }
+
+          next.claims++;
+          next.due = Date.now() + 60_000;
+
+          return {
+            ...claim,
+            batch_id: next.id,
+            phase: p_phase,
+            object_key: null,
+          };
+        },
+      );
+      vi.mocked(db.apply_import_chunk).mockImplementation(
+        async ({ p_batch_id }) => {
+          vi.advanceTimersByTime(500);
+
+          if (p_batch_id === failing.id) {
+            throw new Error("raw database text");
+          }
+
+          healthy.chunks++;
+          healthy.due = Date.now();
+
+          return { state: "committing", cursor: 5, problem: null };
+        },
+      );
+
+      const result = await runImports(db, store);
+
+      expect(result).toEqual({ chunks: healthy.chunks, failed: 1 });
+      expect(failing.claims).toBe(1);
+      expect(healthy.chunks).toBeGreaterThanOrEqual(2);
+      expect(Date.now() - started).toBeLessThan(60_000);
+    },
+  );
+
+  it("starts no read after a failed claim that could outlast the shortened run", async () => {
+    const { db, store } = ports();
+    const started = Date.now();
+    const reads: number[] = [];
+
+    vi.mocked(db.claim_import_chunk).mockImplementation(async ({ p_phase }) =>
+      p_phase === "validate" ? { ...claim, batch_id: randomUUID() } : null,
+    );
+    vi.mocked(store.read).mockImplementation(async () => {
+      reads.push(Date.now() - started);
+      vi.advanceTimersByTime(4000);
+
+      if (reads.length === 1) {
+        throw new Error("raw signed URL");
+      }
+
+      return { bytes: Buffer.from(line), eof: true };
+    });
+
+    const { failed } = await runImports(db, store);
+
+    expect(failed).toBe(1);
+    expect(reads.length).toBeGreaterThan(1);
+    expect((reads.at(-1) ?? 0) + 10_000 + 2000).toBeLessThanOrEqual(30_000);
+    expect(Date.now() - started).toBeLessThanOrEqual(30_000);
+  });
+
+  it("a second failure cannot extend the first claim's deadline", async () => {
+    const { db, store } = ports();
+    vi.mocked(db.claim_import_chunk)
+      .mockResolvedValue(null)
+      .mockResolvedValueOnce(claim)
+      .mockResolvedValueOnce({ ...claim, phase: "apply", object_key: null });
+    vi.mocked(store.read).mockImplementationOnce(async () => {
+      vi.advanceTimersByTime(9000);
+      throw new Error("read failed");
+    });
+    vi.mocked(db.apply_import_chunk).mockImplementationOnce(async () => {
+      vi.advanceTimersByTime(21_000);
+      throw new Error("write failed");
+    });
+
+    await expect(runImports(db, store)).resolves.toEqual({
+      chunks: 0,
+      failed: 2,
+    });
+    expect(db.claim_import_chunk).toHaveBeenCalledTimes(2);
   });
 
   it("stops after three failed claims without throwing or returning provider details", async () => {

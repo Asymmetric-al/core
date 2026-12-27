@@ -246,7 +246,6 @@ function cliInvocation() {
   });
 }
 
-/** Runs the CLI with `args` and captures its output. */
 function captureCli(args) {
   const { command, prefix } = cliInvocation();
 

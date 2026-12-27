@@ -69,6 +69,7 @@ import { formatQueryErrorMessage, runDetached } from "../_lib/route-guards";
 
 import type { LoadedReport, ReportKpi } from "./report-model";
 
+import { REPORTS_PAGE_META } from "../../../components/table-page-meta";
 import { OrganizationFundShortcuts } from "@/features/mission-control/components/organization-fund-shortcuts";
 
 const FUNDS_HEADING_ID = "report-funds";
@@ -313,13 +314,13 @@ export function ReportsPageView({
 
   return (
     <PageShell
-      title="Reports"
+      title={REPORTS_PAGE_META.title}
       description={
         period
           ? `Net giving by ${group.singular}, after refunds and corrections. Period: ${period}.`
-          : "Net giving, after refunds and corrections."
+          : REPORTS_PAGE_META.description
       }
-      density="compact"
+      density={REPORTS_PAGE_META.density}
       actions={
         <div className="flex flex-wrap items-center gap-2">
           {controls}

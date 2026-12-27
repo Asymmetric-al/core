@@ -998,6 +998,7 @@ describe.skipIf(!ready)(
       ];
 
       const named = {
+        asterisk: `${tag} a*b`,
         underscore: `${tag} a_b`,
         percent: `${tag} a%b`,
         backslash: `${tag} a\\b`,
@@ -1112,7 +1113,7 @@ describe.skipIf(!ready)(
       );
 
       it.each(Object.entries(named))(
-        "a search for the donor whose name holds a literal %s returns exactly that donor's gift with 200, and never the donor that would match only if _ or % were a wildcard; B's list is unchanged",
+        "a search for the donor whose name holds a literal %s returns exactly that donor's gift with 200, and never the donor that would match only if *, _ or % were a wildcard; B's list is unchanged",
         async (_key, name) => {
           const before = await listOfB();
 
@@ -1126,23 +1127,6 @@ describe.skipIf(!ready)(
           await expect(listOfB()).resolves.toEqual(before);
         },
       );
-
-      it("PostgREST reads * in a search as %: the running version gives no escape for a literal *, so a term with * also finds the names it stands in for; B's list is unchanged", async () => {
-        const before = await listOfB();
-
-        const found = await listBody(
-          callers.financeA,
-          `limit=100&q=${encodeURIComponent(`${tag} a*b`)}`,
-        );
-
-        expect(found.status).toBe(200);
-        expect(donorIdsOf(found.body.rows)).toEqual(
-          [...Object.values(named), wildcardOnly]
-            .map((name) => requiredFixture(donorByName[name]))
-            .toSorted(compareText),
-        );
-        await expect(listOfB()).resolves.toEqual(before);
-      });
 
       it("a search for a lone double quote answers 200 (it was a 5xx); B's list is unchanged", async () => {
         const before = await listOfB();

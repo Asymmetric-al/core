@@ -55,6 +55,11 @@ export type SettlementReader = {
     account: string,
     payoutId: string,
   ) => Promise<{ item: JsonObject | null; requestId: string | null }>;
+  listPayoutMembers: (
+    account: string,
+    payoutId: string,
+    startingAfter: string | null,
+  ) => Promise<SettlementPage>;
 };
 
 const dueAccounts = z.array(z.object({ id: z.guid() }));
@@ -72,6 +77,11 @@ const nextRead = z
     z.object({
       stage: z.literal("payout_reads"),
       payouts: z.array(z.string()).min(1).max(10),
+    }),
+    z.object({
+      stage: z.literal("payout_members"),
+      payout: z.string(),
+      starting_after: z.string().nullable(),
     }),
   ])
   .nullable();
@@ -94,7 +104,9 @@ const pageAnswer = z.union([
   z.object({
     outcome: z.literal("kept"),
     next: nextRead,
-    unread: z.enum(["malformed", "no_answer", "read_failed"]).nullable(),
+    unread: z
+      .enum(["arithmetic", "malformed", "no_answer", "read_failed"])
+      .nullable(),
   }),
   z.object({
     outcome: z.enum([
@@ -229,6 +241,54 @@ async function readPayout(
   }
 }
 
+type MembersRead = Extract<NextRead, { stage: "payout_members" }>;
+
+const membersNotRead = (
+  account: string,
+  next: MembersRead,
+  unread: ProviderFailure,
+) => ({
+  account,
+  request_id: null,
+  items: [],
+  has_more: false,
+  unread,
+  ...next,
+});
+
+async function readMembers(
+  provider: SettlementReader,
+  account: string,
+  next: MembersRead,
+) {
+  try {
+    const page = await inTime(
+      async () =>
+        await provider.listPayoutMembers(
+          account,
+          next.payout,
+          next.starting_after,
+        ),
+    );
+
+    return {
+      account,
+      request_id: page.requestId,
+      items: page.items,
+      has_more: page.hasMore,
+      ...next,
+    };
+  } catch (error) {
+    const failure = providerFailure(error);
+
+    if (!OF_ONE_PAYOUT.has(failure)) {
+      throw error;
+    }
+
+    return membersNotRead(account, next, failure);
+  }
+}
+
 async function allOrWorstRefusal<T>(reads: Promise<T>[]): Promise<T[]> {
   const settled = await Promise.allSettled(reads);
 
@@ -268,6 +328,10 @@ async function readNext(
       items: answers.flatMap((a) => (a.item ? [a.item] : [])),
       missing: answers.flatMap((a) => (a.item ? [] : [a.id])),
     };
+  }
+
+  if (next.stage === "payout_members") {
+    return await readMembers(provider, account, next);
   }
 
   const window = {
@@ -363,28 +427,11 @@ export async function runSettlementSchedule(deps: {
     return started.next ? { ...started, next: started.next } : null;
   }
 
-  async function readPage(
+  async function keepPage(
     read: AccountRead,
-    provider: SettlementReader,
     { ticket, account, next }: Reading,
+    page: Awaited<ReturnType<typeof readNext>>,
   ): Promise<Reading | null> {
-    let page;
-
-    try {
-      page = await readNext(provider, account, next);
-    } catch (error) {
-      await stopRead(
-        read,
-        ticket,
-        providerFailure(error),
-        error instanceof SettlementEvidenceMalformedError
-          ? error.objectId
-          : null,
-      );
-
-      return null;
-    }
-
     let data;
 
     try {
@@ -394,13 +441,21 @@ export async function runSettlementSchedule(deps: {
         p_page: page,
       });
     } catch (error) {
-      if (error instanceof DatabaseCallError && error.refused) {
-        await stopRead(read, ticket, "page_refused");
-
-        return null;
+      if (!(error instanceof DatabaseCallError && error.refused)) {
+        throw error;
       }
 
-      throw error;
+      if (next.stage === "payout_members" && !("unread" in page)) {
+        return await keepPage(
+          read,
+          { ticket, account, next },
+          membersNotRead(account, next, "malformed"),
+        );
+      }
+
+      await stopRead(read, ticket, "page_refused");
+
+      return null;
     }
 
     const kept = pageAnswer.parse(data);
@@ -415,6 +470,31 @@ export async function runSettlementSchedule(deps: {
     read.state = kept.unread ?? (kept.next ? "reading" : "complete");
 
     return kept.next ? { ticket, account, next: kept.next } : null;
+  }
+
+  async function readPage(
+    read: AccountRead,
+    provider: SettlementReader,
+    reading: Reading,
+  ): Promise<Reading | null> {
+    let page;
+
+    try {
+      page = await readNext(provider, reading.account, reading.next);
+    } catch (error) {
+      await stopRead(
+        read,
+        reading.ticket,
+        providerFailure(error),
+        error instanceof SettlementEvidenceMalformedError
+          ? error.objectId
+          : null,
+      );
+
+      return null;
+    }
+
+    return await keepPage(read, reading, page);
   }
 
   async function readRound(read: AccountRead, provider: SettlementReader) {

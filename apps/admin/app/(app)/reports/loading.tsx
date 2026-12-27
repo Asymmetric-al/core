@@ -1,13 +1,11 @@
 import { PageShell } from "@asym/ui/components/primitives/page-shell";
 import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
 
+import { REPORTS_PAGE_META } from "../../../components/table-page-meta";
+
 export default function Loading() {
   return (
-    <PageShell
-      title="Reports"
-      description="Financial and operational insights for the organization."
-      density="compact"
-    >
+    <PageShell {...REPORTS_PAGE_META}>
       <div role="status" aria-label="Loading reports" className="space-y-6">
         <span className="sr-only">Loading reports…</span>
         <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
