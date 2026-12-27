@@ -13,7 +13,7 @@ import {
 import type { ReactNode } from "react";
 
 import { FooterBrand, FooterCredit, siteInitials } from "./footer";
-import { NavbarClient } from "./navbar-client";
+import { NavbarClient, SiteSkipLinkProvider } from "./navbar-client";
 import type { NavLink } from "./navbar-client";
 
 export interface ServedSiteChrome {
@@ -70,7 +70,7 @@ export function SiteChromeProvider({ children }: { children: ReactNode }) {
   return (
     <SiteChromeSetterContext.Provider value={updateSite}>
       <SiteChromeValueContext.Provider value={site}>
-        {children}
+        <SiteSkipLinkProvider>{children}</SiteSkipLinkProvider>
       </SiteChromeValueContext.Provider>
     </SiteChromeSetterContext.Provider>
   );
