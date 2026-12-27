@@ -14,6 +14,7 @@ import {
   DataTableCardEmptyState,
   DataTableCardView,
 } from "./data-table-card-view";
+import { SelectAllPageRowsHeader } from "./data-table-body";
 import { dataTableEmptyMessage } from "./data-table-empty-message";
 import { Checkbox } from "../checkbox";
 import { DataTableFloatingBar } from "./data-table-floating-bar";
@@ -49,31 +50,9 @@ import type { UseDataTableKeyboardReturn } from "./hooks/use-data-table-keyboard
 import type { UseDataTableStateReturn } from "./hooks/use-data-table-state";
 import type { DataTableConfig } from "./types";
 
-interface PageRowSelection {
-  getIsAllPageRowsSelected: () => boolean;
-  getIsSomePageRowsSelected: () => boolean;
-  toggleAllPageRowsSelected: (value?: boolean) => void;
-}
-
 interface RowSelection {
   getIsSelected: () => boolean;
   toggleSelected: (value?: boolean) => void;
-}
-
-function SelectAllPageRowsHeader({ table }: { table: PageRowSelection }) {
-  return (
-    <Checkbox
-      checked={table.getIsAllPageRowsSelected()}
-      indeterminate={
-        table.getIsSomePageRowsSelected() && !table.getIsAllPageRowsSelected()
-      }
-      onCheckedChange={(value) => {
-        table.toggleAllPageRowsSelected(value);
-      }}
-      aria-label="Select all"
-      className="translate-y-0.5"
-    />
-  );
 }
 
 function SelectRowCell({ row }: { row: RowSelection }) {
