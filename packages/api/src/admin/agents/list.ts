@@ -16,19 +16,19 @@ import { withOperation } from "../../shared/with-operation";
 const keySchema = z.object({
   is_active: z.boolean(),
   made_at: z.string(),
-  agent_id: z.uuid(),
+  agent_id: z.guid(),
 });
 
 const askedSchema = z.tuple([
   z.stringbool({ truthy: ["live"], falsy: ["stopped"] }),
   z.iso.datetime({ offset: true }),
-  z.uuid(),
+  z.guid(),
 ]);
 
 const listedSchema = z.object({
   agents: z.array(
     z.object({
-      agent_id: z.uuid(),
+      agent_id: z.guid(),
       name: z.string(),
       is_active: z.boolean(),
       is_own: z.boolean(),

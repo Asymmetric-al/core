@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 export const agentSchema = z.object({
-  id: z.uuid(),
+  id: z.guid(),
   name: z.string(),
   isActive: z.boolean(),
   isOwn: z.boolean(),
@@ -31,7 +31,7 @@ export const agentsSchema = z.object({
 export type Agents = z.infer<typeof agentsSchema>;
 
 export const agentSavedSchema = z.object({
-  agentId: z.uuid(),
+  agentId: z.guid(),
   changed: z.boolean(),
 });
 

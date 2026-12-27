@@ -13,7 +13,7 @@ import {
 import { withOperation } from "../../shared/with-operation";
 
 const bodySchema = z.strictObject({
-  agentId: z.uuid(),
+  agentId: z.guid(),
   reason: z.string().trim().max(500).nullable(),
 });
 
