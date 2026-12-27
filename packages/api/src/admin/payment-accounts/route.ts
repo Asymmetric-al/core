@@ -2,6 +2,7 @@ import { serverEnv } from "@asym/env";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
+import { mapPaymentAndSourceCodeErrorStatus } from "../shared/database-error-status";
 import {
   PAYMENT_BINDING_STATUSES,
   paymentOnboardingIntentSchema,
@@ -251,26 +252,6 @@ async function readPaymentRows(
   const incomplete = expectedCount !== null && rows.length !== expectedCount;
 
   return { data: incomplete ? null : rows, error: null, incomplete };
-}
-
-function mapDatabaseErrorStatus(code: string | undefined): number {
-  if (code === "42501") {
-    return 403;
-  }
-
-  if (code === "P0002") {
-    return 404;
-  }
-
-  if (code === "22023") {
-    return 400;
-  }
-
-  if (code === "23505" || code === "23503") {
-    return 409;
-  }
-
-  return 500;
 }
 
 function safePaymentAccountErrorMessage(
@@ -548,7 +529,7 @@ export function createPaymentAccountsHandlers(
             return staffRefusal;
           }
 
-          const status = mapDatabaseErrorStatus(error.code);
+          const status = mapPaymentAndSourceCodeErrorStatus(error.code);
 
           if (status >= 500) {
             logApiError("admin.payment_accounts.list", error);
@@ -763,7 +744,9 @@ export function createPaymentAccountsHandlers(
             return staffRefusal;
           }
 
-          const status = mapDatabaseErrorStatus(intentRes.error?.code);
+          const status = mapPaymentAndSourceCodeErrorStatus(
+            intentRes.error?.code,
+          );
 
           if (status >= 500 && intentRes.error) {
             logApiError("admin.payment_accounts.onboarding", intentRes.error);

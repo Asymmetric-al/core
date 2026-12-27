@@ -309,7 +309,6 @@ function fastStages(
 
 function stage(stages: Stage[], id: string): Stage {
   const found = stages.find((candidate) => candidate.id === id);
-  expect(found, id).toBeDefined();
   assert.isDefined(found, id);
 
   return found;

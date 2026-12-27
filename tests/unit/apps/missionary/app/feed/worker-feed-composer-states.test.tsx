@@ -103,7 +103,6 @@ test("sets the read-only notice in the composer's content, in the card's muted s
   expect(notice.getAttribute("role")).toBe("status");
   // Inside the content spacing, ahead of the controls it describes.
   const content = notice.closest('[data-slot="card-content"]');
-  expect(content).not.toBeNull();
   assert.isNotNull(content);
   expect(content.firstElementChild).toBe(notice);
   expect(notice.className.split(" ")).toEqual(
