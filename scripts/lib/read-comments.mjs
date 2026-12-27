@@ -3,6 +3,10 @@ import { parseSync } from "oxc-parser";
 import { bannedIn, mayHoldComments, parseSource } from "./source-comments.mjs";
 
 function language(file) {
+  if (/\.d\.[cm]?ts$/.test(file)) {
+    return "dts";
+  }
+
   if (/\.[cm]?ts$/.test(file)) {
     return "ts";
   }
@@ -17,12 +21,8 @@ export function commentsIn(text, file) {
 
   const { comments, errors } = parseSync(file, text, {
     lang: language(file),
-    sourceType: "unambiguous",
+    sourceType: file.endsWith(".cjs") ? "commonjs" : "unambiguous",
   });
-
-  if (errors.length > 0) {
-    throw new Error(`Cannot parse ${file}: ${errors[0].message}`);
-  }
 
   const hasHtmlComment = comments.some(
     ({ start }) =>
@@ -31,6 +31,10 @@ export function commentsIn(text, file) {
 
   if (hasHtmlComment) {
     return bannedIn(parseSource(text, file), text, file);
+  }
+
+  if (errors.length > 0) {
+    throw new Error(`Cannot parse ${file}: ${errors[0].message}`);
   }
 
   let line = 1;
