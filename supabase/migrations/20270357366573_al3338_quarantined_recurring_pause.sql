@@ -128,7 +128,7 @@ BEGIN
       -- A retry keeps its original sequence. Compare refusal times when explaining
       -- a block, but only requeue the automatic operation for this pause.
       SELECT o.id, CASE WHEN o.req_params ? 'pause_op' AND o.last_error IN
-                        ('account_disconnected', 'cohort_quarantined', 'subscription_unread', 'stripe_authentication', 'lease_budget_spent')
+                        ('account_disconnected', 'cohort_quarantined', 'subscription_unread', 'stripe_authentication', 'lease_budget_spent', 'provider_unreachable')
                         THEN v_block_reason ELSE o.last_error END
         INTO v_resume, v_refusal FROM public.recurring_provider_ops AS o
        WHERE o.tenant_id = p_tenant AND o.cohort_id = op.cohort_id AND o.request_kind = 'resume_collection'
@@ -168,7 +168,7 @@ AS $$
          THEN 'Check whether this monthly gift restarted' ELSE 'A paused monthly gift could not start again' END,
     -- An automatic claim can lose control before the worker even reads
     -- the subscription. The result preserves the read error for diagnosis.
-    CASE (CASE WHEN p_reason IN ('subscription_unread', 'stripe_authentication', 'lease_budget_spent') AND EXISTS (
+    CASE (CASE WHEN p_reason IN ('subscription_unread', 'stripe_authentication', 'lease_budget_spent', 'provider_unreachable') AND EXISTS (
                     SELECT FROM public.recurring_provider_ops AS p
                     JOIN public.recurring_cohorts AS c ON c.tenant_id = p.tenant_id AND c.id = p.cohort_id
                     WHERE p.tenant_id = p_tenant AND p.group_id = p_group AND p.id = p_pause
@@ -225,7 +225,7 @@ DECLARE
   v_invoice text;
   v_state text;
   v_next date := p_next;
-  v_blocked constant text[] := ARRAY['cohort_quarantined', 'account_disconnected', 'card_missing', 'card_expired', 'collection_changed', 'subscription_inactive'];
+  v_blocked constant text[] := ARRAY['cohort_quarantined', 'account_disconnected', 'card_missing', 'card_expired', 'stripe_card_error', 'collection_changed', 'collection_not_set', 'subscription_inactive'];
   v_auto boolean;
   v_cohort_reason text;
   v_cut_off boolean;
@@ -336,8 +336,11 @@ BEGIN
       'first_date', CASE WHEN v_state IN ('requested', 'uncertain', 'failed') THEN o.req_params -> 'first_date' END,
       'reason', CASE WHEN v_state = 'failed' OR v_state = 'resume_blocked' THEN
         CASE WHEN v_cut_off THEN v_cohort_reason
+             WHEN o.status = 'dead_letter' AND v_cohort_reason = 'cohort_quarantined'
+                  AND o.last_error IN ('subscription_unread', 'stripe_authentication', 'lease_budget_spent')
+                  THEN v_cohort_reason
              WHEN v_state = 'resume_blocked' AND v_auto
-                  AND o.last_error IN ('account_disconnected', 'cohort_quarantined', 'subscription_unread', 'stripe_authentication', 'lease_budget_spent')
+                  AND o.last_error IN ('account_disconnected', 'cohort_quarantined', 'subscription_unread', 'stripe_authentication', 'lease_budget_spent', 'provider_unreachable')
                   AND v_cohort_reason IS NOT NULL THEN v_cohort_reason
              WHEN v_invoice IS NULL THEN o.last_error
              WHEN o.request_kind = 'pause_collection' THEN 'pause_date_passed'

@@ -1249,8 +1249,25 @@ describe.skipIf(!ADMIN_URL)("AL-813 a donor pauses a monthly gift", () => {
         await look(db, op);
         await expect(operation(db, back)).resolves.toMatchObject({
           status: "queued",
+          last_error: "collection_not_set",
         });
+
         await expect(tasksOf(db, gift)).resolves.toHaveLength(1);
+
+        const blocked = {
+          state: "resume_blocked",
+          reason: "collection_not_set",
+        };
+
+        expect
+          .soft(await staffView(db, gift))
+          .toMatchObject({ pause: blocked });
+        await daysPass(db, gift, 40);
+        await quarantine(gift);
+        await expect(donorView(db, gift)).resolves.toMatchObject({
+          pause: blocked,
+          next_date: null,
+        });
       }));
 
     it("tells staff nothing when the donor stops the gift while its return waits", () =>
@@ -1675,6 +1692,94 @@ describe.skipIf(!ADMIN_URL)("AL-813 a donor pauses a monthly gift", () => {
           expect(staffSchedule.next_date).toBe(donor.next_date);
         }),
     );
+
+    it("shows quarantine for a donor restart that exhausts its reads without sending", () =>
+      inTx(db, async () => {
+        const { gift, op } = await blockedPause();
+        const manual = await resumeOp(db, gift);
+        await lastAttempt(db, manual);
+        await expect(
+          answerHold(db, gift, manual, {
+            result: "not_performed",
+            errorCode: "subscription_unread",
+          }),
+        ).resolves.toMatchObject({ outcome: "dead_letter" });
+        await quarantine(gift);
+        await look(db, op);
+
+        const blocked = {
+          pause: { state: "resume_blocked", reason: "cohort_quarantined" },
+          next_date: null,
+        };
+
+        expect.soft(await staffView(db, gift)).toMatchObject(blocked);
+        expect.soft(await donorView(db, gift)).toMatchObject(blocked);
+        await expect(taskTexts(db, gift)).resolves.toEqual([
+          expect.stringContaining("quarantined"),
+        ]);
+      }));
+
+    it("shows quarantine after an unsent restart deadline passes", () =>
+      inTx(db, async () => {
+        const { gift, op } = await blockedPause();
+        const restart = await lastOp(db, gift, "resume_collection");
+        await look(db, op);
+        await expect(
+          answerHold(db, gift, restart, {
+            result: "not_performed",
+            errorCode: "subscription_unread",
+          }),
+        ).resolves.toMatchObject({ outcome: "retry_wait" });
+        await rowsOf(
+          db,
+          "UPDATE public.recurring_provider_ops SET send_deadline=clock_timestamp()+interval '1 second' WHERE id=$1",
+          [restart],
+        );
+        await makeDue(db, restart);
+        await expect(claim(db, restart)).resolves.toMatchObject({
+          outcome: "refused",
+        });
+        await expect(operation(db, restart)).resolves.toMatchObject({
+          last_error: "provider_unreachable",
+        });
+        await quarantine(gift);
+        await look(db, op);
+
+        const blocked = {
+          pause: { state: "resume_blocked", reason: "cohort_quarantined" },
+          next_date: null,
+        };
+
+        expect.soft(await staffView(db, gift)).toMatchObject(blocked);
+        expect.soft(await donorView(db, gift)).toMatchObject(blocked);
+        await expect(taskTexts(db, gift)).resolves.toEqual([
+          expect.stringContaining("quarantined"),
+        ]);
+      }));
+
+    it("keeps a Stripe card refusal on requeue even if quarantine follows", () =>
+      inTx(db, async () => {
+        const { gift, op, automatic } = await requeuedAfterDonorRefusal();
+        await answerHold(db, gift, automatic, {
+          result: "refused",
+          errorCode: "stripe_card_error",
+        });
+        await look(db, op);
+        await expect(operation(db, automatic)).resolves.toMatchObject({
+          status: "queued",
+          last_error: "stripe_card_error",
+        });
+
+        const blocked = {
+          pause: { state: "resume_blocked", reason: "stripe_card_error" },
+          next_date: null,
+        };
+
+        expect.soft(await donorView(db, gift)).toMatchObject(blocked);
+        await quarantine(gift);
+        expect.soft(await donorView(db, gift)).toMatchObject(blocked);
+        expect.soft(await staffView(db, gift)).toMatchObject(blocked);
+      }));
 
     it("dates an exhausted automatic read before a later refusal, even on its next claim", () =>
       inTx(db, async () => {
