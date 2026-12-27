@@ -656,6 +656,7 @@ export const MODELLED_KEYS_BY_JOB: JobKeyPolicies = {
       ...MIGRATION_SETUP_KEYS,
       "name:Verify release job database steps, schema fingerprint and CMS roles (real stack)":
         ["name", "env", "if", "run"],
+      "name:Install the connection pooler (PgBouncer)": ["name", "if", "run"],
       "name:Qualify the pinned Payload release (cms:qualify)": [
         "name",
         "env",
@@ -834,9 +835,14 @@ export const PINNED_STEP_BODIES: DatabaseStepBodies = {
           TENANT_GUARD_IT_ADMIN_DATABASE_URL: `\${{ env.DATABASE_URL }}`,
         },
       },
-    "name:Qualify the pinned Payload release (cms:qualify)": {
+    "name:Install the connection pooler (PgBouncer)": {
       index: 13,
-      run: "bun run cms:qualify -- --database=payload_qualification",
+      run: "bash scripts/github/install-postgresql-client.sh pgbouncer",
+      env: {},
+    },
+    "name:Qualify the pinned Payload release (cms:qualify)": {
+      index: 14,
+      run: "bun run cms:qualify -- --database=payload_qualification --transaction-pooler",
       env: { PAYLOAD_QUALIFICATION_ADMIN_URL: `\${{ env.DATABASE_URL }}` },
     },
   },

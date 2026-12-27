@@ -168,11 +168,14 @@ jobs:
           RELEASE_IT_ADMIN_DATABASE_URL: ${{ env.DATABASE_URL }}
           TENANT_GUARD_IT_ADMIN_DATABASE_URL: ${{ env.DATABASE_URL }}
         run: bun x vitest run --no-file-parallelism tests/unit/scripts/release/release-database.realstack.test.ts tests/unit/scripts/release/schema-fingerprint.realstack.test.ts tests/unit/cms/cms-database-roles.realstack.test.ts
+      - name: Install the connection pooler (PgBouncer)
+        if: ${{ !cancelled() && steps.seed.outcome == 'success' }}
+        run: bash scripts/github/install-postgresql-client.sh pgbouncer
       - name: Qualify the pinned Payload release (cms:qualify)
         if: ${{ !cancelled() && steps.seed.outcome == 'success' }}
         env:
           PAYLOAD_QUALIFICATION_ADMIN_URL: ${{ env.DATABASE_URL }}
-        run: bun run cms:qualify -- --database=payload_qualification
+        run: bun run cms:qualify -- --database=payload_qualification --transaction-pooler
       - name: Verify hosted non-superuser migration replay (--nosuperuser)
         if: ${{ !cancelled() && steps.seed.outcome == 'success' }}
         run: |
