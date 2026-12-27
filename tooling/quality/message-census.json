@@ -567,7 +567,27 @@
         },
         {
           "file": "packages/api/src/email/mail-part.ts",
+          "symbol": "finishRecord",
+          "kinds": ["gateway"]
+        },
+        {
+          "file": "packages/api/src/email/mail-part.ts",
           "symbol": "runMailPart",
+          "kinds": ["gateway"]
+        },
+        {
+          "file": "packages/api/src/email/mail-part.ts",
+          "symbol": "sendReissue",
+          "kinds": ["gateway"]
+        },
+        {
+          "file": "packages/api/src/email/mail-part.ts",
+          "symbol": "sendRequested",
+          "kinds": ["gateway"]
+        },
+        {
+          "file": "packages/api/src/email/mail-part.ts",
+          "symbol": "sendTarget",
           "kinds": ["gateway"]
         },
         {
