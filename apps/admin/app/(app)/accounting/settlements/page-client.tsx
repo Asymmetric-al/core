@@ -10,20 +10,16 @@ import {
 } from "@asym/ui/components/shadcn/alert";
 import { ButtonLink } from "@asym/ui/components/shadcn/button";
 import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
-import { useQuery } from "@tanstack/react-query";
 import { AlertCircle } from "lucide-react";
 import { useSearchParams } from "next/navigation";
 import { useCallback, useRef } from "react";
 import type { ReactNode } from "react";
 
 import { runDetached } from "../../_lib/route-guards";
-import {
-  ACCOUNTING_QUERY_KEY,
-  isNoAccess,
-  loadAccounting,
-} from "../accounting-api";
+import { isNoAccess } from "../accounting-api";
 import { ACCOUNTING_BLOCKS, NoAccess } from "../doorway-states";
 import { ReadingFailed } from "../reading-failed";
+import { useAccountingDoorway } from "../use-accounting-doorway";
 import { payoutsHref, readAddress } from "./payout-address";
 import { PayoutDetail } from "./payout-detail";
 import { PayoutList } from "./payout-list";
@@ -100,11 +96,7 @@ function PayoutsContent() {
 
   const headingRef = useHeadingOfNextView();
 
-  const { data, error, refetch } = useQuery({
-    queryKey: ACCOUNTING_QUERY_KEY,
-    queryFn: ({ signal }) => loadAccounting(signal),
-    retry: false,
-  });
+  const { data, error, refetch } = useAccountingDoorway();
 
   if (isNoAccess(error)) {
     return <NoAccess />;

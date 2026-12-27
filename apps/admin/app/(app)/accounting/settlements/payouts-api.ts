@@ -27,10 +27,6 @@ const PAYOUT_WORDS = {
   unread: "This payout couldn’t be read.",
 };
 
-export class PayoutChangedError extends Error {
-  override name = "PayoutChangedError";
-}
-
 export async function loadPayouts(
   legalEntityId: string,
   before: PayoutsPlace | null,
@@ -77,7 +73,11 @@ export async function loadPayout(
   }
 
   if (answer.state === "changed") {
-    throw new PayoutChangedError(PAYOUT_WORDS.unread);
+    if (after === null) {
+      throw new Error(PAYOUT_WORDS.unread);
+    }
+
+    return null;
   }
 
   return answer.detail;

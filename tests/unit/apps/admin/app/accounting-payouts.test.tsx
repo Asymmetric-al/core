@@ -18,10 +18,7 @@ import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import PayoutsPage from "../../../../../apps/admin/app/(app)/accounting/settlements/page-client";
-import {
-  QueryClient,
-  QueryClientProvider,
-} from "../../../../../apps/admin/node_modules/@tanstack/react-query/build/modern/index.js";
+import { QueryClientProvider } from "../../../../../apps/admin/node_modules/@tanstack/react-query/build/modern/index.js";
 import {
   ACCOUNTING_AUTHORITIES,
   accountingSourceSchema,
@@ -33,6 +30,7 @@ import type {
   Payouts,
   UnattributedReason,
 } from "../../../../../packages/api/src/admin/accounting/payouts-answer";
+import { getQueryClient } from "../../../../../packages/database/providers/query-client";
 import { ENTITY } from "./accounting-chart-fixture";
 import {
   BANK_LINE,
@@ -122,14 +120,13 @@ const answerTo = (path: string): Answer => {
     : json({ user: { id: "staff", email: "staff@example.test" } });
 };
 
-let client: QueryClient;
+const client = getQueryClient();
 
 configure({ asyncUtilTimeout: 10_000 });
 
 beforeEach(() => {
   Object.assign(answers, usual);
   asked.mockReset();
-  client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   vi.stubGlobal("matchMedia", (media: string) => ({
     media,
     matches: false,
@@ -610,6 +607,69 @@ describe("AL-1080: the payouts page", () => {
     expect(list.textContent).toContain("No bank row to compare near its day");
   });
 
+  it.each([
+    ["in_transit", "in transit"],
+    ["pending", "pending"],
+    ["paid", "paid"],
+    ["failed", "failed"],
+    ["canceled", "canceled"],
+    ["under_review", "under review"],
+  ] as const)(
+    "reports %s without implying a transfer when a payout nets to zero",
+    async (status, label) => {
+      const payout = {
+        ...SECOND,
+        status,
+        amountMinor: 0,
+        bankDifferenceMinor: null,
+      };
+
+      answers.list = listed({ payouts: [payout] });
+      answers.payout = opened({ payout, bankLines: [] });
+      const view = show();
+      const list = await view.findByRole("list", { name: "Your payouts" });
+      expect(list.textContent).toContain(`Marked “${label}”, payout date`);
+      expect(list.textContent).toContain("No money moved");
+      expect(list.textContent).not.toMatch(/due at your bank|no bank row/iu);
+
+      act(() => visit(ONE));
+      await parts(view);
+      expect(fact(view, "Transfer")).toBe(
+        `The payment processor marked this payout “${label}”. No money moved.`,
+      );
+      expect(fact(view, "Bank")).toBe(
+        "No money moved, so there’s no bank transfer to compare.",
+      );
+      expect(document.body.textContent).not.toContain("due at your bank");
+    },
+  );
+
+  it.each([
+    [{ wasReversed: true }, "marked as reversed"],
+    [{ isReversal: true }, "marked as a reversal"],
+  ] as const)(
+    "keeps a zero payout’s failure and reversal history without implying money came back: %#",
+    async (history, description) => {
+      answers.payout = opened({
+        payout: {
+          ...SECOND,
+          ...history,
+          amountMinor: 0,
+          bankDifferenceMinor: null,
+          status: "failed",
+          failureCode: "account_closed",
+        },
+        bankLines: [],
+      });
+      const view = show(ONE);
+      await parts(view);
+      const transfer = fact(view, "Transfer");
+      expect(transfer).toContain("account closed");
+      expect(transfer).toContain(description);
+      expect(transfer).not.toMatch(/went back|taken back|takes back/iu);
+    },
+  );
+
   it("says why a payout failed and that it was taken back", async () => {
     answers.payout = paid({
       status: "failed",
@@ -728,6 +788,50 @@ describe("AL-1080: the payouts page", () => {
     });
   });
 
+  it("keeps the latest transfer and bank facts while paging and when a later cursor changes", async () => {
+    answers.payout = paid(
+      {},
+      { transactions: TRANSACTIONS.slice(0, 2), nextAfter: NEXT },
+    );
+    const view = show(ONE);
+    await parts(view);
+    expect(fact(view, "Transfer")).toContain("was paid");
+    expect(view.getByText(/TRANSFER 4411/u)).toBeTruthy();
+
+    answers.payout = opened({
+      payout: {
+        ...SECOND,
+        status: "failed",
+        failureCode: "account_closed",
+        bankDifferenceMinor: null,
+      },
+      bankLines: [],
+      composition: {
+        ...COMPOSITION,
+        transactions: TRANSACTIONS.slice(2, 3),
+        nextAfter: "1/txn_refund",
+      },
+    });
+    const more = view.getByRole("button", { name: "Show more transactions" });
+    fireEvent.click(more);
+    await view.findByText(/^3 of 4 transactions/u);
+
+    expect(fact(view, "Transfer")).toMatch(/failed.*account closed/u);
+    expect(fact(view, "Bank")).toContain("didn’t go through");
+    expect(
+      view.queryByRole("list", { name: "Bank rows near its day" }),
+    ).toBeNull();
+    expect(view.getByText("Refund")).toBeTruthy();
+    expect(view.getByRole("link", { name: /payment, \$40\.00/u })).toBeTruthy();
+
+    answers.payout = json({ state: "changed" });
+    fireEvent.click(more);
+    await view.findByText("This payout was read again while you looked at it");
+    expect(fact(view, "Transfer")).toMatch(/failed.*account closed/u);
+    expect(view.queryByText(/TRANSFER 4411/u)).toBeNull();
+    expect(view.getByText(/^3 of 4 transactions/u)).toBeTruthy();
+  });
+
   it("says when the payout was read again meanwhile, and begins again when asked", async () => {
     let again = false;
 
@@ -839,21 +943,35 @@ describe("AL-1080: the payouts page", () => {
     expect(document.activeElement).toBe(count);
   });
 
-  it("shows earlier payouts when asked, from the last one on", async () => {
+  it("shows earlier payouts from the last one on and updates the account reading", async () => {
     answers.list = (url) =>
       listed(
         url.searchParams.has("beforePayoutId")
-          ? { payouts: [FIRST] }
+          ? {
+              payouts: [FIRST],
+              readings: PAYOUTS.readings.map((reading) => ({
+                ...reading,
+                failure: "access_lost",
+              })),
+            }
           : { payouts: [SECOND], hasMore: true },
       )(url);
     const view = show();
-    fireEvent.click(
-      await view.findByRole("button", { name: "Show earlier payouts" }),
-    );
+
+    const earlier = await view.findByRole("button", {
+      name: "Show earlier payouts",
+    });
+
+    expect(view.queryByText(/Asym lost access/u)).toBeNull();
+    fireEvent.click(earlier);
 
     await expect(
       view.findByRole("link", { name: /\$167\.02/u }),
     ).resolves.toBeTruthy();
+    expect(view.getByRole("link", { name: /\$65\.92/u })).toBeTruthy();
+    expect(
+      view.getByText(/Asym lost access to your payment account/u),
+    ).toBeTruthy();
     expect(askedFor("/payouts").at(-1)).toEqual({
       legalEntityId: ENTITY,
       beforeCreatedAt: SECOND.createdAt,
@@ -983,6 +1101,42 @@ describe("AL-1080: the payouts page", () => {
     expect(view.queryByText("This payout couldn’t load")).toBeNull();
   });
 
+  it("keeps amounts hidden after Accounting refuses access and its next check fails", async () => {
+    const view = show(ONE);
+    await parts(view);
+
+    const refreshAccounting = async () => {
+      await act(async () => {
+        await client.refetchQueries({
+          queryKey: ["admin", "accounting"],
+          exact: true,
+        });
+      });
+    };
+
+    answers.doorway = json({ error: "No" }, { status: 403 });
+    await refreshAccounting();
+    await view.findByText("No access to Accounting");
+    expect(document.body.textContent).not.toContain("$65.92");
+
+    answers.doorway = json({ error: "Unavailable" }, { status: 503 });
+    await refreshAccounting();
+    await waitFor(() => expect(client.isFetching()).toBe(0));
+    expect(document.body.textContent).not.toContain("$65.92");
+    expect(view.getByText("Accounting couldn’t load")).toBeTruthy();
+
+    answers.doorway = usual.doorway;
+    answers.payout = json({ error: "Unavailable" }, { status: 503 });
+    await refreshAccounting();
+    await view.findByText("This payout couldn’t load");
+    expect(document.body.textContent).not.toContain("$65.92");
+
+    answers.payout = usual.payout;
+    fireEvent.click(view.getByRole("button", { name: "Try again" }));
+    await parts(view);
+    expect(document.body.textContent).toContain("$65.92");
+  });
+
   it("takes the list’s amounts away when the request for earlier payouts is refused", async () => {
     answers.list = listed({ payouts: [SECOND], hasMore: true });
     const view = show();
@@ -1000,6 +1154,19 @@ describe("AL-1080: the payouts page", () => {
     expect(notice.textContent).toContain("Your payouts couldn’t load");
     expect(view.queryByText(/payout so far/u)).toBeNull();
     expect(view.queryByText("Show earlier payouts")).toBeNull();
+
+    answers.list = json({ error: "Unavailable" }, { status: 503 });
+    fireEvent.click(view.getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(client.isFetching()).toBe(0));
+    expect(document.body.textContent).not.toContain("$65.92");
+    expect(view.queryByText(/only test payments/u)).toBeNull();
+    expect(view.getByText("Your payouts couldn’t load")).toBeTruthy();
+
+    answers.list = usual.list;
+    fireEvent.click(view.getByRole("button", { name: "Try again" }));
+    await expect(
+      view.findByRole("link", { name: /\$65\.92/u }),
+    ).resolves.toBeTruthy();
   });
 
   it("takes a payout’s amounts away when it may not be read anymore", async () => {
@@ -1014,6 +1181,14 @@ describe("AL-1080: the payouts page", () => {
       view.findByText("You can’t open this payout"),
     ).resolves.toBeTruthy();
     expect(document.body.textContent).not.toContain("$65.92");
+
+    answers.payout = json({ error: "Unavailable" }, { status: 503 });
+    await act(async () => {
+      await client.refetchQueries();
+    });
+    await view.findByRole("alert");
+    expect(document.body.textContent).not.toContain("$65.92");
+    expect(view.getByText("This payout couldn’t load")).toBeTruthy();
   });
 
   it("moves the focus to the heading of the next view, not on arrival", async () => {

@@ -149,32 +149,58 @@ const STATUSES = new Map([
 
 const takesFromBank = ({ amountMinor }: Payout) => amountMinor < 0;
 
-export const dueInWords = (payout: Payout) =>
-  takesFromBank(payout) ? "due from your bank" : "due at your bank";
+export function dueInWords(payout: Payout) {
+  if (payout.amountMinor === 0) {
+    return "payout date";
+  }
 
-export const statusLabel = ({ status }: Payout) =>
-  STATUSES.get(status)?.label ?? status.replaceAll("_", " ");
+  return takesFromBank(payout) ? "due from your bank" : "due at your bank";
+}
+
+const processorStatus = ({ status }: Payout) => status.replaceAll("_", " ");
+
+export function statusLabel(payout: Payout) {
+  if (payout.amountMinor === 0) {
+    return `Marked “${processorStatus(payout)}”`;
+  }
+
+  return STATUSES.get(payout.status)?.label ?? processorStatus(payout);
+}
 
 function statusInWords(payout: Payout) {
-  const words = STATUSES.get(payout.status);
-
   if (payout.state === "gone") {
     return `What Asym read last: ${statusLabel(payout).toLowerCase()}.`;
   }
 
+  if (payout.amountMinor === 0) {
+    return `The payment processor marked this payout “${processorStatus(payout)}”.`;
+  }
+
+  const words = STATUSES.get(payout.status);
+
   return words
     ? words[takesFromBank(payout) ? "takes" : "sends"]
-    : `The payment processor calls it “${statusLabel(payout)}”.`;
+    : `The payment processor calls it “${processorStatus(payout)}”.`;
 }
 
 export function transferInWords(payout: Payout) {
   const { failureCode, isReversal, wasReversed } = payout;
+  const zero = payout.amountMinor === 0;
+
+  const reversal = zero
+    ? "It’s marked as a reversal of an earlier payout."
+    : "It takes back an earlier payout.";
+
+  const reversed = zero
+    ? "It was later marked as reversed."
+    : "It was taken back later.";
 
   return [
     statusInWords(payout),
     failureCode ? `Its reason: ${failureCode.replaceAll("_", " ")}.` : null,
-    isReversal ? "It takes back an earlier payout." : null,
-    wasReversed ? "It was taken back later." : null,
+    isReversal ? reversal : null,
+    wasReversed ? reversed : null,
+    zero ? "No money moved." : null,
   ]
     .filter((part) => part !== null)
     .join(" ");
@@ -185,6 +211,10 @@ const neverArrives = ({ status }: Payout) =>
 
 export function bankLabel(payout: Payout) {
   const { bankDifferenceMinor: difference, currency } = payout;
+
+  if (payout.amountMinor === 0) {
+    return "No money moved";
+  }
 
   if (neverArrives(payout)) {
     return "Nothing to find at the bank";
@@ -208,6 +238,10 @@ export function bankInWords({
   bankLines,
   bankAccountCount,
 }: PayoutDetail) {
+  if (payout.amountMinor === 0) {
+    return "No money moved, so there’s no bank transfer to compare.";
+  }
+
   if (neverArrives(payout)) {
     return "This payout didn’t go through, so there’s no bank row to look for.";
   }

@@ -29,7 +29,7 @@ import {
   ItemTitle,
 } from "@asym/ui/components/shadcn/item";
 import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   AlertCircle,
   BookOpen,
@@ -51,7 +51,6 @@ import {
   ACCOUNTING_QUERY_KEY,
   isAlreadyStarted,
   isNoAccess,
-  loadAccounting,
   startAccountingSetup,
 } from "./accounting-api";
 import { BankActivity } from "./bank";
@@ -69,6 +68,7 @@ import { reportHref } from "./reports/report-address";
 import { payoutsHref } from "./settlements/payout-address";
 import { usePayoutsStatus } from "./settlements/use-payouts";
 import { StartedBooks } from "./started-books";
+import { useAccountingDoorway } from "./use-accounting-doorway";
 import { useBankStatus } from "./use-bank";
 import { useConnectResult } from "./use-connection";
 
@@ -601,11 +601,7 @@ function AccountingContent({
 }) {
   const queryClient = useQueryClient();
 
-  const accounting = useQuery({
-    queryKey: ACCOUNTING_QUERY_KEY,
-    queryFn: ({ signal }) => loadAccounting(signal),
-    retry: false,
-  });
+  const accounting = useAccountingDoorway();
 
   const refresh = () =>
     runDetached(
