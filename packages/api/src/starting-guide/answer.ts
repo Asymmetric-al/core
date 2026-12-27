@@ -74,3 +74,7 @@ export const guideEntryAnswerSchema = z.discriminatedUnion("state", [
 ]);
 
 export type GuideEntryAnswer = z.infer<typeof guideEntryAnswerSchema>;
+
+export const guideInvitationSchema = z.strictObject({ hidden: z.boolean() });
+
+export type GuideInvitation = z.infer<typeof guideInvitationSchema>;

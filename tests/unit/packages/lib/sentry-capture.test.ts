@@ -41,9 +41,12 @@ describe("shared Sentry capture with a local transport", () => {
     });
 
     setUserContext("fixture-user", "fixture-tenant", "admin");
-    captureError(new Error("fixture capture"), {
-      requestId: "fixture-request",
-    });
+    captureError(
+      new Error("fixture capture"),
+      { requestId: "fixture-request" },
+      undefined,
+      ["fixture-group"],
+    );
     await Sentry.flush(1000);
     clearUserContext();
     captureMessage("fixture info");
@@ -55,6 +58,7 @@ describe("shared Sentry capture with a local transport", () => {
     expect(serialized).toContain("fixture-request");
     expect(serialized).toContain('"tenant_id":"fixture-tenant"');
     expect(serialized).toContain('"user_role":"admin"');
+    expect(serialized).toContain('"fingerprint":["fixture-group"]');
 
     const events = envelopes.flatMap((envelope) => {
       const [, items] = z

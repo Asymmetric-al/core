@@ -1,3 +1,5 @@
+import { foldForSearch } from "@asym/lib/search-text";
+
 import { isPastDue, minutesBetween, toDate } from "./time";
 import { SUPPORT_CONVERSATION_STATUSES } from "../types/conversation";
 
@@ -206,7 +208,7 @@ function filterByQuery(
   rows: SupportConversation[],
   q: string,
 ): SupportConversation[] {
-  const term = q.trim().toLowerCase();
+  const term = foldForSearch(q.trim());
 
   if (term.length === 0) {
     return rows;
@@ -217,11 +219,9 @@ function filterByQuery(
       row.subject,
       row.externalContactEmail,
       row.externalContactName ?? "",
-    ]
-      .join(" ")
-      .toLowerCase();
+    ].join(" ");
 
-    return haystack.includes(term);
+    return foldForSearch(haystack).includes(term);
   });
 }
 

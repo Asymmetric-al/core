@@ -130,8 +130,9 @@ export class DomainOnboardingError extends Error {
     code: string | null,
     message: string,
     hostingProviderVerification?: HostingProviderVerification,
+    options?: { cause?: unknown },
   ) {
-    super(message);
+    super(message, options);
     this.name = "DomainOnboardingError";
     this.status = status;
     this.code = code;
@@ -217,7 +218,13 @@ async function sendDomainRequest<T>(
   const parsed = schema.safeParse(payload);
 
   if (!parsed.success) {
-    throw new DomainOnboardingError(status, null, UNAVAILABLE_MESSAGE);
+    throw new DomainOnboardingError(
+      status,
+      null,
+      UNAVAILABLE_MESSAGE,
+      undefined,
+      { cause: parsed.error },
+    );
   }
 
   return parsed.data;

@@ -28,6 +28,15 @@ describe.skipIf(!ADMIN_URL)(
 
     afterAll(() => db.end());
 
+    function inTxWithoutVacuum(run: () => Promise<void>) {
+      return inTx(db, async () => {
+        await db.query(`SET LOCAL lock_timeout = '5s';
+          LOCK TABLE public.donations, public.donation_saga_outbox
+          IN SHARE UPDATE EXCLUSIVE MODE`);
+        await run();
+      });
+    }
+
     async function donationKeys() {
       return (
         await db.query<{ oid: number; name: string; definition: string }>(
@@ -65,9 +74,9 @@ describe.skipIf(!ADMIN_URL)(
         await busy.connect();
 
         try {
-          await inTx(busy, async () => {
-            await busy.query(holder);
-            await inTx(db, async () => {
+          await inTxWithoutVacuum(async () => {
+            await inTx(busy, async () => {
+              await busy.query(holder);
               await expect(db.query(swap)).rejects.toMatchObject({
                 code: "55P03",
                 message: `could not obtain lock on relation "public.${table}"`,
@@ -81,7 +90,7 @@ describe.skipIf(!ADMIN_URL)(
     );
 
     it("replaces only the tenant key and leaves only that key for the later validation", () =>
-      inTx(db, async () => {
+      inTxWithoutVacuum(async () => {
         const tenant = "donation_saga_outbox_donation_same_tenant_fk";
         const before = await donationKeys();
         await db.query(swap);
@@ -129,7 +138,7 @@ describe.skipIf(!ADMIN_URL)(
     it.each(["first", "last"])(
       "deleting a legacy gift preserves the other tenant's gift and history with the single-column key created %s",
       (order) =>
-        inTx(db, async () => {
+        inTxWithoutVacuum(async () => {
           await grant(db, [
             "GRANT SELECT, DELETE ON public.donations TO service_role",
           ]);
