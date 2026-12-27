@@ -2,9 +2,9 @@ import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 
 import { readInstant } from "../../../cms/stale-document";
 import {
-  askForMissedText,
-  refuseSave,
   resetSaveStatus,
+  settleSave,
+  startSave,
 } from "./web-studio-save-status";
 
 import type {
@@ -18,6 +18,7 @@ type DelayedAnswer = {
   key: string;
   result: SaveResult;
   savedAt: string | null;
+  sentText: string | null;
   stale: StaleDocument | null;
 };
 
@@ -193,11 +194,7 @@ export function resumeSave(key: string, hasTypedText: boolean): string | null {
     refuseLoadedSave(key, answer.stale);
   }
 
-  if (answer.result.outcome.kind === "saved") {
-    askForMissedText(key);
-  } else {
-    refuseSave(key, answer.result);
-  }
+  settleSave(key, startSave(key, answer.sentText), answer.result);
 
   return readInstant(answer.savedAt) === null ? null : answer.savedAt;
 }

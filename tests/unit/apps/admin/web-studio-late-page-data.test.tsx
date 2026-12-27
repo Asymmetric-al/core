@@ -484,6 +484,38 @@ describe("FR-186: page data that arrives after the person typed", () => {
     },
   );
 
+  it.each(["before", "after"])(
+    "does not resubmit unchanged text when the same editor returns twice and its save finishes %s the second return",
+    async (when) => {
+      const { leave, returnTo } = await openStudioEditor();
+      const save = held();
+      network.answers.push(save.answer);
+      await typeUntilSaved(network, "Mine");
+
+      await leave();
+      await returnTo({});
+      await pass(1500);
+      await leave();
+
+      if (when === "before") {
+        save.release(saved);
+        await pass(1000);
+      }
+
+      await returnTo({});
+      expect(field("title").value).toBe("Mine");
+
+      if (when === "after") {
+        save.release(saved);
+      }
+
+      await pass(5000);
+      expect(savedTitles(network)).toEqual(["Mine"]);
+      expect(payloadForm().modified).toBe(false);
+      expect(asksBeforeUnload()).toBe(false);
+    },
+  );
+
   it("keeps the text of a save that was still being sent when the person left", async () => {
     const { leave, returnTo } = await openStudioEditor();
     const save = held();

@@ -25,6 +25,7 @@ import {
   MISSED_SESSION,
   readFinalRefusal,
   readSaveResult,
+  readSaveStatus,
   refuseSave,
   settleSave,
   STALE_SAVE,
@@ -241,7 +242,7 @@ export function sendDocumentSave(
     ) => {
       if (readLoadedSave(key)?.owner !== owner) {
         if (loaded?.whileAway) {
-          loaded.whileAway.current = { key, result, savedAt, stale };
+          loaded.whileAway.current = { key, result, savedAt, sentText, stale };
         }
 
         return;
@@ -256,7 +257,13 @@ export function sendDocumentSave(
         refuseLoadedSave(key, stale);
       }
 
-      settleSave(key, attempt, result);
+      const activeAttempt =
+        result.outcome.kind === "saved" &&
+        readSaveStatus(key)?.inFlight.size === 0
+          ? startSave(key, sentText)
+          : attempt;
+
+      settleSave(key, activeAttempt, result);
     };
 
     if (!read) {
