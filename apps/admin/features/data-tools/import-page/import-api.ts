@@ -16,6 +16,7 @@ import type {
   RowsAnswer,
   Separator,
 } from "@asym/api/admin/imports-migration/import-answers";
+import { listAnswer } from "@asym/api/admin/imports-migration/import-list-answer";
 import { PAGE_WORDS } from "@asym/api/admin/imports-migration/import-words";
 import { ownApiFetch } from "@asym/database/own-api";
 import type { z } from "zod";
@@ -39,6 +40,9 @@ export const importKey = (importId: string, hidden: boolean) =>
 
 export const rowsKey = (importId: string, hidden: boolean) =>
   [...importKey(importId, hidden), "rows"] as const;
+
+export const listKey = (query: string) =>
+  ["data-tools", "imports-list", query] as const;
 
 export const kindsKey = ["data-tools", "import-kinds"] as const;
 
@@ -105,6 +109,9 @@ export interface ColumnChoice {
 
 export const readKinds = async (signal: AbortSignal) =>
   await read(`${ROUTE}/import-kinds`, kindsAnswer, signal);
+
+export const readImports = async (query: string, signal: AbortSignal) =>
+  await read(`${ROUTE}/imports${query}`, listAnswer, signal);
 
 export const readImport = async (importId: string, signal: AbortSignal) =>
   await read(importRoute(importId), importAnswer, signal);

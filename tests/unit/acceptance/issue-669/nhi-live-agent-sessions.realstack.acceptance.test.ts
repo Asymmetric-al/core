@@ -1,5 +1,3 @@
-import { randomUUID } from "node:crypto";
-
 import { Client } from "pg";
 import {
   afterAll,
@@ -26,18 +24,22 @@ import {
   changeStaffRole,
   endAssignment,
 } from "../issue-3581/assignment-legal-entities-harness";
-import { createProviderSession } from "../shared/provider-session";
+import { changeRole } from "./agent-commands-harness";
 import {
   REFUSED,
+  STOPPED_FIELDS,
   accountOf,
   actAsAgent,
   agentAtWork,
   grantTo,
   lockAgent,
   one,
+  operatorOf,
+  removeOperator,
+  setStatusAsOperator,
 } from "./nhi-harness";
 
-const RIGHT = "admin.crm.manage";
+const RIGHT = "accounting.view";
 
 const HELD = "55P03";
 
@@ -58,7 +60,7 @@ const CHANGES: readonly [
 ][] = [
   [
     "switching the agent off",
-    (db, { claim }) => setOwnFields(db, claim.agent, "is_active = false"),
+    (db, { claim }) => setOwnFields(db, claim.agent, STOPPED_FIELDS),
   ],
   [
     "raising the epoch",
@@ -79,24 +81,8 @@ const CHANGES: readonly [
   ],
   [
     "set_tenant_status to suspended",
-    async (db, { tenant, operator, session }) => {
-      await db.query(
-        "SELECT set_config('request.jwt.claims', $1, true), set_config('request.headers', '', true)",
-        [
-          JSON.stringify({
-            sub: operator,
-            role: "authenticated",
-            aal: "aal2",
-            session_id: session,
-          }),
-        ],
-      );
-      await db.query("SET LOCAL ROLE authenticated");
-      await db.query(
-        "SELECT public.set_tenant_status($1::uuid, 'suspended', 'AL-2311')",
-        [tenant],
-      );
-    },
+    (db, { tenant, operator, session }) =>
+      setStatusAsOperator(db, { operator, session }, tenant, "suspended"),
   ],
 ];
 
@@ -131,15 +117,9 @@ describe.skipIf(!ADMIN_URL)(
     beforeEach(async () => {
       await admin.query("BEGIN");
       const made = await agentAtWork(admin, RIGHT);
-      const operator = randomUUID();
-      await admin.query("INSERT INTO auth.users (id) VALUES ($1)", [operator]);
-      await admin.query(
-        "INSERT INTO authz.platform_operators (user_id, added_by, reason) VALUES ($1, 'al-2311', 'AL-2311 suspension operator')",
-        [operator],
-      );
-      const session = await createProviderSession(admin, operator);
+      const operator = await operatorOf(admin);
       await admin.query("COMMIT");
-      worlds.push({ ...made, operator, session });
+      worlds.push({ ...made, ...operator });
       await Promise.all([work.query("BEGIN"), change.query("BEGIN")]);
     });
 
@@ -147,10 +127,7 @@ describe.skipIf(!ADMIN_URL)(
       await Promise.all(sessions.map((client) => client.query("ROLLBACK")));
 
       for (const made of worlds.splice(0)) {
-        await admin.query(
-          "DELETE FROM authz.platform_operators WHERE user_id = $1",
-          [made.operator],
-        );
+        await removeOperator(admin, made.operator);
         await removeTenantsAndLogins(admin, {
           tenants: [made.tenant],
           users: [made.admin.user, made.owner.user, made.operator],
@@ -228,6 +205,27 @@ describe.skipIf(!ADMIN_URL)(
       await expect(actAsAgent(change, world().claim)).resolves.toMatchObject({
         ok: true,
       });
+    });
+
+    it("joins the organization's queue before it locks anything", async () => {
+      const { claim, tenant } = world();
+      await change.query("SELECT private.hold_agent_work($1)", [tenant]);
+      const pid = await pidOf(work);
+      const working = actAsAgent(work, claim);
+      await expect(blockedBy(admin, pid)).resolves.toBe(true);
+
+      await admin.query("BEGIN");
+      await expect(
+        launch(
+          admin,
+          "SELECT id FROM public.tenants WHERE id = $1 FOR UPDATE NOWAIT",
+          [tenant],
+        ),
+      ).resolves.toMatchObject({ ok: true });
+      await admin.query("ROLLBACK");
+
+      await change.query("ROLLBACK");
+      await expect(working).resolves.toMatchObject({ ok: true });
     });
 
     it("locks the organization, then the owner's membership, then the agent", async () => {
@@ -347,7 +345,7 @@ describe.skipIf(!ADMIN_URL)(
     it("answers with the owner's flag as it is after the wait, not as it was before", async () => {
       const { admin: granter, tenant } = world();
       await admin.query("BEGIN");
-      const owner = await staff(admin, { tenant }, "admin");
+      const owner = await staff(admin, { tenant }, "finance");
       const agent = await accountOf(admin, owner);
       await grantTo(admin, granter, agent, { capability: RIGHT });
       await admin.query("COMMIT");
@@ -361,7 +359,10 @@ describe.skipIf(!ADMIN_URL)(
       };
 
       try {
-        await changeStaffRole(change, granter, owner.assignment, "finance");
+        await changeRole(change, granter, owner.assignment, {
+          staffRole: "finance",
+          isAdmin: true,
+        });
         const pid = await pidOf(work);
         await work.query("SET LOCAL ROLE tenant_guard");
         await work.query("SELECT tenant_guard.enter($1)", [tenant]);
@@ -371,7 +372,7 @@ describe.skipIf(!ADMIN_URL)(
 
         await expect(working).resolves.toMatchObject({
           ok: true,
-          rows: [{ assignment_id: owner.assignment, is_tenant_admin: false }],
+          rows: [{ assignment_id: owner.assignment, is_tenant_admin: true }],
         });
       } finally {
         await work.query("ROLLBACK");

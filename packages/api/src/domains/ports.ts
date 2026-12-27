@@ -480,7 +480,7 @@ async function lookupWithin(
   }
 }
 
-async function resolvePinnedPublicAddress(
+export async function resolvePinnedPublicAddress(
   host: string,
   lookup: ProbeLookupFn,
   timeoutMs: number,
@@ -522,7 +522,7 @@ async function resolvePinnedPublicAddress(
   return { ok: true, target: first };
 }
 
-function makePinnedLookup(
+export function makePinnedLookup(
   target: ResolvedAddress,
 ): NonNullable<RequestOptions["lookup"]> {
   return (_hostname, options, done) => {
