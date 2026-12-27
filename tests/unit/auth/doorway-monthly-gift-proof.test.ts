@@ -454,6 +454,26 @@ describe("AL-3339 ISM-29: the monthly gift proof link's landing step", () => {
     },
   );
 
+  it("offers a new link from pledges when the doorway landing lookup fails during prove", async () => {
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    try {
+      h.read.mockImplementationOnce(() => {
+        throw new Error("store down");
+      });
+      const response = await postStep(SELECTOR, { step: "prove" }, LANDING);
+
+      expect(response.status).toBe(503);
+      const html = await response.text();
+      expect(html).toContain(
+        '<a href="/donor-dashboard/pledges">Ask for a new link</a>',
+      );
+      expect(html).not.toContain("forgot-password");
+    } finally {
+      logged.mockRestore();
+    }
+  });
+
   it("redeems the sealed token as the signed-in login, in the link's own organization, and goes to the pledges page", async () => {
     h.read.mockReturnValue({
       status: "live",

@@ -1,13 +1,29 @@
 import { createHash } from "node:crypto";
 
-import { describe, expect, it, vi } from "vitest";
+import "next/dist/server/node-environment-baseline";
+import { workAsyncStorage } from "next/dist/server/app-render/work-async-storage.external";
+import { workUnitAsyncStorage } from "next/dist/server/app-render/work-unit-async-storage.external";
+import { createRequestStoreForAPI } from "next/dist/server/async-storage/request-store";
+import { createWorkStore } from "next/dist/server/async-storage/work-store";
+import { NextRequest } from "next/server";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { openWithVerifier } from "../../../../../packages/api/src/auth/link-seal";
-import { sendMonthlyGiftProof } from "../../../../../packages/api/src/donor-portal/recurring-proof";
+import {
+  PROOF_REQUESTED,
+  monthlyGiftProofRoute,
+  sendMonthlyGiftProof,
+} from "../../../../../packages/api/src/donor-portal/recurring-proof";
 import type {
   ProofAsk,
   ProofDependencies,
 } from "../../../../../packages/api/src/donor-portal/recurring-proof";
+import {
+  administrator,
+  callerFetch,
+  callerHeaders,
+} from "../admin/organization-funds-fixture";
+import type { Caller } from "../admin/organization-funds-fixture";
 
 const TENANT = "1f1e2d3c-4b5a-4968-8776-655443322110";
 const GROUP = "6f1d7c53-0a4b-4d38-9f0e-3c1f8f6d2a10";
@@ -246,5 +262,223 @@ describe("AL-3339 ISM-29: the monthly gift proof request", () => {
       sendMonthlyGiftProof(unreached.ask, unreached.deps),
     ).rejects.toThrow("store down");
     expect(unreached.deps.endUnsent).toHaveBeenCalledOnce();
+  });
+
+  it("ends the link when issue throws after a possible database write", async () => {
+    const failed = setup({
+      issue: vi.fn(async () => {
+        throw new Error("lost issue reply");
+      }),
+    });
+
+    await expect(sendMonthlyGiftProof(failed.ask, failed.deps)).rejects.toThrow(
+      "lost issue reply",
+    );
+    expect(failed.deps.endUnsent).toHaveBeenCalledOnce();
+    expect(failed.deps.releaseLease).toHaveBeenCalledOnce();
+  });
+});
+
+const donorCaller: Caller = {
+  ...administrator,
+  tenantId: TENANT,
+  userId: USER,
+  email: MAILBOX,
+  role: "donor",
+  staffRole: null,
+  isTenantAdmin: false,
+};
+
+async function runRoute(
+  rpcAnswer: Response,
+  options: {
+    caller?: Caller;
+    forwardedFor?: string | null;
+    deps?: Partial<ProofDependencies>;
+  } = {},
+) {
+  const caller = options.caller ?? donorCaller;
+  const fixture = setup(options.deps);
+  const route = monthlyGiftProofRoute(fixture.deps);
+  const close: (() => void)[] = [];
+  const pending: Promise<unknown>[] = [];
+  const afterFailures: unknown[] = [];
+
+  const transport = vi.fn(
+    callerFetch(caller, async (url) => {
+      if (url.pathname === "/rest/v1/rpc/request_recurring_proof") {
+        return rpcAnswer;
+      }
+
+      throw new Error(`Unexpected request: ${url.pathname}`);
+    }),
+  );
+
+  vi.stubGlobal("fetch", transport);
+
+  const headers = new Headers({
+    ...callerHeaders(caller),
+    "content-type": "application/json",
+  });
+
+  if (options.forwardedFor !== null) {
+    headers.set("x-forwarded-for", options.forwardedFor ?? "198.51.100.40");
+  }
+
+  const request = new NextRequest(
+    `https://donor.example.test/api/donor/recurring/${GROUP}/proof`,
+    {
+      method: "POST",
+      headers,
+      body: JSON.stringify({}),
+    },
+  );
+
+  const store = createRequestStoreForAPI(
+    request,
+    request.nextUrl,
+    { tags: [], expirationsByCacheKind: new Map() },
+    undefined,
+    undefined,
+    undefined,
+  );
+
+  const work = createWorkStore({
+    page: request.nextUrl.pathname,
+    buildId: "unit",
+    deploymentId: "",
+    previouslyRevalidatedTags: [],
+    renderOpts: {
+      cacheLifeProfiles: { default: { stale: 0, revalidate: 0, expire: 60 } },
+      cacheComponents: true,
+      validationLevel: "warning",
+      staticPageGenerationTimeout: 60,
+      experimental: {
+        authInterrupts: false,
+        useCacheTimeout: 60_000,
+        durableUseCacheEntries: false,
+      },
+      waitUntil: (task) => {
+        pending.push(task);
+      },
+      onClose: (notifyClose) => {
+        close.push(notifyClose);
+      },
+      onAfterTaskError: (error) => {
+        afterFailures.push(error);
+      },
+    },
+  });
+
+  const response = await workAsyncStorage.run(work, () =>
+    workUnitAsyncStorage.run(store, () =>
+      route(request, { params: Promise.resolve({ groupId: GROUP }) }),
+    ),
+  );
+
+  for (const notifyClose of close) {
+    notifyClose();
+  }
+
+  await Promise.all(pending);
+  expect(afterFailures).toEqual([]);
+
+  return { response, fixture };
+}
+
+describe("AL-3339 ISM-29: the monthly gift proof route", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("answers with the same 202 body when the proof request is accepted or quietly refused", async () => {
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    try {
+      const sent = await runRoute(Response.json({ requested: true }));
+      expect(sent.response.status).toBe(202);
+      await expect(sent.response.json()).resolves.toEqual(PROOF_REQUESTED);
+      expect(sent.fixture.deliver).toHaveBeenCalledOnce();
+
+      const refused = await runRoute(Response.json({ requested: false }));
+      expect(refused.response.status).toBe(202);
+      await expect(refused.response.json()).resolves.toEqual(PROOF_REQUESTED);
+      expect(refused.fixture.issue).not.toHaveBeenCalled();
+
+      const missing = await runRoute(
+        Response.json(
+          { code: "P0002", message: "Unknown gift" },
+          { status: 404 },
+        ),
+      );
+
+      expect(missing.response.status).toBe(202);
+      await expect(missing.response.json()).resolves.toEqual(PROOF_REQUESTED);
+      expect(missing.fixture.issue).not.toHaveBeenCalled();
+
+      const unauthorized = await runRoute(
+        Response.json(
+          { code: "42501", message: "Donor assignment required" },
+          { status: 403 },
+        ),
+      );
+
+      expect(unauthorized.response.status).toBe(202);
+      await expect(unauthorized.response.json()).resolves.toEqual(
+        PROOF_REQUESTED,
+      );
+      expect(unauthorized.fixture.issue).not.toHaveBeenCalled();
+      expect(logged).not.toHaveBeenCalled();
+    } finally {
+      logged.mockRestore();
+    }
+  });
+
+  it("answers 202 and logs a sanitized outage without email or database details when the RPC fails", async () => {
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    try {
+      const { response, fixture } = await runRoute(
+        Response.json(
+          {
+            code: "57014",
+            message: `statement timeout for ${MAILBOX}`,
+            details: "private_pg_constraint_detail",
+          },
+          { status: 500 },
+        ),
+      );
+
+      expect(response.status).toBe(202);
+      await expect(response.json()).resolves.toEqual(PROOF_REQUESTED);
+      expect(fixture.issue).not.toHaveBeenCalled();
+      expect(fixture.deliver).not.toHaveBeenCalled();
+      expect(logged).toHaveBeenCalledExactlyOnceWith(
+        "[auth] monthly_gift_proof_link_unavailable",
+      );
+
+      const serialized = JSON.stringify(logged.mock.calls);
+      expect(serialized).not.toContain(MAILBOX);
+      expect(serialized).not.toContain("private_pg_constraint_detail");
+      expect(serialized).not.toContain("statement timeout");
+    } finally {
+      logged.mockRestore();
+    }
+  });
+
+  it("refuses a non-donor caller with 403 and fails closed with 503 when the client address is absent", async () => {
+    const staffResult = await runRoute(Response.json({ requested: true }), {
+      caller: administrator,
+    });
+
+    expect(staffResult.response.status).toBe(403);
+    expect(staffResult.fixture.issue).not.toHaveBeenCalled();
+
+    const noAddress = await runRoute(Response.json({ requested: true }), {
+      forwardedFor: null,
+    });
+
+    expect(noAddress.response.status).toBe(503);
+    expect(noAddress.fixture.issue).not.toHaveBeenCalled();
   });
 });

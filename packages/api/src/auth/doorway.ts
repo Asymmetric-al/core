@@ -14,7 +14,10 @@ import { signInPathAfter } from "@asym/database/session-end";
 import { NextResponse } from "next/server";
 
 import { refusedClaim } from "./doorway-account-claim";
-import { refusedMonthlyGiftProof } from "./doorway-monthly-gift-proof";
+import {
+  pledgesPath,
+  refusedMonthlyGiftProof,
+} from "./doorway-monthly-gift-proof";
 import {
   clearLanding,
   CSRF_COOKIE,
@@ -403,7 +406,11 @@ export async function postToDoorway(
   } catch {
     console.error("[auth] protected_link_unavailable");
 
-    return doorwayUnavailable(recoveryPath);
+    return doorwayUnavailable(
+      surface === "donor_account" && step === "prove"
+        ? pledgesPath()
+        : recoveryPath,
+    );
   }
 }
 

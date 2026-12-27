@@ -110,36 +110,35 @@ async function issueAndSend(
   const token = randomBytes(32).toString("base64url");
   const { selector, verifier } = newLinkSecrets();
   const link = { selector, verifierDigest: verifierDigest(selector, verifier) };
-
-  const issued = await deps.issue({
-    tenantId: ask.tenantId,
-    userId: ask.userId,
-    groupId: ask.groupId,
-    selector,
-    verifierDigest: link.verifierDigest,
-    sealedCredential: sealWithVerifier(token, verifier, {
-      tenantId: ask.tenantId,
-      nameGeneration: CORE_LINK_GENERATION,
-      surface: "donor_account",
-      kind: MONTHLY_GIFT_PROOF_KIND,
-      selector,
-    }),
-    tokenSha256: createHash("sha256").update(token, "utf-8").digest(),
-  });
-
-  if (!issued) {
-    return "not-issued";
-  }
-
-  if (normalized(issued.email) !== normalized(ask.email)) {
-    await deps.endUnsent(link, MONTHLY_GIFT_PROOF_KIND);
-
-    return "mismatch";
-  }
-
   let providerCalled = false;
 
   try {
+    const issued = await deps.issue({
+      tenantId: ask.tenantId,
+      userId: ask.userId,
+      groupId: ask.groupId,
+      selector,
+      verifierDigest: link.verifierDigest,
+      sealedCredential: sealWithVerifier(token, verifier, {
+        tenantId: ask.tenantId,
+        nameGeneration: CORE_LINK_GENERATION,
+        surface: "donor_account",
+        kind: MONTHLY_GIFT_PROOF_KIND,
+        selector,
+      }),
+      tokenSha256: createHash("sha256").update(token, "utf-8").digest(),
+    });
+
+    if (!issued) {
+      return "not-issued";
+    }
+
+    if (normalized(issued.email) !== normalized(ask.email)) {
+      await deps.endUnsent(link, MONTHLY_GIFT_PROOF_KIND);
+
+      return "mismatch";
+    }
+
     if (!(await holdForSend())) {
       await deps.endUnsent(link, MONTHLY_GIFT_PROOF_KIND);
 
@@ -277,12 +276,20 @@ export function monthlyGiftProofRoute(
           );
 
           if (error) {
-            return false;
+            if (error.code === "P0002" || error.code === "42501") {
+              return false;
+            }
+
+            throw new Error("monthly_gift_proof_unavailable");
           }
 
           const parsed = requestedSchema.safeParse(data);
 
-          return parsed.success && parsed.data.requested;
+          if (!parsed.success) {
+            throw new Error("monthly_gift_proof_unavailable");
+          }
+
+          return parsed.data.requested;
         },
       };
 

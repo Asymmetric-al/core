@@ -35,7 +35,7 @@ type Route =
   | { to: "refused" }
   | { to: "prove"; recipientUserId: string; sealed: Buffer };
 
-const pledgesPath = () => `${appBasePath()}/donor-dashboard/pledges`;
+export const pledgesPath = () => `${appBasePath()}/donor-dashboard/pledges`;
 
 export const refusedMonthlyGiftProof = (path: string) =>
   doorwayRefused({ path, recoveryPath: pledgesPath() });
