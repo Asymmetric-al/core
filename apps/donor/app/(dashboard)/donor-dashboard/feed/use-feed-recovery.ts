@@ -52,12 +52,9 @@ interface FeedFocusTargets {
 export function useFeedRecovery(
   {
     feedQuery,
-    posts,
     filteredPosts,
   }: {
     feedQuery: FeedPages;
-    /** Every loaded update. */
-    posts: readonly unknown[];
     /** The loaded updates the filters show, in order. */
     filteredPosts: readonly { id: string | number }[];
   },
@@ -71,8 +68,7 @@ export function useFeedRecovery(
   const loading =
     feedQuery.isLoading || (feedQuery.isPending && feedQuery.isPaused);
 
-  const loadFailed =
-    Boolean(feedQuery.error) && (feedQuery.accessDenied || posts.length === 0);
+  const loadFailed = Boolean(feedQuery.error) && !feedQuery.hasData;
 
   // Each new failure keys a new alert, so a retry that fails again is
   // announced again. A failed fetch always brings a new error. A retry over
@@ -114,13 +110,12 @@ export function useFeedRecovery(
   const denial = reload ? reload.denial : denialOf(feedQuery);
   // Try again under loaded updates is busy until its fetch answers: a page
   // load, or a refresh, which is neither a first load nor a page load.
-  const retryBusy = feedQuery.isFetching || feedQuery.isPaused;
-  const loadMoreBusy = feedQuery.isLoadingMore || feedQuery.isPaused;
+  const busy = feedQuery.isFetching || feedQuery.isPaused;
 
   // A busy button says what it waits for. Offline, a press waits for the
   // connection with nothing fetching.
-  const pressLabel = (busy: boolean, idle: string, running: string) => {
-    if (!busy) {
+  const pressLabel = (pending: boolean, idle: string, running: string) => {
+    if (!pending) {
       return idle;
     }
 
@@ -240,8 +235,7 @@ export function useFeedRecovery(
     denial,
     /** Keys the failure alerts, so each new failure is announced. */
     failureCount: failure.count,
-    retryBusy,
-    loadMoreBusy,
+    busy,
     pressLabel,
     reload: reloadFeed,
     /** For the error view of a failed load, and the one under loaded updates. */

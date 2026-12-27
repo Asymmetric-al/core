@@ -60,6 +60,106 @@ describeLinux.each(installCases)(
       `apt-get install -y ${packages}`,
     ];
 
+    test.each(["16.0", "18.7 (Ubuntu 18.7-1)"])(
+      "reuses PostgreSQL client %s without touching apt",
+      (version) => {
+        const fixture = aptFixture(runnerImageAptFiles);
+
+        const result = fixture.run({
+          script,
+          env: { CLIENT_VERSION: version, DUMP_VERSION: version },
+        });
+
+        expect(result.status).toBe(0);
+        expect(result.calls).toEqual([]);
+        expect(fixture.exists(".core-ci-apt-source")).toBe(false);
+      },
+    );
+
+    test("stops before apt when a failed client probe consumes the step budget", () => {
+      const result = aptFixture().run({ script, env: { DUMP_CLOCK: "1480" } });
+
+      expect(result.status).toBe(124);
+      expect(result.stderr).toContain("step time budget");
+      expect(result.calls).toEqual([]);
+      expect(result.probes).toEqual(["--signal=KILL 10s pg_dump"]);
+    });
+
+    test("charges both client probes against the fallback install budget", () => {
+      const result = aptFixture().run({
+        script,
+        env: {
+          APT_STEP_TIMEOUT_SECONDS: "45",
+          DUMP_VERSION: "18.7",
+          DUMP_CLOCK: "1002",
+          CLIENT_VERSION: "15.8",
+          CLIENT_CLOCK: "1005",
+        },
+      });
+
+      expect(result.status).toBe(0);
+      expect(result.calls).toEqual([
+        "timeout --kill-after=10s 30s apt-get update",
+        "apt-get update",
+        `timeout --kill-after=10s 30s apt-get install -y ${packages}`,
+        `apt-get install -y ${packages}`,
+      ]);
+    });
+
+    test("limits each client probe to the time left and rejects late success", () => {
+      const result = aptFixture().run({
+        script,
+        env: {
+          APT_STEP_TIMEOUT_SECONDS: "6",
+          DUMP_VERSION: "18.7",
+          DUMP_CLOCK: "1002",
+          CLIENT_VERSION: "18.7",
+          CLIENT_CLOCK: "1006",
+        },
+      });
+
+      expect(result.status).toBe(124);
+      expect(result.calls).toEqual([]);
+      expect(result.probes).toEqual([
+        "--signal=KILL 6s pg_dump",
+        "--signal=KILL 4s node",
+      ]);
+    });
+
+    test("installs PgBouncer even when the PostgreSQL client is compatible", () => {
+      const result = aptFixture(runnerImageAptFiles).run({
+        script,
+        packages: ["pgbouncer"],
+        env: { CLIENT_VERSION: "18.7", DUMP_VERSION: "18.7" },
+      });
+
+      expect(result.status).toBe(0);
+      expect(result.probes).toEqual([]);
+      expect(result.calls).toEqual([
+        ...updateCalls,
+        "timeout --kill-after=10s 240s apt-get install -y postgresql-client pgbouncer",
+        "apt-get install -y postgresql-client pgbouncer",
+      ]);
+    });
+
+    const unsuitableClients: Record<string, string>[] = [
+      { CLIENT_VERSION: "15.8", DUMP_VERSION: "18.7" },
+      { CLIENT_VERSION: "unknown", DUMP_VERSION: "18.7" },
+      { CLIENT_VERSION: "18.7", DUMP_VERSION: "" },
+      { CLIENT_VERSION: "", DUMP_VERSION: "18.7" },
+      { CLIENT_VERSION: "18.7", DUMP_VERSION: "18.7", CLIENT_STATUS: "1" },
+    ];
+
+    test.each(unsuitableClients)(
+      "installs for an unusable client %j",
+      (env) => {
+        const result = aptFixture().run({ script, env });
+
+        expect(result.status).toBe(0);
+        expect(result.calls).toEqual([...updateCalls, ...installCalls]);
+      },
+    );
+
     test("installs the exact existing packages once with the bounded default install timeout", () => {
       const result = aptFixture().run({ script });
 
