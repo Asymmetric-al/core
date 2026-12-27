@@ -189,10 +189,15 @@ describe.skipIf(!ADMIN_URL)(
       );
 
       const page = readRow(readColumn(rows[0], "r"));
+      const pageRows: unknown = page.rows;
+
+      if (!Array.isArray(pageRows)) {
+        throw new TypeError("Expected the rows of a notes page");
+      }
 
       return {
         total: readInteger(page.totalCount),
-        rows: readRows(page.rows as unknown[]),
+        rows: readRows(pageRows),
       };
     }
 
