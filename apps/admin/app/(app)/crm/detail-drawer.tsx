@@ -353,26 +353,56 @@ function DetailDrawerIdentity({
 function topRecipientName(
   detail: CrmDonorDetailResponse | undefined,
 ): string | null {
-  let top: { name: string | null; amountCents: number } | null = null;
+  if (!detail) {
+    return null;
+  }
 
-  const recipients = [
-    ...(detail?.support.byMissionary ?? [])
-      .filter((row) => row.missionaryId !== null)
-      .map((row) => ({
-        name: row.missionaryName,
-        amountCents: row.amountCents,
-      })),
-    ...(detail?.support.byFund ?? []).map((row) => ({
-      name: row.fundId === null ? null : row.fundName,
+  const namedMissionaries = detail.support.byMissionary
+    .filter((row) => row.missionaryId !== null && row.amountCents > 0)
+    .map((row) => ({
+      name: row.missionaryName,
       amountCents: row.amountCents,
-    })),
-  ].filter((recipient) => recipient.amountCents > 0);
+    }));
 
-  const currencies = detail?.support.givingByCurrency?.length ?? 0;
+  const namedFunds = detail.support.byFund
+    .filter((row) => row.fundId !== null && row.amountCents > 0)
+    .map((row) => ({
+      name: row.fundName,
+      amountCents: row.amountCents,
+    }));
+
+  const nullFundCents = detail.support.byFund
+    .filter((row) => row.fundId === null && row.amountCents > 0)
+    .reduce((total, row) => total + row.amountCents, 0);
+
+  const namedMissionaryTotal = namedMissionaries.reduce(
+    (total, row) => total + row.amountCents,
+    0,
+  );
+
+  const unassignedBound = Math.max(
+    0,
+    Math.min(
+      nullFundCents,
+      detail.support.lifetimeGivingCents - namedMissionaryTotal,
+    ),
+  );
+
+  const recipients: { name: string | null; amountCents: number }[] = [
+    ...namedMissionaries,
+    ...namedFunds,
+    ...(unassignedBound > 0
+      ? [{ name: null, amountCents: unassignedBound }]
+      : []),
+  ];
+
+  const currencies = detail.support.givingByCurrency?.length ?? 0;
 
   if (currencies > 1 && recipients.length > 1) {
     return null;
   }
+
+  let top: { name: string | null; amountCents: number } | null = null;
 
   for (const recipient of recipients) {
     if (

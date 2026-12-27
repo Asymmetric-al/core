@@ -694,6 +694,71 @@ describe("CRM record drawer", () => {
     },
   );
 
+  it.each([
+    {
+      label: "a missionary-only legacy gift",
+      byFund: [{ fundId: null, fundName: "No fund", amountCents: 10_000 }],
+      lifetimeGivingCents: 10_000,
+    },
+    {
+      label: "a missionary-only legacy gift alongside a smaller fund gift",
+      byFund: [
+        { fundId: "f-1", fundName: "Clean Water", amountCents: 6000 },
+        { fundId: null, fundName: "No fund", amountCents: 10_000 },
+      ],
+      lifetimeGivingCents: 16_000,
+    },
+  ])(
+    "keeps the missionary highlight for $label",
+    ({ byFund, lifetimeGivingCents }) => {
+      const detail = detailWith();
+      hooks.detail.mockReturnValue(
+        query({
+          ...detail,
+          support: {
+            ...detail.support,
+            lifetimeGivingCents,
+            byFund,
+            byMissionary: [
+              {
+                missionaryId: "m-1",
+                missionaryName: "Maya",
+                amountCents: 10_000,
+              },
+            ],
+          },
+        }),
+      );
+
+      const label = within(renderDrawer()).getByText("Gives most to");
+
+      expect(label.nextElementSibling?.textContent).toBe("Maya");
+    },
+  );
+
+  it("withholds the highlight when unassigned giving still exceeds a missionary legacy gift", () => {
+    const detail = detailWith();
+    hooks.detail.mockReturnValue(
+      query({
+        ...detail,
+        support: {
+          ...detail.support,
+          lifetimeGivingCents: 12_000,
+          byFund: [{ fundId: null, fundName: "No fund", amountCents: 12_000 }],
+          byMissionary: [
+            {
+              missionaryId: "m-1",
+              missionaryName: "Maya",
+              amountCents: 2000,
+            },
+          ],
+        },
+      }),
+    );
+
+    expect(within(renderDrawer()).queryByText("Gives most to")).toBeNull();
+  });
+
   it("says how much lifetime giving comes from outside the gift list", () => {
     const listedGift = (
       id: string,
