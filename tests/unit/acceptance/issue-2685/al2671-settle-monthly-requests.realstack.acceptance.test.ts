@@ -636,9 +636,21 @@ describe.skipIf(!ADMIN_URL)(
           await expect(openItem(who)).resolves.toEqual(first);
         }));
 
-      it.each(["invoice_draft", "invoice_awaited"])(
-        "retires the unanswered restart warning when the next read reports %s",
-        (errorCode) =>
+      async function unansweredRestart(gift: Gift, restart: string) {
+        await expect(
+          answerHold(db, gift, restart, UNKNOWN),
+        ).resolves.toMatchObject({ outcome: "retry_wait" });
+        await makeDue(db, restart);
+      }
+
+      it.each([
+        ["invoice_draft", "unanswered", "did not confirm"],
+        ["invoice_awaited", "unanswered", "did not confirm"],
+        ["invoice_draft", "refused", "Check the card"],
+        ["invoice_awaited", "refused", "Check the card"],
+      ] as const)(
+        "updates the restart guidance on %s after an earlier %s attempt",
+        (errorCode, previousAttempt, previousReason) =>
           inTx(db, async () => {
             const { gift, op, restart } = await dueRestart();
             await answerHold(db, gift, restart, {
@@ -647,16 +659,15 @@ describe.skipIf(!ADMIN_URL)(
             });
             const who = await finance(gift);
             await look(db, op);
-            await expect(
-              answerHold(db, gift, restart, UNKNOWN),
-            ).resolves.toMatchObject({
-              outcome: "retry_wait",
-            });
-            await makeDue(db, restart);
+
+            if (previousAttempt === "unanswered") {
+              await unansweredRestart(gift, restart);
+            }
+
             const claimed = await claim(db, restart);
             await setControl(gift, "quarantined");
-            const uncertain = await openItem(who);
-            expect(uncertain.summary).toContain("did not confirm");
+            const prior = await openItem(who);
+            expect(prior.summary).toContain(previousReason);
 
             await expect(
               report(db, restart, readInteger(claimed.attempt), {
@@ -665,11 +676,11 @@ describe.skipIf(!ADMIN_URL)(
               }),
             ).resolves.toMatchObject({ outcome: "retry_wait" });
             const current = await openItem(who);
-            expect(current.id).toBe(uncertain.id);
+            expect(current.id).toBe(prior.id);
             expect.soft(current.summary).toBe(quarantinedSummary(gift));
-            expect.soft(current.lastSeenAt).not.toBe(uncertain.lastSeenAt);
+            expect.soft(current.lastSeenAt).not.toBe(prior.lastSeenAt);
             await expect(
-              close(db, who, uncertain, "dismissed"),
+              close(db, who, prior, "dismissed"),
             ).resolves.toMatchObject(NOT_CURRENT);
           }),
       );

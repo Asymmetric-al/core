@@ -97,10 +97,12 @@ BEGIN
                          (o.unknown_out OR (o.req_params ? 'pause_op' AND o.last_error IN
                            ('card_missing', 'card_expired', 'collection_changed', 'subscription_inactive',
                             'account_disconnected', 'cohort_quarantined')))))
-              -- A retry reuses the original row. Its retained error is only
-              -- evidence when there is no newer answer on a separate request.
-              ORDER BY o.unknown_out DESC, (o.status IN ('queued', 'sending', 'retry_wait')),
-                       o.updated_at DESC, o.cohort_seq DESC LIMIT 1
+              -- A retry reuses the original row. Without a saved refusal
+              -- time, prefer a separate terminal answer to a retained error.
+              ORDER BY o.unknown_out DESC,
+                       CASE WHEN o.status IN ('queued', 'sending', 'retry_wait') AND NOT o.unknown_out
+                            THEN (o.res_payload ->> 'prior_refusal_at')::timestamptz
+                            ELSE o.updated_at END DESC NULLS LAST, o.cohort_seq DESC LIMIT 1
            ), CASE WHEN held.ctrl_state = 'quarantined' THEN 'cohort_quarantined' END) END
       INTO commitment, applies, restart_reason
       FROM public.mission_control_task_links AS l
@@ -256,12 +258,13 @@ AFTER UPDATE OF ctrl_state ON public.recurring_cohorts
 FOR EACH ROW WHEN ((OLD.ctrl_state = 'quarantined') IS DISTINCT FROM (NEW.ctrl_state = 'quarantined'))
 EXECUTE FUNCTION private.monthly_task_attention_changed();
 
--- A retry can report a refusal or settle an earlier unknown outcome
--- without creating a new task link.
+-- A retry can replace a card refusal or settle an unknown outcome while
+-- waiting for an invoice. Neither needs a new task link.
 CREATE OR REPLACE TRIGGER monthly_resume_attention_refusal
-AFTER UPDATE OF status, unknown_out ON public.recurring_provider_ops
+AFTER UPDATE OF status, unknown_out, last_error ON public.recurring_provider_ops
 FOR EACH ROW WHEN (NEW.request_kind = 'resume_collection' AND
   ((NEW.status IN ('refused', 'dead_letter', 'parked') AND OLD.status IS DISTINCT FROM NEW.status)
+    OR OLD.last_error IS DISTINCT FROM NEW.last_error
     OR OLD.unknown_out IS DISTINCT FROM NEW.unknown_out))
 EXECUTE FUNCTION private.monthly_task_attention_changed();
 
