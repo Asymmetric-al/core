@@ -5998,6 +5998,28 @@ describe("AL-2671 N5 part 2 PR 2: giving signed in on Core, and a giver with no 
     );
   });
 
+  it("still gives the website's checkout as the return when the website has no live home page", async () => {
+    render(
+      <CheckoutPageClient
+        {...props({
+          accountOrigin: ORIGIN,
+          siteId: SITE,
+          websiteHost: WEBSITE,
+          websiteHome: null,
+        })}
+      />,
+    );
+
+    const link = await screen.findByRole("link", { name: "Give signed in" });
+
+    const back = new URL(
+      new URL(hrefOf(link)).searchParams.get("return") ?? "",
+    );
+
+    expect(back.origin + back.pathname).toBe(`https://${WEBSITE}/checkout`);
+    expect(back.searchParams.get("fund_id")).toBe(FUND);
+  });
+
   it.each([false, true])(
     "keeps the gift but omits the return when the website has no public return address (monthly %s)",
     async (monthly) => {

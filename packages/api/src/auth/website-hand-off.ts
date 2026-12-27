@@ -199,10 +199,30 @@ export function publicReturnUrl(raw: string | null | undefined): string | null {
   return candidate;
 }
 
-export function websiteHomeReturn(host: string): string | null {
-  return isPublicReleaseAdmissionOn()
+const publicPath = (target: URL) => target.pathname.replace(/\/$/, "") || "/";
+
+export function servedReturnUrl(raw: string | null): string | null {
+  const returnUrl = publicReturnUrl(raw);
+
+  return returnUrl &&
+    (isPublicReleaseAdmissionOn() ||
+      isPublicSiteScreen(publicPath(new URL(returnUrl))))
+    ? returnUrl
+    : null;
+}
+
+export async function websiteHomeReturn(host: string): Promise<string | null> {
+  const home = isPublicReleaseAdmissionOn()
     ? publicReturnUrl(`https://${host}/`)
     : null;
+
+  if (!home) {
+    return null;
+  }
+
+  const page = await admitPublicRequest(host, "/");
+
+  return page.kind === "admitted" ? home : null;
 }
 
 async function pageIsAvailable(
@@ -210,7 +230,7 @@ async function pageIsAvailable(
   tenantId: string,
   client: NonNullable<ReturnType<typeof createAnonymousClient>>,
 ): Promise<boolean> {
-  const path = target.pathname.replace(/\/$/, "") || "/";
+  const path = publicPath(target);
 
   if (isPublicSiteScreen(path)) {
     return path !== "/checkout" || isGuestGivingOpen();

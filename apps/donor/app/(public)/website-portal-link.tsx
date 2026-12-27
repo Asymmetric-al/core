@@ -11,14 +11,12 @@ import Link from "next/link";
 
 async function portalHref(): Promise<string | null> {
   const host = (await headers()).get("host")?.trim() ?? "";
-  const siteId = isCoreName(host) ? null : await readWebsiteSiteId(host);
 
-  return websiteAccountHref({
-    host,
-    siteId,
-    to: "portal",
-    returnUrl: websiteHomeReturn(host),
-  });
+  const [siteId, returnUrl] = isCoreName(host)
+    ? [null, null]
+    : await Promise.all([readWebsiteSiteId(host), websiteHomeReturn(host)]);
+
+  return websiteAccountHref({ host, siteId, to: "portal", returnUrl });
 }
 
 export async function FooterPortalSection() {

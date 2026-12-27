@@ -7,10 +7,12 @@ const ORGANIZATION_NAME = "give.hope-mission.example.org";
 const request = vi.hoisted<{
   host: string;
   rows: unknown[];
+  home: Response;
   lookups: string[];
 }>(() => ({
   host: "",
   rows: [],
+  home: Response.json([]),
   lookups: [],
 }));
 
@@ -39,13 +41,23 @@ async function markup(
   return element ? renderToStaticMarkup(element) : "";
 }
 
-const handOff = `https://give.asymmetric.al/auth/hand-off?site=${SITE}&amp;to=portal&amp;return=${encodeURIComponent(`https://${ORGANIZATION_NAME}/`)}`;
+const liveHome = {
+  tenant_id: "bbbbbbbb-1111-4111-8111-111111111111",
+  site_id: SITE,
+  release_id: "cccccccc-1111-4111-8111-111111111111",
+  generation: 1,
+  listed: true,
+};
+
+const handOffAlone = `https://give.asymmetric.al/auth/hand-off?site=${SITE}&amp;to=portal`;
+const handOff = `${handOffAlone}&amp;return=${encodeURIComponent(`https://${ORGANIZATION_NAME}/`)}`;
 
 describe("N5 part 2 invariant 4 (AL-2671): the website's Donor Portal links hand off to Core's donor name", () => {
   beforeEach(() => {
     vi.stubEnv("PUBLIC_RELEASES_ENABLED", "true");
     request.host = ORGANIZATION_NAME;
     request.rows = [activeWebsite];
+    request.home = Response.json([liveHome]);
     request.lookups = [];
     vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://database.example.test");
     vi.stubGlobal(
@@ -61,6 +73,17 @@ describe("N5 part 2 invariant 4 (AL-2671): the website's Donor Portal links hand
           unexpected.push(String(error));
 
           throw error;
+        }
+
+        if (
+          rpc.method === "POST" &&
+          rpc.url ===
+            "https://database.example.test/rest/v1/rpc/admit_public_request_v2" &&
+          body === JSON.stringify({ p_host: request.host, p_path: "/" })
+        ) {
+          request.lookups.push(`admit_public_request_v2:${request.host}/`);
+
+          return request.home.clone();
         }
 
         if (
@@ -108,7 +131,8 @@ describe("N5 part 2 invariant 4 (AL-2671): the website's Donor Portal links hand
       expect(html).toContain(`href="${handOff}"`);
       expect(html).toContain(label);
       expect(html).not.toContain('href="/donor-dashboard"');
-      expect(request.lookups).toEqual([
+      expect(request.lookups.toSorted()).toEqual([
+        `admit_public_request_v2:${ORGANIZATION_NAME}/`,
         `resolve_verified_host:${ORGANIZATION_NAME}`,
       ]);
     });
@@ -116,10 +140,32 @@ describe("N5 part 2 invariant 4 (AL-2671): the website's Donor Portal links hand
     it("links directly to Core without an unavailable home page when public releases are off", async () => {
       vi.stubEnv("PUBLIC_RELEASES_ENABLED", "false");
       const html = await markup(component);
-      expect(html).toContain(
-        `href="https://give.asymmetric.al/auth/hand-off?site=${SITE}&amp;to=portal"`,
-      );
+      expect(html).toContain(`href="${handOffAlone}"`);
+      expect(request.lookups).toEqual([
+        `resolve_verified_host:${ORGANIZATION_NAME}`,
+      ]);
     });
+
+    it.each([
+      [
+        "has no live home page",
+        () =>
+          Response.json([
+            { ...liveHome, tenant_id: null, release_id: null, listed: null },
+          ]),
+      ],
+      [
+        "cannot say whether its home page is live",
+        () => Response.json({ message: "down" }, { status: 503 }),
+      ],
+    ])(
+      "links to Core without a return that Core would refuse when the website %s",
+      async (_label, home) => {
+        request.home = home();
+        const html = await markup(component);
+        expect(html).toContain(`href="${handOffAlone}"`);
+      },
+    );
 
     it(`${name} is not rendered at all with no usable Core origin`, async () => {
       vi.stubEnv("NEXT_PUBLIC_DONOR_URL", "");
