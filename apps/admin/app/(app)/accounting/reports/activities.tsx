@@ -213,9 +213,6 @@ export function Activities({
         <RowGroup title="Net assets" width={WIDTH}>
           <Total title="Change in net assets" columns={shown.change} />
           <Total title="Net assets at the start" columns={shown.start} />
-          {shown.opening ? (
-            <Total title="Opening balances" columns={shown.opening} />
-          ) : null}
           <Total title="Net assets at the end" columns={shown.end} />
         </RowGroup>
       </ReportTable>

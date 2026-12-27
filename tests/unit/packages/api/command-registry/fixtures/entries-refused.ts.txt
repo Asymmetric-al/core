@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { defineEntry } from "__API__/command-registry/entry";
+import type { OpenRead } from "__API__/command-registry/entry";
 
 const words = {
   name: "sample.record.read",
@@ -17,6 +18,7 @@ const input = z.strictObject({ legalEntityId: z.string(), month: z.string() });
 const closed = { open: false, because: "A person decides this." } as const;
 const open = { open: true, tier: 1 } as const;
 const second = { open: true, tier: 2 } as const;
+const forAgents = (entry: OpenRead) => entry;
 
 defineEntry({ ...words, kind: "read", input, serverFills: [] }); // refused: no decision about agents
 defineEntry({ ...words, kind: "command", input, serverFills: [] }); // refused: no decision about agents
@@ -25,3 +27,5 @@ defineEntry({ ...words, kind: "command", input, serverFills: [], agents: open })
 defineEntry({ ...words, kind: "read", input, serverFills: [], agents: second }); // refused: another tier than 1
 defineEntry({ ...words, kind: "read", input, serverFills: ["tenantId"], agents: closed }); // refused: fills a field the input lacks
 defineEntry({ ...words, capability: "accounting.see", kind: "read", input, serverFills: [], agents: closed }); // refused: a right that doesn't exist
+forAgents(defineEntry({ ...words, kind: "read", input, serverFills: [], agents: closed })); // refused: a read for people only, taken for an agent
+forAgents(defineEntry({ ...words, kind: "command", input, serverFills: [], agents: closed })); // refused: a command, taken for an agent
