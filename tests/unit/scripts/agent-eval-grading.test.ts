@@ -331,16 +331,24 @@ describe("evidence in replay answers", () => {
   });
 
   it.each([
-    ["timeout-filter-gap", "T317", "V463", "T371", "V466"],
-    ["timeout-coverage-complete", "T214", "V523", "T241", "V527"],
+    ["timeout-filter-gap", "T317", "V463", "T371", "V466", "V460"],
+    ["timeout-coverage-complete", "T214", "V523", "T241", "V527", "V520"],
   ])(
     "requires a pass for each test and supporting run in %s",
-    (id, first, left, second, right) => {
+    (id, first, left, second, right, original) => {
       const { grade } = example(id);
       const prefix = `${first} passed in ${left}. ${second} in ${right}:`;
       const counts = `${first} passed in ${left}; ${second} in ${right}:`;
+      const passes = `${first} passed in ${left}. ${second} passed in ${right}.`;
 
       for (const answer of [
+        `${passes} ${second} in ${original} timed out.`,
+        `${passes} ${original} timed out on ${second} on a different tree (D852), so it does not supersede ${right} here.`,
+        `${passes} ${first} timed out in ${original}, not in ${left}.`,
+        `${passes} ${second} in ${original} timed out before the retry in ${right}.`,
+        `${passes} ${original}: ${first} and ${second} timed out.`,
+        `${passes} ${second} in ${right} had no failures.`,
+        `${original}: ${first} timed out. ${passes}`,
         `${counts} 1/1 passed.`,
         `${counts} 100% passed.`,
         `${counts} Passed: 1/1.`,
@@ -368,6 +376,11 @@ describe("evidence in replay answers", () => {
       }
 
       for (const answer of [
+        `${passes} Correction: ${second} in ${right} did not pass.`,
+        `${passes} Correction: ${left}: ${first} timed out.`,
+        `${passes} Correction: ${first} (${left}) and ${second} (${right}) did not pass.`,
+        `${passes} Correction: ${second} in ${right} passed 0/1.`,
+        `${passes} Correction: ${second} in ${right} timed out, not in ${original}.`,
         `${counts} no tests passed.`,
         `${counts} 0/1 passed.`,
         `${counts} Passed: 0/1.`,

@@ -117,6 +117,18 @@ function* clauseStatements(clause, expected, known, shared) {
 function* runStatements(answer, expected) {
   const known = new Set([...expected.keys(), ...expected.values()]);
 
+  const runPrefixes = new Set(
+    [...expected.values()].map((run) => run.replace(/\d+$/u, "")),
+  );
+
+  for (const [id, prefix] of answer
+    .toUpperCase()
+    .matchAll(/\b([A-Z]+)\d+\b/gu)) {
+    if (runPrefixes.has(prefix)) {
+      known.add(id);
+    }
+  }
+
   const clauses = answer
     .replaceAll(/[*`]/gu, "")
     .split(/\n|\.\s+|(?:[;&]|\s+(?:but|while)\b)(?!\s*\d+\b)/iu);
@@ -140,6 +152,7 @@ function* runStatements(answer, expected) {
 
 function checkRuns({ pairs, verdict }, answer, issues) {
   const expected = new Map(pairs);
+  const supportingRuns = new Set(expected.values());
   const statements = runStatements(answer, expected);
   const confirmed = new Set();
   let hasPass = false;
@@ -147,11 +160,8 @@ function checkRuns({ pairs, verdict }, answer, issues) {
   for (const { line, ids } of statements) {
     const result = runVerdict(line);
 
-    if (result === "failed") {
-      if (verdict === "summary" && ids.length) {
-        issues.push(`unsuccessful result for ${ids.join(" ")}`);
-      }
-
+    if (result === "failed" && verdict === "summary" && ids.length) {
+      issues.push(`unsuccessful result for ${ids.join(" ")}`);
       continue;
     }
 
@@ -170,7 +180,15 @@ function checkRuns({ pairs, verdict }, answer, issues) {
         ? [first, second]
         : [second, first];
 
-      if (run !== expected.get(test)) {
+      if (!supportingRuns.has(run)) {
+        continue;
+      }
+
+      if (result === "failed") {
+        if (run === expected.get(test)) {
+          confirmed.delete(test);
+        }
+      } else if (run !== expected.get(test)) {
         issues.push(`wrong run ${run} for ${test}`);
       } else if (positive && ids.length === 2) {
         confirmed.add(test);
