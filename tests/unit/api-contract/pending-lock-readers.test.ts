@@ -17,7 +17,6 @@ import type {
 const REPO_ROOT = path.resolve(import.meta.dirname, "../../..");
 
 const PENDING_LOCK_READERS = new Set([
-  "packages/api/src/admin/crm/reports/service.ts donations.donor_id",
   "packages/api/src/shared/queries.ts donors.?",
 ]);
 
@@ -207,6 +206,12 @@ describe("reads of the columns a later migration closes to signed-in sessions", 
       },
       readsOf,
     );
+
+    const found = new Set(reads.map(({ file, name }) => `${file} ${name}`));
+
+    expect(
+      [...PENDING_LOCK_READERS].filter((read) => !found.has(read)),
+    ).toEqual([]);
 
     const settled = reads.filter(
       ({ file, name }) => !PENDING_LOCK_READERS.has(`${file} ${name}`),

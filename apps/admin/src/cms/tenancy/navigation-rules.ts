@@ -55,6 +55,25 @@ export function blankAsNull(value: JsonBodyValue): JsonBodyValue {
   return isString(value) && value.trim() === "" ? null : value;
 }
 
+export function incompleteLinkRefusals(items: JsonBodyValue): FieldRefusal[] {
+  if (!isJsonBodyArray(items)) {
+    return [];
+  }
+
+  return items.flatMap((item, index) =>
+    isJsonBodyRecord(item)
+      ? []
+      : [
+          {
+            path: `items.${index}.page`,
+            label: navigationLinkLabel(index),
+            message:
+              "This link didn’t arrive complete, so nothing was saved. Reload the page and enter it again.",
+          },
+        ],
+  );
+}
+
 export const WRITE_VISIBLE_TEXT = "Write the text visitors see.";
 
 export function menuLengthProblem(count: number): string | null {
@@ -122,7 +141,7 @@ export const navigationItemsRule: DocumentRule = ({ merged }) => {
 
     if (hasPage === hasHref) {
       refusals.push({
-        path,
+        path: hasPage ? `${path}.href` : `${path}.page`,
         label: navigationLinkLabel(index, { name }),
         message:
           "Each link points at one page of this Site or one web address.",
@@ -156,7 +175,7 @@ export const navigationItemsRule: DocumentRule = ({ merged }) => {
 
     if (repeat) {
       refusals.push({
-        path,
+        path: hasPage ? `${path}.page` : `${path}.href`,
         label: navigationLinkLabel(index, { name }),
         message: repeat,
       });

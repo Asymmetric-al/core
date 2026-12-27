@@ -1,4 +1,5 @@
 import { bankStatement } from "./bank-statement";
+import { openingLines } from "./opening-lines";
 import { createImportProfiles } from "./profiles";
 import { staffImport } from "./staff-import";
 
@@ -9,6 +10,7 @@ export { createImportProfiles } from "./profiles";
 export const importProfiles = createImportProfiles([
   ...staffImport,
   ...bankStatement,
+  ...openingLines,
 ]);
 
 export type {

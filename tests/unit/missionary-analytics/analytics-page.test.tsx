@@ -17,7 +17,9 @@ import {
   it,
   vi,
 } from "vitest";
+import AnalyticsLoading from "../../../apps/missionary/app/analytics/loading";
 import AnalyticsPage from "../../../apps/missionary/app/analytics/page-client";
+import { browserSessionCookiePolicy } from "../../../packages/database/session-cookie";
 import { givingLastYear, metricsPath } from "../../fixtures/missionary-metrics";
 
 vi.hoisted(() => {
@@ -51,7 +53,9 @@ const OFFLINE_NOTICE =
   /^Checks and bank transfers [^.]*after the latest import aren’t shown yet\.$/u;
 
 let readingSession = false;
+let currentProfileId = "m-1";
 let metrics: Promise<Response>;
+let metricsByProfile = new Map<string, () => Promise<Response>>();
 
 function giving(gifts: Gift[]) {
   return Promise.resolve(
@@ -75,7 +79,13 @@ let waiting: ReturnType<typeof Promise.withResolvers<Response>>;
 const transport = vi.fn(async (path: string, init: RequestInit) => {
   if ((init.method ?? "GET") === "GET") {
     if (path === "/api/auth/session?profile=1") {
-      return readingSession ? await waiting.promise : session("m-1");
+      return readingSession ? await waiting.promise : session(currentProfileId);
+    }
+
+    const perProfile = metricsByProfile.get(path);
+
+    if (perProfile) {
+      return await perProfile();
     }
 
     if (path === metricsPath("m-1")) {
@@ -120,6 +130,8 @@ const gift = (
 
 beforeEach(() => {
   readingSession = false;
+  currentProfileId = "m-1";
+  metricsByProfile = new Map();
   waiting = Promise.withResolvers<Response>();
   vi.stubGlobal("fetch", transport);
   vi.stubGlobal(
@@ -222,6 +234,11 @@ describe("missionary analytics", () => {
     const given = screen.getByRole("region", {
       name: "Given in the last 12 months",
     });
+
+    for (const role of ["heading", "region", "button", "link"]) {
+      const wallets = screen.queryAllByRole(role, { name: /\bwallet\b/iu });
+      expect(wallets).toHaveLength(0);
+    }
 
     expect(within(given).getByText("$400.00")).toBeTruthy();
     expect(
@@ -471,12 +488,114 @@ describe("missionary analytics", () => {
       { currency: "USD", donations: [] },
       200,
     ],
+    [
+      "legacy figures without a giving summary",
+      {
+        currency: "USD",
+        donations: [],
+        current_funding: 93_157,
+        raisedCents: 61_283,
+        last12Cents: 74_319,
+      },
+      200,
+    ],
   ])("reports %s with a way forward", async (_label, answer, status) => {
     metrics = Promise.resolve(Response.json(answer, { status }));
     await showAnalytics();
     expect(screen.getByRole("alert").textContent).toContain(
       "We couldn’t load your giving history.",
     );
+    expect(
+      screen.queryByRole("region", { name: "Given in the last 12 months" }),
+    ).toBeNull();
+    expect(document.body.textContent).not.toMatch(/\$[0-9]/u);
+  });
+
+  it("clears the previous missionary's retry failure card when the signed-in missionary switches mid-retry", async () => {
+    const previousSupabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+    const retryM1 = Promise.withResolvers<Response>();
+    const pendingM2 = Promise.withResolvers<Response>();
+    let restoreCookie: (() => void) | undefined;
+
+    try {
+      vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://proj.supabase.co");
+      const policy = browserSessionCookiePolicy();
+      assert.isNotNull(policy);
+
+      let signal = "sig-m-1";
+
+      const cookieSpy = vi
+        .spyOn(document, "cookie", "get")
+        .mockImplementation(() => `${policy.signalName}=${signal}`);
+
+      restoreCookie = () => cookieSpy.mockRestore();
+
+      let callsM1 = 0;
+
+      metricsByProfile = new Map([
+        [
+          metricsPath("m-1"),
+          () => {
+            callsM1 += 1;
+
+            return callsM1 === 1
+              ? Promise.resolve(
+                  Response.json({ error: "offline" }, { status: 503 }),
+                )
+              : retryM1.promise;
+          },
+        ],
+        [metricsPath("m-2"), () => pendingM2.promise],
+      ]);
+
+      await showAnalytics();
+      expect(screen.getByRole("alert").textContent).toContain(
+        "We couldn’t load your giving history.",
+      );
+
+      fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+      expect(
+        screen.getByRole("button", { name: "Trying again…" }),
+      ).toBeTruthy();
+
+      currentProfileId = "m-2";
+      signal = "sig-m-2";
+
+      await act(async () => {
+        window.dispatchEvent(new Event("focus"));
+      });
+
+      expect(screen.queryByRole("alert")).toBeNull();
+      expect(
+        screen.getByRole("status", { name: "Loading analytics" }),
+      ).toBeTruthy();
+
+      await act(async () => {
+        pendingM2.resolve(await giving([gift(1, 25_000, "p-2")]));
+      });
+
+      expect(
+        within(
+          screen.getByRole("region", { name: "Given in the last 12 months" }),
+        ).getByText("$250.00"),
+      ).toBeTruthy();
+
+      await act(async () => {
+        retryM1.resolve(Response.json({ error: "offline" }, { status: 503 }));
+      });
+
+      expect(screen.queryByRole("alert")).toBeNull();
+      expect(
+        within(
+          screen.getByRole("region", { name: "Given in the last 12 months" }),
+        ).getByText("$250.00"),
+      ).toBeTruthy();
+    } finally {
+      restoreCookie?.();
+      vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", previousSupabaseUrl);
+      retryM1.resolve(Response.json({ error: "offline" }, { status: 503 }));
+      pendingM2.resolve(Response.json({ error: "offline" }, { status: 503 }));
+    }
   });
 });
 
@@ -576,13 +695,29 @@ describe("Analytics stat cards fit their figures", () => {
     }
   });
 
-  it("lays the loading placeholders out on the same rule", async () => {
-    metrics = waiting.promise;
-    await showAnalytics();
-    const status = screen.getByRole("status", { name: "Loading analytics" });
-    const grid = status.firstElementChild;
-    expect(status.classList.contains("@container/stats")).toBe(true);
-    expect(grid?.classList.contains("md:@2xl/stats:grid-cols-3")).toBe(true);
-    expect(grid?.classList.contains("md:grid-cols-3")).toBe(false);
-  });
+  it.each(["route", "metrics"])(
+    "keeps the heading, three stats and two stacked reports while loading the %s",
+    async (stage) => {
+      if (stage === "route") {
+        render(<AnalyticsLoading />);
+      } else {
+        metrics = waiting.promise;
+        await showAnalytics();
+      }
+
+      const skeleton = '[data-slot="skeleton"]';
+      expect(document.querySelectorAll(skeleton)).toHaveLength(5);
+      expect(
+        screen.getByRole("heading", { level: 1, name: "Analytics" }),
+      ).toBeTruthy();
+      expect(screen.queryByRole("button")).toBeNull();
+      const status = screen.getByRole("status", { name: "Loading analytics" });
+      const grid = status.firstElementChild;
+      expect(status.classList.contains("@container/stats")).toBe(true);
+      expect(grid?.classList.contains("md:@2xl/stats:grid-cols-3")).toBe(true);
+      expect(grid?.classList.contains("md:grid-cols-3")).toBe(false);
+      expect(grid?.querySelectorAll(skeleton)).toHaveLength(STAT_TITLES.length);
+      expect(status.querySelectorAll(`:scope > ${skeleton}`)).toHaveLength(2);
+    },
+  );
 });
