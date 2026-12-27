@@ -40,7 +40,7 @@ const MIGRATION =
 const ROLLBACK =
   "supabase/migrations/rollback_20270357366570_al2899_support_handover.sql";
 
-const CASE_FILES = "20270357421100_al2899_case_files.sql";
+const CASE_FILES = "20270357366571_al2899_case_files.sql";
 
 const PEOPLE = {
   AGENT: ["TA", "development", false, "Ada Agent"],

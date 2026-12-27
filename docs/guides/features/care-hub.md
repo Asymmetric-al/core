@@ -79,7 +79,7 @@ lists them. The request and answer schemas are in
 ## Files of a sealed case
 
 The people on a sealed case can keep files with it. The records and the guarded
-functions are in `20270357421100_al2899_case_files.sql`; the bytes are in the
+functions are in `20270357366571_al2899_case_files.sql`; the bytes are in the
 private file store (`docs/security/private-files.md`).
 
 - **Adding:** a participant adds a PDF, JPEG or PNG of at most 15 MB to an open

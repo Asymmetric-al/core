@@ -20,7 +20,7 @@
 -- 6. Lock order: the tenant, memberships, the worker, the case, then the stored
 --    file. The cleanup of the store locks the stored file alone.
 --
--- Down: rollback_20270357421100_al2899_case_files.sql, which refuses while an
+-- Down: rollback_20270357366571_al2899_case_files.sql, which refuses while an
 -- upload or a kept file of this kind exists.
 --
 -- Recovery. The file is one transaction and is not written to run twice: a run
@@ -32,7 +32,7 @@
 -- Check ends
 -- Then follow the steps of docs/ops/release-job.md, "If the migration
 -- committed but its ledger row is missing", with this check and this file's
--- version, 20270357421100, in place of the section's own.
+-- version, 20270357366571, in place of the section's own.
 --
 
 BEGIN;
