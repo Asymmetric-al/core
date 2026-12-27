@@ -35,6 +35,7 @@ const ben = makeTask({
 });
 
 test("names each task card's actions menu for its own task", async () => {
+  const onComplete = vi.fn<(id: Task["id"]) => void>();
   render(
     <>
       {[anna, ben].map((task, index) => (
@@ -42,7 +43,7 @@ test("names each task card's actions menu for its own task", async () => {
           key={task.id}
           task={task}
           index={index}
-          onComplete={vi.fn<() => void>()}
+          onComplete={() => onComplete(task.id)}
           onEdit={vi.fn<() => void>()}
           onDelete={vi.fn<() => void>()}
         />
@@ -62,9 +63,29 @@ test("names each task card's actions menu for its own task", async () => {
   expect(screen.queryByRole("button", { name: "Task actions" })).toBeNull();
 
   fireEvent.click(benActions);
-  await expect(
-    screen.findByRole("menuitem", { name: "Reopen Task" }),
-  ).resolves.toBeTruthy();
+  fireEvent.click(await screen.findByRole("menuitem", { name: "Reopen Task" }));
+  expect(onComplete.mock.calls).toEqual([["task-2"]]);
+});
+
+test("keeps the completed card's partner link and task details", () => {
+  render(
+    <TaskRow
+      task={{
+        ...ben,
+        donor: { id: "donor 1", name: "Ben Young" },
+        description: "Send the meeting notes",
+        priority: "high",
+      }}
+      index={0}
+      onComplete={vi.fn<() => void>()}
+      onEdit={vi.fn<() => void>()}
+      onDelete={vi.fn<() => void>()}
+    />,
+  );
+  const link = screen.getByRole("link", { name: /Ben Young/ });
+  expect(link.getAttribute("href")).toBe("/donors?partner=donor%201");
+  expect(screen.getByText("Send the meeting notes")).toBeTruthy();
+  expect(screen.getByText("High Priority")).toBeTruthy();
 });
 
 test("gives a task card's completion checkbox one name in both states", () => {
