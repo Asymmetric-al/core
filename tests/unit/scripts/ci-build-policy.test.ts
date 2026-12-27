@@ -732,7 +732,6 @@ describe("ci-integration hosted gates require success from each heavy need (#215
     };
 
     it("runs whenever its heavy jobs do and needs exactly them", () => {
-      expect(job, `missing job ${gateId}`).toBeDefined();
       assert.isDefined(job, `missing job ${gateId}`);
       expect(isQueueGateExpression(ifExpression(job))).toBe(true);
       expect([...needsList(job)].sort()).toEqual([...heavyNeeds].sort());

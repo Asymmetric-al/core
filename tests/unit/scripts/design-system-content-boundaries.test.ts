@@ -14,17 +14,7 @@ import { pathToFileURL } from "node:url";
 import { ESLint } from "eslint";
 import { assert, describe, expect, it } from "vitest";
 import { z } from "zod";
-
-function compareRuleIds(a: string | null, b: string | null) {
-  const left = String(a);
-  const right = String(b);
-
-  if (left === right) {
-    return 0;
-  }
-
-  return left < right ? -1 : 1;
-}
+import { compareRuleIds } from "./support/design-system-config";
 
 const root = process.cwd();
 const uiConfig = path.join(root, "tooling/quality/eslint-ui.config.mjs");

@@ -19,7 +19,6 @@ export const CRM_NOTE_COLUMN_TIERS: Record<string, boolean>[] = [
 /** The note column takes the width the other visible columns leave. */
 export const CRM_NOTE_FILL_COLUMN_ID = "title";
 
-/** Linked record types that are CRM records (donor profiles and organizations). */
 const CRM_RECORD_LINK_TYPES = new Set(["donor_profile", "organization"]);
 
 const UUID_DIGITS = /^[0-9a-f]{4}(?:-?[0-9a-f]{4}){7}$/i;

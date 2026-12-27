@@ -149,7 +149,7 @@ export type DonorPortalSnapshot = {
   paymentMethods?: {
     id: string;
     label: string;
-    source: "stripe_subscription" | "donation_history";
+    source: "stripe_subscription" | "pledge" | "donation_history";
     stripeManaged: boolean;
     recurringGiftIds: string[];
   }[];
@@ -191,6 +191,11 @@ export type DonorPortalPatch = {
 };
 
 const DONOR_PORTAL_QUERY_KEY = ["donor", "portal"] as const;
+
+const DONOR_PORTAL_HEADERS = {
+  Accept: "application/json",
+  "x-asym-pledge-methods": "1",
+};
 
 const giftMissionarySchema: z.ZodType<DonorPortalGiftMissionary> =
   z.looseObject({
@@ -340,7 +345,7 @@ const donorPortalSnapshotSchema: z.ZodType<DonorPortalSnapshot> = z.looseObject(
         z.looseObject({
           id: z.string(),
           label: z.string(),
-          source: z.enum(["stripe_subscription", "donation_history"]),
+          source: z.enum(["stripe_subscription", "pledge", "donation_history"]),
           stripeManaged: z.boolean(),
           recurringGiftIds: z.array(z.string()),
         }),
@@ -563,9 +568,7 @@ export async function fetchDonorPortalSnapshot(
 ): Promise<DonorPortalSnapshot> {
   const init: RequestInit = {
     credentials: "same-origin",
-    headers: {
-      Accept: "application/json",
-    },
+    headers: DONOR_PORTAL_HEADERS,
     method: "GET",
   };
 
@@ -840,7 +843,7 @@ export function useUpdateDonorPortal() {
         body: JSON.stringify(patch),
         credentials: "same-origin",
         headers: {
-          Accept: "application/json",
+          ...DONOR_PORTAL_HEADERS,
           "Content-Type": "application/json",
         },
         method: "PATCH",

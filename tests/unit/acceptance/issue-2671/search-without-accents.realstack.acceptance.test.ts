@@ -311,6 +311,43 @@ describe.skipIf(!ADMIN_URL)(
       }
     });
 
+    it("caps each search at the page size the application reads, even without a limit", async () => {
+      await db.query("savepoint search_limits");
+
+      try {
+        await db.query(
+          `insert into public.donors (tenant_id, party_id, name, type)
+           select $1, public.donor_party_for_insert($1, null, null, null), 'Págecheck ' || n, 'individual'
+             from generate_series(1, 202) as n`,
+          [TA],
+        );
+        await db.query(
+          `insert into public.support_tickets (tenant_id, public_id, created_by, queue_id, subject, summary)
+           select $1, 'PAGE-' || n, $2, 'donor_care', 'Págecheck', 'Text'
+             from generate_series(1, 501) as n`,
+          [TA, ids.UADM],
+        );
+
+        for (const limit of ["null", "1000", "2"]) {
+          const donors = await read(
+            STAFF,
+            `select id as shown from public.search_donor_ids('${TA}', 'pagecheck', ${limit})`,
+          );
+
+          const found = await read(
+            STAFF,
+            `select id as shown from public.search_support_tickets('${TA}', 'pagecheck', array[]::text[], null, null, null, ${limit})`,
+          );
+
+          expect([donors.length, found.length]).toEqual(
+            limit === "2" ? [2, 2] : [201, 500],
+          );
+        }
+      } finally {
+        await db.query("rollback to savepoint search_limits");
+      }
+    });
+
     it.each([
       { plan: "the planner's own plan", settings: "select 1" },
       {

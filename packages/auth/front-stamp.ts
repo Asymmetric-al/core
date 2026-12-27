@@ -22,7 +22,7 @@ export interface VerifyStampKeys {
   previousKey?: string | undefined;
 }
 
-function toBase64Url(bytes: ArrayBuffer): string {
+export function encodeSignature(bytes: ArrayBuffer): string {
   let binary = "";
 
   for (const byte of new Uint8Array(bytes)) {
@@ -35,7 +35,7 @@ function toBase64Url(bytes: ArrayBuffer): string {
     .replace(/[=]+$/, "");
 }
 
-function fromBase64Url(text: string): Uint8Array<ArrayBuffer> | null {
+export function decodeSignature(text: string): Uint8Array<ArrayBuffer> | null {
   if (!/^[A-Za-z0-9_-]{43}$/.test(text)) {
     return null;
   }
@@ -118,7 +118,7 @@ export async function signFrontStamp(
     stampPayload(SIGNED_STAMP_VERSION, canonical, prefix, issuedAt, visitor),
   );
 
-  return `${SIGNED_STAMP_VERSION}.${issuedAt}.${toBase64Url(signature)}`;
+  return `${SIGNED_STAMP_VERSION}.${issuedAt}.${encodeSignature(signature)}`;
 }
 
 export async function verifyFrontStamp(
@@ -167,7 +167,7 @@ export async function verifyFrontStamp(
     return false;
   }
 
-  const bytes = fromBase64Url(signature);
+  const bytes = decodeSignature(signature);
 
   if (!bytes) {
     return false;
