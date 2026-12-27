@@ -473,7 +473,7 @@ The lint stage runs the parts of `bun run lint` on what the push changed:
 
 It runs the whole `bun run lint` instead when the push changes
 `oxlint.config.mts`, `oxfmt.config.mts`, anything under `tooling/quality/` or
-`tooling/eslint-config/` or `tooling/typescript-config/`, any `package.json`,
+`tooling/eslint-config/` (with the exception below) or `tooling/typescript-config/`, any `package.json`,
 `bun.lock`, an ESLint configuration file (`*eslint*.config.*`, `.eslintrc*`,
 `.eslintignore`), a suppression file (`eslint-suppressions.json` or
 `oxlint-suppressions.json`), a `.gitignore` or any `tsconfig*.json`, and when
@@ -482,6 +482,16 @@ or either suppression filename at any depth also trigger `bun run verify:eslint`
 inside the lint stage before full lint. A push that changes no JavaScript or TypeScript file, Turbo configuration or UI
 bridge input skips lint. Required CI's `lint` job runs the whole-repository
 lint on every pull request.
+
+The fast profile keeps lint scoped when the only shared lint input that
+changed is `tooling/eslint-config/comment-baseline.json` and every change
+lowers a positive count to another positive count. Each affected source must
+be modified in place since the unique merge base with `origin/develop` and
+still be in the files sent to typed lint. The generated baseline must match
+in `HEAD`, the index and the working tree. A missing or ambiguous base, a
+shallow checkout, invalid data, a new, removed or renamed entry, or any
+uncertainty runs full lint. Formatting still checks the baseline. The full
+profile and CI still run whole-repository lint and `verify:comments`.
 
 It leaves out the stages that are slow. Required CI covers each of them before
 the merge, the unit, acceptance and oracle tests in the merge queue:

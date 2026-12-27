@@ -13,13 +13,54 @@ export const readContract = (name) =>
     fs.readFileSync(path.join(packageRoot, "contracts", name), "utf8"),
   );
 
-export function renderSpec(requirements) {
-  let result =
-    "## Purpose\n\nProvide visual, conventional source and mixed website authoring through one canonical CMS and its existing publication, identity and safety owners.\n\n";
+const retiredCheckpoints = new Set(["WEB-SOURCE", "WEB-HYBRID"]);
+
+const narrowedPackages = new Map([
+  [
+    "HA-3.3",
+    "The separate isolated origin is dropped; click-to-edit in the visual editor stays.",
+  ],
+  [
+    "HA-6.3",
+    "The custom redesign and developer handoff are dropped; the staff proof stays.",
+  ],
+]);
+
+const narrowedRequirements = new Map([
+  [
+    "HW-001",
+    "code-first and mixed authoring are no longer ordered; visual authoring stays.",
+  ],
+  [
+    "HW-014",
+    "a separate isolated origin is no longer ordered; the minimal, validated bridge stays.",
+  ],
+  [
+    "HW-047",
+    "custom source changes and the developer handoff are no longer ordered; the staff proof stays.",
+  ],
+]);
+
+const currentCheckpoints = (task) =>
+  Object.keys(task.checkpointDependencies).filter(
+    (checkpoint) => !retiredCheckpoints.has(checkpoint),
+  );
+
+const isDropped = (task) => currentCheckpoints(task).length === 0;
+
+export function renderSpec(requirements, tasks) {
+  const dropped = tasks.filter(isDropped).flatMap((task) => task.requirements);
+  let result = `## Purpose\n\nProvide visual website authoring through one canonical CMS and its existing publication, identity and safety owners. ADR-0243 dropped ministry-authored source on 2026-11-30, so ${dropped.toSorted().join(", ")} order no work; they stay below only to keep their IDs. It also narrows ${[...narrowedRequirements.keys()].join(", ")}, as each of them says.\n\n`;
   result +=
     "Generated from docs/prds/web-studio-hybrid/contracts/requirements.json; do not edit independently. Keep IDs and all paired scenarios.\n\n## ADDED Requirements\n\n";
   for (const requirement of requirements) {
     result += `### Requirement: ${requirement.id} ${requirement.title}\n\n${requirement.requirement}\n\n`;
+    const narrowed = narrowedRequirements.get(requirement.id);
+    if (dropped.includes(requirement.id))
+      result +=
+        "Dropped by ADR-0243 (2026-11-30): this requirement orders no work.\n\n";
+    else if (narrowed)
+      result += `Narrowed by ADR-0243 (2026-11-30): ${narrowed}\n\n`;
     for (const scenario of requirement.scenarios) {
       result += `#### Scenario: ${scenario.id} — ${scenario.name}\n\n`;
       for (const field of ["given", "when", "then"])
@@ -36,7 +77,7 @@ export function renderTasks(tasks) {
     "",
     "<!-- Generated from docs/prds/web-studio-hybrid/contracts/tasks.json. -->",
     "",
-    "The 27 HA package identities are preserved. Each package closes only after all assigned checkpoint scopes pass. The operative blocking graph is `checkpointDependencies`; historical `sourceDependencies` never drive execution. See the [full implementation plan](../../../docs/prds/web-studio-hybrid/implementation-plan.md) and [owner contracts](../../../docs/prds/web-studio-hybrid/owner-contracts.md).",
+    "The 27 HA package identities are preserved. [ADR-0243](../../../docs/adr/0243-declarative-web-studio-and-unified-tenant-brand-theming.md) dropped the WEB-SOURCE and WEB-HYBRID checkpoints on 2026-11-30: a package marked dropped keeps its ID and orders no work. Unified Tenant Brand Theming is tracked in [#2912](https://github.com/Asymmetric-al/core/issues/2912). Each remaining package closes only after its current checkpoint scope passes. The operative blocking graph is `checkpointDependencies`; historical `sourceDependencies` never drive execution. See the [full implementation plan](../../../docs/prds/web-studio-hybrid/implementation-plan.md) and [owner contracts](../../../docs/prds/web-studio-hybrid/owner-contracts.md).",
     "",
     "Use TDD at actual owner seams, focused tests, strict OpenSpec and delta checks, applicable Core gates, real transaction/RLS/concurrency and browser evidence, migration, operational fault/capacity, accessible staff handoff and rollback proof. No product implementation task is completed by this planning update.",
     "",
@@ -48,8 +89,16 @@ export function renderTasks(tasks) {
       group = nextGroup;
       lines.push(`## ${group}. Work-package group ${group}`, "");
     }
+    if (isDropped(task)) {
+      lines.push(
+        `- ${task.id} ${task.title} (${task.packageId}). Dropped by ADR-0243 (2026-11-30).`,
+        "",
+      );
+      continue;
+    }
+    const narrowed = narrowedPackages.get(task.packageId);
     lines.push(
-      `- [ ] ${task.id} ${task.title} (${task.packageId}). ${task.deliverable} Exit proof: ${task.proof} Requirements: ${task.requirements.join(", ")}. Required checkpoint scopes: ${Object.keys(task.checkpointDependencies).join(", ")}.`,
+      `- [ ] ${task.id} ${task.title} (${task.packageId}). ${narrowed ? `Narrowed by ADR-0243 (2026-11-30): ${narrowed} The original text, valid except for that part: ` : ""}${task.deliverable} Exit proof: ${task.proof} Requirements: ${task.requirements.join(", ")}. Required checkpoint scopes: ${currentCheckpoints(task).join(", ")}.`,
       "",
     );
   }
@@ -86,9 +135,9 @@ export function renderPlan(tasks) {
     "",
     "Generated from [tasks.json](contracts/tasks.json), with [checkpoints.json](contracts/checkpoints.json). The 27 original HA package IDs, deliverables, proofs and requirement assignments remain intact. `sourceDependencies` records the old research graph only; it MUST NOT drive implementation blocking. `checkpointDependencies` is the operative graph. A node such as `HA-5.3@WEB-VISUAL` is a checkpoint scope of the same package, not a renamed package or extra phase.",
     "",
-    "WEB-VISUAL closes the complete standard-renderer product with Git credentials/build services absent. WEB-SOURCE closes conventional source delivery; WEB-HYBRID closes the integrated redesign/handoff. Common saving, preview, publication, operations, convergence, migration and usability must pass their visual scope independently of custom-source completion. The entire phase requires all three; a limited outline pilot is not WEB-VISUAL.",
+    "WEB-VISUAL closes the complete standard-renderer product with Git credentials/build services absent. [ADR-0243](../../adr/0243-declarative-web-studio-and-unified-tenant-brand-theming.md) retired WEB-SOURCE and WEB-HYBRID on 2026-11-30; their scopes are marked retired below and order no work. The phase requires WEB-VISUAL and Unified Tenant Brand Theming ([#2912](https://github.com/Asymmetric-al/core/issues/2912)); a limited outline pilot is not WEB-VISUAL.",
     "",
-    "All implementation remains unchecked. Use TDD at the actual owner seam, restricted-role database and transaction/race proof, pinned browser/adapter/SSR tests, real source isolation and custody tests, representative staff evidence and production-shaped load/fault evidence. Scope-specific owner dependencies are in [owner-contracts.md](owner-contracts.md); all [integration cases](integration-scenarios.md) remain cumulative.",
+    "All implementation remains unchecked. Use TDD at the actual owner seam, restricted-role database and transaction/race proof, pinned browser/adapter/SSR tests, media custody tests, representative staff evidence and production-shaped load/fault evidence. Scope-specific owner dependencies are in [owner-contracts.md](owner-contracts.md); all [integration cases](integration-scenarios.md) assigned to a WEB-VISUAL scope remain cumulative, and those assigned only to a retired scope order no work. The staff proof in HA-INT-14 stays, under HA-6.3@WEB-VISUAL.",
     "",
   ];
   for (const task of tasks) {
@@ -104,9 +153,22 @@ export function renderPlan(tasks) {
       `**Requirements:** ${task.requirements.join(", ")}`,
       "",
     );
+    const narrowed = narrowedPackages.get(task.packageId);
+    if (narrowed)
+      lines.push(`**Narrowed by ADR-0243 (2026-11-30):** ${narrowed}`, "");
+    if (isDropped(task)) {
+      lines.push("**Dropped by ADR-0243 (2026-11-30).**", "");
+      continue;
+    }
     for (const [checkpoint, dependencies] of Object.entries(
       task.checkpointDependencies,
     )) {
+      if (retiredCheckpoints.has(checkpoint)) {
+        lines.push(
+          `- ${task.packageId}@${checkpoint}: retired by ADR-0243 (2026-11-30).`,
+        );
+        continue;
+      }
       lines.push(
         `- [ ] ${task.packageId}@${checkpoint}: ${task.checkpointScope[checkpoint]} Dependencies: ${dependencies.length ? dependencies.map((d) => "`" + d + "`").join(", ") : "none"}.`,
       );
@@ -119,7 +181,7 @@ export function renderPlan(tasks) {
 export function projections() {
   const requirements = readContract("requirements.json");
   const tasks = readContract("tasks.json");
-  const spec = renderSpec(requirements);
+  const spec = renderSpec(requirements, tasks);
   const automations = readContract("automations.json");
   const evidence = JSON.parse(
     fs.readFileSync(
