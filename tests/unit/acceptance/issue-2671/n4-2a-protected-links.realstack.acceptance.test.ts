@@ -885,39 +885,61 @@ describe.skipIf(!ADMIN_URL)(
         trackWindowKey(who);
         trackWindowKey(address);
 
-        return asService(async (c) =>
-          readBoolean(
-            readRow(
-              (
-                await c.query("select public.take_link_issuance($1, $2) as r", [
-                  who,
-                  address,
-                ])
-              ).rows[0],
-            ).r,
-          ),
-        );
+        return asService(async (c) => {
+          const row = readRow(
+            (
+              await c.query(
+                "select public.take_link_issuance($1, $2) as r, date_bin('15 minutes', now(), timestamptz '2000-01-01 00:00:00+00') as w",
+                [who, address],
+              )
+            ).rows[0],
+          );
+
+          return {
+            passed: readBoolean(row.r),
+            window: z.date().parse(row.w).getTime(),
+          };
+        });
       };
 
-      const answers = [];
+      async function untilOneWindowIsPastItsLimit(
+        limit: number,
+        issuance: (i: number) => ReturnType<typeof take>,
+      ) {
+        const windows = new Map<number, boolean[]>();
 
-      for (let i = 0; i < 4; i += 1) {
-        answers.push(await take(account, `198.51.100.${i + 1}`));
+        for (let i = 0; i < 2 * (limit + 1); i += 1) {
+          const { passed, window } = await issuance(i);
+          const answers = [...(windows.get(window) ?? []), passed];
+          windows.set(window, answers);
+
+          if (answers.length > limit) {
+            break;
+          }
+        }
+
+        return [...windows.values()];
       }
 
-      expect(answers).toEqual([true, true, true, false]);
+      const firstPass = (windows: boolean[][], limit: number) =>
+        windows.map((answers) => answers.map((_, i) => i < limit));
+
+      const byAccount = await untilOneWindowIsPastItsLimit(3, (i) =>
+        take(account, `198.51.100.${i + 1}`),
+      );
+
+      expect(byAccount).toEqual(firstPass(byAccount, 3));
+      expect(byAccount.at(-1)).toEqual([true, true, true, false]);
 
       const address = `203.0.113.${Math.floor(Math.random() * 200) + 1}`;
-      const byAddress = [];
 
-      for (let i = 0; i < 11; i += 1) {
-        byAddress.push(
-          await take(`n4-2a-addr-${randomUUID()}@example.test`, address),
-        );
-      }
+      const byAddress = await untilOneWindowIsPastItsLimit(10, () =>
+        take(`n4-2a-addr-${randomUUID()}@example.test`, address),
+      );
 
-      expect(byAddress.filter(Boolean)).toHaveLength(10);
-      expect(byAddress[10]).toBe(false);
+      expect(byAddress).toEqual(firstPass(byAddress, 10));
+      expect(byAddress.at(-1)?.filter(Boolean)).toHaveLength(10);
+      expect(byAddress.at(-1)?.[10]).toBe(false);
       await expect(
         callCode("select public.take_link_issuance('', '')", []),
       ).resolves.toBe("22023");

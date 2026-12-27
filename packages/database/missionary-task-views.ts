@@ -47,6 +47,7 @@ export type LoadedLane = {
 export type LoadedTaskView = {
   request: TaskViewRequest;
   read: number;
+  refreshError?: Error;
   lanes: Partial<Record<TaskLane, LoadedLane>>;
   deferred: number;
 };

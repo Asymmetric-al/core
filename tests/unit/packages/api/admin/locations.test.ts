@@ -1,3 +1,4 @@
+import type { JsonObject } from "@asym/database/types";
 import { createAuditLogger } from "@asym/lib/audit/logger";
 import { runWithOperationResources } from "../../../../../packages/api/src/shared/with-operation";
 import { NextRequest } from "next/server";
@@ -32,10 +33,11 @@ const mocks = vi.hoisted(() => ({
     throw new Error("FORBIDDEN_ADMIN_CLIENT_CALL");
   }),
   sessionFrom: vi.fn<(table: string) => void>(),
+  directoryPage: vi.fn<(select: string[], args: JsonObject) => void>(),
   sessionRpc: vi.fn<
     (
       name: string,
-      args: import("@asym/database/types").JsonObject,
+      args: JsonObject,
     ) => Promise<{
       data: object | null;
       error: { code: string; message: string; hint?: string } | null;
@@ -149,6 +151,10 @@ function useCaller(actor: typeof administrator) {
             const args = z
               .record(z.string(), z.json())
               .parse(await request.json());
+
+            if (name === "admin_missionary_directory_rows") {
+              mocks.directoryPage(url.searchParams.getAll("select"), args);
+            }
 
             const { data, error } = await mocks.sessionRpc(name, args);
 
@@ -317,11 +323,17 @@ test("GET names every worker of a 10,001-worker directory, so the oldest can be 
   expect(mocks.sessionRpc.mock.calls.length).toBeLessThanOrEqual(12);
 });
 
-test("GET skips no worker when the Data API returns fewer rows than the directory page", async () => {
+test("GET requests only name fields and IDs on every capped directory page without skipping workers", async () => {
   serveDirectory(syntheticDirectory(1201), 500);
 
   const missionaries = await readLinkedMissionaries();
 
+  expect(mocks.directoryPage.mock.calls).toEqual(
+    [0, 500, 1000, 1201].map((offset) => [
+      ["id,full_name,display_name"],
+      { p_limit: null, p_offset: offset },
+    ]),
+  );
   expect(new Set(missionaries.map((missionary) => missionary.id)).size).toBe(
     1201,
   );

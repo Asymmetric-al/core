@@ -309,11 +309,32 @@ const importStaging = (rows: Organization["rows"]) => ({
   retention_class: "run_staging",
 });
 
+const ministryHold = () => ({
+  ...runEvidence,
+  scope: "ministry",
+  import_id: null,
+  reason_code: "audit",
+  review_on: "2100-01-01",
+  placed_as: "member",
+});
+
 const EXPLICIT = new Map<string, (organization: Organization) => Row>(
   Object.entries({
     "authz.assignment_legal_entity_grants": ({ staff: holder }) => ({
       assignment_id: holder.assignment,
       scope: "all_legal_entities",
+    }),
+    "authz.agent_authorization_requests": ({ staff: maker, marker }) => ({
+      assignment_id: maker.assignment,
+      issued_for_host: `agents-${marker.toLowerCase()}.example.org`,
+      code_challenge: "A".repeat(43),
+      redirect_uri: "https://client.example/callback",
+      client_id: "https://client.example/metadata",
+    }),
+    "authz.agent_connections": ({ staff: maker, marker }) => ({
+      allowed_by_assignment_id: maker.assignment,
+      capabilities: ["accounting.view"],
+      issued_for_host: `agents-${marker.toLowerCase()}.example.org`,
     }),
     "authz.service_account_capability_grants": () => ({
       capability: "accounting.view",
@@ -321,6 +342,7 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
     "authz.service_accounts": ({ staff: maker }) => ({
       owner_membership_id: maker.assignment,
     }),
+    "private.agent_request_counts": () => ({ bucket: "live" }),
     "private.accounting_account_commands": ({ rows, marker }) => ({
       command_id: rows.get("private.accounting_accounts")?.account_id,
       account_id: rows.get("private.accounting_accounts")?.account_id,
@@ -337,6 +359,15 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
       number: "1000",
       name: "Bank account",
       revision: 1,
+    }),
+    "private.field_support_sources": ({ rows }) => ({
+      target_kind: "fund",
+      fund_id: rows.get("closed fund")?.id,
+      missionary_id: null,
+      version: 1,
+      support_assignment_id: rows.get("private.field_support_assignments")?.id,
+      effective_from: "-infinity",
+      command_line: 1,
     }),
     "private.accounting_board_designations": ({ marker, cents }) => ({
       revision: 1,
@@ -374,12 +405,30 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
       repeated_count: 0,
       accepts_changes: false,
     }),
+    "private.crm_duplicate_filings": ({ rows }) => {
+      const importId = rows.get("public.imports_migration_imports")?.id;
+
+      return {
+        identity: `import/${String(importId)}/row/2/duplicate`,
+        import_id: importId,
+        candidate_id: rows.get("public.donor_merge_candidates")?.id,
+        duplicate_kind: "possible_duplicate",
+        other_party_id: rows.get("public.parties")?.id,
+      };
+    },
     "private.tenant_bank_accounts": () => ({
       label: "Main checking",
       last4: "4417",
     }),
     "private.accounting_entries": ({ marker, cents, year, staff: actor }) => {
-      const content = JSON.stringify({ lines: [`${marker} entry line`] });
+      const seal = randomUUID();
+
+      const content = JSON.stringify({
+        format: "native_entry.v4",
+        content_seal: seal,
+        lines: [`${marker} entry line`],
+      });
+
       const digest = createHash("sha256").update(content).digest("hex");
 
       return {
@@ -391,6 +440,7 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
         policy_sha256: digest,
         request_sha256: digest,
         content,
+        content_seal: seal,
         content_sha256: digest,
         posted_at: "now",
         posted_by: actor.user,
@@ -462,8 +512,15 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
       held_as: "own",
       reason: `${marker} decided these terms`,
     }),
+    "private.accounting_native_decisions": ({ marker }) => ({
+      outcome: "approved",
+      reason: `${marker} starts these books`,
+    }),
     "private.accounting_native_preparations": ({ marker, year }) => {
-      const content = JSON.stringify({ note: `${marker} opening` });
+      const content = JSON.stringify({
+        path: "from_nothing",
+        note: `${marker} opening`,
+      });
 
       return {
         fiscal_year_first_month: 1,
@@ -526,6 +583,23 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
     "private.accounting_source_readiness_changes": ({ marker }) => ({
       occurrence_types: ["posted_contribution"],
       recorded_by: marker.toLowerCase(),
+    }),
+    "private.mail_frozen_messages": ({ marker }) => ({
+      environment: "test",
+      envelope_version: "sealed_request@1",
+      artifact_version: "update@1",
+      renderer_version: "message@1",
+      request_sha256: hexDigest(),
+      recipient_ref: "member:1",
+      profile_ref: "profile:1",
+      connection_sha256: hexDigest(),
+      credential_sha256: hexDigest(),
+      key_id: "fixture",
+      sealed: `${marker} sealed`,
+      last_answer: null,
+      created_at: "2026-02-15T12:00:00Z",
+      expires_at: "2026-02-16T10:00:00Z",
+      purged_at: null,
     }),
     "private.posted_refund_reservations": () => ({ state: "released" }),
     "private.file_holds": ({ marker }) => ({
@@ -591,7 +665,7 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
     }),
     "public.communication_events": ({ rows }) => ({
       recipient_kind: "party",
-      recipient_party_id: rows.get("public.parties")?.id,
+      recipient_party_id: rows.get("public.donors")?.party_id,
       direction: "outbound",
       channel: "email",
       kind: "receipt",
@@ -695,6 +769,13 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
       kind: "people_import",
       retention_class: "import_draft",
     }),
+    "public.imports_migration_legal_hold_releases": ({ rows }) => ({
+      ...runEvidence,
+      hold_id: rows.get("public.imports_migration_legal_holds")?.id,
+      reason_code: "matter_ended",
+      released_as: "member",
+    }),
+    "public.imports_migration_legal_holds": ministryHold,
     "public.imports_migration_mapping_versions": ({ rows }) => ({
       ...importStaging(rows),
       separator: ",",
@@ -714,6 +795,11 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
       content: importPlan,
       content_sha256: createHash("sha256").update(importPlan).digest("hex"),
     }),
+    "public.imports_migration_row_duplicates": ({ rows }) => ({
+      ...runEvidence,
+      import_id: rows.get("public.imports_migration_imports")?.id,
+      row_number: rows.get("public.imports_migration_row_outcomes")?.row_number,
+    }),
     "public.imports_migration_row_outcomes": ({ rows }) => ({
       ...runEvidence,
       import_id: rows.get("public.imports_migration_imports")?.id,
@@ -731,6 +817,24 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
       plan_revision: 1,
       planned: "new",
       content: JSON.stringify({ ordinal: 1, disposition: "proposed" }),
+    }),
+    "public.imports_migration_storage_holds": ({ rows }) => ({
+      ...runEvidence,
+      step: "wanted",
+      import_id: rows.get("public.imports_migration_imports")?.id,
+    }),
+    "public.imports_migration_sweep_findings": ({ rows }) => ({
+      ...runEvidence,
+      run_id: rows.get("public.imports_migration_sweep_runs")?.id,
+      source: "imports",
+      artifact_class: "run_staging",
+      answer: "no_longer_due",
+    }),
+    "public.imports_migration_sweep_runs": () => ({
+      ...runEvidence,
+      sweep_cadence: "daily",
+      from_place: 1,
+      to_place: 1,
     }),
     "public.imports_migration_switch_changes": ({ marker, operator }) => ({
       ...runEvidence,
@@ -1183,6 +1287,30 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
       fee_parts: "[]",
       evidence_sha256: hexDigest(),
     }),
+    "private.settlement_member_lists": ({ rows }) => ({
+      settlement_account_id: rows.get("private.settlement_accounts")?.id,
+      payout_id: rows.get("private.processor_payouts")?.payout_id,
+    }),
+    "private.settlement_snapshots": ({ rows, cents }) => ({
+      settlement_account_id: rows.get("private.settlement_accounts")?.id,
+      payout_id: rows.get("private.processor_payouts")?.payout_id,
+      revision: 1,
+      payout_revision: 1,
+      member_count: 1,
+      amount: cents,
+      fee: 0,
+      net: cents,
+      problems: "{debit_missing}",
+      pages: 1,
+      evidence_sha256: hexDigest(),
+    }),
+    "private.settlement_snapshot_members": ({ rows }) => ({
+      settlement_account_id: rows.get("private.settlement_accounts")?.id,
+      payout_id: rows.get("private.processor_payouts")?.payout_id,
+      snapshot_revision: 1,
+      component_id: rows.get("private.settlement_components")?.component_id,
+      component_revision: 1,
+    }),
   }),
 );
 
@@ -1218,6 +1346,7 @@ const NAMED_ROWS: [string, string, (organization: Organization) => Row][] = [
       operator_id: operator.user,
     }),
   ],
+  ["standing legal hold", "public.imports_migration_legal_holds", ministryHold],
   ["missionary photo", "public.media_assets", image],
   ["donor photo", "public.media_assets", image],
   ["approved photo", "public.media_assets", image],
@@ -1300,6 +1429,11 @@ const NAMED_ROWS: [string, string, (organization: Organization) => Row][] = [
       ...EXPLICIT.get("public.donor_pledges")?.(organization),
       id: sortsFirst(),
     }),
+  ],
+  [
+    "first ticket",
+    "public.support_tickets",
+    ({ marker }) => ({ id: sortsFirst(), public_id: `${marker} first ticket` }),
   ],
   [
     "other task",
@@ -1393,7 +1527,38 @@ const bankFile = ({ marker, staff: actor }: Organization): Row => ({
   upload_ends_at: minutesFromNow(60),
 });
 
+const openingFile = (organization: Organization): Row => ({
+  ...bankFile(organization),
+  kind: "opening_evidence",
+  file_name: "opening-evidence.csv",
+  retention_class: "opening_balance_evidence",
+});
+
 const LATE_ROWS: typeof NAMED_ROWS = [
+  ["opening file to keep", "private.stored_files", openingFile],
+  [
+    "kept opening file",
+    "private.stored_files",
+    (organization) => ({
+      ...openingFile(organization),
+      status: "ready",
+      sha256: hexDigest(),
+      object_generation: "1",
+      ready_at: minutesFromNow(0),
+    }),
+  ],
+  [
+    "live opening file",
+    "private.accounting_opening_files",
+    ({ rows, side, staff: actor, marker }) => ({
+      legal_entity_id: side.entity,
+      file_id: rows.get("kept opening file")?.id,
+      shows: "other_record",
+      label: `${marker} count of the bank`,
+      kept_by: actor.user,
+      kept_by_assignment_id: actor.assignment,
+    }),
+  ],
   ["bank file to import", "private.stored_files", bankFile],
   [
     "kept bank file",
