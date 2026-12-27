@@ -5,7 +5,7 @@
 | `private.donor_partner_assignments(uuid, uuid, uuid, boolean)`                                 | INVOKER  | `postgres` (owner)                      |
 | `private.update_partner_assignments(uuid, uuid, uuid)`                                         | INVOKER  | `postgres` (owner)                      |
 | `authz.caller_partner_assignments()`                                                           | DEFINER  | `postgres` (owner), `authenticated`     |
-| `tenant_guard.write_update_reader(tenant_guard.command_context, uuid, uuid, boolean, boolean)` | INVOKER  | `tenant_guard` (owner)                  |
+| `tenant_guard.write_update_reader(tenant_guard.command_context, uuid, uuid, boolean, boolean)` | INVOKER  | `postgres` (owner), `tenant_guard`      |
 | `tenant_guard.set_partner_update_access(uuid, uuid, boolean)`                                  | DEFINER  | `tenant_guard` (owner), `authenticated` |
 | `public.set_partner_update_access(uuid, uuid, boolean)`                                        | INVOKER  | `postgres` (owner), `authenticated`     |
 | `public.missionary_removed_update_readers(uuid[])`                                             | DEFINER  | `postgres` (owner), `authenticated`     |

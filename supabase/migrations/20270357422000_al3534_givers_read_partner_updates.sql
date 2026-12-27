@@ -456,8 +456,10 @@ $function$;
 
 COMMENT ON FUNCTION tenant_guard.write_update_reader(tenant_guard.command_context, uuid, uuid, boolean, boolean) IS
   'AL-3534: writes one removal from a missionary''s partners-only updates, or ends it, with its audit entry. A repeat writes nothing, except that a hidden removal stops being hidden when somebody removes the person without having to hide it. The two commands that call it decide who may do it to whom.';
+ALTER FUNCTION tenant_guard.write_update_reader(tenant_guard.command_context, uuid, uuid, boolean, boolean) OWNER TO postgres;
 REVOKE ALL ON FUNCTION tenant_guard.write_update_reader(tenant_guard.command_context, uuid, uuid, boolean, boolean)
-  FROM PUBLIC, anon, authenticated, service_role;
+  FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
+GRANT EXECUTE ON FUNCTION tenant_guard.write_update_reader(tenant_guard.command_context, uuid, uuid, boolean, boolean) TO tenant_guard;
 
 CREATE FUNCTION private.worker_may_know_removal(
   p_tenant_id uuid,
@@ -731,7 +733,6 @@ REVOKE ALL ON FUNCTION tenant_guard.staff_set_update_reader(uuid, uuid, uuid, bo
 GRANT EXECUTE ON FUNCTION tenant_guard.staff_set_update_reader(uuid, uuid, uuid, boolean) TO authenticated;
 
 GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard;
-ALTER FUNCTION tenant_guard.write_update_reader(tenant_guard.command_context, uuid, uuid, boolean, boolean) OWNER TO tenant_guard;
 ALTER FUNCTION tenant_guard.set_partner_update_access(uuid, uuid, boolean) OWNER TO tenant_guard;
 ALTER FUNCTION tenant_guard.staff_set_update_reader(uuid, uuid, uuid, boolean) OWNER TO tenant_guard;
 REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;
