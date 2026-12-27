@@ -1,4 +1,5 @@
 import type { Json } from "@asym/database/types";
+import { isUsableId } from "@asym/lib/import/cells";
 import { z } from "zod";
 
 import {
@@ -16,6 +17,7 @@ import type {
   SourceNamespace,
   SourceRecord,
   SourceRecordBinding,
+  UntargetedBinding,
 } from "./source-binding-ports";
 
 export interface SourceBindingPorts {
@@ -34,22 +36,21 @@ export interface RunContext extends ViewerContext {
   readonly runId: string;
 }
 
-const SOURCE_ID = /^(?!\s)[^\p{Cc}]{1,200}(?<!\s)$/u;
-
 const sourceFields = {
   namespaceId: z.guid(),
   recordFamily: z.string().regex(/^[a-z][a-z0-9_]{0,79}$/),
-  sourceId: z.string().regex(SOURCE_ID),
+  sourceId: z.string().refine(isUsableId),
 };
 
 const lookupSchema = z.strictObject(sourceFields);
 
-const bindingSchema = z
-  .strictObject({
-    ...sourceFields,
-    bindingRole: z.enum(BINDING_ROLES),
-    target: targetSchema,
-  })
+const untargetedSchema = z.strictObject({
+  ...sourceFields,
+  bindingRole: z.enum(BINDING_ROLES),
+});
+
+const bindingSchema = untargetedSchema
+  .extend({ target: targetSchema })
   .refine(
     ({ bindingRole, target }) => KIND_OF_ROLE[bindingRole] === target.kind,
   );
@@ -60,6 +61,10 @@ export type RecordResult =
       readonly binding: SourceRecordBinding;
     }
   | { readonly outcome: "erased" }
+  | Refused;
+
+export type PrepareResult =
+  | { readonly outcome: "prepared"; readonly binding: UntargetedBinding }
   | Refused;
 
 export type LookupResult =
@@ -95,6 +100,13 @@ export type ProvenanceResult =
 
 const sameTarget = (left: BindingTarget, right: BindingTarget) =>
   left.kind === right.kind && left.id === right.id;
+
+const sameNamespace = (left: SourceNamespace, right: SourceNamespace) =>
+  left.tenantId === right.tenantId &&
+  left.environment === right.environment &&
+  left.sourceSystem === right.sourceSystem &&
+  left.installation === right.installation &&
+  left.mode === right.mode;
 
 async function openSource<T extends z.output<typeof lookupSchema>>(
   ports: SourceBindingPorts,
@@ -173,6 +185,25 @@ export async function recordSourceBinding(
     : refuse("binding_target_conflict");
 }
 
+export async function prepareSourceBinding(
+  ports: SourceBindingPorts,
+  { tenantId, actorId, runId }: RunContext,
+  request: Json,
+): Promise<PrepareResult> {
+  const opened = await openSource(ports, tenantId, untargetedSchema, request);
+
+  if (opened.outcome === "refused") {
+    return opened;
+  }
+
+  const { bindingRole } = opened.request;
+
+  return {
+    outcome: "prepared",
+    binding: { ...opened.source, bindingRole, actorId, runId },
+  };
+}
+
 export async function lookUpSource(
   ports: SourceBindingPorts,
   { tenantId }: ViewerContext,
@@ -203,6 +234,83 @@ export async function lookUpSource(
         bindingRole,
         target: await owners.survivors.survivorOf(tenantId, target),
       })),
+    ),
+  };
+}
+
+const boundAmongSchema = lookupSchema.omit({ sourceId: true }).extend({
+  personIds: z.array(z.guid()),
+});
+
+export type BoundPeopleResult =
+  | { readonly outcome: "found"; readonly personIds: ReadonlySet<string> }
+  | Refused;
+
+export async function findBoundPeople(
+  ports: SourceBindingPorts,
+  { tenantId }: ViewerContext,
+  request: Json,
+): Promise<BoundPeopleResult> {
+  const { owners } = ports;
+
+  if (owners === undefined) {
+    return refuse("no_real_carrier");
+  }
+
+  const parsed = boundAmongSchema.safeParse(request);
+
+  if (!parsed.success) {
+    return refuse("request_refused");
+  }
+
+  const { namespaceId, recordFamily, personIds } = parsed.data;
+  const answer = await ports.namespaces(tenantId, namespaceId);
+
+  if (answer.outcome === "refused") {
+    return answer;
+  }
+
+  const { namespace } = answer;
+
+  if (namespace.tenantId !== tenantId) {
+    return refuse("unexpected_failure");
+  }
+
+  const records = await Promise.all(
+    personIds.map(async (id) => {
+      const person: BindingTarget = { kind: "person", id };
+
+      return {
+        id,
+        targets: [
+          person,
+          ...(await owners.survivors.mergedInto(tenantId, person)),
+        ],
+      };
+    }),
+  );
+
+  const bindings = await owners.bindingLookup.byTarget(
+    tenantId,
+    records.flatMap(({ targets }) => targets),
+  );
+
+  const own = bindings.filter(
+    (binding) =>
+      binding.recordFamily === recordFamily &&
+      sameNamespace(binding.namespace, namespace),
+  );
+
+  return {
+    outcome: "found",
+    personIds: new Set(
+      records
+        .filter(({ targets }) =>
+          own.some((binding) =>
+            targets.some((target) => sameTarget(target, binding.target)),
+          ),
+        )
+        .map(({ id }) => id),
     ),
   };
 }

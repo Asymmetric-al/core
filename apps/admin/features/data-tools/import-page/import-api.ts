@@ -16,6 +16,7 @@ import type {
   RowsAnswer,
   Separator,
 } from "@asym/api/admin/imports-migration/import-answers";
+import { listAnswer } from "@asym/api/admin/imports-migration/import-list-answer";
 import { PAGE_WORDS } from "@asym/api/admin/imports-migration/import-words";
 import { ownApiFetch } from "@asym/database/own-api";
 import type { z } from "zod";
@@ -39,6 +40,9 @@ export const importKey = (importId: string, hidden: boolean) =>
 
 export const rowsKey = (importId: string, hidden: boolean) =>
   [...importKey(importId, hidden), "rows"] as const;
+
+export const listKey = (query: string) =>
+  ["data-tools", "imports-list", query] as const;
 
 export const kindsKey = ["data-tools", "import-kinds"] as const;
 
@@ -70,8 +74,19 @@ const change = async (
     CHANGE_FAILED,
   );
 
+export type ImportSource = { readonly id: string } | { readonly name: string };
+
 type Body = Readonly<
-  Record<string, string | number | null | readonly ColumnChoice[]>
+  Record<
+    string,
+    | string
+    | number
+    | boolean
+    | null
+    | undefined
+    | readonly ColumnChoice[]
+    | ImportSource
+  >
 >;
 
 const jsonOf = (body: Body) => ({
@@ -105,6 +120,9 @@ export interface ColumnChoice {
 
 export const readKinds = async (signal: AbortSignal) =>
   await read(`${ROUTE}/import-kinds`, kindsAnswer, signal);
+
+export const readImports = async (query: string, signal: AbortSignal) =>
+  await read(`${ROUTE}/imports${query}`, listAnswer, signal);
 
 export const readImport = async (importId: string, signal: AbortSignal) =>
   await read(importRoute(importId), importAnswer, signal);
@@ -178,7 +196,12 @@ export const decideRows = async (importId: string, asked: DecisionAsked) =>
     CHANGE_FAILED,
   );
 
-export type RowOutcome = "added" | "not_added";
+export type RowOutcome =
+  | "added"
+  | "not_added"
+  | "filled_in"
+  | "not_filled_in"
+  | "kept";
 
 export const readOutcomes = async (
   importId: string,
@@ -225,7 +248,15 @@ export const confirmHeaderRow = async (
 export const confirmColumns = async (
   { importId, ...edit }: Edit,
   columns: readonly ColumnChoice[],
-) => await post(`${importRoute(importId)}/columns`, { ...edit, columns });
+  source: ImportSource | undefined,
+  addressService: boolean | undefined,
+) =>
+  await post(`${importRoute(importId)}/columns`, {
+    ...edit,
+    columns,
+    addressService,
+    ...(source !== undefined && { source }),
+  });
 
 export const checkRows = async ({ importId, ...edit }: Edit) =>
   await post(`${importRoute(importId)}/plan`, { ...edit });

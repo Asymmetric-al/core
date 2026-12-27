@@ -7,13 +7,14 @@ import {
 import { accessOf } from "../../command-registry/entry";
 import { withOperation } from "../../shared/with-operation";
 import { REPORT_REFUSED } from "./reports-answer";
+import { gapsAnswerOf, partAnswerOf, reportAnswerOf } from "./reports-results";
 import { NO_STORE, failed, notFound, refuse, scopeOf } from "./responses";
 import { createAccountingOperationsService } from "./service";
 
 import type { AnswerOf } from "../../command-registry/entry";
 import type { OperationContext } from "../../shared/with-operation";
 import type { ReportLinesAnswer, ReportRefusal } from "./reports-answer";
-import type { ReportPartResult } from "./service";
+import type { ReadAnswer } from "./reports-results";
 
 const READ_REPORT = accessOf(ACCOUNTING_REPORT_READ);
 
@@ -41,59 +42,18 @@ const serviceOf = ({
     sessionClient,
   );
 
-export const GET = withOperation(async (context) => {
-  const result = await serviceOf(context).getReport(
-    scopeOf(context.request.nextUrl.searchParams),
-  );
-
-  switch (result.outcome) {
-    case "not_permitted_or_not_found": {
-      return notFound();
-    }
-
-    case "refused": {
-      return refused(result.reason);
-    }
-
-    case "unavailable": {
-      return failed(
-        "admin.accounting.read_report",
-        result.cause,
-        "Your report couldn’t be read. Try again.",
-      );
-    }
-
-    case "found": {
-      return answer({ state: "found", report: result.report });
-    }
-
-    case "before_opening": {
-      return answer({ state: "before_opening", books: result.books });
-    }
-
-    case "books_not_started": {
-      return answer({ state: "books_not_started" });
-    }
-
-    case "blocked": {
-      return answer({ state: "blocked", reason: result.reason });
-    }
-
-    default: {
-      return result satisfies never;
-    }
-  }
-}, READ_REPORT);
-
-function answerPart<Part>(
+function answered<Body extends Answer>(
   operation: string,
   message: string,
-  result: ReportPartResult<Part>,
-  found: (part: Part) => NextResponse,
+  result: ReadAnswer<Body>,
 ) {
   switch (result.outcome) {
-    case "found": {
-      return found(result);
+    case "answered": {
+      return answer(result.answer);
+    }
+
+    case "not_permitted_or_not_found": {
+      return notFound();
     }
 
     case "refused": {
@@ -104,40 +64,51 @@ function answerPart<Part>(
       return failed(operation, result.cause, message);
     }
 
-    case "not_permitted_or_not_found":
-    case "books_not_started":
-    case "blocked": {
-      return notFound();
-    }
-
     default: {
       return result satisfies never;
     }
   }
 }
 
+export const GET = withOperation(
+  async (context) =>
+    answered(
+      "admin.accounting.read_report",
+      "Your report couldn’t be read. Try again.",
+      reportAnswerOf(
+        await serviceOf(context).getReport(
+          scopeOf(context.request.nextUrl.searchParams),
+        ),
+      ),
+    ),
+  READ_REPORT,
+);
+
 export const LINES = withOperation(
   async (context) =>
-    answerPart(
+    answered(
       "admin.accounting.read_report_lines",
       "The lines behind this figure couldn’t be read. Try again.",
-      await serviceOf(context).getReportLines(
-        scopeOf(context.request.nextUrl.searchParams),
+      partAnswerOf(
+        await serviceOf(context).getReportLines(
+          scopeOf(context.request.nextUrl.searchParams),
+        ),
+        ({ page }) => ({ page }),
       ),
-      ({ page }) => answer({ page }),
     ),
   { capability: "accounting.view", roleClasses: ["staff"] },
 );
 
 export const GAPS = withOperation(
   async (context) =>
-    answerPart(
+    answered(
       "admin.accounting.read_report_gaps",
       "What’s missing from this report couldn’t be read. Try again.",
-      await serviceOf(context).getReportGaps(
-        scopeOf(context.request.nextUrl.searchParams),
+      gapsAnswerOf(
+        await serviceOf(context).getReportGaps(
+          scopeOf(context.request.nextUrl.searchParams),
+        ),
       ),
-      ({ gaps }) => answer({ gaps }),
     ),
   accessOf(ACCOUNTING_REPORT_GAPS_READ),
 );

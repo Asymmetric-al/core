@@ -1195,7 +1195,7 @@ describe.skipIf(!ADMIN_URL)(
           owner: "postgres",
           definer: true,
           volatility: "s",
-          config: ['search_path=""'],
+          config: ['search_path=""', "jit=off"],
           execute: ["authenticated"],
         },
       ]);

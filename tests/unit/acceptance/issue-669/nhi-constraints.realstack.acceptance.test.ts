@@ -72,6 +72,40 @@ describe.skipIf(!ADMIN_URL)(
           constraint: "service_accounts_credential_epoch_check",
         },
       },
+      ...[
+        {
+          name: "a stop without a time",
+          values: { is_active: false, stop_cause: "person" },
+        },
+        {
+          name: "a stop without a cause",
+          values: { is_active: false, stopped_at: "2027-01-01T00:00:00Z" },
+        },
+        {
+          name: "a time and a cause while it is live",
+          values: { stopped_at: "2027-01-01T00:00:00Z", stop_cause: "person" },
+        },
+      ].map((stop) => ({
+        ...stop,
+        refusal: {
+          ok: false,
+          code: "23514",
+          constraint: "service_accounts_stopped_check",
+        },
+      })),
+      {
+        name: "a cause that is not one of the three",
+        values: {
+          is_active: false,
+          stopped_at: "2027-01-01T00:00:00Z",
+          stop_cause: "tired",
+        },
+        refusal: {
+          ok: false,
+          code: "23514",
+          constraint: "service_accounts_stop_cause_check",
+        },
+      },
       {
         name: "an empty name",
         values: { display_name: "" },
@@ -330,8 +364,26 @@ describe.skipIf(!ADMIN_URL)(
           one(
             db,
             `UPDATE authz.service_accounts
-                SET is_active = false, updated_at = '2020-01-01T00:00:00Z'
-              WHERE id = $1 RETURNING updated_at = now() AS moved`,
+                SET credential_epoch = 1, updated_at = '2020-01-01T00:00:00Z'
+              WHERE id = $1 RETURNING updated_at > now() AS moved`,
+            [account],
+          ),
+        ).resolves.toEqual({ moved: true });
+      }));
+
+    it("moves updated_at by a microsecond when it lies in the future", () =>
+      inTx(db, async () => {
+        const { owner } = await organization(db);
+
+        const account = await accountOf(db, owner, {
+          updated_at: "2100-01-01T00:00:00Z",
+        });
+
+        await expect(
+          one(
+            db,
+            `UPDATE authz.service_accounts SET credential_epoch = 1 WHERE id = $1
+             RETURNING updated_at = '2100-01-01T00:00:00.000001Z' AS moved`,
             [account],
           ),
         ).resolves.toEqual({ moved: true });

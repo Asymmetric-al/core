@@ -5,7 +5,9 @@ import { incompleteRunMessage } from "./answer";
 import type {
   EveRetentionAnswer,
   EveRetentionClearAnswer,
+  EveRetentionDownloadAnswer,
   EveRetentionExpiryAnswer,
+  EveRetentionHoldAnswer,
   EveRetentionIncompleteRunAnswer,
 } from "./answer";
 import {
@@ -81,7 +83,10 @@ export function createEveRetentionPost(readAuth: typeof getAuthContext) {
               ...mutation,
             });
 
-            return NextResponse.json({ result, requestId });
+            return NextResponse.json({
+              result,
+              requestId,
+            } satisfies EveRetentionDownloadAnswer);
           }
 
           case "set_hold": {
@@ -95,7 +100,10 @@ export function createEveRetentionPost(readAuth: typeof getAuthContext) {
               }),
             };
 
-            return NextResponse.json({ result, requestId });
+            return NextResponse.json({
+              result,
+              requestId,
+            } satisfies EveRetentionHoldAnswer);
           }
 
           case "clear_hold": {
