@@ -161,6 +161,10 @@ describe("Agents report", () => {
   it("ranks agents only, and counts unassigned conversations apart", () => {
     mountReport();
 
+    expect(
+      screen.getByText("Counts use current assignments, even for past dates."),
+    ).toBeTruthy();
+
     const bars = screen.getByRole("figure", {
       name: "Conversations per agent",
     });
