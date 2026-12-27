@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 
 import { Client } from "pg";
 import { afterAll, beforeAll, describe, expect, it, test } from "vitest";
+import { z } from "zod";
 
 import {
   ADMIN_URL,
@@ -31,6 +32,11 @@ const LIST =
   "SELECT public.crm_notes_page($1::uuid, $2, 'createdAt', true, 0, 100) AS r";
 
 const AUTHORS = "SELECT profile_id, name FROM authz.crm_note_author_names()";
+
+const buffers = z.object({
+  "Shared Hit Blocks": z.number(),
+  "Shared Read Blocks": z.number(),
+});
 
 type Staff = Caller & { assignment: string };
 
@@ -401,6 +407,95 @@ describe.skipIf(!ADMIN_URL)(
         ]);
         expect((await listed(staff, A, "otto")).total).toBe(0);
         expect(JSON.stringify(await listed(adminB, B))).not.toContain("kesson");
+      }));
+
+    it("does not name a note typed as a worker's by the person whose ID it carries, in the list or in its search", () =>
+      inTx(db, async () => {
+        const { A, staff, iris } = await world();
+
+        const persons = await save(staff, {
+          body: "A person's",
+          linkedId: iris,
+        });
+
+        const workers = await insertedId(
+          "INSERT INTO public.crm_notes (tenant_id, title, body, visibility, linked_record_id, linked_record_type) VALUES ($1, 'Worker', 'Typed as a worker', 'standard', $2, 'missionary_profile') RETURNING id",
+          [A, iris],
+        );
+
+        const page = await listed(staff, A);
+
+        const labels = new Map(
+          page.rows.map((row) => [readRowId(row), row.linked_record_label]),
+        );
+
+        expect(page.total).toBe(2);
+        expect(labels.get(persons)).toBe("Íris Åkesson");
+        expect(labels.get(workers)).toBeNull();
+        expect(idsOf((await listed(staff, A, "iris akesson")).rows)).toEqual([
+          persons,
+        ]);
+      }));
+
+    it("reads the organization's people for the rows of a page and once for a search, not once for every note", () =>
+      inTx(db, async () => {
+        const { A, staff } = await world();
+
+        await db.query(
+          `WITH added AS (
+             INSERT INTO public.parties (tenant_id, display_name)
+             SELECT $1, 'Guest ' || n FROM generate_series(1, 2000) AS n
+             RETURNING id, display_name
+           )
+           INSERT INTO public.donors (tenant_id, party_id, name)
+           SELECT $1, id, display_name FROM added`,
+          [A],
+        );
+
+        const zoe = await person(A, "Zoë Lindqvist");
+
+        const notes = (count: number) =>
+          db.query(
+            `INSERT INTO public.crm_notes (tenant_id, title, body, visibility, linked_record_id, linked_record_type)
+             SELECT $1, 'Visit ' || n, 'Visited at home', 'standard', $2, 'donor_profile'
+               FROM generate_series(1, $3::int) AS n`,
+            [A, zoe, count],
+          );
+
+        const pages = async (rows: number, search?: string) => {
+          const explained = await accepted(
+            asCaller(
+              db,
+              staff,
+              "EXPLAIN (ANALYZE, BUFFERS, TIMING OFF, FORMAT JSON) SELECT public.crm_notes_page($1::uuid, $2, 'createdAt', true, 0, $3)",
+              [A, search ?? null, rows],
+            ),
+          );
+
+          const [plan] = z
+            .array(z.object({ Plan: buffers }))
+            .parse(readRow(explained[0])["QUERY PLAN"]);
+
+          return (
+            (plan?.Plan["Shared Hit Blocks"] ?? Number.NaN) +
+            (plan?.Plan["Shared Read Blocks"] ?? Number.NaN)
+          );
+        };
+
+        await notes(200);
+        await db.query("ANALYZE public.donors, public.crm_notes");
+        await pages(100);
+        await pages(100, "zoe lindqvist");
+
+        const one = await pages(1);
+        const full = await pages(100);
+        const few = await pages(100, "zoe lindqvist");
+        await notes(400);
+        const many = await pages(100, "zoe lindqvist");
+
+        expect((full - one) / 99).toBeLessThan(10);
+        expect((many - few) / 400).toBeLessThan(2);
+        expect((await listed(staff, A, "zoe lindqvist")).total).toBe(600);
       }));
 
     it("names the member of staff who wrote each note, in the list and in its search, and keeps 'Mission Control' for a note with no author", () =>
