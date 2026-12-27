@@ -163,6 +163,17 @@ function MonthlySupportLines({
 
   const { data, loadError, refreshError } = readKeptLoad(support);
   const refused = isWorkerRecordNotSetUpError(support.error);
+  const [pausedDonor, setPausedDonor] = useState<string | null>(null);
+
+  const interrupted =
+    data !== undefined &&
+    (support.isPaused || (support.isFetching && pausedDonor === donorId));
+
+  const pendingDonor = interrupted ? donorId : null;
+
+  if (pausedDonor !== pendingDonor) {
+    setPausedDonor(pendingDonor);
+  }
 
   const noticeView = useFocusHandoff(focusTrigger);
 
@@ -200,7 +211,7 @@ function MonthlySupportLines({
 
   return (
     <div className="flex flex-col gap-3">
-      {refreshError ? (
+      {refreshError || interrupted ? (
         <div ref={noticeView}>
           <DataGridRefreshNotice
             className="px-0"

@@ -1,7 +1,10 @@
 // @vitest-environment jsdom
 
 import { servePartners } from "./layout-shell";
-import { QueryClientProvider } from "../../../../apps/missionary/node_modules/@tanstack/react-query/build/modern/index.js";
+import {
+  onlineManager,
+  QueryClientProvider,
+} from "../../../../apps/missionary/node_modules/@tanstack/react-query/build/modern/index.js";
 import {
   DonorsPageViewProvider,
   useDonorsPageViewFields,
@@ -189,6 +192,7 @@ beforeAll(() => {
 
 afterEach(() => {
   cleanup();
+  onlineManager.setOnline(true);
   fixture.currency = "USD";
   fixture.onlyMonthly = false;
   fixture.failedRead = false;
@@ -199,6 +203,24 @@ afterEach(() => {
 });
 
 describe("recurring gift currency", () => {
+  it("keeps the first monthly read loading while offline", async () => {
+    await renderRecurring();
+    const read = vi.fn(globalThis.fetch);
+    vi.stubGlobal("fetch", read);
+    onlineManager.setOnline(false);
+    fireEvent.click(screen.getByRole("button", { name: "Monthly gifts" }));
+    expect(read).not.toHaveBeenCalled();
+    const panel = screen.getByTestId("monthly-support");
+    expect(panel.querySelector('[data-slot="skeleton"]')).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.queryByText("No monthly gifts.")).toBeNull();
+
+    act(() => onlineManager.setOnline(true));
+    await screen.findByText(/last confirmed.*\$50\.00/i);
+    expect(read).toHaveBeenCalledOnce();
+    expect(panel.querySelector('[data-slot="skeleton"]')).toBeNull();
+  });
+
   it("can retry a failed monthly read without contradicting support from a monthly gift", async () => {
     fixture.onlyMonthly = true;
     fixture.failedRead = true;
@@ -486,11 +508,12 @@ describe("recurring gift currency", () => {
 describe("monthly gifts already loaded when a later read fails (AL-3339, ISM-04)", () => {
   const key = ["missionary", "monthly-support", "partner"];
 
-  async function openLoadedGifts() {
+  async function openLoadedGifts(options?: { retryDelay: number }) {
     const client = getQueryClient();
     const prefix = ["missionary", "monthly-support"];
-    client.setQueryDefaults(prefix, { retry: false });
-    onTestFinished(() => client.setQueryDefaults(prefix, { retry: undefined }));
+    const defaults = client.getQueryDefaults(prefix);
+    client.setQueryDefaults(prefix, options ?? { retry: false });
+    onTestFinished(() => client.setQueryDefaults(prefix, defaults));
     await renderRecurring();
     fireEvent.click(screen.getByRole("button", { name: "Monthly gifts" }));
     await screen.findByText(/last confirmed.*\$50\.00/i);
@@ -548,6 +571,66 @@ describe("monthly gifts already loaded when a later read fails (AL-3339, ISM-04)
       screen.getByRole("button", { name: "Monthly gifts" }),
     );
   });
+
+  it.each(["before", "during"])(
+    "warns over monthly gifts when going offline %s a refresh until one resumed read succeeds",
+    async (when) => {
+      const gifts = await openLoadedGifts({ retryDelay: 0 });
+      const resumed = Promise.withResolvers<Response>();
+      const read = vi.fn(() => resumed.promise);
+      gifts.answerWith(read);
+
+      if (when === "before") {
+        onlineManager.setOnline(false);
+      } else {
+        read.mockImplementationOnce(async () => {
+          onlineManager.setOnline(false);
+          throw new TypeError("Failed to fetch");
+        });
+      }
+
+      const refresh = gifts.client.refetchQueries({ queryKey: key });
+      await waitFor(() =>
+        expect(gifts.client.getQueryState(key)).toMatchObject({
+          fetchStatus: "paused",
+          fetchFailureCount: when === "during" ? 1 : 0,
+          error: null,
+        }),
+      );
+      const notice = await screen.findByRole("alert");
+      expect(notice.textContent).toContain("may be out of date");
+      expect(screen.getByText(/last confirmed.*\$50\.00/i)).toBeTruthy();
+
+      const paused = gifts.client
+        .getQueryCache()
+        .find({ queryKey: key })?.promise;
+
+      const retry = screen.getByRole("button", { name: "Retry" });
+      retry.focus();
+      fireEvent.click(retry);
+      fireEvent.click(retry);
+      expect(read).toHaveBeenCalledTimes(when === "during" ? 1 : 0);
+
+      act(() => onlineManager.setOnline(true));
+      await waitFor(() => expect(retry.textContent).toContain("Trying again"));
+      expect(document.activeElement).toBe(retry);
+      expect(screen.getByRole("alert")).toBe(notice);
+      expect(screen.getByText(/last confirmed.*\$50\.00/i)).toBeTruthy();
+      fireEvent.click(retry);
+      await act(async () => {
+        resumed.resolve(Response.json({ support: [] }));
+        await refresh;
+      });
+      await screen.findByText("No monthly gifts.");
+      await expect(paused).resolves.toBeDefined();
+      expect(screen.queryByText(/last confirmed/i)).toBeNull();
+      expect(screen.queryByRole("alert")).toBeNull();
+      expect(read).toHaveBeenCalledTimes(when === "during" ? 2 : 1);
+      expect(document.activeElement).toBe(
+        screen.getByRole("button", { name: "Monthly gifts" }),
+      );
+    },
+  );
 
   it("keeps the first refusal when Retry is pressed twice before the next render", async () => {
     const gifts = await openLoadedGifts();

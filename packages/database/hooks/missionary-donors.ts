@@ -5,7 +5,7 @@ import {
   useInfiniteQuery,
   useQueryClient,
 } from "@tanstack/react-query";
-import { useCallback, useMemo } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { z } from "zod";
 
 import { ownApiFetch } from "@asym/database/own-api";
@@ -259,6 +259,18 @@ export function useMissionaryDonorRows(
 
   const kept = readKeptLoad(query);
 
+  const [pausedKey, setPausedKey] = useState<typeof queryKey | null>(null);
+
+  const interrupted =
+    kept.data !== undefined &&
+    (query.isPaused || (query.isFetching && pausedKey === queryKey));
+
+  const pendingKey = interrupted ? queryKey : null;
+
+  if (pausedKey !== pendingKey) {
+    setPausedKey(pendingKey);
+  }
+
   const data = useMemo(
     () => kept.data?.pages.flatMap((page) => page.donors) ?? [],
     [kept.data],
@@ -290,8 +302,14 @@ export function useMissionaryDonorRows(
      */
     isLoading: query.isLoading || (query.isPending && query.isPaused),
     error: kept.loadError,
-    refreshError: kept.refreshError,
-    isLoadMoreError: query.isFetchNextPageError,
+    refreshError:
+      kept.refreshError ?? (interrupted ? query.failureReason : null),
+    isRefreshPaused: interrupted,
+    isLoadMoreError:
+      query.isFetchNextPageError ||
+      (interrupted &&
+        client.getQueryState(queryKey)?.fetchMeta?.fetchMore?.direction ===
+          "forward"),
     isFetching: query.isFetching,
     dataUpdatedAt: query.dataUpdatedAt,
     refetch: query.refetch,

@@ -223,6 +223,89 @@ test("keeps Load more focused through a refresh and hands focus to an immediatel
   );
 });
 
+test.each([
+  { loaded: [0], next: 50 },
+  { loaded: [0, 50], next: 100 },
+])(
+  "keeps Load more focused and disabled until Retry refreshes every page before offset $next",
+  async ({ loaded, next }) => {
+    client.setQueryDefaults(key, { retryDelay: 0 });
+    const view = await renderRoster();
+    const button = screen.getByRole("button", { name: "Load more partners" });
+
+    if (next === 100) {
+      fireEvent.click(button);
+      await arrive(view, [avery, blake], true);
+    }
+
+    button.focus();
+    const offsets: number[] = [];
+    let failing = true;
+    serveWorkspace("load-more-missionary", (path) => {
+      if (path === "/api/missionary/donors?limit=50&offset=0") {
+        offsets.push(0);
+
+        return failing
+          ? Response.json({ error: "Unavailable" }, { status: 500 })
+          : Response.json({ donors: [casey], hasMore: true, nextOffset: 50 });
+      }
+
+      if (path === `/api/missionary/donors?limit=50&offset=${next}`) {
+        offsets.push(next);
+
+        return Response.json({
+          donors: [partner("load-d", "Dana Fox", null)],
+          hasMore: false,
+          nextOffset: null,
+        });
+      }
+
+      if (path === "/api/missionary/donors?limit=50&offset=50") {
+        offsets.push(50);
+
+        return Response.json({
+          donors: [blake],
+          hasMore: true,
+          nextOffset: 100,
+        });
+      }
+
+      throw new Error(`Unexpected partner read ${path}`);
+    });
+
+    await act(() => client.refetchQueries({ queryKey: key }));
+    const notice = await screen.findByRole("alert");
+    expect(notice.textContent).toContain("Couldn’t refresh your partners");
+    expect(offsets).toEqual([0, 0, 0, 0]);
+    failing = false;
+    fireEvent.click(button);
+    await waitFor(() =>
+      expect(client.getQueryState(key)?.fetchStatus).toBe("idle"),
+    );
+    view.rerender(page());
+    expect.soft(offsets).toEqual([0, 0, 0, 0]);
+    expect.soft(notice.isConnected).toBe(true);
+    expect(button.getAttribute("aria-disabled")).toBe("true");
+    expect(document.activeElement).toBe(button);
+    expect(screen.getByRole("button", { name: /Avery Stone/ })).toBeTruthy();
+
+    const retry = within(notice).getByRole("button", { name: "Retry" });
+    retry.focus();
+    fireEvent.click(retry);
+    await screen.findByRole("button", { name: /Casey Reed/ });
+    expect(offsets).toEqual([0, 0, 0, 0, ...loaded]);
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.queryByRole("button", { name: /Avery Stone/ })).toBeNull();
+    expect(document.activeElement).toBe(
+      screen.getByRole("heading", { name: /All partners/ }),
+    );
+    expect(button.getAttribute("aria-disabled")).not.toBe("true");
+    fireEvent.click(button);
+    await screen.findByRole("button", { name: /Dana Fox/ });
+    expect(offsets).toEqual([0, 0, 0, 0, ...loaded, next]);
+  },
+);
+
 test("a cancelled page does not move focus when a later refresh adds a partner", async () => {
   const { view, button } = await startLoadingMore();
   let rows = [avery];

@@ -53,6 +53,7 @@ type DonorsPageViewModel = {
     all: Donor[];
     filtered: Donor[];
     selected: Donor | null;
+    selectionRevision: number;
     selectById: (id: string) => void;
     clearSelection: () => void;
     hasMore: boolean;
@@ -146,8 +147,12 @@ function useDonorsPageView(): DonorsPageViewModel {
   // collection of unredacted donor rows.
   const donorsQuery = useMissionaryDonorRows(profile?.id);
 
-  const [selectedDonorId, setSelectedDonorId] = React.useState<string | null>(
-    null,
+  const [selection, setSelectedDonorId] = React.useReducer(
+    (previous: { id: string | null; revision: number }, id: string | null) => ({
+      id,
+      revision: previous.revision + 1,
+    }),
+    { id: null, revision: 0 },
   );
 
   const [searchTerm, setSearchTerm] = React.useState("");
@@ -188,20 +193,18 @@ function useDonorsPageView(): DonorsPageViewModel {
       ? donorsQuery.pageCount + 1
       : null;
 
+  const rosterOutdated =
+    Boolean(donorsQuery.refreshError) || donorsQuery.isRefreshPaused;
+
   React.useEffect(() => {
     if (
       nextPageToRestore !== null &&
       !donorsQuery.isFetching &&
-      !donorsQuery.refreshError
+      !rosterOutdated
     ) {
       loadMore({ cancelRefetch: false }).catch(() => undefined);
     }
-  }, [
-    nextPageToRestore,
-    donorsQuery.isFetching,
-    donorsQuery.refreshError,
-    loadMore,
-  ]);
+  }, [nextPageToRestore, donorsQuery.isFetching, rosterOutdated, loadMore]);
 
   if (
     firstReadRefused &&
@@ -246,7 +249,7 @@ function useDonorsPageView(): DonorsPageViewModel {
   const error = donorsQuery.error ? donorsQuery.error.message : null;
   let outdatedAfter: DonorsPageViewModel["status"]["outdatedAfter"] = null;
 
-  if (donorsQuery.refreshError) {
+  if (rosterOutdated) {
     outdatedAfter = donorsQuery.isLoadMoreError ? "load-more" : "refresh";
   }
 
@@ -282,8 +285,8 @@ function useDonorsPageView(): DonorsPageViewModel {
   );
 
   const selectedDonor = React.useMemo(
-    () => donors.find((d) => d.id === selectedDonorId) ?? null,
-    [donors, selectedDonorId],
+    () => donors.find((d) => d.id === selection.id) ?? null,
+    [donors, selection.id],
   );
 
   const sessionDonorId =
@@ -483,6 +486,7 @@ function useDonorsPageView(): DonorsPageViewModel {
       all: donors,
       filtered: filteredDonors,
       selected: selectedDonor,
+      selectionRevision: selection.revision,
       selectById: selectDonorById,
       clearSelection: clearSelectedDonor,
       hasMore: donorsQuery.hasMore,

@@ -691,7 +691,7 @@ function useLoadMoreFocus({
 function DonorRosterLoadMore({
   hasMoreDonors,
   error,
-  failed,
+  outdatedAfter,
   isFetching,
   isLoading,
   loadMoreDonors,
@@ -702,7 +702,9 @@ function DonorRosterLoadMore({
     typeof useDonorsPageViewFields
   >["donors"]["hasMore"];
   error: ReturnType<typeof useDonorsPageViewFields>["status"]["error"];
-  failed: boolean;
+  outdatedAfter: ReturnType<
+    typeof useDonorsPageViewFields
+  >["status"]["outdatedAfter"];
   isFetching: boolean;
   isLoading: ReturnType<typeof useDonorsPageViewFields>["status"]["isLoading"];
   loadMoreDonors: () => void;
@@ -718,7 +720,7 @@ function DonorRosterLoadMore({
     !error &&
     !isLoading && (
       <div className="flex shrink-0 flex-col gap-3 border-t border-border p-3">
-        {failed ? (
+        {outdatedAfter === "load-more" ? (
           <div ref={noticeView}>
             <DataGridRefreshNotice
               className="px-0"
@@ -737,7 +739,7 @@ function DonorRosterLoadMore({
           variant="outline"
           size="sm"
           onClick={loadMoreDonors}
-          disabled={isFetching}
+          disabled={isFetching || outdatedAfter === "refresh"}
           focusableWhenDisabled
           className="w-full"
         >
@@ -921,7 +923,7 @@ export function DonorsPageRoster() {
         <DonorRosterLoadMore
           hasMoreDonors={hasMoreDonors}
           error={error}
-          failed={outdatedAfter === "load-more"}
+          outdatedAfter={outdatedAfter}
           isFetching={isFetching}
           isLoading={isLoading}
           loadMoreDonors={loadMore}

@@ -47,7 +47,12 @@ export function PartnerLink({
   // ask for it again. Likewise each link is honoured once, even if the page
   // re-renders before the cleared URL lands.
   const loadingPageRef = React.useRef<Promise<void> | null>(null);
-  const handledLinkRef = React.useRef<string | null>(null);
+
+  const linkRef = React.useRef<
+    | { id: string; state: "pending"; selectionRevision: number }
+    | { id: string; state: "handled" }
+    | null
+  >(null);
 
   React.useEffect(() => {
     if (notSetUp || failed) {
@@ -57,16 +62,33 @@ export function PartnerLink({
 
   React.useEffect(() => {
     if (!partnerId) {
-      handledLinkRef.current = null;
+      linkRef.current = null;
 
       return;
     }
 
-    if (!step || step === "wait" || handledLinkRef.current === partnerId) {
+    if (linkRef.current?.id !== partnerId) {
+      linkRef.current = {
+        id: partnerId,
+        state: "pending",
+        selectionRevision: donors.selectionRevision,
+      };
+    }
+
+    const link = linkRef.current;
+
+    if (link.state === "handled") {
       return;
     }
 
-    if (step === "load-more") {
+    const next =
+      link.selectionRevision === donors.selectionRevision ? step : "cancel";
+
+    if (!next || next === "wait") {
+      return;
+    }
+
+    if (next === "load-more") {
       if (loadingPageRef.current) {
         return;
       }
@@ -84,11 +106,11 @@ export function PartnerLink({
       return;
     }
 
-    handledLinkRef.current = partnerId;
+    linkRef.current = { id: partnerId, state: "handled" };
 
-    if (step === "open") {
+    if (next === "open") {
       donors.selectById(partnerId);
-    } else {
+    } else if (next === "missing") {
       toast.error("That partner isn’t in your list any more.");
     }
 
