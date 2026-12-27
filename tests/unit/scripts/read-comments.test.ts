@@ -91,6 +91,10 @@ test("preserves module expressions already accepted in .cts", () => {
 test.each([
   ["scripts/bad.ts", "const missing; a<!--b; // note"],
   ["scripts/bad.cts", "a<!--b; const missing; // note"],
+  ["scripts/bad.cts", "return; a<!--b; const missing; // note"],
+  ["scripts/bad.cts", "if (a<!--b) {} const missing; // note"],
+  ["scripts/bad.cjs", "if (a<!--b) {} // note"],
+  ["scripts/bad.js", "if (a<!--b) {} // note"],
   ["scripts/bad.mjs", "export const value = a<!--b; return; // note"],
 ])(
   "does not hide a syntax error behind an HTML-like token in %s",
@@ -98,6 +102,18 @@ test.each([
     expect(() => measureComments(text, file)).toThrow(`Cannot parse ${file}:`);
   },
 );
+
+test.each([
+  "if (a<!--b) {} // note",
+  "if (a<!--b) { return; } // note",
+  "a<!--b; return; // note",
+  "if (a<!--b && c<!--d) return /(?<!--x)/; // note",
+  "if (a<!--b) use(import.meta.url); // note",
+])("preserves the trailing comment in CommonJS TypeScript: %s", (text) => {
+  expect(commentsIn(text, "scripts/a.cts")).toMatchObject([
+    { type: "Line", value: " note", range: [text.indexOf("//"), text.length] },
+  ]);
+});
 
 test("keeps a comparison and prefix decrement out of the comment", () => {
   expect(commentsIn("a<!--foo; // note", "scripts/a.ts")).toMatchObject([

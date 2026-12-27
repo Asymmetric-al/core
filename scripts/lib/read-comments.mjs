@@ -51,6 +51,18 @@ function canRetryAsCommonJs(file, result, { root = process.cwd(), base } = {}) {
   return JSON.parse(contents).type !== "module";
 }
 
+function separateComparisons(text, ast) {
+  const starts = new Set(
+    ast.tokens
+      .filter((token) => token.value === "<")
+      .map((token) => token.range[0]),
+  );
+
+  return text.replaceAll("<!--", (match, offset) =>
+    starts.has(offset) ? "< !--" : match,
+  );
+}
+
 export function commentsIn(text, file, options) {
   if (!mayHoldComments(text)) {
     return [];
@@ -72,17 +84,29 @@ export function commentsIn(text, file, options) {
       text.startsWith("<!--", start) || text.startsWith("-->", start),
   );
 
-  const errors =
-    hasHtmlComment && sourceType !== "commonjs"
+  const ctsComparison = hasHtmlComment && file.endsWith(".cts");
+
+  let errors =
+    hasHtmlComment && (sourceType !== "commonjs" || ctsComparison)
       ? parseSync(file, text, { lang, sourceType: "module" }).errors
       : result.errors;
+
+  let ast;
+
+  if (ctsComparison && errors.length > 0) {
+    ast = parseSource(text, file);
+    errors = parseSync(file, separateComparisons(text, ast), {
+      lang,
+      sourceType: "commonjs",
+    }).errors;
+  }
 
   if (errors.length > 0) {
     throw new Error(`Cannot parse ${file}: ${errors[0].message}`);
   }
 
   if (hasHtmlComment) {
-    return bannedIn(parseSource(text, file), text, file);
+    return bannedIn(ast ?? parseSource(text, file), text, file);
   }
 
   let line = 1;

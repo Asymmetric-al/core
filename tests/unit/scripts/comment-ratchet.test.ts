@@ -151,6 +151,18 @@ describe("parseNameStatus", () => {
 });
 
 describe("the comment ratchet", () => {
+  it("compares comments after a .cts comparison in both revisions", () => {
+    const file = "scripts/main.cts";
+    const root = repository({ [file]: "if (a<!--b) {} // note" });
+
+    write(root, file, "if (a<!--b) return; // note");
+    expect(run(root, "--write").status).toBe(0);
+    expect(baselineOf(root)).toEqual({ [file]: 1 });
+
+    write(root, file, "if (a<!--b) return; // changed");
+    expect(run(root).output).toContain("new or replaced comment");
+  });
+
   it("compares a CommonJS base with an ES module in the current package", () => {
     const file = "scripts/main.js";
     const manifest = "scripts/package.json";
