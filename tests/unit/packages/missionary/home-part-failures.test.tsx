@@ -377,6 +377,24 @@ describe("one part of Home that couldn’t load", () => {
     expect(failures()).toEqual([]);
   });
 
+  it.each([
+    ["4", everyPart.support],
+    ["0", { ...supportFailed.support, monthlyPartnerCount: 0 }],
+    ["Unavailable", supportFailed.support],
+  ] as const)(
+    "keeps Monthly partners at %s when giving totals fail",
+    async (expected, support) => {
+      await home(
+        () => Response.json({ portal: { ...everyPart, support } }),
+        () => new Response(null, { status: 500 }),
+      );
+      const region = await card("Monthly support");
+      await within(region).findByText("We couldn’t load your giving totals.");
+      expect(stat(region, "Monthly partners")).toBe(expected);
+      expect(within(region).queryByText("This month so far")).toBeNull();
+    },
+  );
+
   it("offers Try again in the giving chart", async () => {
     let failing = true;
     await home(

@@ -386,7 +386,11 @@ describe("Home with a working portal and a separate session read", () => {
         screen.getByRole("region", { name: "Giving by month" }),
       );
 
+      const monthlyPartners = () =>
+        support.getByText("Monthly partners").nextElementSibling?.textContent;
+
       expect(support.getByText("$25.00")).toBeTruthy();
+      expect(monthlyPartners()).toBe("1");
       expect(support.getByRole("alert").textContent).toBe(
         "We couldn’t load your giving totals.",
       );
@@ -401,8 +405,10 @@ describe("Home with a working portal and a separate session read", () => {
       const totalsRetry = support.getByRole("button", { name: "Try again" });
       totalsRetry.focus();
       fireEvent.click(totalsRetry);
+      expect(monthlyPartners()).toBe("1");
       await waitFor(() => expect(totalsRetry.textContent).toBe("Try again"));
       expect(document.activeElement).toBe(totalsRetry);
+      expect(monthlyPartners()).toBe("1");
       expect(metricsReads()).toEqual([]);
 
       const target = within(screen.getByRole("region", { name }));
@@ -413,6 +419,7 @@ describe("Home with a working portal and a separate session read", () => {
       fireEvent.click(retry);
       await chart.findByText("No gifts in the last 13 months yet.");
       await waitFor(() => expect(document.activeElement).toBe(heading));
+      expect(monthlyPartners()).toBe("1");
       expect(
         support.getByText("This month so far").nextElementSibling?.textContent,
       ).toBe("$0.00");

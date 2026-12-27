@@ -101,6 +101,7 @@ export function LoadOrRetry({
   message,
   onRetry,
   className,
+  failureContent,
   children,
 }: {
   failed: boolean;
@@ -108,6 +109,7 @@ export function LoadOrRetry({
   message: string;
   onRetry: RetryPart;
   className?: string;
+  failureContent?: React.ReactNode;
   children: React.ReactNode;
 }) {
   const retryButton = React.useRef<HTMLButtonElement>(null);
@@ -125,18 +127,7 @@ export function LoadOrRetry({
     return children;
   }
 
-  if (!onRetry) {
-    return (
-      <p
-        role="status"
-        className={cn("text-sm text-muted-foreground", className)}
-      >
-        {message}
-      </p>
-    );
-  }
-
-  return (
+  const notice = onRetry ? (
     <div
       key="failure"
       ref={failureView}
@@ -163,6 +154,17 @@ export function LoadOrRetry({
         {load.retrying ? "Trying again…" : "Try again"}
       </Button>
     </div>
+  ) : (
+    <p role="status" className={cn("text-sm text-muted-foreground", className)}>
+      {message}
+    </p>
+  );
+
+  return (
+    <>
+      {notice}
+      {failureContent}
+    </>
   );
 }
 
@@ -237,6 +239,13 @@ export function SupportCard({
 
   const totalText = (minorUnits: number | null) =>
     metricsNoGifts ? "No gifts" : formatCents(minorUnits, metricsCurrency);
+
+  const partnerStat = (
+    <Stat
+      label="Monthly partners"
+      value={monthlyPartners?.toString() ?? "Unavailable"}
+    />
+  );
 
   const goalUnavailableMessage =
     goalCents !== null && goalCents > 0
@@ -314,6 +323,7 @@ export function SupportCard({
           }
           onRetry={onRetryMetrics}
           className="border-t border-border pt-4"
+          failureContent={<dl className="grid">{partnerStat}</dl>}
         >
           <dl className="grid grid-cols-2 gap-4 border-t border-border pt-4 @2xl/support:grid-cols-4">
             <Stat
@@ -331,10 +341,7 @@ export function SupportCard({
               value={totalText(yearCents)}
               loading={metricsLoading}
             />
-            <Stat
-              label="Monthly partners"
-              value={monthlyPartners?.toString() ?? "Unavailable"}
-            />
+            {partnerStat}
           </dl>
           <p className="text-sm text-muted-foreground">
             {OFFLINE_GIFTS_NOT_SHOWN}
