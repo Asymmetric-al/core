@@ -31,7 +31,7 @@ Pinned identities observed during static verification:
 - Frozen diff: `snapshots/round13r2.diff`, SHA-256 `8061b8fde771136891d4baf152062c613d1c7a7352040d4b66f14feea5239b6b`.
 - Plan (QA-relative): `review/round13/runtime/refreeze/bounded-batch-plan.json`, SHA-256 `feca3e2985c7aff03b7267a6d503cab437538fbe87903752c9c608992378166b`.
 
-The helper verifies manifest and diff bytes, all listed current frozen-source hashes/absences, the plan/catalogue exact sets, and 17 current harness/catalogue/fixture-input hashes. It rechecks these inputs and supplied evidence for drift. It **does not discover unmanifested source additions**, inspect Git state, verify a running build/cache, or substitute its byte check for original contemporaneous freeze-verification records. `--catalogue` emits the full current `identity` and normalized catalogue for root's adapter; it is not collection evidence.
+The helper verifies manifest and diff bytes, all listed current frozen-source hashes/absences, the plan/catalogue exact sets, and the current harness/catalogue/fixture-input hashes. It rechecks these inputs and supplied evidence for drift. It **does not discover unmanifested source additions**, inspect Git state, verify a running build/cache, or substitute its byte check for original contemporaneous freeze-verification records. `--catalogue` emits the full current `identity` and normalized catalogue for root's adapter; it is not collection evidence.
 
 ## 2. Finish and hand off before validating
 

@@ -103,6 +103,7 @@ const patchRequest = z.strictObject({
   headers: z.strictObject({
     accept: z.literal("application/json"),
     "content-type": z.literal("application/json"),
+    "x-asym-pledge-methods": z.literal("1"),
   }),
   body: z.string(),
 });

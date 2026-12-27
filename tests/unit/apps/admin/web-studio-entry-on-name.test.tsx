@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { provideSession } from "./web-studio-session";
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -48,62 +49,6 @@ const session = JSON.stringify({
 });
 
 const unexpected: string[] = [];
-
-function provideSession() {
-  vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://example.supabase.co");
-  unexpected.length = 0;
-  vi.stubGlobal(
-    "fetch",
-    async (input: RequestInfo | URL, init?: RequestInit) => {
-      unexpected.push(input instanceof Request ? input.url : input.toString());
-      const request = new Request(input, init);
-      const operation = `${request.method} ${request.url}`;
-
-      if (request.headers.get("authorization") === "Bearer studio-access") {
-        if (operation === "GET https://example.supabase.co/auth/v1/user") {
-          unexpected.pop();
-
-          return Response.json({ id: USER, email: "staff@example.org" });
-        }
-
-        if (
-          operation ===
-          "POST https://example.supabase.co/rest/v1/rpc/current_user_assignments"
-        ) {
-          unexpected.pop();
-
-          return Response.json(
-            state.signedIn.assignments.map((assignmentRow) => ({
-              id: assignmentRow.assignmentId,
-              user_id: assignmentRow.userId,
-              tenant_id: assignmentRow.tenantId,
-              role: assignmentRow.membershipRole,
-              staff_role: assignmentRow.staffRole,
-              is_tenant_admin: assignmentRow.isTenantAdmin,
-              updated_at: assignmentRow.revision,
-            })),
-          );
-        }
-
-        if (
-          operation ===
-          "POST https://example.supabase.co/rest/v1/rpc/current_user_organizations"
-        ) {
-          unexpected.pop();
-
-          return Response.json(
-            Array.from(
-              state.signedIn.organizationNames,
-              ([tenant_id, name]) => ({ tenant_id, name }),
-            ),
-          );
-        }
-      }
-
-      throw new Error(operation);
-    },
-  );
-}
 
 // oxlint-disable-next-line anti-slop/no-module-mocking -- AL-2728: The entry page runs outside a Next request. Resolve connection before reading the signed-in assignments for the named address.
 vi.mock("next/server", () => ({ connection: async () => undefined }));
@@ -187,7 +132,7 @@ const finance = {
 beforeEach(() => {
   vi.stubEnv("PAYLOAD_SECRET", SECRET);
   signedIn(P);
-  provideSession();
+  provideSession(state, USER, unexpected);
   state.cookie = undefined;
   state.headers = new Headers();
 });

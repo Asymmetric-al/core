@@ -45,7 +45,9 @@ import {
 } from "lucide-react";
 import * as React from "react";
 
+import { TaskRefreshNotice } from "../../components/task-refresh-notice";
 import { TASK_TYPE_CONFIG } from "./donors-model";
+import { fadeInUp } from "./donors-page-motion";
 
 import type { Task } from "@asym/lib/hooks/use-tasks";
 
@@ -54,12 +56,6 @@ function makeDisplayDate(value?: string | number | Date): Date {
     ? new globalThis.Date()
     : new globalThis.Date(value);
 }
-
-const fadeInUp = {
-  initial: { opacity: 0, y: 10 },
-  animate: { opacity: 1, y: 0 },
-  exit: { opacity: 0, y: -10 },
-};
 
 const NO_TASKS: Task[] = [];
 
@@ -533,7 +529,7 @@ export function DonorTasksView({
 
   let tasksBody: React.ReactNode;
 
-  if (loading) {
+  if (loading && !(openTasks && completed && source.refreshError)) {
     tasksBody = (
       <div className="space-y-3">
         {Array.from({ length: 3 }).map((_, index) => (
@@ -673,6 +669,7 @@ export function DonorTasksView({
         />
       </motion.div>
 
+      <TaskRefreshNotice source={source} landingRef={addTaskRef} />
       {tasksBody}
       <AlertDialog
         open={taskToDelete !== null && !notSetUp && !paused}

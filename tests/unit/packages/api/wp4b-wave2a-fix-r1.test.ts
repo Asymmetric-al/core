@@ -1,3 +1,4 @@
+import { createCheckedFetch } from "./checked-fetch";
 import {
   createFakeSupabaseClient,
   postgrestRequestUrl,
@@ -39,18 +40,7 @@ const MANIFEST_ROWS = z
   )
   .parse(expectedFieldPolicyRows(loadManifest()));
 
-const transportFailures: unknown[] = [];
-
-function checkedFetch(handler: typeof fetch): typeof fetch {
-  return async (input, init) => {
-    try {
-      return await handler(input, init);
-    } catch (error) {
-      transportFailures.push(error);
-      throw error;
-    }
-  };
-}
+const { checkedFetch, transportFailures } = createCheckedFetch();
 
 afterEach(() => {
   vi.unstubAllGlobals();

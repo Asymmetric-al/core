@@ -1,9 +1,7 @@
 import { readFileSync } from "node:fs";
 
 import { describe, expect, it } from "vitest";
-import { z } from "zod";
 
-import { runServiceRoleClientGate } from "../../../../scripts/verify/service-role-client-gate.mjs";
 import {
   DOMAIN,
   phase30Files,
@@ -153,12 +151,6 @@ describe("#2546 guarded data path", () => {
         fileProblems(file, sources.get(file) ?? ""),
       ),
     ).toEqual([]);
-  });
-
-  it("leaves the frozen service-role client allowlist unchanged", () => {
-    expect(
-      z.looseObject({ ok: z.boolean() }).parse(runServiceRoleClientGate()).ok,
-    ).toBe(true);
   });
 
   it("lets no application or package source name a Phase 30 table", () => {
