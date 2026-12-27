@@ -1,11 +1,8 @@
 "use client";
 
-import { TenantLink as Link } from "@asym/auth/tenant-navigation";
 import { PageShell } from "@asym/ui/components/primitives/page-shell";
-import { buttonVariants } from "@asym/ui/components/shadcn/button";
 import {
   Empty,
-  EmptyContent,
   EmptyDescription,
   EmptyHeader,
   EmptyMedia,
@@ -29,18 +26,10 @@ export default function SignStudioPage() {
             <EmptyTitle>Sign Studio is not set up yet</EmptyTitle>
             <EmptyDescription>
               Signature requests, templates and signed documents will appear
-              here once a signing service is connected. Until then, keep
-              agreements with the person&apos;s record in the CRM.
+              here once a signing service is connected. Until then, keep signed
+              copies in your existing signing process.
             </EmptyDescription>
           </EmptyHeader>
-          <EmptyContent>
-            <Link
-              href="/crm"
-              className={buttonVariants({ variant: "outline" })}
-            >
-              Open CRM
-            </Link>
-          </EmptyContent>
         </Empty>
       </div>
     </PageShell>

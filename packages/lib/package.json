@@ -8,6 +8,7 @@
     "./utils": "./utils.ts",
     "./csv": "./csv.ts",
     "./import/cells": "./import/cells/index.ts",
+    "./search-text": "./search-text.ts",
     "./xlsx": "./xlsx/index.ts",
     "./import/profiles": "./import/profiles/index.ts",
     "./import/text": "./import/text/index.ts",

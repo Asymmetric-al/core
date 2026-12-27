@@ -14,6 +14,9 @@ import { readFileSync } from "node:fs";
 import { URL as NodeURL, fileURLToPath } from "node:url";
 
 import { QueryProvider } from "@asym/database/providers";
+import { createMCBootstrapState } from "@asym/lib/mission-control/bootstrap";
+import { MCProvider } from "@asym/lib/mission-control/context";
+import { renderToStaticMarkup } from "react-dom/server";
 import {
   act,
   cleanup,
@@ -36,6 +39,7 @@ import { toast } from "sonner";
 
 import { actionAnswer } from "./contribution-action-answer-fixture";
 import { fullContributionDetail } from "./contribution-detail-fixture";
+import ContributionsLoading from "../../../../../apps/admin/app/(app)/contributions/loading";
 import { filterSharedContributions } from "../../../../../packages/api/src/admin/contribution-shared";
 
 import type { Contribution } from "../../../../../apps/admin/app/(app)/contributions/types";
@@ -529,6 +533,7 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
 
   afterEach(() => {
     cleanup();
+    vi.unstubAllEnvs();
     vi.clearAllMocks();
     vi.restoreAllMocks();
 
@@ -597,6 +602,43 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
       view.queryByRole("button", { name: /Enter offline gift/i }),
     ).toBeNull();
     expect(view.queryByRole("button", { name: "Export" })).toBeNull();
+  });
+
+  it("opens the parked payments a follow-up links to, and clears the link when the list closes", async () => {
+    mockSearch = "parked=open&status=completed";
+
+    const requests = vi
+      .fn<typeof fetch>()
+      .mockImplementation(async () => Response.json({ items: [], next: null }));
+
+    vi.stubGlobal("fetch", requests);
+    const view = renderContributionsPage({ canUseProviderActions: true });
+
+    await expect(view.findByText("No parked payments.")).resolves.toBeTruthy();
+    const toggle = view.getByRole("button", { name: "Review parked payments" });
+
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+    expect(document.activeElement).toBe(toggle);
+    fireEvent.click(toggle);
+    expect(routerReplaceMock).toHaveBeenLastCalledWith(
+      "/contributions?status=completed",
+      { scroll: false },
+    );
+    expect(view.queryByText("No parked payments.")).toBeNull();
+  });
+
+  it("tells a person without the right who can review parked payments", async () => {
+    mockSearch = "parked=open";
+    const view = renderContributionsPage();
+
+    await expect(
+      view.findByText(
+        "Your role can't review parked payments. Ask an administrator of your organization.",
+      ),
+    ).resolves.toBeTruthy();
+    expect(
+      view.queryByRole("button", { name: "Review parked payments" }),
+    ).toBeNull();
   });
 
   it.each([
@@ -1792,7 +1834,65 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
     }
   });
 
-  it("does not show load failed while the query is pending", () => {
+  it.each([
+    { capabilities: [], mock: true, heights: [] },
+    { capabilities: [], heights: ["h-9"] },
+    {
+      capabilities: ["admin.reports.view", "admin.gifts.manage"],
+      heights: ["h-9", "h-8"],
+    },
+    {
+      capabilities: [
+        "contributions.use_provider_actions",
+        "admin.reports.view",
+        "admin.gifts.manage",
+      ],
+      heights: ["h-8", "h-9", "h-8"],
+    },
+  ])(
+    "reserves the available control heights $heights above the loading grid",
+    ({ capabilities, heights, mock }) => {
+      if (mock) {
+        vi.stubEnv("NEXT_PUBLIC_ADMIN_CONTRIBUTIONS_USE_MOCK", "1");
+      }
+
+      const initialState = createMCBootstrapState({
+        capabilities,
+        tenantId: "tenant",
+        userId: "staff",
+      });
+
+      const html = renderToStaticMarkup(
+        <MCProvider initialState={initialState}>
+          <ContributionsLoading />
+        </MCProvider>,
+      );
+
+      const frame = new DOMParser().parseFromString(html, "text/html");
+      const grid = frame.querySelector('[aria-busy="true"]');
+      assert.isNotNull(grid);
+
+      const controls = [
+        ...frame.querySelectorAll('[data-slot="skeleton"]'),
+      ].filter((control) => !grid.contains(control));
+
+      expect(grid.textContent).toContain("Loading contributions");
+      expect(frame.querySelector("button")).toBeNull();
+      expect(controls).toHaveLength(heights.length);
+
+      for (const [index, control] of controls.entries()) {
+        expect(
+          control.compareDocumentPosition(grid) &
+            Node.DOCUMENT_POSITION_FOLLOWING,
+        ).toBeTruthy();
+        expect(control.getAttribute("aria-hidden")).toBe("true");
+        expect(control.classList).toContain(heights[index]);
+        expect(control.classList).toContain("pointer-coarse:h-11");
+      }
+    },
+  );
+
+  it("keeps the controls available without duplicating them while the query is pending", () => {
     contributions.mockReturnValue(
       mockQuery({
         isError: false,
@@ -1802,16 +1902,24 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
       }),
     );
 
-    const view = renderContributionsPage();
+    const view = renderContributionsPage({ canUseProviderActions: true });
 
     expect(
       view.queryByRole("heading", { name: "Couldn't load contributions" }),
     ).toBeNull();
+    expect(view.getByRole("button", { name: "Monthly gifts" })).toBeTruthy();
     expect(
-      view.container.querySelector(
-        '[data-boneyard="admin-contributions-content"]',
-      ),
+      view.getByRole("button", { name: "Review parked payments" }),
     ).toBeTruthy();
+
+    const grid = view.container.querySelector(
+      '[data-boneyard="admin-contributions-content"]',
+    );
+
+    expect(grid).toBeTruthy();
+    expect(
+      grid?.querySelector('[data-slot="skeleton"][aria-hidden="true"]'),
+    ).toBeNull();
   });
 
   describe("shared contribution filter chips (issue #274)", () => {

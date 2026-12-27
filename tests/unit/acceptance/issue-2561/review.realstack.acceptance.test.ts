@@ -57,6 +57,7 @@ import {
 } from "./people";
 import type { KindName } from "./people";
 import { describeReview } from "./review-scenarios";
+import { withAccents } from "../shared/with-accents";
 
 const ADMIN_URL = process.env.TENANT_GUARD_IT_ADMIN_DATABASE_URL ?? "";
 
@@ -732,6 +733,13 @@ describe.skipIf(!ADMIN_URL)("#2561 the review plan on a real database", () => {
         p_content: '{"schemaVersion": 1, "rows": []}',
         p_first_position: 1,
         p_rows: [2],
+        p_needs_attention: false,
+        p_status: null,
+        p_started_by: null,
+        p_from: null,
+        p_to: null,
+        p_page: 1,
+        p_page_size: 100,
       }),
     );
 
@@ -743,6 +751,7 @@ describe.skipIf(!ADMIN_URL)("#2561 the review plan on a real database", () => {
       "read_data_import_outcomes",
       "read_data_import_plan",
       "read_data_import_problems",
+      "read_data_imports",
       "record_data_import_columns",
       "record_data_import_file",
       "request_data_import_plan",
@@ -816,7 +825,7 @@ describe.skipIf(!ADMIN_URL)("#2561 the review plan on a real database", () => {
     const left = await addMember(db, world.A, { admin: true, active: false });
     const donor = await addMember(db, world.A, { kind: "donor" });
 
-    const read = (person: Member): Step => {
+    const read = (person: Member, search: string | null = null): Step => {
       const args = {
         ...actingAs(person),
         p_import_id: id,
@@ -824,7 +833,7 @@ describe.skipIf(!ADMIN_URL)("#2561 the review plan on a real database", () => {
         p_group: null,
         p_reason_code: null,
         p_problem_code: null,
-        p_search: null,
+        p_search: search,
         p_outcome: null,
         p_after_row: 0,
         p_limit: 10,
@@ -850,6 +859,18 @@ describe.skipIf(!ADMIN_URL)("#2561 the review plan on a real database", () => {
     await expect(committed(read(member))).resolves.toMatchObject({
       data: { outcome: "found", tenant_id: world.A, rows: [{ row: 2 }] },
     });
+
+    for (const [search, rows] of [
+      ["MAILBOX2x", [{ row: 2 }]],
+      [withAccents("mailbox2x"), [{ row: 2 }]],
+      ["mailbox3x", []],
+      ["mail%", []],
+    ] as const) {
+      await expect(committed(read(member, search))).resolves.toMatchObject({
+        data: { outcome: "found", rows },
+      });
+    }
+
     await expect(committed(readRecords(member))).resolves.toEqual({
       data: {
         outcome: "found",
