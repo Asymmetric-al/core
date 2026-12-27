@@ -27,8 +27,9 @@ export function PartnerLink({
   const router = useRouter();
   const pathname = usePathname();
   const partnerId = searchParams.get("partner");
-  const { all, hasMore, isLoadingMore, loadMore, selectById } = view.donors;
-  const { isLoading, error, outdatedAfter, notSetUp } = view.status;
+  const { donors } = view;
+  const { all, hasMore } = donors;
+  const { isFetching, isLoading, error, outdatedAfter, notSetUp } = view.status;
   const failed = Boolean(error) || outdatedAfter !== null;
   const loadedIds = React.useMemo(() => all.map((donor) => donor.id), [all]);
 
@@ -38,19 +39,19 @@ export function PartnerLink({
           isLoading,
           hasError: failed,
           hasMore,
-          isLoadingMore,
+          isFetching,
         })
       : null;
 
   // One request per page: re-renders before the next page arrives must not
   // ask for it again. Likewise each link is honoured once, even if the page
   // re-renders before the cleared URL lands.
-  const requestedAtCountRef = React.useRef<number | null>(null);
+  const loadingPageRef = React.useRef<Promise<void> | null>(null);
   const handledLinkRef = React.useRef<string | null>(null);
 
   React.useEffect(() => {
     if (notSetUp || failed) {
-      requestedAtCountRef.current = null;
+      loadingPageRef.current = null;
     }
   }, [notSetUp, failed]);
 
@@ -66,21 +67,27 @@ export function PartnerLink({
     }
 
     if (step === "load-more") {
-      if (requestedAtCountRef.current === loadedIds.length) {
+      if (loadingPageRef.current) {
         return;
       }
 
-      requestedAtCountRef.current = loadedIds.length;
-      Promise.resolve(loadMore()).catch(() => undefined);
+      const request = donors.loadMore();
+      loadingPageRef.current = request;
+      request
+        .finally(() => {
+          if (loadingPageRef.current === request) {
+            loadingPageRef.current = null;
+          }
+        })
+        .catch(() => undefined);
 
       return;
     }
 
-    requestedAtCountRef.current = null;
     handledLinkRef.current = partnerId;
 
     if (step === "open") {
-      selectById(partnerId);
+      donors.selectById(partnerId);
     } else {
       toast.error("That partner isn’t in your list any more.");
     }
@@ -91,16 +98,7 @@ export function PartnerLink({
     router.replace(query ? `${pathname}?${query}` : pathname, {
       scroll: false,
     });
-  }, [
-    loadMore,
-    loadedIds.length,
-    partnerId,
-    pathname,
-    router,
-    searchParams,
-    selectById,
-    step,
-  ]);
+  }, [donors, partnerId, pathname, router, searchParams, step]);
 
   return null;
 }

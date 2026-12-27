@@ -181,6 +181,71 @@ async function arrive(
   view.rerender(page());
 }
 
+test("keeps Load more focused through a refresh and hands focus to an immediately returned last page", async () => {
+  const view = await renderRoster();
+  const button = screen.getByRole("button", { name: "Load more partners" });
+  button.focus();
+  const first = Promise.withResolvers<Response>();
+  serveWorkspace("load-more-missionary", (path) => {
+    if (path === "/api/missionary/donors?limit=50&offset=0") {
+      return first.promise;
+    }
+
+    if (path === "/api/missionary/donors?limit=50&offset=50") {
+      fixture.loadMore();
+
+      return nextPage.promise;
+    }
+
+    throw new Error(`Unexpected partner read ${path}`);
+  });
+  const refresh = client.refetchQueries({ queryKey: key });
+  view.rerender(page());
+  expect(button.getAttribute("aria-disabled")).toBe("true");
+  fireEvent.click(button);
+  expect(fixture.loadMore).not.toHaveBeenCalled();
+  expect(document.activeElement).toBe(button);
+  await act(async () => {
+    first.resolve(
+      Response.json({ donors: [avery], hasMore: true, nextOffset: 50 }),
+    );
+    await refresh;
+  });
+  await waitFor(() =>
+    expect(button.getAttribute("aria-disabled")).not.toBe("true"),
+  );
+  fireEvent.click(button);
+  fireEvent.click(button);
+  expect(fixture.loadMore).toHaveBeenCalledOnce();
+  await arrive(view, [avery, blake], false);
+  expect(document.activeElement).toBe(
+    screen.getByRole("button", { name: /Blake Rowe/ }),
+  );
+});
+
+test("a cancelled page does not move focus when a later refresh adds a partner", async () => {
+  const { view, button } = await startLoadingMore();
+  let rows = [avery];
+
+  serveWorkspace("load-more-missionary", (path) => {
+    if (path === "/api/missionary/donors?limit=50&offset=0") {
+      return Response.json({ donors: rows, hasMore: true, nextOffset: 50 });
+    }
+
+    throw new Error(`Unexpected partner request ${path}`);
+  });
+
+  await act(() => client.refetchQueries({ queryKey: key }));
+  view.rerender(page());
+  expect(document.activeElement).toBe(button);
+
+  rows = [avery, blake];
+  await act(() => client.refetchQueries({ queryKey: key }));
+  view.rerender(page());
+  expect(screen.getByRole("button", { name: /Blake Rowe/ })).toBeTruthy();
+  expect(document.activeElement).toBe(button);
+});
+
 test("moves focus to the first newly loaded partner in roster order", async () => {
   const { view } = await startLoadingMore();
   await arrive(view, [avery, blake, casey], true);

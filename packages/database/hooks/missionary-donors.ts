@@ -187,6 +187,7 @@ const MISSIONARY_DONOR_PAGE_SIZE = 50;
 
 async function fetchMissionaryDonorRowsPage(
   offset: number,
+  signal: AbortSignal,
 ): Promise<MissionaryDonorRowsPage> {
   const searchParams = new URLSearchParams({
     limit: String(MISSIONARY_DONOR_PAGE_SIZE),
@@ -195,6 +196,7 @@ async function fetchMissionaryDonorRowsPage(
 
   const response = await ownApiFetch(`/api/missionary/donors?${searchParams}`, {
     headers: { accept: "application/json" },
+    signal,
   });
 
   if (!response.ok) {
@@ -237,7 +239,8 @@ export function useMissionaryDonorRows(
   const options = infiniteQueryOptions({
     ...useListLoadOptions(queryKey),
     queryKey,
-    queryFn: ({ pageParam }) => fetchMissionaryDonorRowsPage(pageParam),
+    queryFn: ({ pageParam, signal }) =>
+      fetchMissionaryDonorRowsPage(pageParam, signal),
     initialPageParam: 0,
     getNextPageParam: (lastPage) => lastPage.nextOffset ?? undefined,
     enabled: Boolean(missionaryId),

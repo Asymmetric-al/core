@@ -562,7 +562,8 @@ function DonorRosterResults({
 function useLoadMoreFocus({
   allDonors,
   filteredDonors,
-  isLoadingMoreDonors,
+  isFetching,
+  pageCount,
   loadMoreDonors,
   error,
   rosterRef,
@@ -573,7 +574,8 @@ function useLoadMoreFocus({
   filteredDonors: ReturnType<
     typeof useDonorsPageViewFields
   >["donors"]["filtered"];
-  isLoadingMoreDonors: boolean;
+  isFetching: boolean;
+  pageCount: number;
   loadMoreDonors: ReturnType<
     typeof useDonorsPageViewFields
   >["donors"]["loadMore"];
@@ -587,40 +589,35 @@ function useLoadMoreFocus({
   // Every partner loaded so far, filtered out or not: only the next page's
   // partners count as new.
   const pending = React.useRef<{
+    pageCount: number;
     loaded: ReadonlySet<string>;
-    started: boolean;
   } | null>(null);
 
   const loadMore = React.useCallback(() => {
-    if (isLoadingMoreDonors) {
+    if (isFetching) {
       return;
     }
 
     pending.current = {
+      pageCount,
       loaded: new Set(allDonors.map((donor) => donor.id)),
-      started: false,
     };
     loadMoreDonors().catch(() => undefined);
-  }, [allDonors, isLoadingMoreDonors, loadMoreDonors]);
+  }, [allDonors, isFetching, loadMoreDonors, pageCount]);
 
   React.useEffect(() => {
-    const load = pending.current;
+    const before = pending.current;
 
-    if (!load) {
-      return;
-    }
-
-    if (isLoadingMoreDonors) {
-      load.started = true;
-
-      return;
-    }
-
-    if (!load.started) {
+    if (!before || isFetching) {
       return;
     }
 
     pending.current = null;
+
+    if (!error && pageCount <= before.pageCount) {
+      return;
+    }
+
     const lost = focusIsLost();
 
     if (!lost && document.activeElement !== loadMoreRef.current) {
@@ -649,7 +646,7 @@ function useLoadMoreFocus({
       });
 
     for (const donor of filteredDonors) {
-      if (load.loaded.has(donor.id)) {
+      if (before.loaded.has(donor.id)) {
         continue;
       }
 
@@ -681,9 +678,10 @@ function useLoadMoreFocus({
   }, [
     error,
     filteredDonors,
-    isLoadingMoreDonors,
+    isFetching,
     loadMoreRef,
     loadRetryRef,
+    pageCount,
     rosterRef,
   ]);
 
@@ -694,6 +692,7 @@ function DonorRosterLoadMore({
   hasMoreDonors,
   error,
   failed,
+  isFetching,
   isLoading,
   loadMoreDonors,
   isLoadingMoreDonors,
@@ -704,6 +703,7 @@ function DonorRosterLoadMore({
   >["donors"]["hasMore"];
   error: ReturnType<typeof useDonorsPageViewFields>["status"]["error"];
   failed: boolean;
+  isFetching: boolean;
   isLoading: ReturnType<typeof useDonorsPageViewFields>["status"]["isLoading"];
   loadMoreDonors: () => void;
   isLoadingMoreDonors: ReturnType<
@@ -726,12 +726,8 @@ function DonorRosterLoadMore({
                 title: "Couldn’t load more partners",
                 message:
                   "The partners already loaded are still shown. The list may be out of date.",
-                onRetry: () => {
-                  if (!isLoadingMoreDonors) {
-                    loadMoreDonors();
-                  }
-                },
-                retryLabel: isLoadingMoreDonors ? "Trying again…" : "Retry",
+                onRetry: loadMoreDonors,
+                retryLabel: isFetching ? "Trying again…" : "Retry",
               }}
             />
           </div>
@@ -741,7 +737,7 @@ function DonorRosterLoadMore({
           variant="outline"
           size="sm"
           onClick={loadMoreDonors}
-          disabled={isLoadingMoreDonors}
+          disabled={isFetching}
           focusableWhenDisabled
           className="w-full"
         >
@@ -769,6 +765,7 @@ export function DonorsPageRoster() {
     selected: selectedDonor,
     selectById,
     hasMore: hasMoreDonors,
+    pageCount,
     isLoadingMore: isLoadingMoreDonors,
     loadMore: loadMoreDonors,
   } = view.donors;
@@ -837,7 +834,8 @@ export function DonorsPageRoster() {
   const loadMore = useLoadMoreFocus({
     allDonors,
     filteredDonors,
-    isLoadingMoreDonors,
+    isFetching,
+    pageCount,
     loadMoreDonors,
     error,
     rosterRef,
@@ -924,6 +922,7 @@ export function DonorsPageRoster() {
           hasMoreDonors={hasMoreDonors}
           error={error}
           failed={outdatedAfter === "load-more"}
+          isFetching={isFetching}
           isLoading={isLoading}
           loadMoreDonors={loadMore}
           isLoadingMoreDonors={isLoadingMoreDonors}

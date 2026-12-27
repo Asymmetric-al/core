@@ -56,6 +56,7 @@ type DonorsPageViewModel = {
     selectById: (id: string) => void;
     clearSelection: () => void;
     hasMore: boolean;
+    pageCount: number;
     isLoadingMore: boolean;
     loadMore: () => Promise<void>;
   };
@@ -485,6 +486,7 @@ function useDonorsPageView(): DonorsPageViewModel {
       selectById: selectDonorById,
       clearSelection: clearSelectedDonor,
       hasMore: donorsQuery.hasMore,
+      pageCount: donorsQuery.pageCount,
       isLoadingMore: donorsQuery.isLoadingMore,
       loadMore: loadMoreDonors,
     },

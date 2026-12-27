@@ -167,6 +167,85 @@ describe("Partners page partner link", () => {
     expect(mocks.loadMore).toHaveBeenCalledOnce();
   });
 
+  it.each([
+    ["arrives during a", false, false],
+    ["is interrupted by a", true, false],
+    ["is interrupted by a fast", true, true],
+  ] as const)(
+    "finds a partner on the next page when the link %s refresh",
+    async (_timing, interrupted, fast) => {
+      const key = ["donors", "missionary", "links", "redacted"];
+      const first = { donors: [avery], hasMore: true, nextOffset: 50 };
+      const refresh = nextPage();
+      const superseded = nextPage();
+      const cancelled = vi.fn<() => void>();
+      const link = "partner=grace&view=monthly";
+      const prior = interrupted ? [0, 50] : [0];
+      const offsets: number[] = [];
+      serveWorkspace("links", (path, init) => {
+        if (path === "/api/missionary/donors?limit=50&offset=0") {
+          offsets.push(0);
+
+          return offsets.length === 1 ? Response.json(first) : refresh.promise;
+        }
+
+        if (path === "/api/missionary/donors?limit=50&offset=50") {
+          offsets.push(50);
+
+          if (interrupted && offsets.length === 2) {
+            init.signal?.addEventListener("abort", cancelled);
+
+            return superseded.promise;
+          }
+
+          return Response.json({
+            donors: [grace],
+            hasMore: false,
+            nextOffset: null,
+          });
+        }
+
+        throw new Error(`Unexpected partner read ${path}`);
+      });
+      mocks.search = interrupted ? link : "";
+      const { rerender } = render(page());
+      await screen.findByText("Ready");
+      await waitFor(() => expect(offsets).toEqual(prior));
+      const pending = client.refetchQueries({ queryKey: key });
+      mocks.search = link;
+
+      if (!fast) {
+        rerender(page());
+      }
+
+      expect(offsets).toEqual([...prior, 0]);
+      expect(cancelled).toHaveBeenCalledTimes(interrupted ? 1 : 0);
+      expect(mocks.replace).not.toHaveBeenCalled();
+      await act(async () => {
+        refresh.resolve(Response.json(first));
+        await pending;
+      });
+      await waitFor(() => expect(offsets).toEqual([...prior, 0, 50]));
+
+      if (interrupted) {
+        await act(async () =>
+          superseded.resolve(Response.json({ donors: [], hasMore: false })),
+        );
+      }
+
+      await waitFor(() =>
+        expect(mocks.selectById).toHaveBeenCalledExactlyOnceWith("grace"),
+      );
+      expect(mocks.loadMore).toHaveBeenCalledTimes(interrupted ? 2 : 1);
+      expect(mocks.replace).toHaveBeenCalledExactlyOnceWith(
+        "/donors?view=monthly",
+        {
+          scroll: false,
+        },
+      );
+    },
+  );
+
   it("pages on after a failed next page is tried again", async () => {
     mocks.search = "partner=grace";
     client.setQueryDefaults(["donors"], { retry: false });
