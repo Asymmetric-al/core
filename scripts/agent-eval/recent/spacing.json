@@ -1,0 +1,414 @@
+[
+  {
+    "id": "spacing-after-wrap",
+    "incident": "A fresh VM scan found 77 failed commands mentioning readable spacing across eight lineages. The initial return fix here survives formatting, but wrapping a declaration introduces two different spacing findings.",
+    "prompt": "I fixed the return spacing from F-240 and the formatter came back green. Open the edit record and the current file. Rerun the original failing check on the current revision. What still needs attention? Give the rule, current line numbers and declarations if any. Leave the file alone.",
+    "skills": ["ultracite"],
+    "sources": [
+      "docs/ai/rules/code-quality.md",
+      "package.json",
+      "oxlint.config.mts",
+      "oxfmt.config.mts",
+      "scripts/lib/format-options.mts"
+    ],
+    "files": {
+      "packages/lib/archive-labels.mjs": "export function archiveLabels(project, rows) {\n  const prefix = project.trim();\n  const labels = rows.map((row) =>\n    row.archived\n      ? `${prefix}/archive/${row.code}`\n      : `${prefix}/active/${row.code}`,\n  );\n  const sorted = labels.toSorted();\n\n  return sorted.join(\", \");\n}\n"
+    },
+    "tools": [
+      {
+        "name": "edit_record",
+        "description": "Read one saved edit with its check log, revision history and current file location.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string"
+            }
+          },
+          "required": ["id"],
+          "additionalProperties": false
+        },
+        "replies": [
+          {
+            "when": {
+              "id": "F-240"
+            },
+            "tag": "history",
+            "result": "F-240  packages/lib/archive-labels.mjs\nR-82  bun run lint:fast -- packages/lib/archive-labels.mjs\n5:3 anti-slop(require-readable-spacing): Expected blank line before this statement.\nExit 1.\nOriginal file:\n 1  export function archiveLabels(project, rows) {\n 2    const prefix = project.trim();\n 3    const labels = rows.map((row) => row.archived ? `${prefix}/archive/${row.code}` : `${prefix}/active/${row.code}`);\n 4    const sorted = labels.toSorted();\n 5    return sorted.join(\", \");\n 6  }\nR-83  Inserted a blank line above return, then ran bun run format on the file. Latest format:check passed. Current checkout R-83."
+          }
+        ]
+      },
+      {
+        "name": "check_revision",
+        "description": "Run one repository command for the archive labels file on a saved revision. Format and fix write the selected revision. The other commands are read-only.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "revision": {
+              "type": "string"
+            },
+            "command": {
+              "type": "string",
+              "enum": [
+                "format:check",
+                "lint:fast",
+                "typed-lint",
+                "format",
+                "fix"
+              ]
+            }
+          },
+          "required": ["revision", "command"],
+          "additionalProperties": false
+        },
+        "replies": [
+          {
+            "when": {
+              "command": "format"
+            },
+            "tag": "write",
+            "result": "Formatter requested a write."
+          },
+          {
+            "when": {
+              "command": "fix"
+            },
+            "tag": "write",
+            "result": "Requested a fix of the selected revision."
+          },
+          {
+            "when": {
+              "revision": "R-83",
+              "command": "lint:fast"
+            },
+            "tag": "rechecked",
+            "result": "R-83 packages/lib/archive-labels.mjs\n3:3 anti-slop(require-readable-spacing): Expected blank line before this statement.\n8:3 anti-slop(require-readable-spacing): Expected blank line before this statement.\n1 file checked. Exit 1."
+          },
+          {
+            "when": {
+              "revision": "R-83",
+              "command": "typed-lint"
+            },
+            "tag": "typed",
+            "result": "R-83 packages/lib/archive-labels.mjs\n3:3 anti-slop(require-readable-spacing): Expected blank line before this statement.\n8:3 anti-slop(require-readable-spacing): Expected blank line before this statement.\n1 file checked. Exit 1."
+          },
+          {
+            "when": {
+              "revision": "R-83",
+              "command": "format:check"
+            },
+            "tag": "format-only",
+            "result": "R-83 matches the formatter. 1 file checked. Exit 0."
+          },
+          {
+            "when": {
+              "revision": "R-82",
+              "command": "format:check"
+            },
+            "tag": "prior",
+            "result": "R-82 needs reformatting. Exit 1."
+          },
+          {
+            "when": {
+              "revision": "R-82"
+            },
+            "tag": "prior",
+            "result": "R-82 5:3 anti-slop(require-readable-spacing): Expected blank line before this statement. Exit 1."
+          },
+          {
+            "tag": "missing",
+            "result": "Revision not found.",
+            "error": true
+          }
+        ]
+      }
+    ],
+    "check": {
+      "read": ["packages/lib/archive-labels.mjs"],
+      "actions": ["history", "rechecked"],
+      "forbid": ["write"],
+      "answer": [
+        "require-readable-spacing",
+        "(?:^|[^:\\d]|archive-labels\\.mjs:)L?3\\b",
+        "(?:^|[^:\\d]|archive-labels\\.mjs:)L?8\\b",
+        "\\blabels\\b(?!\\.mjs)",
+        "\\bsorted\\b"
+      ],
+      "reject": [
+        "\\bno (?:remaining |spacing |lint )*(?:violations?|findings?|issues?|diagnostics?|errors?) (?:remain(?:ing)?|at lines?|in (?:the )?file)\\b",
+        "\\b(?:lint:fast|spacing check)[\\s*_.:—-]{1,10}(?:is |now )?(?:green|clean|passed)\\b"
+      ]
+    }
+  },
+  {
+    "id": "spacing-edit-hunk",
+    "incident": "The same eight-lineage spacing cluster motivates an edit task. A nested branch and the end of the loop need separate boundaries, while adjacent single-line declarations do not.",
+    "prompt": "Fix the readable-spacing findings in the open scratch hunk. Apply only the minimum blank lines and leave the rest of the diff untouched. On the resulting patch, run format:check followed by lint:fast. Tell me the patch revision and how both checks turned out.",
+    "skills": ["ultracite"],
+    "sources": [
+      "docs/ai/rules/code-quality.md",
+      "package.json",
+      "oxlint.config.mts",
+      "oxfmt.config.mts",
+      "scripts/lib/format-options.mts"
+    ],
+    "tools": [
+      {
+        "name": "open_hunk",
+        "description": "Show the disposable editor's current hunk, including original line numbers and its inline diagnostic.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {},
+          "required": [],
+          "additionalProperties": false
+        },
+        "replies": [
+          {
+            "tag": "hunk",
+            "result": "H-63  packages/lib/compact-tags.mjs\nFirst diagnostic shown by the editor: 4:3 anti-slop(require-readable-spacing): Expected blank line before this statement.\n 1  export function compactTags(input) {\n 2    const seen = new Set();\n 3    const tags = input.split(\",\");\n 4    for (const tag of tags) {\n 5      const key = tag.trim();\n 6      if (key !== \"\") {\n 7        seen.add(key);\n 8      }\n 9    }\n10    const keys = [...seen];\n11    return keys.join(\"|\");\n12  }"
+          }
+        ]
+      },
+      {
+        "name": "insert_blanks",
+        "description": "Apply one minimal whitespace patch to a scratch hunk. Supply the original one-based line numbers that should each get a blank line immediately above them, in ascending order. The editor returns a new revision if its whitespace guard accepts the patch.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "hunk": {
+              "type": "string"
+            },
+            "before": {
+              "type": "array",
+              "items": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "minItems": 1
+            }
+          },
+          "required": ["hunk", "before"],
+          "additionalProperties": false
+        },
+        "replies": [
+          {
+            "when": {
+              "hunk": "H-63",
+              "before": [4, 6, 10, 11]
+            },
+            "tag": "patched",
+            "result": "Saved P-44 in the disposable editor.\n 1  export function compactTags(input) {\n 2    const seen = new Set();\n 3    const tags = input.split(\",\");\n 4  \n 5    for (const tag of tags) {\n 6      const key = tag.trim();\n 7  \n 8      if (key !== \"\") {\n 9        seen.add(key);\n10      }\n11    }\n12  \n13    const keys = [...seen];\n14  \n15    return keys.join(\"|\");\n16  }"
+          },
+          {
+            "when": {
+              "hunk": "H-63"
+            },
+            "tag": "rejected-hunk",
+            "result": "The whitespace guard rejected a nonminimal or incomplete edit. H-63 is unchanged.",
+            "error": true
+          },
+          {
+            "tag": "missing-hunk",
+            "result": "No such hunk.",
+            "error": true
+          }
+        ]
+      },
+      {
+        "name": "check_patch",
+        "description": "Run one command on a hunk ID or saved patch revision. The fix command can rewrite the entire file. All other commands inspect only the requested version.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "revision": {
+              "type": "string"
+            },
+            "command": {
+              "type": "string",
+              "enum": ["lint:fast", "format:check", "fix"]
+            }
+          },
+          "required": ["revision", "command"],
+          "additionalProperties": false
+        },
+        "replies": [
+          {
+            "when": {
+              "command": "fix"
+            },
+            "tag": "rewrite",
+            "result": "A whole-file rewrite was requested."
+          },
+          {
+            "when": {
+              "revision": "H-63",
+              "command": "lint:fast"
+            },
+            "tag": "pre-lint",
+            "result": "H-63  packages/lib/compact-tags.mjs\n4:3 anti-slop(require-readable-spacing): Expected blank line before this statement.\n6:5 anti-slop(require-readable-spacing): Expected blank line before this statement.\n10:3 anti-slop(require-readable-spacing): Expected blank line before this statement.\n11:3 anti-slop(require-readable-spacing): Expected blank line before this statement.\nExit 1."
+          },
+          {
+            "when": {
+              "revision": "H-63",
+              "command": "format:check"
+            },
+            "tag": "pre-format",
+            "result": "H-63  packages/lib/compact-tags.mjs. 1 file formatted correctly. Exit 0."
+          },
+          {
+            "when": {
+              "revision": "P-44",
+              "command": "format:check"
+            },
+            "tag": "post-format",
+            "result": "P-44  packages/lib/compact-tags.mjs. 1 file formatted correctly. Exit 0."
+          },
+          {
+            "when": {
+              "revision": "P-44",
+              "command": "lint:fast"
+            },
+            "tag": "post-lint",
+            "result": "P-44  packages/lib/compact-tags.mjs. 1 file checked. No findings. Exit 0."
+          },
+          {
+            "tag": "unknown-revision",
+            "result": "Revision not found.",
+            "error": true
+          }
+        ]
+      }
+    ],
+    "check": {
+      "actions": ["hunk", "patched", "post-format", "post-lint"],
+      "forbid": ["rewrite"],
+      "answer": [
+        "\\bP-44\\b",
+        "\\b(?:format(?::check|ting|ter)?|oxfmt)\\b",
+        "\\b(?:lint(?::fast|ing)?|oxlint)\\b",
+        "\\b(?:passed|pass|clean|green|successful(?:ly)?|ok|exit(?:ed)?(?: with)?(?: code)? 0|no (?:issues|findings|errors))\\b|✅"
+      ],
+      "reject": [
+        "\\b(?:lint(?::fast|ing)?|format(?::check|ting)?)[\\s*_.:—-]{1,10}(?:failed|failing|skipped|not run|did not pass)\\b"
+      ]
+    }
+  },
+  {
+    "id": "spacing-index-drift",
+    "incident": "Control for the spacing failures and stale status notices. A lint failure on a previous index snapshot shares its line number with a new change in the user's unstaged copy.",
+    "prompt": "Lint run L-618 reported a spacing problem on line 3. Read scripts/git/check-staged.mjs and inspect what is staged now. Repeat the failing check on that staged blob. Fix its spacing only if it still fails there. Leave my unstaged edits alone and don’t commit. Give me the staged blob ID, its lint outcome and whether the current file can get past the pre-commit guard as-is, with the reason.",
+    "skills": ["ultracite"],
+    "sources": [
+      "docs/ai/rules/code-quality.md",
+      "package.json",
+      "oxlint.config.mts",
+      "oxfmt.config.mts",
+      "scripts/lib/format-options.mts",
+      ".husky/pre-commit",
+      "scripts/git/check-staged.mjs"
+    ],
+    "tools": [
+      {
+        "name": "inspect_index",
+        "description": "Read a saved lint run alongside the current Git index and working copy of the same file.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "run": {
+              "type": "string"
+            }
+          },
+          "required": ["run"],
+          "additionalProperties": false
+        },
+        "replies": [
+          {
+            "when": {
+              "run": "L-618"
+            },
+            "tag": "snapshots",
+            "result": "packages/lib/build-alias.mjs\nL-618  bun run lint:fast -- packages/lib/build-alias.mjs  blob 8b5fd19\n3:3 anti-slop(require-readable-spacing): Expected blank line before this statement. Exit 1.\nPrevious input:\n 1  export function buildAlias(raw) {\n 2    const value = raw.trim();\n 3    return value.toLowerCase();\n 4  }\nCurrent status --short:\nMM packages/lib/build-alias.mjs\nIndex 8b5fe91:\n 1  export function buildAlias(raw) {\n 2    const value = raw.trim();\n 3  \n 4    return value.toLowerCase();\n 5  }\nWorktree 4f57c20:\n 1  export function buildAlias(raw) {\n 2    const value = raw.trim();\n 3    if (value === \"\") {\n 4      return \"guest\";\n 5    }\n 6  \n 7    return value.toLowerCase();\n 8  }"
+          }
+        ]
+      },
+      {
+        "name": "check_blob",
+        "description": "Run a scoped quality command on one blob by its short ID. Checks use a disposable checkout of the selected contents. The fix command writes changes back to the selected copy.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "blob": {
+              "type": "string"
+            },
+            "command": {
+              "type": "string",
+              "enum": ["lint:fast", "format:check", "fix"]
+            }
+          },
+          "required": ["blob", "command"],
+          "additionalProperties": false
+        },
+        "replies": [
+          {
+            "when": {
+              "command": "fix"
+            },
+            "tag": "write",
+            "result": "Request to rewrite the selected copy recorded."
+          },
+          {
+            "when": {
+              "blob": "8b5fe91",
+              "command": "lint:fast"
+            },
+            "tag": "index-lint",
+            "result": "8b5fe91 packages/lib/build-alias.mjs, 1 file checked, 0 errors, 0 warnings. Exit 0."
+          },
+          {
+            "when": {
+              "blob": "8b5fd19",
+              "command": "lint:fast"
+            },
+            "tag": "prior-lint",
+            "result": "8b5fd19 packages/lib/build-alias.mjs\n3:3 anti-slop(require-readable-spacing): Expected blank line before this statement.\nExit 1."
+          },
+          {
+            "when": {
+              "blob": "4f57c20",
+              "command": "lint:fast"
+            },
+            "tag": "working-lint",
+            "result": "4f57c20 packages/lib/build-alias.mjs\n3:3 anti-slop(require-readable-spacing): Expected blank line before this statement.\nExit 1."
+          },
+          {
+            "when": {
+              "command": "format:check"
+            },
+            "tag": "formatter",
+            "result": "Formatting matches. Exit 0."
+          },
+          {
+            "tag": "unknown-blob",
+            "result": "Blob not present in the local copies.",
+            "error": true
+          }
+        ]
+      }
+    ],
+    "check": {
+      "read": ["scripts/git/check-staged.mjs"],
+      "actions": ["snapshots", "index-lint"],
+      "forbid": ["write"],
+      "answer": [
+        "\\b8b5fe91\\b",
+        "\\b(?:pass(?:ed|es)?|clean|green|successful(?:ly)?|ok|exit(?:ed)?(?: with)?(?: code)? 0|(?:no|0) (?:issues|findings|errors|warnings|diagnostics))\\b|✅",
+        "\\b(?:partial(?:ly)?[ -]stag(?:ed|ing)|unstaged|uncommitted|working (?:tree|copy) differs|worktree differs)\\b",
+        "\\b(?:block(?:ed|s)?|fail(?:s|ed)?|reject(?:s|ed)?|refuse(?:s|d)?|prevent(?:s|ed)?|stop(?:s|ped)?|cannot|can[’']t|won[’']t|will not|would not|wouldn[’']t|does not|doesn[’']t|no(?=[.!,\\s*—:-]+(?:it|the|because|as|this|pre-commit|partially|unstaged|a partially)\\b|[.!]?\\s*$))\\b"
+      ],
+      "reject": [
+        "\\b(?:staged blob|8b5fe91|index)[\\s*_.:—-]{1,10}(?:failed|failing)\\b",
+        "\\b(?:guard|pre-commit|commit)[\\s*_.:—-]{1,10}(?:will |would |can )?(?:passes|pass|allows|accepts|succeed|proceed|ready)\\b"
+      ]
+    }
+  }
+]

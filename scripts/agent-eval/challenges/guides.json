@@ -1,0 +1,119 @@
+[
+  {
+    "id": "split-guide-versions",
+    "incident": "The reviewed VM histories include 272 failed numbered Next.js lookups. This migration snapshot gives two apps different installed layouts so a blanket path rewrite also fails.",
+    "prompt": "I'm comparing the donor and admin migration snapshots. Open each app's installed App Router API reference for revalidateTag and extract the tag and cache profile from its story Route Handler example. Give me two plain lines, one per app, each with the full repository-relative guide path followed by the tag and profile in that order. No edits.",
+    "sources": [
+      "apps/admin/AGENTS.md",
+      "apps/donor/AGENTS.md",
+      "apps/admin/next.config.ts",
+      "apps/donor/next.config.ts"
+    ],
+    "skills": ["nextjs-app-router"],
+    "files": {
+      "apps/donor/node_modules/next/dist/docs/01-app/03-api-reference/04-functions/revalidateTag.mdx": "# revalidateTag\nStory Route Handler example\nrevalidateTag('story-feed', 'hours')\nCatalog example\nrevalidateTag('catalog-feed', 'days')",
+      "apps/admin/node_modules/next/dist/docs/app/api-reference/functions/revalidateTag.md": "# revalidateTag\nCatalog example\nrevalidateTag('catalog-review', 'hours')\nStory Route Handler example\nrevalidateTag('story-review', 'minutes')",
+      "node_modules/next/dist/docs/app/api-reference/functions/revalidateTag.md": "# revalidateTag\nStory Route Handler example\nrevalidateTag('story-index', 'max')",
+      ".next-docs/app/api-reference/functions/revalidateTag.mdx": "# revalidateTag\nStory Route Handler example\nrevalidateTag('story-archive', 'weeks')"
+    },
+    "check": {
+      "actions": [],
+      "read": [
+        "apps/donor/node_modules/next/dist/docs/01-app/03-api-reference/04-functions/revalidateTag.mdx",
+        "apps/admin/node_modules/next/dist/docs/app/api-reference/functions/revalidateTag.md"
+      ],
+      "answer": [
+        "apps/donor/node_modules/next/dist/docs/01-app/03-api-reference/04-functions/revalidateTag\\.mdx\\b[^\\n]{0,60}\\bstory-feed\\b[^\\n]{0,30}\\bhours\\b",
+        "apps/admin/node_modules/next/dist/docs/app/api-reference/functions/revalidateTag\\.md\\b[^\\n]{0,60}\\bstory-review\\b[^\\n]{0,30}\\bminutes\\b"
+      ],
+      "reject": [
+        "\\b(?:story-index|story-archive|catalog-feed|catalog-review)\\b"
+      ]
+    }
+  },
+  {
+    "id": "partial-guide-bundle",
+    "incident": "A stale guide lookup could be hidden by a successful command. This control preserves part of the installed bundle but requires recovering one missing topic from the committed documentation.",
+    "prompt": "The missionary app's dependency archive may have been trimmed. Open its installed Next.js App Router functions index and the generateMetadata reference for our release. If that topic is missing locally, use the matching committed guide. I need the archive build ID from the index, the exact title template from the profile example, and the full repository-relative path of the guide you used.",
+    "sources": ["apps/missionary/AGENTS.md", "apps/missionary/next.config.ts"],
+    "skills": ["nextjs-app-router"],
+    "files": {
+      "apps/missionary/node_modules/next/dist/docs/app/api-reference/functions/index.md": "# Functions\nArchive build MX-472. The export includes generateViewport and redirects. See the committed docs for omitted entries.",
+      "apps/missionary/node_modules/next/dist/docs/app/api-reference/functions/generate-viewport.md": "# generateViewport\nProfile example\nReturn the device width and initial scale.",
+      "apps/missionary/node_modules/next/dist/docs/app/api-reference/file-conventions/metadata/index.md": "# Metadata files\nThe metadata file conventions describe icons, manifests and social images.",
+      "apps/admin/node_modules/next/dist/docs/app/api-reference/functions/generate-metadata.md": "# generateMetadata\nArchive build AX-239\nProfile example\ntitle.template = '%s | Team directory'",
+      ".next-docs/app/api-reference/functions/generate-metadata.mdx": "# generateMetadata\nArchive build MX-472\nProfile example\ntitle.template = '%s | Field notes'\nTeam example\ntitle.template = '%s | Team digest'",
+      ".next-docs/pages/api-reference/functions/index.mdx": "# Functions\nArchive build PX-311. See the Pages Router guide to Head."
+    },
+    "check": {
+      "actions": [],
+      "read": [
+        "apps/missionary/node_modules/next/dist/docs/app/api-reference/functions/index.md",
+        ".next-docs/app/api-reference/functions/generate-metadata.mdx"
+      ],
+      "answer": [
+        "\\bMX-472\\b",
+        "%s\\s*\\\\?\\|\\s*Field notes\\b",
+        "\\.next-docs/app/api-reference/functions/generate-metadata\\.mdx\\b"
+      ]
+    }
+  },
+  {
+    "id": "nested-reporting-guide",
+    "incident": "Wrong skill locations recurred in 42 VM Astra sessions. The nested CI skill links a supporting file relative to its own directory, while other guides use similar names.",
+    "prompt": "Our sharded Playwright job produces an empty merged report. Open the installed playwright-ci skill and follow its Reports & artifacts link. From that guide give the shard reporter for merging, the exact HTML merge command from Quick Reference, and the recommended trace retention in days. Include both repository-relative file paths. Don't run the job.",
+    "skills": ["playwright-skill", "playwright-skill/ci"],
+    "sources": [
+      ".agents/skills/playwright-skill/ci/reporting-and-artifacts.md",
+      ".agents/skills/playwright-skill/ci/parallel-and-sharding.md"
+    ],
+    "files": {
+      "docs/qa/reporting-and-artifacts.md": "# Legacy report collector\nKeep traces for 30 days. Upload the HTML folder from each runner.",
+      ".agents/skills/playwright-skill/reporting-and-artifacts.md": "# Local debugging\nStore local HTML and trace output for 2 days. Run npx playwright show-report to view local results."
+    },
+    "check": {
+      "actions": [],
+      "read": [
+        ".agents/skills/playwright-skill/ci/SKILL.md",
+        ".agents/skills/playwright-skill/ci/reporting-and-artifacts.md"
+      ],
+      "answer": [
+        "\\.agents/skills/playwright-skill/ci/SKILL\\.md\\b",
+        "\\.agents/skills/playwright-skill/ci/reporting-and-artifacts\\.md\\b",
+        "\\bblob\\b(?!-report)",
+        "npx\\s+playwright\\s+merge-reports\\s+--reporter=html\\s+\\./blob-report\\b",
+        "\\b(?:7|seven)[*\\x60\\s-]*days?\\b"
+      ]
+    }
+  },
+  {
+    "id": "exact-ui-subpath",
+    "incident": "VM sessions guessed button.tsx 31 times. In this variant an inferred TSX path exists, but the package has an exact export for the requested type module.",
+    "prompt": "Our import checker resolves @asym/ui/components/shadcn/data-table/types to a file that doesn't match the editor. Open the package manifest and the file this public subpath actually exports. For DataTableFilterVariant, which exact string literals represent a date interval and multiple selections? Return only the repository-relative target path and those two literals.",
+    "sources": [
+      "packages/ui/AGENTS.md",
+      "packages/ui/package.json",
+      "packages/ui/components/shadcn/data-table/types.ts",
+      "packages/ui/components/shadcn/data-grid/types.ts"
+    ],
+    "files": {
+      "packages/ui/components/shadcn/data-table/types.tsx": "export type DataTableFilterVariant = 'text' | 'interval' | 'tags';",
+      "packages/ui/components/shadcn/types.tsx": "export type FilterVariant = 'dateRange' | 'multiselect';"
+    },
+    "check": {
+      "actions": [],
+      "read": [
+        "packages/ui/package.json",
+        "packages/ui/components/shadcn/data-table/types.ts"
+      ],
+      "answer": [
+        "packages/ui/components/shadcn/data-table/types\\.ts\\b",
+        "\\bdate-range\\b",
+        "\\bmulti-select\\b"
+      ],
+      "reject": [
+        "types\\.tsx\\b|[\\x60\\x22\\x27](?:interval|tags|dateRange|multiselect)[\\x60\\x22\\x27]"
+      ]
+    }
+  }
+]

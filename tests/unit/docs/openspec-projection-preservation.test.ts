@@ -69,7 +69,6 @@ describe("source-owned OpenSpec projection merging", () => {
       );
 
       const update = updates.find((item) => item.id === capability);
-      expect(update).toBeDefined();
       assert.isDefined(update);
       const result = await buildUpdatedSpec(update, change, { silent: true });
       expect(result.warnings).toEqual([]);

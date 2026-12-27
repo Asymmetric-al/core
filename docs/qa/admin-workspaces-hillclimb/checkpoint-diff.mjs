@@ -20,3 +20,18 @@ export function buildTrackedDiff(git, base, paths) {
   if (batch.length) diff += git([...prefix, ...batch]);
   return diff;
 }
+
+export function checkpointChanges(git) {
+  const status = git(["status", "--porcelain=v1", "-z", "--untracked-files=all"]);
+  return status
+    .toString()
+    .split("\0")
+    .filter(Boolean)
+    .map((entry) => {
+      const code = entry.slice(0, 2);
+      if (/[RC]/.test(code)) {
+        throw new Error("Checkpoints do not support renames or copies.");
+      }
+      return { path: entry.slice(3), status: code.trim() };
+    });
+}

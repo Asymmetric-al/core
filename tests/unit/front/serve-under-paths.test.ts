@@ -639,7 +639,6 @@ describe("the enabled rewrites of the dashboards' static files, on raw paths", (
     "sends %s to its dashboard's origin, same path",
     (pathname) => {
       const matched = serverRewrite(pathname);
-      expect(matched).not.toBeNull();
       assert.isNotNull(matched);
       expect(manifestRewrite(pathname)?.source).toBe(matched.rule.source);
 

@@ -154,8 +154,7 @@ describe("AL-2681 part C item zero, item 57: the checkout page streams its reque
 
     expect(page).not.toBeInstanceOf(Promise);
     const boundary = suspenseIn(page);
-    expect(boundary, BOUNDARY_MESSAGE).not.toBeNull();
-    assert.isNotNull(boundary);
+    assert.isNotNull(boundary, BOUNDARY_MESSAGE);
     expect(boundary.props.fallback).toBeTruthy();
     expect(reads).toEqual({ headers: 0, host: 0, user: 0 });
   });

@@ -1860,7 +1860,6 @@ describe("protocol-fixed fields are pinned at freeze", () => {
     expect(baselineRule).toBeTruthy();
 
     const firstGate = input.gates[0];
-    expect(firstGate).toBeDefined();
     assert.isDefined(firstGate);
     firstGate.pass_rule = "always passes";
 
