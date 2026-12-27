@@ -1,4 +1,4 @@
--- AL-2113. Validates the two checks that 20270357424010 added NOT VALID with the purposes of
+-- AL-2113. Validates the two checks that 20270357366540 added NOT VALID with the purposes of
 -- newsletters and Support replies. Every row the older checks allowed, these allow, so
 -- validation finds none that fails. It reads the table under SHARE UPDATE EXCLUSIVE, which
 -- holds back no reader and no writer, and waits at most five seconds for the lock.
@@ -15,7 +15,7 @@
 -- Check ends
 -- Version: 20270357424011.
 --
--- Down: none needed; rollback_20270357424010_al2113_frozen_mail.sql keeps the checks.
+-- Down: none needed; rollback_20270357366540_al2113_frozen_mail.sql keeps the checks.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';

@@ -842,11 +842,11 @@ export const MESSAGE_CENSUS_ROWS: readonly CensusRow[] = [
         symbol: "private.mail_delivery_apply_status",
       },
       {
-        file: "supabase/migrations/20270357424010_al2113_frozen_mail.sql",
+        file: "supabase/migrations/20270357366540_al2113_frozen_mail.sql",
         symbol: "private.expire_frozen_mail",
       },
       {
-        file: "supabase/migrations/20270357424010_al2113_frozen_mail.sql",
+        file: "supabase/migrations/20270357366540_al2113_frozen_mail.sql",
         symbol: "tenant_guard.mail_frozen_claim",
       },
     ],

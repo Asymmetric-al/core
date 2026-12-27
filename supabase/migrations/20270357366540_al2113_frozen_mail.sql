@@ -59,10 +59,10 @@
 -- Check begins
 -- SELECT pg_catalog.to_regclass('private.mail_frozen_messages') IS NOT NULL AS committed;
 -- Check ends
--- Version: 20270357424010.
+-- Version: 20270357366540.
 --
 -- Grants: docs/security/function-execute-grants/al-2113-frozen-mail.md.
--- Down: rollback_20270357424010_al2113_frozen_mail.sql.
+-- Down: rollback_20270357366540_al2113_frozen_mail.sql.
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';

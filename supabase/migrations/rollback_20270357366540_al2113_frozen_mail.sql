@@ -1,4 +1,4 @@
--- Down for 20270357424010_al2113_frozen_mail.sql (AL-2113). Run it as the migrating role, after
+-- Down for 20270357366540_al2113_frozen_mail.sql (AL-2113). Run it as the migrating role, after
 -- every application that opens or sends a frozen message is rolled back, and after the down
 -- files of the migrations that add a private.mail_source_<purpose> function.
 --
@@ -15,7 +15,7 @@
 -- private.mail_frozen_messages and public.tenants, whose key goes. Nothing large is scanned. Each wait ends after five seconds
 -- (55P03) and changes nothing: run the file again.
 --
--- 20270357424010 can run again after this file. It adds the two wider checks again as NOT
+-- 20270357366540 can run again after this file. It adds the two wider checks again as NOT
 -- VALID, so run 20270357424011 again after it.
 
 BEGIN;

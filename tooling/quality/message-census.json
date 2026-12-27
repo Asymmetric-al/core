@@ -722,12 +722,12 @@
           "kinds": ["table-writer"]
         },
         {
-          "file": "supabase/migrations/20270357424010_al2113_frozen_mail.sql",
+          "file": "supabase/migrations/20270357366540_al2113_frozen_mail.sql",
           "symbol": "private.expire_frozen_mail",
           "kinds": ["table-writer"]
         },
         {
-          "file": "supabase/migrations/20270357424010_al2113_frozen_mail.sql",
+          "file": "supabase/migrations/20270357366540_al2113_frozen_mail.sql",
           "symbol": "tenant_guard.mail_frozen_claim",
           "kinds": ["table-writer"]
         }

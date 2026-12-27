@@ -52,10 +52,10 @@ import {
 } from "./wp8b-3-p3-harness";
 import type { MailSide } from "./wp8b-3-p3-harness";
 
-const FORWARD = "supabase/migrations/20270357424010_al2113_frozen_mail.sql";
+const FORWARD = "supabase/migrations/20270357366540_al2113_frozen_mail.sql";
 
 const ROLLBACK =
-  "supabase/migrations/rollback_20270357424010_al2113_frozen_mail.sql";
+  "supabase/migrations/rollback_20270357366540_al2113_frozen_mail.sql";
 
 const PURPOSE = "newsletter_test";
 const SOURCE = `private.mail_source_${PURPOSE}(uuid, uuid, uuid)`;

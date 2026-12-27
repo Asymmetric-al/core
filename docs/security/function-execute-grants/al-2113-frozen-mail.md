@@ -13,4 +13,4 @@
 | `tenant_guard.mail_frozen_claim(uuid, uuid, text, text[], text)`               | DEFINER  | `service_role`, `tenant_guard` (owner) |
 | `tenant_guard.mail_frozen_settle(uuid, uuid, integer, text, text, text, text)` | DEFINER  | `service_role`, `tenant_guard` (owner) |
 
-Migration `20270357424010_al2113_frozen_mail.sql` adds them. It also replaces the bodies of `private.record_mail_communication()` and `public.mail_delivery_sweep(integer, text, text)`; their signatures, marks, owners and grants stay the same. Only the claim answers a stored message, and only to the worker it gave the call to. No signed-in person can reach any of them.
+Migration `20270357366540_al2113_frozen_mail.sql` adds them. It also replaces the bodies of `private.record_mail_communication()` and `public.mail_delivery_sweep(integer, text, text)`; their signatures, marks, owners and grants stay the same. Only the claim answers a stored message, and only to the worker it gave the call to. No signed-in person can reach any of them.
