@@ -7,6 +7,7 @@ import {
 } from "@asym/database/hooks";
 import { calendarStart, useCalendarNow } from "@asym/lib/hooks";
 import { OFFLINE_GIFTS_NOT_SHOWN } from "@asym/lib/payments/payment-status-language";
+import { foldForSearch } from "@asym/lib/search-text";
 import { useWithinViewTransitionRouteLayer } from "@asym/lib/view-transitions";
 import { DataGridSortSelect } from "@asym/ui/components/data-grid-panel";
 import { Button } from "@asym/ui/components/shadcn/button";
@@ -828,19 +829,20 @@ export function DonorHistoryView({
   );
 
   const filteredTransactions = useMemo(() => {
-    const normalizedSearch = searchTerm.trim().toLowerCase();
+    const search = searchTerm.trim();
+    const nameSearch = foldForSearch(search);
 
     return [...yearTransactions, ...transactions.filter((t) => !t.date)]
       .filter((t) => {
         const matchesSearch =
-          normalizedSearch.length === 0 ||
-          t.recipient.toLowerCase().includes(normalizedSearch) ||
-          (t.fund?.toLowerCase().includes(normalizedSearch) ?? false) ||
+          search.length === 0 ||
+          foldForSearch(t.recipient).includes(nameSearch) ||
+          (t.fund ? foldForSearch(t.fund).includes(nameSearch) : false) ||
           (t.purposes?.some((purpose) =>
-            purpose.name.toLowerCase().includes(normalizedSearch),
+            foldForSearch(purpose.name).includes(nameSearch),
           ) ??
             false) ||
-          t.id.toLowerCase().includes(normalizedSearch);
+          t.id.toLowerCase().includes(search.toLowerCase());
 
         const matchesType = typeFilter === "All" || t.type === typeFilter;
 

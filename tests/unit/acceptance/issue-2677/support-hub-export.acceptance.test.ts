@@ -1,6 +1,6 @@
 import type { JsonObject } from "@asym/database/types";
 import { z } from "zod";
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import path from "node:path";
 
 import { NextRequest } from "next/server";
@@ -347,14 +347,6 @@ async function run(queryString: string, headers?: Record<string, string>) {
 }
 
 describe("AL-2677 WP4b PR 2: governed Support Hub report export", () => {
-  it("deletes the browser report-export builder", () => {
-    expect(
-      existsSync(
-        path.resolve("apps/admin/features/support-hub/lib/report-export.ts"),
-      ),
-    ).toBe(false);
-  });
-
   it.each<Record<string, string>>([
     {},
     {

@@ -13,7 +13,7 @@ import {
   unlinkSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
+import { cpus, tmpdir } from "node:os";
 import path from "node:path";
 
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
@@ -908,6 +908,30 @@ test(
     } finally {
       removeFixture(tmpdir(), outside);
     }
+  },
+);
+
+test(
+  "uses one worker for small file lists but keeps the directory budget",
+  { timeout },
+  () => {
+    mkdirSync(path.join(repo, "nested"));
+    writeFileSync(path.join(repo, "nested/other.js"), "debugger;\n");
+    const files = run("--format", "json", "sample.js", "nested/other.js");
+    expect(files.status, files.output).toBe(1);
+    expect(JSON.parse(files.stdout)).toMatchObject({
+      number_of_files: 2,
+      threads_count: 1,
+      diagnostics: [{ code: "eslint(no-debugger)" }],
+    });
+
+    const mixed = run("--format", "json", "sample.js", "nested");
+    expect(mixed.status, mixed.output).toBe(1);
+    expect(JSON.parse(mixed.stdout)).toMatchObject({
+      number_of_files: 2,
+      threads_count: Math.max(1, Math.floor(cpus().length / 4)),
+      diagnostics: [{ code: "eslint(no-debugger)" }],
+    });
   },
 );
 

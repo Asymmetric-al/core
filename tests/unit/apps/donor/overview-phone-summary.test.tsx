@@ -116,7 +116,6 @@ test("tightens the page's vertical gaps on phones only", () => {
     .getByRole("heading", { level: 1 })
     .closest(".flex-col.gap-4");
 
-  expect(page).not.toBeNull();
   assert.isNotNull(page);
   expect(page.classList.contains("sm:gap-6")).toBe(true);
 });

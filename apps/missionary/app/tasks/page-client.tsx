@@ -84,6 +84,7 @@ import {
 import { useState, useMemo, useCallback, useEffect } from "react";
 import * as React from "react";
 
+import { TaskRefreshNotice } from "../../components/task-refresh-notice";
 import { MissionaryTasksListBoneyardFixture } from "./boneyard-fixture";
 import { TasksStatsGrid } from "./tasks-stats";
 import type { TasksSummary } from "./tasks-stats";
@@ -1463,7 +1464,7 @@ function useTasksPageController(
     boardPaging: view?.lanes ?? {},
     deferredCount: view?.deferred ?? 0,
     loadMore,
-    refresh,
+    refresh: () => refresh("join"),
     addTaskRef,
     listViewRef,
     editingTask,
@@ -1673,6 +1674,8 @@ export function TasksPageView({
                   clearFilters={clearFilters}
                 />
 
+                <TaskRefreshNotice source={source} />
+
                 <TasksContent
                   board={board}
                   hasTasks={hasTasks}
@@ -1688,7 +1691,7 @@ export function TasksPageView({
                     searchRef.current?.focus();
                   }}
                   error={error}
-                  loading={loading}
+                  loading={loading && !source.view}
                   changing={changing}
                   displayedTasks={displayedTasks}
                   listPaging={listPaging}

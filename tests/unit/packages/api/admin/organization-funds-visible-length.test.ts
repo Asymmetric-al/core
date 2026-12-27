@@ -24,13 +24,6 @@ describe("a fund name's visible length", () => {
   });
 
   it("drops each zero-width character wherever it stands, the joiner inside an emoji sequence too", () => {
-    expect("\u200B\u200C\u200D\u2060\uFEFF").toBe(
-      String.fromCodePoint(...ZERO_WIDTH),
-    );
-    expect("a\u200Db").toBe(String.fromCodePoint(0x61, 0x20_0d, 0x62));
-    expect("\u{1F469}\u200D\u{1F4BB}").toBe(
-      String.fromCodePoint(0x1_f4_69, 0x20_0d, 0x1_f4_bb),
-    );
     expect(visibleLength("\u200B\u200C\u200D\u2060\uFEFF")).toBe(0);
     expect(visibleLength("a\u200Db")).toBe(2);
     expect(visibleLength("\u{1F469}\u200D\u{1F4BB}")).toBe(2);

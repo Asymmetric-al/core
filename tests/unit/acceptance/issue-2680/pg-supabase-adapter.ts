@@ -29,7 +29,28 @@ function assertIdent(name: string): string {
   return name;
 }
 
-function parseSelectColumns(selectExpr: string): string[] {
+const EDITOR_HEAD_COLUMNS =
+  "id, status, path, release_id, head_revision, withdrawal_cause, updated_at";
+
+const EDITOR_RELEASE =
+  "release:site_releases!site_release_heads_release_fkey(id, reach, doc_version_id, doc_updated_at, published_at)";
+
+function parseSelectColumns(table: string, selectExpr: string): string[] {
+  if (
+    table === "site_release_heads" &&
+    selectExpr === `${EDITOR_HEAD_COLUMNS}, ${EDITOR_RELEASE}`
+  ) {
+    return [
+      EDITOR_HEAD_COLUMNS,
+      `(select json_build_object(
+          'id', r.id, 'reach', r.reach, 'doc_version_id', r.doc_version_id,
+          'doc_updated_at', r.doc_updated_at, 'published_at', r.published_at)
+        from public.site_releases as r
+        where r.tenant_id = site_release_heads.tenant_id
+          and r.id = site_release_heads.release_id) as release`,
+    ];
+  }
+
   return selectExpr
     .split(",")
     .map((part) => part.trim())
@@ -205,7 +226,8 @@ export function createRealPgSupabaseClient(
 
       const chain = {
         select: (expr: string) => {
-          selectCols = expr.trim() === "*" ? ["*"] : parseSelectColumns(expr);
+          selectCols =
+            expr.trim() === "*" ? ["*"] : parseSelectColumns(safeTable, expr);
 
           return chain;
         },
