@@ -1,4 +1,4 @@
--- Down for 20270357366520_al3702_refund_totals.sql.
+-- Down for 20270357366575_al3702_refund_totals.sql.
 -- Totals that Giving ended by itself stay processed, and those that came back stay on the list.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
