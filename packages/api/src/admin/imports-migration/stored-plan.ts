@@ -2,6 +2,7 @@ import { CELL_RULES_VERSION } from "@asym/lib/import/cells";
 import type { ImportStagedPlan } from "@asym/lib/import/text";
 import { z } from "zod";
 
+import type { ColumnUse } from "./column-use";
 import { rulesSchema } from "./column-schemas";
 import { SEPARATORS } from "./import-records";
 
@@ -59,12 +60,14 @@ const planSchema = z
 export const storedPlan = (
   plan: ImportStagedPlan,
   decisionsFrom: number | null,
+  use: ColumnUse,
 ): string =>
   JSON.stringify({
     ...plan,
     schemaVersion: 3,
     rulesVersion: CELL_RULES_VERSION,
     decisionsFrom,
+    use,
   });
 
 export const currentStoredPlan = (
