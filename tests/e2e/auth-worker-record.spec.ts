@@ -941,7 +941,10 @@ test.describe("AL-2678 WP5 part 2-r2b1: the worker's record in Mission Control o
       await expect(letBackIn).toBeInViewport({ ratio: 1 });
       await expectAccessible(page, PAGE_CONTENT);
       await picture(page, "11-staff-removed-phone");
-      await page.emulateMedia({ colorScheme: "dark" });
+      await page.evaluate(() => document.documentElement.classList.add("dark"));
+      await expect(
+        async () => await expectAccessible(page, PAGE_CONTENT),
+      ).toPass({ timeout: 15_000 });
       await picture(page, "11b-staff-removed-phone-dark");
 
       await waitForHydratedForm(page);
@@ -962,6 +965,10 @@ test.describe("AL-2678 WP5 part 2-r2b1: the worker's record in Mission Control o
           );
         }
 
+        await db.query(
+          "delete from public.giving_target_entity_locks where missionary_id = $1",
+          [workerId],
+        );
         await db.query("delete from public.donors where id = any($1::uuid[])", [
           [giver, hidden],
         ]);
