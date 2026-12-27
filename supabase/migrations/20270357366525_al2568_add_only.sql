@@ -38,7 +38,7 @@
 -- Recovery. A second run stops at ADD COLUMN update_count (42701) and changes nothing.
 -- This file has committed when this read-only check is true:
 --   SELECT EXISTS (SELECT FROM pg_catalog.pg_attribute WHERE attrelid = 'public.imports_migration_imports'::regclass AND attname = 'update_count' AND NOT attisdropped);
--- Down: rollback_20270357366960_al2568_add_only.sql, only while no import has written to a
+-- Down: rollback_20270357366525_al2568_add_only.sql, only while no import has written to a
 -- matched person.
 
 BEGIN;

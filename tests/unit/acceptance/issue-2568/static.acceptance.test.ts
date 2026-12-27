@@ -23,7 +23,7 @@ import {
 } from "../shared/phase-30-sources";
 import { expectRealstackStep } from "../shared/realstack-step";
 
-const NAME = "20270357366960_al2568_add_only.sql";
+const NAME = "20270357366525_al2568_add_only.sql";
 
 const FIRE_TIME =
   readdirSync("supabase/migrations").find((name) =>

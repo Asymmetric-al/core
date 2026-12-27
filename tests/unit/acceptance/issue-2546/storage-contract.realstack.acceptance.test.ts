@@ -47,7 +47,7 @@ const IMPORTS_LIST = "20270357365565_al2562_imports_list.sql";
 const RETENTION_SWEEP = "20270357365580_al2555_retention_sweep.sql";
 const LEGAL_HOLD = "20270357365581_al2555_legal_hold.sql";
 const MATCHING = "20270357366524_al2569_matching.sql";
-const ADD_ONLY = "20270357366960_al2568_add_only.sql";
+const ADD_ONLY = "20270357366525_al2568_add_only.sql";
 const LIST_OUTCOMES = "20270357366970_al2568_imports_list_outcomes.sql";
 const LOG = `public.${PHASE_30_TABLE_PREFIX}deletion_log`;
 

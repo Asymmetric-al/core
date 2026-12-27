@@ -1,4 +1,4 @@
--- Rollback of 20270357366960_al2568_add_only.sql.
+-- Rollback of 20270357366525_al2568_add_only.sql.
 -- It refuses once an import has written to a person who was already in Asym, or stored a
 -- reason beside a person it added, and while an import runs or is paused: the earlier
 -- functions know neither. Roll the application back first, and run this before the
