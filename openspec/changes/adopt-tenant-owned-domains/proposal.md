@@ -58,8 +58,9 @@ tenant-owned names.
   for signed-in surfaces).** The earlier model placed the donor account
   (`/donor-dashboard`), Mission Control (`/admin`), the missionary workspace
   (`/missionary`) and sign-in under paths on one tenant-owned home domain. Under
-  item 61, organization-owned names carry public websites only and signed-in
-  work stays on Core's own names.
+  item 61, public pages use organization-owned names and signed-in browser
+  work stays on Core's own names. The API and Remote MCP use the verified,
+  active home domain without a browser session (#2898, 23 December 2026).
 - **The twelve rulings** of 24 November 2026, recorded in `design.md` with the
   2 December 2026 amendment stating which rulings and clauses are superseded.
 - **Spec deltas:** `platform-product-intent` adds a requirement that public

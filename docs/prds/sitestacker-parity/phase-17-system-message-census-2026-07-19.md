@@ -479,7 +479,7 @@ disposition and must reject a runtime scan result without one matching typed
 row. CI must also reject a missing, duplicate or reordered obligation; a changed
 or omitted canonical
 field; a missing or extra exclusion; or any source/artifact digest mismatch.
-Counting 41 rows without proving their meanings and exclusions does not close
+Counting 45 rows without proving their meanings and exclusions does not close
 the census.
 
 ### Release-Blocking Conditions

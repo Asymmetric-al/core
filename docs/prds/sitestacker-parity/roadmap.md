@@ -1157,7 +1157,9 @@ coordination, physical fulfillment, control, completion, and Run Evidence
 Record. Restricted-worker policy applies to
 visible and hidden artifact surfaces. Renderer selection, U.S. breadth, Canada
 scope, access, records, publication scheduling, and the clean cut are resolved
-by the Phase 18 D1–D17 contracts; no founder question remains open. Epic #907
+by the Phase 18 D1–D17 contracts. The [22 December amendment to ADR-0033](../../adr/0033-canonical-generated-document-authorities-and-clean-cutover.md#2026-12-22-wp8b-built-us-gift-receipt-records)
+leaves one cutover question open. The owner must decide whether to keep,
+replace or migrate the live WP8b receipt records. Preserve them until then. Epic #907
 and children #908–#961 are published: #908–#910 are closed and #911–#961 are
 open and not dispatched. That ticket posture claims no implementation and authorizes no
 further dispatch.
@@ -5507,7 +5509,7 @@ One Web Studio where staff create and maintain supported websites visually throu
 
 Core does not compile or run website code written by a ministry (`WEB-SOURCE` and `WEB-HYBRID` are retired), and the visual editor needs no separate isolated origin, because every block is Asym-owned first-party code. An organization that wants a custom-coded website hosts it elsewhere and connects it through Core's API/MCP ([ADR-0240](../../adr/0240-agents-as-first-class-users-mcp-cli-and-risk-tiered-autonomy.md)). The owner confirmed on 23 December 2026 that these endpoints use the organization's verified, active home domain ([#2898](https://github.com/Asymmetric-al/core/issues/2898#issuecomment-7978759757)).
 
-An organization's own names carry its public website and guest giving only. Donors, missionaries and staff sign in, and Web Studio runs, on Core's own names (item 61, 2 December 2026, in [`adopt-tenant-owned-domains`](../../../openspec/changes/adopt-tenant-owned-domains/design.md)).
+An organization's own names also carry its public website and guest giving. Donors, missionaries and staff sign in, and Web Studio runs, on Core's own names (item 61, 2 December 2026, in [`adopt-tenant-owned-domains`](../../../openspec/changes/adopt-tenant-owned-domains/design.md)).
 
 Payload stays private CMS machinery; Core Postgres remains operational CRM truth. This is not another CMS, a Payload-based CRM, a hosted coding platform or a replacement Workflow Studio.
 

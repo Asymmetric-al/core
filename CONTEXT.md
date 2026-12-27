@@ -434,9 +434,11 @@ per-page skin, live inherited Tenant brand, mutable brand overlay
 
 **Tenant Donor Portal Host** (Phase 4; Phase 24 D57):
 The HTTPS name Core controls that serves every Tenant's authenticated donor
-identity and self-service experience; a Tenant's own names carry only its public
-website and guest giving (owner decision of 2 December 2026, item 61 of #2877;
-before, one verified Tenant-controlled host for each Tenant). Its presence never
+identity and self-service experience (item 61 of #2877, 2 December 2026,
+replacing the former Tenant-controlled portal host). A Tenant's own names
+serve its public website and guest giving. Its verified, active home domain
+also serves the Platform API, Remote MCP and protected-resource discovery
+under ADR-0240 (#2898), without a browser session. The host alone never
 supplies authentication, authorization, financial ownership, or legal identity.
 _Avoid_: Site portal domain, per-Site login host, sign-in on a Tenant-owned name,
 host as Tenant authority
@@ -454,7 +456,7 @@ Brand Kit as live portal authority, platform brand fallback
 A Tenant-facing experience whose visible product identity is the Tenant's, using
 the Tenant Donor Account Brand on authenticated donor surfaces without Asym
 co-branding. Those surfaces are served on a name Core controls (item 61 of
-#2877, 2 December 2026); only public Site surfaces use the Tenant's own domain. It still states
+#2877, 2 December 2026). Public Site pages use the Tenant's own domain. Each surface states
 every legally required controller, merchant, processor, payment, security, and
 accessibility fact truthfully; those facts are not branding.
 _Avoid_: white label as hidden legal identity, platform-powered badge, branding

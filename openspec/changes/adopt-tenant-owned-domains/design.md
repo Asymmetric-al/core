@@ -395,7 +395,9 @@ this decision, this section governs:
 - **The Target:** items 2, 4, 5 (for sign-in and dashboards), 6, 7 (as to Asym
   addresses for signed-in surfaces) and the paragraph limiting `admin.`,
   `donor.` and `missionary.asymmetric.al` to operations checks and demonstration
-  are superseded. Organization-owned names carry public websites only. Item 1
+  are superseded. For browser sessions, organization-owned names serve public
+  pages and hand sign-in off to Core. The 23 December clarification below
+  covers the API and Remote MCP. Item 1
   (DNS verification before serving a public website), item 3 (for public website
   host resolution) and the unchanged membership, row-check, donor-account,
   Site-attribution and money invariants still hold.
@@ -496,8 +498,7 @@ DOCS row):
   the Phase 2, 4, 5, 12, 17, 24, 25 and 26 requirement documents,
   enterprise-identity specification, and environment, release and architecture
   guides touched by N0 — superseded on 2 December 2026 in this same point.
-- `ADR-0214`, `ADR-0242`, `ADR-0243` and `ADR-0245` (added 22 December 2026; the
-  sentence above that `ADR-0243` is not changed records 2 December) — superseded
+- `ADR-0214`, `ADR-0242`, `ADR-0243` and `ADR-0245` (added 22 December 2026) — superseded
   on 2 December 2026 wherever they place sign-in, sign-up or a dashboard on a
   tenant-owned name.
 

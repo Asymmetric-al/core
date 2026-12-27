@@ -44,6 +44,7 @@ makes Eve internal to Asym's platform operators. Since
 [#3604](https://github.com/Asymmetric-al/core/pull/3604), Core checks the
 operator list when accepting recipients and again before delivery. For now a
 recipient must also administer the organization that holds the preference.
-The platform mail sender remains a separate prerequisite for email
-([AL-2910](https://github.com/Asymmetric-al/core/issues/2910)). _(Dated history:
+Eve email remains off until Core has its own verified sender
+([task 2.1a](../../openspec/changes/add-eve-email-discord-notifications/tasks.md#2-destinations-and-rendering)).
+_(Dated history:
 the Decision originally said "current `super_admin` profiles".)_
