@@ -2436,7 +2436,7 @@ type ReportScan = {
 };
 
 type Report = {
-  blockedRetry?: "held" | "claim" | "reschedule";
+  blockedRetry?: "held" | "claim" | "park" | "reschedule";
   persistent?: true;
   resumeFirstMessage?: true;
   rows: ("refuse" | "throw" | "disabled")[];
@@ -2479,12 +2479,12 @@ const reportSequence = fc.array(reportScans, { minLength: 1, maxLength: 3 });
 const reportCases: fc.Arbitrary<Report> = fc.oneof(
   fc.oneof(
     fc.record({
-      blockedRetry: fc.constantFrom("held", "claim", "reschedule"),
+      blockedRetry: fc.constantFrom("held", "claim", "reschedule", "park"),
       rows: fc.tuple(),
       scans: fc.tuple(),
     }),
     fc.record({
-      blockedRetry: fc.constantFrom("held", "claim"),
+      blockedRetry: fc.constantFrom("held", "claim", "park"),
       persistent: fc.constant(true),
       rows: fc.tuple(),
       scans: fc.tuple(),
@@ -2513,18 +2513,18 @@ function resolveReport(history: Report): ReportPlan {
       return [{ ...held, retryFault: "reschedule" }, oneSlot];
     }
 
+    const fault: Pick<Scan, "fault" | "retryFault"> = {
+      ...(history.blockedRetry === "claim" && { retryFault: "claim" }),
+      ...(history.blockedRetry === "park" && { fault: "deadLetter" }),
+    };
+
     const first: Scan =
       history.blockedRetry === "held"
         ? held
-        : { ...oneSlot, retries: ["exhausted"], retryFault: "claim" };
+        : { ...oneSlot, retries: ["exhausted"], ...fault };
 
     const next = history.persistent
-      ? {
-          ...oneSlot,
-          delay: 0,
-          repeatBlock: true as const,
-          ...(first.retryFault && { retryFault: first.retryFault }),
-        }
+      ? { ...oneSlot, ...fault, delay: 0, repeatBlock: true as const }
       : oneSlot;
 
     return [
@@ -2747,6 +2747,21 @@ const reportHistories = {
       enters: [RETRY_UNCLAIMED, REPEATED_BLOCK],
       build: (): Report => ({
         blockedRetry: "claim",
+        persistent: true,
+        rows: [],
+        scans: [],
+      }),
+    },
+    {
+      name: "the retry can be parked after the first scan",
+      enters: [BLOCKED_WORK_COMPLETED],
+      build: (): Report => ({ blockedRetry: "park", rows: [], scans: [] }),
+    },
+    {
+      name: "the retry cannot be parked across scans",
+      enters: [RETRY_UNPARKED, REPEATED_BLOCK],
+      build: (): Report => ({
+        blockedRetry: "park",
         persistent: true,
         rows: [],
         scans: [],
@@ -3533,7 +3548,11 @@ function reportOrder(plan: ReportPlan, steps: Step[], giftSlot?: number) {
         continue;
       }
 
-      if (cmd.repeatBlock || before.has(claim) || arrivedAs(retry, "held")) {
+      if (
+        (cmd.repeatBlock && cmd.fault !== "deadLetter") ||
+        before.has(claim) ||
+        arrivedAs(retry, "held")
+      ) {
         continue;
       }
 

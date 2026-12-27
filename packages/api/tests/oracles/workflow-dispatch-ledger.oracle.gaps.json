@@ -2807,6 +2807,17 @@
       "reference": "openspec/specs/workflow-orchestration/spec.md § Durable Work Uses Product Claims And A Shared Dispatch Ledger"
     },
     {
+      "key": "src/workflows/attachment-retry-recovery.ts#parkAttachmentRetry:if-true:if ( ! result . outcome ) { await yieldQueuePosition ( client , request , now ) . catch ( ( ) => undefined ) ; }",
+      "operator": "if-true",
+      "original": "!result.outcome",
+      "replacement": "true",
+      "outcome": "not-observed",
+      "law": "workflow.ledger.reports-recovery-failures",
+      "class": "allowed-alternative",
+      "reason": "When the request is already dead and ending the email fails, the probe also attempts to reschedule the request. The update requires its former pending or failed status, so it matches no row. Recovery still reports the failed email update and releases the claim. No reader sees a different request, email or report. The contract sets no query count. The parking example detects the extra call.",
+      "reference": "openspec/specs/workflow-orchestration/spec.md § Durable Work Uses Product Claims And A Shared Dispatch Ledger, Workflow Problems Escalate By Tenant Notification Policy; tests/unit/packages/api/workflows/attachment-retry-parking.test.ts"
+    },
+    {
       "key": "src/workflows/attachment-retry-recovery.ts#findDeadLetteredAttachmentRetries:binary-swap:for ( let from = 0 ; from < emails . length ; from += EMAILS_PER_LOOKUP ) { const page = emails . slice ( from , from + EMAILS_PER_LOOKUP ) ; const keys = page . map ( ( email ) => attachmentRetryKey ( email . id , email . attachment_retrieval_attempts ) , ) ; const expected = new Map ( page . map ( ( email , index ) => [ `${ email . tenant_id } / $ { keys [ index ] } `,\n        email.id,\n      ]),\n    );\n\n    const dead = await client\n      .from(\"workflow_dispatch_requests\")\n      .select(\"*\")\n      .eq(\"workflow_name\", EMAIL_INBOUND_PROCESS_EVENT)\n      .eq(\"status\", \"dead_letter\")\n      .in(\"idempotency_key\", keys)\n      .in(\"tenant_id\", [...new Set(page.map((email) => email.tenant_id))])\n      .eq(\"subject_type\", \"email_inbound_message\")\n      .in(\n        \"subject_id\",\n        page.map((email) => email.id),\n      )\n      .order(\"created_at\", { ascending: false })\n      .limit(DEAD_RETRIES_PER_LOOKUP);\n\n    if (dead.error) {\n      throw new Error(\n        ` inbound_attachment_retry_scan_failed : $ { dead . error . message } `,\n      );\n    }\n\n    found.push(\n      ...z\n        .array(workflowDispatchRequestRowSchema)\n        .parse(dead.data ?? [])\n        .filter(\n          (row) =>\n            expected.get(` $ { row . tenant_id } / $ { row . idempotency_key } `) ===\n            row.subject_id,\n        ),\n    );\n  }",
       "operator": "binary-swap",
       "original": "<",
