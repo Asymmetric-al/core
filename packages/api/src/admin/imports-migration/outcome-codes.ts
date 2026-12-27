@@ -194,6 +194,21 @@ export const OUTCOMES = {
     reason: "Some columns aren't confirmed yet.",
     nextStep: "Confirm each column in the Columns step.",
   },
+  address_source_needed: {
+    status: 409,
+    reason: "Do these addresses come from a change-of-address service?",
+    nextStep: "Answer this question in the Columns step.",
+  },
+  source_not_named: {
+    status: 409,
+    reason: "Which system do these IDs come from?",
+    nextStep: "Name the system in the Columns step.",
+  },
+  source_name_not_usable: {
+    status: 422,
+    reason: "We can't use this name for a system.",
+    nextStep: "Write the name in letters from A to Z.",
+  },
   required_columns_missing: {
     status: 409,
     reason: "A required field has no column.",

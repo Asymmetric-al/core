@@ -35,6 +35,10 @@ export const LARGE_TABLES = Object.freeze({
     "one or more rows per payout of every connected account, kept for good",
   "private.settlement_components":
     "one or more rows per balance movement of every connected account, kept for good",
+  "private.settlement_snapshots":
+    "one or more rows per payout whose list the provider completed, kept for good",
+  "private.settlement_snapshot_members":
+    "one row per balance movement of every kept payout list, kept for good",
   "public.donors":
     "one row per donor in every tenant, added by giving, imports and merges",
   "public.parties":
@@ -99,6 +103,8 @@ export const LARGE_TABLES = Object.freeze({
     "one receipt record per online donation, with a frozen snapshot of the gift",
   "public.account_links":
     "one row per sign-in account linked to a person in a tenant, added at every account claim",
+  "private.crm_duplicate_filings":
+    "one row per person an import added beside somebody it might be, kept so a second try gets the same answer",
   "private.import_bindings":
     "one row per imported gift and per imported person, kept so an import can run again",
   "private.donor_giving":
@@ -178,6 +184,8 @@ export const LARGE_TABLES = Object.freeze({
     "one row per organization and day, kept as evidence of the retention sweep",
   "public.imports_migration_sweep_findings":
     "one row per change of what the retention sweep answers for an import, kept as evidence",
+  "public.imports_migration_row_duplicates":
+    "one row per person an import added after an uncertain match, kept as run evidence",
 });
 
 export const LOCK_KINDS = Object.freeze({
