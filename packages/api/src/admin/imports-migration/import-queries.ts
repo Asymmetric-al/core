@@ -116,14 +116,21 @@ export type CheckView =
       readonly nextStep: string;
     };
 
-function noticeOf({ status, stopped }: ImportRecord): string | undefined {
+function noticeOf(
+  { status, stopped }: ImportRecord,
+  rowsAreDeleted: boolean,
+): string | undefined {
   if (stopped !== undefined) {
     const { reason, nextStep } = OUTCOMES[stopped];
 
     return `${reason} ${nextStep}`;
   }
 
-  return status === "importing" ? IMPORT_WORDS.canLeave : undefined;
+  if (status === "importing") {
+    return IMPORT_WORDS.canLeave;
+  }
+
+  return rowsAreDeleted ? IMPORT_WORDS.rowsDeleted : undefined;
 }
 
 export interface ImportView {
@@ -474,6 +481,11 @@ export function createImportQueries({
     );
   };
 
+  const refusedOneImport = async (subject: AccessSubject) =>
+    (await holds(subject, "imports.prepare"))
+      ? undefined
+      : await refusedFor(subject, "imports.view");
+
   const fieldsFor = async (subject: AccessSubject) =>
     (await owners?.peopleFields(subject))?.fields ?? [];
 
@@ -619,7 +631,7 @@ export function createImportQueries({
       { subject, client }: ImportCaller,
       importId: string,
     ): Promise<ImportView | Refused> {
-      const refused = await refusedFor(subject, "imports.view");
+      const refused = await refusedOneImport(subject);
 
       if (refused !== undefined) {
         return refused;
@@ -670,7 +682,7 @@ export function createImportQueries({
               })),
         outcomes: { written: record.written, notWritten: record.notWritten },
         confirm: ready ? addPeople(plan.new) : undefined,
-        notice: noticeOf(record),
+        notice: noticeOf(record, confirmed && mapping === null),
         overrides:
           mapping === null
             ? []
@@ -764,7 +776,7 @@ export function createImportQueries({
       { hidden = false }: { readonly hidden?: boolean } = {},
     ): Promise<RowsView | Refused> {
       const { subject, client } = caller;
-      const refused = await refusedFor(subject, "imports.view");
+      const refused = await refusedOneImport(subject);
 
       if (refused !== undefined) {
         return refused;
@@ -834,7 +846,7 @@ export function createImportQueries({
       given: Json,
     ): Promise<OutcomeView | Refused> {
       const { subject, client } = caller;
-      const refused = await refusedFor(subject, "imports.view");
+      const refused = await refusedOneImport(subject);
 
       if (refused !== undefined) {
         return refused;

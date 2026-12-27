@@ -30,7 +30,7 @@ import {
 } from "./fund-names";
 import { AliasCheckFailed, AliasWarningsSummary } from "./worker-alias";
 import { CreateWorkerDialog } from "./worker-dialogs";
-import { WorkerBadges } from "./worker-display";
+import { WorkerBadges, loginLabel } from "./worker-display";
 import { workerViewOf, workersHref } from "./worker-view";
 import type { WorkerView } from "./worker-view";
 import {
@@ -88,7 +88,7 @@ function workerColumns(view: WorkerView): ColumnDef<Worker>[] {
     {
       id: "login",
       header: "Login",
-      cell: ({ row }) => (row.original.hasLogin ? "Linked" : "None"),
+      cell: ({ row }) => loginLabel(row.original),
     },
   ];
 }
@@ -121,7 +121,7 @@ function WorkerCard({ worker, view }: { worker: Worker; view: WorkerView }) {
           ) : null}
           <WorkerBadges worker={worker} />
           <span className="text-xs text-muted-foreground">
-            Login: {worker.hasLogin ? "Linked" : "None"}
+            Login: {loginLabel(worker)}
           </span>
         </div>
       </ItemContent>
