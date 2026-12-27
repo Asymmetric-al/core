@@ -241,7 +241,7 @@ test("keeps the same agent when a person has to confirm who they are first", asy
   type(/^Name/, "Reports");
   fireEvent.click(button("Make agent"));
   await expect(
-    screen.findByText("Confirm your identity."),
+    screen.findByText("When you have confirmed it, choose “Make agent” again."),
   ).resolves.toBeTruthy();
   reply = SAVED;
   fireEvent.click(button("Make agent"));
@@ -460,6 +460,29 @@ test("shows an agent's programs by their host first, and disconnects one or all 
     expect(sent).toHaveBeenCalledWith("/programs/end", {
       clientId: PROGRAM.clientId,
     }),
+  );
+});
+
+test("says that Core's own command line has no address to go by", async () => {
+  connections = [
+    {
+      ...PROGRAM,
+      clientId: "asym",
+      programHost: "asym",
+      programName: "asym",
+    },
+  ];
+  show();
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Programs of Books" }),
+  );
+
+  const programs = await screen.findByRole("list", {
+    name: "Programs of Books",
+  });
+
+  expect(programs.textContent).toMatch(
+    /^asymCore’s own command line\. It has no web address, so Core can’t check that it is the real one\.Read accounting reports/,
   );
 });
 

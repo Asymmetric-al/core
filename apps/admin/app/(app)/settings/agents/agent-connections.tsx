@@ -25,6 +25,12 @@ export function ProgramName({ name }: { name: string }) {
   return <bdi className="block overflow-hidden wrap-anywhere">{name}</bdi>;
 }
 
+export const hasWebAddress = ({ clientId }: { clientId: string }) =>
+  URL.canParse(clientId);
+
+export const COMMAND_LINE =
+  "Core’s own command line. It has no web address, so Core can’t check that it is the real one.";
+
 const disconnect = (connection: AgentConnection): Ending => ({
   title: `Disconnect ${connection.programHost}?`,
   description:
@@ -71,13 +77,19 @@ function ConnectionRow({
     <li className="flex flex-col gap-2 border-t py-3 first:border-t-0">
       <div className="flex flex-col gap-1 text-sm">
         <p className="font-medium wrap-anywhere">{programHost}</p>
-        <p className="text-muted-foreground">
-          {PROGRAM_NAME_LABEL}:
-          <ProgramName name={connection.programName} />
-        </p>
-        <p className="text-xs text-muted-foreground wrap-anywhere">
-          {connection.clientId}
-        </p>
+        {hasWebAddress(connection) ? (
+          <>
+            <p className="text-muted-foreground">
+              {PROGRAM_NAME_LABEL}:
+              <ProgramName name={connection.programName} />
+            </p>
+            <p className="text-xs text-muted-foreground wrap-anywhere">
+              {connection.clientId}
+            </p>
+          </>
+        ) : (
+          <p className="text-muted-foreground">{COMMAND_LINE}</p>
+        )}
         <p>
           {connection.capabilities
             .map((capability) => rightWords(capability).label)

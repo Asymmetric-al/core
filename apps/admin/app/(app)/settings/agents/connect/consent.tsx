@@ -20,8 +20,13 @@ import { useMutation } from "@tanstack/react-query";
 import { useId, useState } from "react";
 import type { ReactNode } from "react";
 
-import { PROGRAM_NAME_LABEL, ProgramName } from "../agent-connections";
-import { Problem } from "../agent-parts";
+import {
+  COMMAND_LINE,
+  PROGRAM_NAME_LABEL,
+  ProgramName,
+  hasWebAddress,
+} from "../agent-connections";
+import { NotDone, Problem } from "../agent-parts";
 import { AgentRightsDialog } from "../agent-rights-dialog";
 import { inDays, rightWords, usableRights } from "../agent-text";
 import { allowConnection, refuseConnection } from "../agents-api";
@@ -117,12 +122,18 @@ function Program({ request }: { request: ConnectionRequest }) {
         <p className="text-sm text-muted-foreground">wants to connect.</p>
       </div>
       <dl className="flex flex-col gap-3">
-        {program.name === null ? null : (
-          <Fact term={PROGRAM_NAME_LABEL}>
-            <ProgramName name={program.name} />
-          </Fact>
+        {hasWebAddress(program) ? (
+          <>
+            {program.name === null ? null : (
+              <Fact term={PROGRAM_NAME_LABEL}>
+                <ProgramName name={program.name} />
+              </Fact>
+            )}
+            <Fact term="Its full address">{program.clientId}</Fact>
+          </>
+        ) : (
+          <Fact term="What it is">{COMMAND_LINE}</Fact>
         )}
-        <Fact term="Its full address">{program.clientId}</Fact>
         <Fact term="Where the key goes">
           {goesTo.kind === "this_computer"
             ? "To a program on this computer. Only continue if you just started it."
@@ -269,11 +280,12 @@ export function Consent({
         </section>
       ) : null}
       {failed ? (
-        <Problem
+        <NotDone
           title={
             allow.error ? "The program wasn’t allowed" : "This didn’t work"
           }
-          message={failed.message}
+          error={failed}
+          again="Allow"
         />
       ) : null}
       <div className="flex flex-wrap gap-2">

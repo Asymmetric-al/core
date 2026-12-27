@@ -27,7 +27,7 @@ import { useId, useRef, useState } from "react";
 import type { SubmitEvent } from "react";
 import { toast } from "sonner";
 
-import { Problem } from "./agent-parts";
+import { NotDone } from "./agent-parts";
 import {
   dateFieldValue,
   endOfDay,
@@ -302,7 +302,11 @@ export function AgentRightsDialog({
             </p>
           )}
           {save.isError ? (
-            <Problem title={words.failed} message={save.error.message} />
+            <NotDone
+              title={words.failed}
+              error={save.error}
+              again={words.save}
+            />
           ) : null}
           <DialogFooter>
             <Button

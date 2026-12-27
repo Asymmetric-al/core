@@ -297,6 +297,41 @@ test("warns that a program on this computer gets the key", async () => {
   ).resolves.toBeTruthy();
 });
 
+test("says that Core's own command line has no address to go by", async () => {
+  request = {
+    ...OPEN,
+    program: { clientId: "asym", host: "asym", name: "asym" },
+    goesTo: { kind: "this_computer" },
+  };
+  show();
+  await screen.findByRole("button", { name: "Allow" });
+  const program = screen.getByRole("region", { name: "The program" });
+  expect(program.textContent).toMatch(
+    /^asymwants to connect\.What it isCore’s own command line\. It has no web address, so Core can’t check that it is the real one\.Where the key goes/,
+  );
+  expect(within(program).getAllByText("asym")).toHaveLength(1);
+});
+
+test("sends the person back to Allow once they confirmed who they are", async () => {
+  decide = () =>
+    Response.json(
+      {
+        error: "Confirm your identity to continue.",
+        code: "FRESH_PROOF_REQUIRED",
+      },
+      { status: 403 },
+    );
+  show();
+  fireEvent.click(await screen.findByRole("button", { name: "Allow" }));
+  const note = await screen.findByRole("alert");
+  expect(note.textContent).toBe(
+    "Core needs your password firstWhen you have confirmed it, choose “Allow” again.",
+  );
+  decide = () => Response.json({ location: BACK });
+  fireEvent.click(button("Allow"));
+  await waitFor(() => expect(leave).toHaveBeenCalledExactlyOnceWith(BACK));
+});
+
 test("makes the first agent here and keeps the request", async () => {
   agents = [];
   show();

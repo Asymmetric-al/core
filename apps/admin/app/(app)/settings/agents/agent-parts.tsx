@@ -19,6 +19,9 @@ import { Button } from "@asym/ui/components/shadcn/button";
 import { useMutation } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { toast } from "sonner";
+import { z } from "zod";
+
+import { RefusedWriteError } from "@/features/mission-control/route-answer";
 
 import { rightWords, whyNotUsable } from "./agent-text";
 
@@ -48,6 +51,34 @@ export function Problem({
       </AlertDescription>
     </Alert>
   );
+}
+
+const passwordFirst = z.object({ code: z.literal("FRESH_PROOF_REQUIRED") });
+
+export function NotDone({
+  title,
+  error,
+  again,
+}: {
+  title: string;
+  error: Error;
+  again: string;
+}) {
+  if (
+    error instanceof RefusedWriteError &&
+    passwordFirst.safeParse(error.payload).success
+  ) {
+    return (
+      <Alert role="alert">
+        <AlertTitle>Core needs your password first</AlertTitle>
+        <AlertDescription>
+          When you have confirmed it, choose “{again}” again.
+        </AlertDescription>
+      </Alert>
+    );
+  }
+
+  return <Problem title={title} message={error.message} />;
 }
 
 export function RightsOf({ agent }: { agent: Agent }) {
