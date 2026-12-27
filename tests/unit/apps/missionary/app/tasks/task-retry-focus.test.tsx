@@ -11,6 +11,7 @@ import {
 import { afterEach, expect, test, vi } from "vitest";
 import { useTasks } from "@asym/lib/hooks";
 import type { Task } from "@asym/lib/hooks/use-tasks";
+import { DonorTasks } from "../../../../../../apps/missionary/app/donors/donor-tasks";
 import TasksPage, {
   TasksPageView,
   useTasksPageView,
@@ -62,6 +63,7 @@ async function startRetry() {
   button.focus();
   fireEvent.click(button);
   await waitFor(() => expect(refresh).toHaveBeenCalledOnce());
+  expect(screen.queryByText("No tasks yet")).toBeNull();
   expect(button.isConnected).toBe(true);
   expect(document.activeElement).toBe(button);
   expect(button.getAttribute("aria-disabled")).toBe("true");
@@ -136,4 +138,190 @@ test("announces again when the tasks fail with the same message", async () => {
   // A new alert node, so the unchanged message is read out again.
   expect(alert).not.toBe(firstAlert);
   expect(alert.textContent).toContain("Fixture load failure");
+});
+
+test("Refresh tasks joins a pending read so a refusal clears loaded tasks", async () => {
+  const pending = Promise.withResolvers<TaskAnswer>();
+  const answers = [taskList([task]), pending.promise];
+  const read = vi.fn(() => answers.shift() ?? failure("Later failure"));
+  serveTasks(read);
+  await renderLoaded(<TasksPage />);
+  await screen.findByText("Call partner");
+
+  const refresh = screen.getByRole("button", { name: "Refresh tasks" });
+  fireEvent.click(refresh);
+  await waitFor(() => expect(read).toHaveBeenCalledTimes(2));
+  fireEvent.click(refresh);
+  await act(async () => {
+    pending.resolve(
+      Response.json({ error: "Access refused" }, { status: 403 }),
+    );
+  });
+
+  await waitFor(() => expect(screen.queryByText("Call partner")).toBeNull());
+  await screen.findByRole("button", { name: "Try again" });
+  expect(read).toHaveBeenCalledTimes(2);
+});
+
+test("keeps the loaded tasks on a transient 500 refresh and shows the retained notice with a working Retry", async () => {
+  let viewCalls = 0;
+
+  const pending = Promise.withResolvers<TaskAnswer>();
+
+  const answers = [
+    taskList([task]),
+    failure("Server error"),
+    pending.promise,
+    taskList([task]),
+  ];
+
+  serveTasks(() => {
+    const answer = answers[viewCalls] ?? taskList([task]);
+    viewCalls += 1;
+
+    return answer;
+  });
+
+  const { getQueryClient } = await import("@asym/database/providers");
+
+  await renderLoaded(<TasksPage />);
+  await screen.findByText("Call partner");
+
+  await act(async () => {
+    await getQueryClient().refetchQueries({
+      queryKey: ["missionary", "tasks"],
+    });
+  });
+
+  await waitFor(() =>
+    expect(
+      screen.getByText(
+        "These are your last loaded tasks. They may be out of date.",
+      ),
+    ).toBeTruthy(),
+  );
+
+  expect(screen.getByText("Call partner")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+  const retry = screen.getByRole("button", { name: "Retry" });
+  retry.focus();
+  fireEvent.click(retry);
+  await waitFor(() => expect(viewCalls).toBe(3));
+  expect(retry.isConnected).toBe(true);
+  expect(document.activeElement).toBe(retry);
+  expect(retry.getAttribute("aria-disabled")).toBe("true");
+  await act(async () => pending.resolve(failure("Unavailable")));
+  await waitFor(() =>
+    expect(retry.getAttribute("aria-disabled")).not.toBe("true"),
+  );
+  expect(document.activeElement).toBe(retry);
+  expect(screen.getByText("Call partner")).toBeTruthy();
+  fireEvent.click(retry);
+  await waitFor(() => expect(retry.isConnected).toBe(false));
+  expect(document.activeElement).toBe(
+    screen.getByRole("heading", { level: 1, name: "Tasks" }),
+  );
+});
+
+test("keeps the loaded empty board during the first manual refresh", async () => {
+  const pending = Promise.withResolvers<TaskAnswer>();
+
+  const read = vi
+    .fn<() => TaskAnswer | Promise<TaskAnswer>>()
+    .mockReturnValueOnce(taskList([]))
+    .mockReturnValue(pending.promise);
+
+  serveTasks(read);
+  await renderLoaded(<TasksPage />);
+  const empty = await screen.findByRole("heading", { name: "No tasks yet" });
+
+  fireEvent.click(screen.getByRole("button", { name: "Refresh tasks" }));
+  await waitFor(() => expect(read).toHaveBeenCalledTimes(2));
+  expect(screen.queryByRole("heading", { name: "No tasks yet" })).toBe(empty);
+
+  await act(async () => pending.resolve(taskList([task])));
+  await screen.findByText("Call partner");
+  expect(screen.queryByText("No tasks yet")).toBeNull();
+});
+
+async function staleEmptyBoard() {
+  const pending = Promise.withResolvers<TaskAnswer>();
+
+  const read = vi
+    .fn<() => TaskAnswer | Promise<TaskAnswer>>()
+    .mockReturnValueOnce(taskList([]))
+    .mockReturnValueOnce(failure("Server error"))
+    .mockReturnValue(pending.promise);
+
+  serveTasks(read);
+  const { getQueryClient } = await import("@asym/database/providers");
+  await renderLoaded(<TasksPage />);
+  const empty = await screen.findByRole("heading", { name: "No tasks yet" });
+  const client = getQueryClient();
+  await act(() =>
+    client.refetchQueries({ queryKey: ["missionary", "tasks", "view"] }),
+  );
+  const retry = await screen.findByRole("button", { name: "Retry" });
+  expect(screen.getByRole("heading", { name: "No tasks yet" })).toBe(empty);
+
+  return { client, empty, pending, read, retry };
+}
+
+test("keeps an empty board visible while Retry reloads the last task view after a 500", async () => {
+  const { empty, pending, read, retry } = await staleEmptyBoard();
+  retry.focus();
+  fireEvent.click(retry);
+  await waitFor(() => expect(read).toHaveBeenCalledTimes(3));
+  expect(retry.getAttribute("aria-disabled")).toBe("true");
+  expect(screen.getByText(/last loaded tasks/)).toBeTruthy();
+  expect(screen.getByRole("heading", { name: "No tasks yet" })).toBe(empty);
+  await act(async () => pending.resolve(taskList([task])));
+  await screen.findByText("Call partner");
+  expect(screen.queryByText("No tasks yet")).toBeNull();
+  expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+});
+
+test("stale counts cannot make a list that has never loaded look empty", async () => {
+  const { client, pending, read } = await staleEmptyBoard();
+  await act(() =>
+    client.refetchQueries({ queryKey: ["missionary", "tasks", "counts"] }),
+  );
+  fireEvent.click(screen.getByRole("button", { name: "List view" }));
+  await waitFor(() => expect(read).toHaveBeenCalledTimes(3));
+  expect(screen.getByText(/last loaded tasks/)).toBeTruthy();
+  expect(screen.queryByText("No tasks yet")).toBeNull();
+  expect(screen.queryByText("All caught up")).toBeNull();
+  await act(async () => pending.resolve(taskList([task])));
+  await screen.findByText("Call partner");
+});
+
+test("the donor panel marks stale tasks, keeps them while retrying and returns to Add task", async () => {
+  const donorTask = { ...task, donor_id: "donor-1" };
+  const fresh = taskList([donorTask]);
+  const pending = Promise.withResolvers<TaskAnswer>();
+  let answer: TaskAnswer | Promise<TaskAnswer> = fresh;
+  serveTasks(() => answer);
+  const { getQueryClient } = await import("@asym/database/providers");
+  await renderLoaded(<DonorTasks donorId="donor-1" donorName="Dawn" />);
+  await screen.findByText("Call partner");
+  answer = failure("Server error");
+  await act(async () => {
+    await getQueryClient().refetchQueries({
+      queryKey: ["missionary", "tasks"],
+    });
+  });
+  const retry = await screen.findByRole("button", { name: "Retry" });
+  expect(screen.getByText("Call partner")).toBeTruthy();
+  answer = pending.promise;
+  retry.focus();
+  fireEvent.click(retry);
+  await waitFor(() => expect(retry.getAttribute("aria-disabled")).toBe("true"));
+  expect(document.activeElement).toBe(retry);
+  expect(screen.getByText("Call partner")).toBeTruthy();
+  await act(async () => pending.resolve(fresh));
+  await waitFor(() => expect(retry.isConnected).toBe(false));
+  expect(screen.getByText("Call partner")).toBeTruthy();
+  expect(document.activeElement).toBe(
+    screen.getByRole("button", { name: "Add task" }),
+  );
 });
