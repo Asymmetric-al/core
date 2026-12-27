@@ -1,7 +1,9 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { z } from "zod";
 
-import type { QueryKey } from "@tanstack/react-query";
+import { runDetached } from "./detached";
+
+import type { Query, QueryCache, QueryKey } from "@tanstack/react-query";
 
 const STATUS_BY_POSTGRES_ERROR_CODE = new Map([["42501", 403]]);
 
@@ -68,12 +70,20 @@ export function readErrorStatus(cause: unknown): number | undefined {
   return undefined;
 }
 
+export class ListAccessRefusalError extends Error {
+  override readonly name = "ListAccessRefusalError";
+}
+
 export function readRefusalKind(
   error: Error | null | undefined,
 ): "forbidden" | "unavailable" | null {
   const status = error ? readErrorStatus(error) : undefined;
 
-  if (status === 401 || status === 403) {
+  if (
+    error instanceof ListAccessRefusalError ||
+    status === 401 ||
+    status === 403
+  ) {
     return "forbidden";
   }
 
@@ -83,7 +93,11 @@ export function readRefusalKind(
 const TRANSIENT_FAILURE_STATUSES = new Set([408, 425, 429]);
 
 function isRejectedAnswer(error: Error): boolean {
-  return error instanceof z.ZodError || error.cause instanceof z.ZodError;
+  return (
+    error instanceof z.ZodError ||
+    error.cause instanceof z.ZodError ||
+    error.cause instanceof SyntaxError
+  );
 }
 
 export function isTransientLoadFailure(error: Error): boolean {
@@ -98,6 +112,46 @@ export function isTransientLoadFailure(error: Error): boolean {
   }
 
   return status >= 500 || TRANSIENT_FAILURE_STATUSES.has(status);
+}
+
+export function withdrawFailedRead(
+  queryCache: QueryCache,
+  failed: Query<unknown, unknown>,
+  error: Error,
+  errorUpdatedAt: number,
+) {
+  const list = failed.meta?.withdrawOnRefusal;
+
+  if (
+    (list === undefined && failed.meta?.withdrawWithList === undefined) ||
+    isTransientLoadFailure(error)
+  ) {
+    return;
+  }
+
+  const affected =
+    list !== undefined && readRefusalKind(error) !== null
+      ? queryCache.findAll({
+          predicate: (entry) =>
+            entry.meta?.withdrawOnRefusal === list ||
+            entry.meta?.withdrawWithList === list,
+        })
+      : [failed];
+
+  for (const query of affected) {
+    if (query.state.fetchStatus !== "idle") {
+      runDetached(query.cancel({ silent: true }));
+    }
+
+    query.setState({
+      data: undefined,
+      dataUpdatedAt: 0,
+      error,
+      errorUpdatedAt,
+      status: "error",
+      fetchStatus: "idle",
+    });
+  }
 }
 
 export function useListLoadOptions(list: QueryKey, retryLimit = 3) {

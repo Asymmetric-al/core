@@ -68,6 +68,14 @@ const SHARED_BUILDERS = PSQL_STARTERS.slice(0, 3);
  * sorted as psqlLines gives them, duplicates kept.
  */
 const PSQL_NAMERS = {
+  "scripts/github/install-postgresql-client.sh": {
+    reason:
+      "asks the shared version checker to test the runner's default client before attempting an install, with no database address",
+    lines: [
+      'import { requirePsqlHonoursRequireAuth } from "./scripts/lib/psql.mjs";',
+      'requirePsqlHonoursRequireAuth({ psqlBin: "psql" });',
+    ],
+  },
   "scripts/platform/operators.mjs": {
     reason:
       "imports the shared connection checker and calls the shared runner with transaction inputs and arguments that never ask for a password (review 4650094359 on #2741: a comment line changed, no psql is started)",
