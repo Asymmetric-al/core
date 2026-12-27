@@ -574,10 +574,10 @@ test("returns to Try again and says so again when the retry fails", async () => 
   const firstAlert = screen.getByRole("alert");
   fireEvent.click(retry);
 
-  fixture.error = new Error("Still offline");
+  fixture.error = new Error("Refused");
   await act(async () =>
     pending.resolve(
-      Response.json({ error: fixture.error?.message }, { status: 500 }),
+      Response.json({ error: fixture.error?.message }, { status: 422 }),
     ),
   );
   const again = screen.getByRole("button", { name: "Try again" });
@@ -625,10 +625,10 @@ test("leaves focus alone when the settings recover on their own after a retry th
   fireEvent.click(screen.getByRole("button", { name: "Try again" }));
   expect(document.activeElement).toBe(document.body);
 
-  fixture.error = new Error("Still offline");
+  fixture.error = new Error("Refused");
   await act(async () =>
     pending.resolve(
-      Response.json({ error: fixture.error?.message }, { status: 500 }),
+      Response.json({ error: fixture.error?.message }, { status: 422 }),
     ),
   );
   expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
@@ -651,10 +651,10 @@ test("keeps focus in the tab when the settings recover on their own while Try ag
   fixture.refetch.mockReturnValueOnce(pending.promise);
   const { view, retry } = failToLoad({ cached: true });
   fireEvent.click(retry);
-  fixture.error = new Error("Still offline");
+  fixture.error = new Error("Refused");
   await act(async () =>
     pending.resolve(
-      Response.json({ error: fixture.error?.message }, { status: 500 }),
+      Response.json({ error: fixture.error?.message }, { status: 422 }),
     ),
   );
   expect(document.activeElement).toBe(retry);
@@ -666,4 +666,140 @@ test("keeps focus in the tab when the settings recover on their own while Try ag
   view.rerender(page());
   expect(textbox("First name")).toBeTruthy();
   expect(document.activeElement).toBe(profilePanel());
+});
+
+test("keeps the profile form on screen (no Try again) when a background 500 refresh fails over cached settings", () => {
+  fixture.cached = true;
+  fixture.error = Object.assign(new Error("Server error"), { status: 500 });
+  renderPage();
+
+  expect(textbox("First name")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: /Try again/ })).toBeNull();
+});
+
+test("keeps the profile form on screen when a background 401 shows the sign-in-ended message", () => {
+  fixture.cached = true;
+  fixture.error = Object.assign(new Error("Unauthorized"), { status: 401 });
+  renderPage();
+
+  expect(textbox("First name")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: /Try again/ })).toBeNull();
+  expect(screen.getByText(/Your sign-in has ended/)).toBeTruthy();
+});
+
+test("clears the editable form on a 403 refusal over cached settings and marks the profile unavailable", () => {
+  fixture.cached = true;
+  fixture.error = Object.assign(new Error("Forbidden"), { status: 403 });
+  renderPage();
+
+  expect(screen.queryByRole("textbox", { name: "First name" })).toBeNull();
+  expect(
+    within(profilePanel()).getByText(
+      "Your profile is unavailable in this account.",
+    ),
+  ).toBeTruthy();
+});
+
+test("Refresh settings joins a background refusal instead of replacing it with a failed read", async () => {
+  fixture.cached = true;
+  fixture.error = Object.assign(new Error("Server error"), { status: 500 });
+  const pending = Promise.withResolvers<Response>();
+  fixture.refetch
+    .mockReturnValueOnce(pending.promise)
+    .mockResolvedValueOnce(new Response(null, { status: 500 }));
+  renderPage();
+  const background = getQueryClient().refetchQueries({ queryKey });
+  await waitFor(() => expect(fixture.refetch).toHaveBeenCalledOnce());
+  fireEvent.click(
+    within(profilePanel()).getByRole("button", { name: "Refresh settings" }),
+  );
+  await act(async () => {
+    pending.resolve(Response.json({ error: "Forbidden" }, { status: 403 }));
+    await background;
+  });
+  expect(fixture.refetch).toHaveBeenCalledOnce();
+  await waitFor(() =>
+    expect(screen.queryByRole("textbox", { name: "First name" })).toBeNull(),
+  );
+  expect(getQueryClient().getQueryData(queryKey)).toBeUndefined();
+});
+
+test("repeated refresh clicks after a confirmed save let a pending 403 withdraw both tabs", async () => {
+  const pending = Promise.withResolvers<Response>();
+  fixture.mutateAsync.mockResolvedValueOnce(
+    Response.json({ saved: true, portal: null, refreshError: "Unavailable" }),
+  );
+  fixture.refetch
+    .mockResolvedValueOnce(new Response(null, { status: 500 }))
+    .mockReturnValueOnce(pending.promise)
+    .mockResolvedValueOnce(new Response(null, { status: 500 }));
+  renderPage();
+  fireEvent.change(textbox("Phone"), { target: { value: "555-0199" } });
+  fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+
+  const refresh = await within(profilePanel()).findByRole("button", {
+    name: "Refresh settings",
+  });
+
+  const background = getQueryClient().refetchQueries({ queryKey });
+  await waitFor(() => expect(fixture.refetch).toHaveBeenCalledTimes(2));
+  fireEvent.click(refresh);
+  fireEvent.click(refresh);
+  expect(refresh.getAttribute("aria-disabled")).toBe("true");
+  fireEvent.click(screen.getByRole("tab", { name: "Email & privacy" }));
+
+  const busy = within(emailPanel()).getByRole("button", {
+    name: "Refreshing…",
+  });
+
+  expect(busy.getAttribute("aria-disabled")).toBe("true");
+  fireEvent.click(busy);
+  await act(async () => {
+    pending.resolve(Response.json({ error: "Forbidden" }, { status: 403 }));
+    await background;
+  });
+  await waitFor(() =>
+    expect(within(emailPanel()).queryAllByRole("switch")).toHaveLength(0),
+  );
+  expect(getQueryClient().getQueryData(queryKey)).toBeUndefined();
+  fireEvent.click(screen.getByRole("tab", { name: "Profile" }));
+  expect(screen.queryByRole("textbox", { name: "Phone" })).toBeNull();
+  expect(
+    screen.getByText("Your profile is unavailable in this account."),
+  ).toBeTruthy();
+  expect(fixture.refetch).toHaveBeenCalledTimes(2);
+  expect(fixture.mutateAsync).toHaveBeenCalledOnce();
+});
+
+test("qualifies cached privacy settings and refreshes either tab without discarding a profile draft", async () => {
+  fixture.cached = true;
+  fixture.error = Object.assign(new Error("Server error"), { status: 500 });
+  fixture.refetch.mockResolvedValueOnce(Response.json({ portal: snapshot() }));
+  renderPage();
+  fireEvent.change(textbox("First name"), { target: { value: "Unsaved" } });
+  expect(
+    within(profilePanel()).getByText(/settings may be out of date/i),
+  ).toBeTruthy();
+  fireEvent.click(screen.getByRole("tab", { name: "Email & privacy" }));
+  expect(
+    within(emailPanel()).getByText(/settings may be out of date/i),
+  ).toBeTruthy();
+  expect(
+    within(emailPanel()).getByRole("switch", { name: /Show my name/ }),
+  ).toBeTruthy();
+
+  const refresh = within(emailPanel()).getByRole("button", {
+    name: "Refresh settings",
+  });
+
+  act(() => refresh.focus());
+  fireEvent.click(refresh);
+  await waitFor(() => expect(fixture.refetch).toHaveBeenCalledOnce());
+  await waitFor(() =>
+    expect(screen.queryByText(/settings may be out of date/i)).toBeNull(),
+  );
+  expect(document.activeElement).toBe(emailPanel());
+  fireEvent.click(screen.getByRole("tab", { name: "Profile" }));
+  expect(textbox("First name").value).toBe("Unsaved");
+  expect(fixture.mutateAsync).not.toHaveBeenCalled();
 });

@@ -70,6 +70,18 @@ export function webStudioRefusalDigest(refusal: WebStudioRefusal): string {
   return `${REFUSAL_DIGEST_PREFIX}${refusal}`;
 }
 
+export function webStudioRefusalFromDigest(
+  digest: string,
+): WebStudioRefusal | null {
+  if (!digest.startsWith(REFUSAL_DIGEST_PREFIX)) {
+    return null;
+  }
+
+  const named = digest.slice(REFUSAL_DIGEST_PREFIX.length);
+
+  return isWebStudioRefusal(named) ? named : null;
+}
+
 const FLIGHT_ERROR_LINE = /^[0-9a-f]+:E(.*)$/;
 
 /** The refusal a server action's answer names in its error digest, if any. */
@@ -98,23 +110,15 @@ export function readWebStudioRefusalDigest(
     }
 
     if (
-      !isPlainObject(parsed) ||
-      !("digest" in parsed) ||
-      !isString(parsed.digest)
+      isPlainObject(parsed) &&
+      "digest" in parsed &&
+      isString(parsed.digest)
     ) {
-      continue;
-    }
+      const refusal = webStudioRefusalFromDigest(parsed.digest);
 
-    const { digest } = parsed;
-
-    if (!digest.startsWith(REFUSAL_DIGEST_PREFIX)) {
-      continue;
-    }
-
-    const named = digest.slice(REFUSAL_DIGEST_PREFIX.length);
-
-    if (isWebStudioRefusal(named)) {
-      return named;
+      if (refusal) {
+        return refusal;
+      }
     }
   }
 

@@ -486,8 +486,7 @@ export function DonorFeedView({
     reloading,
     denial,
     failureCount,
-    retryBusy,
-    loadMoreBusy,
+    busy,
     pressLabel,
     reload,
     errorView,
@@ -495,7 +494,7 @@ export function DonorFeedView({
     loadMore,
     showAll,
   } = useFeedRecovery(
-    { feedQuery, posts, filteredPosts },
+    { feedQuery, filteredPosts },
     { page: pageRef, loadButton: loadButtonRef, showAll: showAllRef },
   );
 
@@ -564,12 +563,11 @@ export function DonorFeedView({
         <Button
           ref={loadButtonRef}
           variant="outline"
-          // Another press would restart the fetch.
-          disabled={retryBusy}
+          disabled={busy}
           focusableWhenDisabled
           onClick={retry}
         >
-          {pressLabel(retryBusy, "Try again", "Trying again…")}
+          {pressLabel(busy, "Try again", "Trying again…")}
         </Button>
       </div>
     );
@@ -579,11 +577,11 @@ export function DonorFeedView({
         <Button
           ref={loadButtonRef}
           variant="outline"
-          disabled={loadMoreBusy}
+          disabled={busy}
           focusableWhenDisabled
           onClick={loadMore}
         >
-          {pressLabel(loadMoreBusy, "Load more updates", "Loading…")}
+          {pressLabel(busy, "Load more updates", "Loading…")}
         </Button>
       </div>
     );

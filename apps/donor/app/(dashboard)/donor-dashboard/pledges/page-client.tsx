@@ -4,6 +4,7 @@ import { formatPledgeDate } from "@asym/api/donor-portal/pledge-view";
 import { formatMoney, isSupportedCurrency } from "@asym/api/money";
 import { useDonorPortalSnapshot, useDonorWallet } from "@asym/database/hooks";
 import type { DonorPortalRecurringGift } from "@asym/database/hooks";
+import { readLoadFailure } from "@asym/database/load-failure";
 import { PageHeader } from "@asym/ui/components/page-header";
 import {
   Avatar,
@@ -224,9 +225,13 @@ export default function DonorPledgesPage() {
   const loading =
     snapshot.isLoading || (snapshot.isPending && snapshot.isPaused);
 
+  const snapshotFailure = readLoadFailure(snapshot.error, {
+    hasRows: snapshot.data !== undefined,
+  });
+
   // However the gifts recover, focus on the error view moves to the heading.
   const { failureView, ...giftsRetry } = useLoadRetry({
-    error: snapshot.error,
+    error: snapshotFailure.blocking,
     loading,
     onRetry: snapshot.refetch,
     landing: () => pageRef.current?.querySelector("h1"),
@@ -303,7 +308,7 @@ export default function DonorPledgesPage() {
         <Skeleton className="h-64 w-full rounded-xl" />
       </div>
     );
-  } else if (snapshot.error || giftsRetry.retrying) {
+  } else if (snapshotFailure.blocking || giftsRetry.retrying) {
     body = (
       <Card ref={failureView}>
         <CardContent className="flex flex-col items-start gap-3">
@@ -418,6 +423,29 @@ export default function DonorPledgesPage() {
         title="Recurring gifts"
         description="Gifts that repeat on a schedule."
       />
+
+      {snapshotFailure.retained && !loading && !giftsRetry.retrying ? (
+        <div
+          ref={failureView}
+          role="status"
+          className="flex flex-wrap items-center gap-3 rounded-md border border-dashed p-3 text-sm text-muted-foreground"
+        >
+          <p className="flex-1">
+            These are your last loaded gifts. They may be out of date.
+          </p>
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={snapshot.isFetching}
+            focusableWhenDisabled
+            onClick={() => {
+              snapshot.refetch({ cancelRefetch: false }).catch(() => undefined);
+            }}
+          >
+            Retry
+          </Button>
+        </div>
+      ) : null}
 
       {donorId ? (
         <MonthlyGifts donorId={donorId} hasLegacy={gifts.length > 0}>

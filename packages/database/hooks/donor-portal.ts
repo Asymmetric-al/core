@@ -1,17 +1,19 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect } from "react";
 import { z } from "zod";
 
 import { ownApiFetch } from "@asym/database/own-api";
 
 import { runDetached } from "../detached";
 import { parseJsonResponse } from "../http/parse-json-response";
+import { readErrorStatus, useListLoadOptions } from "../load-failure";
 import { jsonObjectSchema } from "../types/json";
 
 import type { JsonObject } from "../types/json";
 
-import type { QueryClient } from "@tanstack/react-query";
+import type { Query, QueryClient } from "@tanstack/react-query";
 
 export type DonorPortalDonation = {
   id: string;
@@ -511,17 +513,54 @@ export function applyCommittedDonorPortalPatch(
   return next;
 }
 
-const donorPortalMutationGenerations = new WeakMap<QueryClient, number>();
+type PortalOwner = { profileId?: string; donorId?: string };
 
-function getDonorPortalMutationGeneration(queryClient: QueryClient): number {
-  return donorPortalMutationGenerations.get(queryClient) ?? 0;
+type PortalRead = {
+  afterSave?: boolean;
+  changes: { owner: PortalOwner; patch: DonorPortalPatch }[];
+};
+
+type PortalRequests = {
+  started: number;
+  confirmed: number;
+  fieldVersions: Map<string, number>;
+  read?: PortalRead;
+  expiredOwner?: PortalOwner;
+};
+
+const portalRequests = new WeakMap<
+  Query<DonorPortalSnapshot>,
+  PortalRequests
+>();
+
+function portalRequestsFor(queryClient: QueryClient) {
+  const options = queryClient.defaultQueryOptions<DonorPortalSnapshot>({
+    queryKey: DONOR_PORTAL_QUERY_KEY,
+  });
+
+  const query = queryClient.getQueryCache().build(queryClient, options);
+  let requests = portalRequests.get(query);
+
+  if (!requests) {
+    requests = { started: 0, confirmed: 0, fieldVersions: new Map() };
+    portalRequests.set(query, requests);
+  }
+
+  return { query, requests };
 }
 
-function bumpDonorPortalMutationGeneration(queryClient: QueryClient): number {
-  const next = getDonorPortalMutationGeneration(queryClient) + 1;
-  donorPortalMutationGenerations.set(queryClient, next);
+function portalOwner(portal?: DonorPortalSnapshot): PortalOwner {
+  return { profileId: portal?.profile?.id, donorId: portal?.donor?.id };
+}
 
-  return next;
+function samePortalOwner(
+  portal: DonorPortalSnapshot | undefined,
+  owner: PortalOwner,
+) {
+  return (
+    portal?.profile?.id === owner.profileId &&
+    portal?.donor?.id === owner.donorId
+  );
 }
 
 export async function fetchDonorPortalSnapshot(
@@ -539,6 +578,12 @@ export async function fetchDonorPortalSnapshot(
 
   const response = await ownApiFetch("/api/donor/portal", init);
 
+  if ([401, 403, 404, 410].includes(response.status)) {
+    throw Object.assign(new Error("Couldn’t load your donor information."), {
+      status: response.status,
+    });
+  }
+
   const payload = await parseJsonResponse(response, donorPortalResponseSchema);
 
   return payload.portal;
@@ -546,37 +591,253 @@ export async function fetchDonorPortalSnapshot(
 
 export function useDonorPortalSnapshot() {
   return useQuery({
+    ...useListLoadOptions(DONOR_PORTAL_QUERY_KEY),
     queryKey: DONOR_PORTAL_QUERY_KEY,
     queryFn: async ({ client: queryClient, signal }) => {
-      const generationAtStart = getDonorPortalMutationGeneration(queryClient);
-      const snapshot = await fetchDonorPortalSnapshot(signal);
+      const { requests } = portalRequestsFor(queryClient);
+      const read: PortalRead = { changes: [] };
+      requests.read = read;
 
-      if (
-        signal.aborted ||
-        getDonorPortalMutationGeneration(queryClient) !== generationAtStart
-      ) {
-        const current = queryClient.getQueryData<DonorPortalSnapshot>(
-          DONOR_PORTAL_QUERY_KEY,
-        );
+      try {
+        let snapshot = await fetchDonorPortalSnapshot(signal);
 
-        if (current) {
-          return current;
+        for (const { owner, patch } of read.changes) {
+          if (samePortalOwner(snapshot, owner)) {
+            snapshot = applyCommittedDonorPortalPatch(snapshot, patch);
+          }
+        }
+
+        return snapshot;
+      } finally {
+        if (requests.read === read) {
+          delete requests.read;
         }
       }
-
-      return snapshot;
     },
   });
 }
 
+function rememberDraftOwner(queryClient: QueryClient) {
+  const { queryHash } = queryClient.defaultQueryOptions({
+    queryKey: DONOR_PORTAL_QUERY_KEY,
+  });
+
+  return queryClient.getQueryCache().subscribe((event) => {
+    if (
+      event.type !== "updated" ||
+      event.query.queryHash !== queryHash ||
+      (event.action.type !== "error" &&
+        event.action.type !== "success" &&
+        event.action.type !== "setState")
+    ) {
+      return;
+    }
+
+    const { query, requests } = portalRequestsFor(queryClient);
+    const { data, error } = query.state;
+
+    if (readErrorStatus(error) !== 401) {
+      delete requests.expiredOwner;
+    } else if (data) {
+      requests.expiredOwner = portalOwner(data);
+    }
+  });
+}
+
+function refreshSavedPortal(
+  queryClient: QueryClient,
+  requests: PortalRequests,
+) {
+  const pending = requests.read;
+  runDetached(
+    queryClient.invalidateQueries(
+      { queryKey: DONOR_PORTAL_QUERY_KEY, exact: true },
+      { cancelRefetch: false },
+    ),
+  );
+
+  if (requests.read && requests.read !== pending) {
+    requests.read.afterSave = true;
+  }
+}
+
+function keepSavedPortalFields(
+  client: QueryClient,
+  query: Query<DonorPortalSnapshot>,
+  data: DonorPortalSnapshot,
+) {
+  const { error, dataUpdateCount, fetchStatus } = query.state;
+
+  if (!error) {
+    client.setQueryData(DONOR_PORTAL_QUERY_KEY, data);
+
+    return;
+  }
+
+  const saved = { data, dataUpdateCount: dataUpdateCount + 1 };
+  query.setState(saved);
+
+  if (fetchStatus === "idle") {
+    return;
+  }
+
+  const unsubscribe = client.getQueryCache().subscribe((event) => {
+    if (event.query !== query) {
+      return;
+    }
+
+    if (event.type === "removed") {
+      unsubscribe();
+    }
+
+    if (event.type !== "updated") {
+      return;
+    }
+
+    const state = query.state;
+
+    if (state.fetchStatus !== "idle" && state.data === data) {
+      return;
+    }
+
+    unsubscribe();
+
+    if (
+      event.action.type === "setState" &&
+      state.error === error &&
+      state.dataUpdateCount < saved.dataUpdateCount &&
+      state.data &&
+      samePortalOwner(state.data, portalOwner(data))
+    ) {
+      query.setState(saved);
+    }
+  });
+}
+
+function guardDonorPortalSave(queryClient: QueryClient) {
+  const { query, requests } = portalRequestsFor(queryClient);
+  requests.started += 1;
+  const generation = requests.started;
+  const priorRead = requests.read;
+  const { data, error, dataUpdateCount } = query.state;
+  const expired = readErrorStatus(error) === 401;
+
+  const owner =
+    !data && expired && requests.expiredOwner
+      ? requests.expiredOwner
+      : portalOwner(data);
+
+  const { profileId, donorId } = owner;
+  let lastSave = requests.confirmed;
+  let current = data !== undefined || error === null || expired;
+
+  const unsubscribe = queryClient.getQueryCache().subscribe((event) => {
+    if (event.query !== query) {
+      return;
+    }
+
+    if (event.type === "removed") {
+      current = false;
+    }
+
+    if (event.type !== "updated") {
+      return;
+    }
+
+    const { action } = event;
+
+    if (action.type === "setState") {
+      lastSave = requests.confirmed;
+
+      if (!query.state.data || !samePortalOwner(query.state.data, owner)) {
+        current = false;
+      }
+    }
+
+    if (action.type === "success") {
+      if (
+        (action.manual && requests.confirmed === lastSave) ||
+        !samePortalOwner(query.state.data, owner)
+      ) {
+        current = false;
+      }
+
+      lastSave = requests.confirmed;
+    }
+  });
+
+  return {
+    confirm(portal: DonorPortalSnapshot | null, patch: DonorPortalPatch) {
+      if (
+        !current ||
+        (profileId && portal?.profile?.id && portal.profile.id !== profileId) ||
+        (donorId && portal?.donor?.id && portal.donor.id !== donorId) ||
+        queryClient.getQueryState(DONOR_PORTAL_QUERY_KEY) !== query.state
+      ) {
+        return;
+      }
+
+      const fields = Object.entries(patch).filter(
+        ([key, value]) =>
+          value !== undefined &&
+          (requests.fieldVersions.get(key) ?? 0) < generation,
+      );
+
+      if (fields.length === 0 && Object.keys(patch).length > 0) {
+        return;
+      }
+
+      for (const [key] of fields) {
+        requests.fieldVersions.set(key, generation);
+      }
+
+      const committed: DonorPortalPatch = Object.fromEntries(fields);
+      requests.confirmed += 1;
+
+      if (priorRead?.afterSave && requests.read === priorRead) {
+        runDetached(
+          queryClient.cancelQueries({
+            queryKey: DONOR_PORTAL_QUERY_KEY,
+            exact: true,
+          }),
+        );
+        delete requests.read;
+      }
+
+      requests.read?.changes.push({
+        owner: portal ? portalOwner(portal) : owner,
+        patch: committed,
+      });
+
+      const snapshot = query.state.data;
+
+      if (
+        snapshot &&
+        (!portal || query.state.dataUpdateCount !== dataUpdateCount)
+      ) {
+        keepSavedPortalFields(
+          queryClient,
+          query,
+          applyCommittedDonorPortalPatch(snapshot, committed),
+        );
+      } else if (portal) {
+        queryClient.setQueryData(DONOR_PORTAL_QUERY_KEY, portal);
+      }
+
+      if (!portal) {
+        refreshSavedPortal(queryClient, requests);
+      }
+    },
+    unsubscribe,
+  };
+}
+
 export function useUpdateDonorPortal() {
   const queryClient = useQueryClient();
+  useEffect(() => rememberDraftOwner(queryClient), [queryClient]);
 
   return useMutation({
-    onMutate: async () => {
-      bumpDonorPortalMutationGeneration(queryClient);
-      await queryClient.cancelQueries({ queryKey: DONOR_PORTAL_QUERY_KEY });
-    },
+    onMutate: () => guardDonorPortalSave(queryClient),
     mutationFn: async (patch: DonorPortalPatch) => {
       const response = await ownApiFetch("/api/donor/portal", {
         body: JSON.stringify(patch),
@@ -603,25 +864,8 @@ export function useUpdateDonorPortal() {
           "Your changes were saved. Reload to see your latest giving history.",
       };
     },
-    onSuccess: async ({ portal }, patch) => {
-      bumpDonorPortalMutationGeneration(queryClient);
-      await queryClient.cancelQueries({ queryKey: DONOR_PORTAL_QUERY_KEY });
-
-      if (portal) {
-        queryClient.setQueryData(DONOR_PORTAL_QUERY_KEY, portal);
-
-        return;
-      }
-
-      queryClient.setQueryData<DonorPortalSnapshot | undefined>(
-        DONOR_PORTAL_QUERY_KEY,
-        (current) =>
-          current ? applyCommittedDonorPortalPatch(current, patch) : current,
-      );
-      runDetached(
-        queryClient.invalidateQueries({ queryKey: DONOR_PORTAL_QUERY_KEY }),
-      );
-    },
+    onSuccess: ({ portal }, patch, guard) => guard.confirm(portal, patch),
+    onSettled: (_data, _error, _patch, context) => context?.unsubscribe(),
   });
 }
 
@@ -740,6 +984,7 @@ const DONOR_WALLET_QUERY_KEY = ["donor", "wallet"] as const;
 /** The donor's saved payment methods. Changes happen in Stripe's portal. */
 export function useDonorWallet() {
   return useQuery({
+    ...useListLoadOptions(DONOR_WALLET_QUERY_KEY),
     queryKey: DONOR_WALLET_QUERY_KEY,
     queryFn: fetchDonorWallet,
   });

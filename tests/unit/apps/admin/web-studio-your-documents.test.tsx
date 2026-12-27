@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 
+import { getQueryClient } from "@asym/database/providers";
 import NextLink from "next/link";
 import {
   act,
@@ -32,6 +33,9 @@ import {
   useAuth,
 } from "../../../../apps/admin/node_modules/@payloadcms/ui/dist/exports/client/index.js";
 import {
+  DOCUMENT_PAGES,
+  PINNED,
+  VIEWED,
   holdDocumentUpdate,
   readPinnedPost,
 } from "./web-studio-pinned-preference";
@@ -42,6 +46,8 @@ import {
 import { WebStudioDashboardView } from "../../../../apps/admin/src/cms-ui/web-studio/dashboard/WebStudioDashboardView";
 import { YourDocuments } from "../../../../apps/admin/src/cms-ui/web-studio/dashboard/your-documents";
 
+import { webStudioRefusalDigest } from "../../../../apps/admin/src/cms/auth/web-studio-refusal";
+import { WebStudioServerFunctionUnavailableError as StudioOutage } from "../../../../apps/admin/src/cms/web-studio-server-function-unavailable-error";
 import { dashboardRequest } from "./web-studio-dashboard-payload";
 import { createClientConfig } from "../../../../apps/admin/node_modules/payload/dist/index.js";
 import type {
@@ -255,40 +261,19 @@ afterEach(() => {
   }
 });
 
-const PINNED: [DashboardDocument, DashboardDocument] = [
-  {
-    id: 7,
-    collectionSlug: "pages",
-    title: "Year-End Giving",
-    href: "/web-studio/collections/pages/7",
-    typeLabel: "Pages",
-    dateLabel: "2 hours ago",
-    dateTime: "2026-11-07T21:06:00.000Z",
-    isChanged: true,
-    isDraft: false,
-    statusLabel: "Changed",
-  },
-  {
-    id: 3,
-    collectionSlug: "navigation",
-    title: "Grace Okafor - Give",
-    href: "/web-studio/collections/navigation/3",
-    typeLabel: "Navigations",
-    statusLabel: "Published",
-  },
-];
+function renderWithoutRetry() {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
 
-const VIEWED: DashboardDocument[] = [
-  {
-    id: "m1",
-    collectionSlug: "media",
-    title: "Clinic photo",
-    href: "/web-studio/collections/media/m1",
-    typeLabel: "Media",
-    dateLabel: "5 minutes ago",
-    dateTime: "2026-11-07T22:56:00.000Z",
-  },
-];
+  renderDocuments(
+    <QueryClientProvider client={client}>
+      <YourDocuments />
+    </QueryClientProvider>,
+  );
+
+  return client;
+}
 
 function setup({
   pinned = PINNED,
@@ -344,17 +329,9 @@ function setup({
 
   stubPins(fetchMock, true);
 
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
+  const client = renderWithoutRetry();
 
-  renderDocuments(
-    <QueryClientProvider client={client}>
-      <YourDocuments />
-    </QueryClientProvider>,
-  );
-
-  return { fetchMock, stored: () => stored };
+  return { client, fetchMock, stored: () => stored };
 }
 
 test("lists pinned documents with Studio names and the lists' status words (D-18: WP6 part 2b retires the giving-pages collection; navigation keeps a Studio name)", async () => {
@@ -542,11 +519,9 @@ test("shows the two access-checked initial pages while browser reads are pending
   fixture.serverFunction.mockReturnValue(
     new Promise<DashboardDocumentsPage>(() => {}),
   );
-  fixture.initialDocuments.mockImplementation(async ({ type }) => {
-    const items = type === "pinned" ? PINNED : VIEWED;
-
-    return { items, page: 1, totalDocs: items.length };
-  });
+  fixture.initialDocuments.mockImplementation(
+    async ({ type }) => DOCUMENT_PAGES[type],
+  );
   const req = await dashboardRequest();
   const { payload, i18n } = req;
 
@@ -654,15 +629,7 @@ test("shows only what the access-checked read returns, never a stored pin", asyn
       }),
     ),
   );
-  renderDocuments(
-    <QueryClientProvider
-      client={
-        new QueryClient({ defaultOptions: { queries: { retry: false } } })
-      }
-    >
-      <YourDocuments />
-    </QueryClientProvider>,
-  );
+  renderWithoutRetry();
   const region = screen.getByRole("region", { name: "Your documents" });
   await within(region).findByText("No pinned documents");
   expect(within(region).queryAllByRole("link")).toEqual([]);
@@ -684,20 +651,150 @@ test("shows an inline error with Retry when the lists cannot load", async () => 
   );
 });
 
+const offline = new TypeError("Offline");
+
+const serverError = (digest: string) =>
+  Object.assign(new Error("Server error"), { digest });
+
+const unavailable = serverError(new StudioOutage().digest);
+
+test.each([
+  [true, new Error("Fetch failed", { cause: offline })],
+  [false, offline],
+  [true, unavailable],
+  [false, unavailable],
+] as const)(
+  "keeps documents through a failed refresh and retry (has pins: %s, failure: %s)",
+  async (pinned, failure) => {
+    const { client } = setup(pinned ? {} : { pinned: [], storedPins: [] });
+
+    const documents = () =>
+      pinned
+        ? screen.getByRole("list", { name: "Pinned documents" })
+        : screen.getByText("No pinned documents");
+
+    await waitFor(documents);
+    const queryKey = ["web-studio", "dashboard-documents"];
+    fixture.serverFunction.mockRejectedValueOnce(failure);
+    await act(() => client.refetchQueries({ queryKey }));
+
+    const notice = await screen.findByText(
+      "These are your last loaded documents. They may be out of date.",
+    );
+
+    expect(notice.closest("[role=status]")).not.toBeNull();
+    expect(documents()).toBeTruthy();
+    expect(screen.queryByText("Couldn't load documents")).toBeNull();
+    const before = fixture.serverFunction.mock.calls.length;
+    const retry = screen.getByRole("button", { name: "Retry" });
+    retry.focus();
+    fireEvent.click(retry);
+    fireEvent.click(retry);
+    expect(fixture.serverFunction).toHaveBeenCalledTimes(before + 1);
+    await waitFor(() =>
+      expect(screen.queryByText(/may be out of date/)).toBeNull(),
+    );
+    expect(document.activeElement).toBe(
+      pinned
+        ? within(documents()).getAllByRole("link")[0]
+        : screen.getByRole("tabpanel"),
+    );
+    expect(documents()).toBeTruthy();
+    const refused = serverError(webStudioRefusalDigest("scope_mismatch"));
+    fixture.serverFunction.mockRejectedValueOnce(refused);
+    await act(() => client.refetchQueries({ queryKey }));
+    await screen.findByText("Couldn't load documents");
+    expect(screen.queryByText(/may be out of date/)).toBeNull();
+  },
+);
+
+test.each([true, false])(
+  "withdraws cached and unopened tabs on a scope refusal (visited: %s)",
+  async (visited) => {
+    const client = getQueryClient();
+    onTestFinished(() => client.clear());
+
+    fixture.serverFunction.mockReturnValue(
+      new Promise<DashboardDocumentsPage>(() => {}),
+    );
+    renderDocuments(
+      <QueryClientProvider client={client}>
+        <YourDocuments initialPages={DOCUMENT_PAGES} />
+      </QueryClientProvider>,
+    );
+    const recents = screen.getByRole("tab", { name: "Recently viewed" });
+    const photo = () => screen.queryByRole("link", { name: /Clinic photo/ });
+
+    if (visited) {
+      fireEvent.click(recents);
+      screen.getByRole("link", { name: /Clinic photo/ });
+      fireEvent.click(screen.getByRole("tab", { name: "Pinned" }));
+    }
+
+    const failure = serverError(webStudioRefusalDigest("scope_mismatch"));
+    fixture.serverFunction.mockRejectedValueOnce(failure);
+    const queryKey = ["web-studio", "dashboard-documents"];
+    await act(() => client.refetchQueries({ queryKey, type: "active" }));
+    await screen.findByText("Couldn't load documents");
+    fireEvent.click(recents);
+    expect(photo()).toBeNull();
+  },
+);
+
+test.each(["no_session", "no_selection", "scope_mismatch"] as const)(
+  "withdraws unopened documents when switching tabs before the %s refusal renders",
+  async (refusal) => {
+    const client = getQueryClient();
+    onTestFinished(() => client.clear());
+    const pageTwo = Promise.withResolvers<DashboardDocumentsPage>();
+    const recents = Promise.withResolvers<DashboardDocumentsPage>();
+    fixture.serverFunction
+      .mockReturnValueOnce(pageTwo.promise)
+      .mockReturnValue(recents.promise);
+
+    const initialPages = {
+      ...DOCUMENT_PAGES,
+      pinned: { ...DOCUMENT_PAGES.pinned, totalDocs: 6 },
+    };
+
+    renderDocuments(
+      <QueryClientProvider client={client}>
+        <YourDocuments initialPages={initialPages} />
+      </QueryClientProvider>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Next page" }));
+    const pinned = ["web-studio", "dashboard-documents", "pinned"];
+    const pending = client.getQueryCache().find({ queryKey: [...pinned, 2] });
+    const tab = screen.getByRole("tab", { name: "Recently viewed" });
+
+    const switched = pending?.promise?.finally(() => {
+      fireEvent.click(tab);
+    });
+
+    pageTwo.reject(serverError(webStudioRefusalDigest(refusal)));
+    await expect(switched).rejects.toThrow("Document access was refused.");
+    expect(client.getQueriesData({ queryKey: pinned })).toEqual([
+      [[...pinned, 1], undefined],
+      [[...pinned, 2], undefined],
+    ]);
+    const panel = screen.getByRole("tabpanel", { name: "Recently viewed" });
+    expect(within(panel).queryByText("Clinic photo")).toBeNull();
+    expect(fixture.serverFunction).toHaveBeenLastCalledWith({
+      name: "get-activity-widget-docs",
+      args: { limit: 5, page: 1, type: "recents" },
+    });
+    await act(async () => recents.resolve(DOCUMENT_PAGES.recents));
+    await within(panel).findByRole("link", { name: /Clinic photo/ });
+  },
+);
+
 async function pressRetryAfterFailedLoad() {
   setup({ failLoad: true });
   const alert = await screen.findByRole("alert");
   const retry = within(alert).getByRole("button", { name: "Retry" });
 
-  let deliver: (page: DashboardDocumentsPage) => void;
-  let fail: (error: Error) => void;
-
-  const pending = new Promise<DashboardDocumentsPage>((resolve, reject) => {
-    deliver = resolve;
-    fail = reject;
-  });
-
-  fixture.serverFunction.mockReturnValueOnce(pending);
+  const retried = Promise.withResolvers<DashboardDocumentsPage>();
+  fixture.serverFunction.mockReturnValueOnce(retried.promise);
   retry.focus();
   fireEvent.click(retry);
   // Busy but still on screen, so focus stays on the button just pressed.
@@ -705,13 +802,7 @@ async function pressRetryAfterFailedLoad() {
   expect(retry.isConnected).toBe(true);
   expect(document.activeElement).toBe(retry);
 
-  return {
-    retry,
-    retried: {
-      resolve: (page: DashboardDocumentsPage) => deliver(page),
-      reject: (error: Error) => fail(error),
-    },
-  };
+  return { retry, retried };
 }
 
 test("keeps focus on Retry while a failed load retries, then hands it to the documents", async () => {
@@ -778,15 +869,7 @@ test("moves back to the last page when unpinning empties the current one", async
     }),
     true,
   );
-  renderDocuments(
-    <QueryClientProvider
-      client={
-        new QueryClient({ defaultOptions: { queries: { retry: false } } })
-      }
-    >
-      <YourDocuments />
-    </QueryClientProvider>,
-  );
+  renderWithoutRetry();
 
   await screen.findByText("Page 1 of 2");
   fireEvent.click(screen.getByRole("button", { name: "Next page" }));
@@ -840,15 +923,7 @@ test("keeps Previous on a page another session emptied", async () => {
     },
   );
   stubPins(vi.fn(async () => Response.json({ value: { items: [] } })));
-  renderDocuments(
-    <QueryClientProvider
-      client={
-        new QueryClient({ defaultOptions: { queries: { retry: false } } })
-      }
-    >
-      <YourDocuments />
-    </QueryClientProvider>,
-  );
+  renderWithoutRetry();
   await screen.findByText("Page 1 of 2");
   total = 5;
   const next = screen.getByRole("button", { name: "Next page" });
@@ -910,15 +985,7 @@ function renderPages({
     },
   );
   stubPins(vi.fn(async () => Response.json({ value: { items: [] } })));
-  renderDocuments(
-    <QueryClientProvider
-      client={
-        new QueryClient({ defaultOptions: { queries: { retry: false } } })
-      }
-    >
-      <YourDocuments />
-    </QueryClientProvider>,
-  );
+  renderWithoutRetry();
 }
 
 test("keeps the page, pager and focus on screen while the next page loads", async () => {
