@@ -1,4 +1,6 @@
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { createRequire } from "node:module";
+import { availableParallelism } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -48,9 +50,28 @@ const testConfig: NonNullable<ViteUserConfig["test"]> = {
   },
 };
 
+function isLinkedWorktree(root: string): boolean {
+  const marker = path.join(root, ".git");
+
+  if (!statSync(marker, { throwIfNoEntry: false })?.isFile()) {
+    return false;
+  }
+
+  const directory = /^gitdir: (.+)$/.exec(
+    readFileSync(marker, "utf-8").trimEnd(),
+  )?.[1];
+
+  return (
+    directory !== undefined &&
+    existsSync(path.resolve(root, directory, "commondir"))
+  );
+}
+
 export function configuredMaxWorkers(
   env: NodeJS.ProcessEnv = process.env,
   platform: NodeJS.Platform = process.platform,
+  root?: string,
+  parallelism = availableParallelism(),
 ): number | undefined {
   const configured = env.CORE_VITEST_MAX_WORKERS?.trim() ?? "";
 
@@ -58,10 +79,14 @@ export function configuredMaxWorkers(
     return Number(configured);
   }
 
+  if (!env.CI && root && isLinkedWorktree(root)) {
+    return Math.max(1, Math.min(2, parallelism - 1));
+  }
+
   return platform === "win32" ? 4 : undefined;
 }
 
-const maxWorkers = configuredMaxWorkers();
+const maxWorkers = configuredMaxWorkers(process.env, process.platform, rootDir);
 
 if (maxWorkers !== undefined) {
   testConfig.maxWorkers = maxWorkers;
