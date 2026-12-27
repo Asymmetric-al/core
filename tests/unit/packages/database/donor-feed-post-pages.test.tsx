@@ -264,13 +264,24 @@ describe("useDonorFeedPostPages", () => {
     expect(fetchMock.mock.calls[2]).toEqual(fetchMock.mock.calls[1]);
   });
 
+  const unexpected = "Request returned an unexpected response.";
+
   it.each([
-    ["an outage", () => new Response("{}", { status: 503 })],
-    ["truncated JSON", () => new Response('{"posts":[')],
-    ["an invalid post", () => Response.json({ posts: [{ id: false }] })],
+    [
+      "an outage",
+      () => new Response("{}", { status: 503 }),
+      "Failed to load updates (503)",
+    ],
+    ["truncated JSON", () => new Response('{"posts":['), unexpected],
+    ["a null response", () => Response.json(null), unexpected],
+    [
+      "an invalid post",
+      () => Response.json({ posts: [{ id: false }] }),
+      unexpected,
+    ],
   ] as const)(
     "keeps the last page and retries after %s on refresh",
-    async (_, response) => {
+    async (_, response, message) => {
       const client = getQueryClient();
       client.setQueryDefaults([DONOR_FEED_POSTS_QUERY_KEY], { retry: false });
       const fetchMock = respondWith([[post(1)]]);
@@ -280,7 +291,7 @@ describe("useDonorFeedPostPages", () => {
       await act(async () => {
         await client.refetchQueries({ queryKey: [DONOR_FEED_POSTS_QUERY_KEY] });
       });
-      await waitFor(() => expect(result.current.error).not.toBeNull());
+      await waitFor(() => expect(result.current.error?.message).toBe(message));
       expect(result.current.hasMore).toBe(false);
       expect(result.current.data).toEqual([post(1)]);
       act(() => result.current.retry());
