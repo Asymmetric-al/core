@@ -1807,6 +1807,20 @@ export function ContributionDetailSheet({
           unconfirmed={unconfirmed}
         />
 
+        <ContributionDetailsGrid
+          formatDate={formatDate}
+          contribution={contribution}
+          designations={designations}
+          receiptFileVisible={receiptFileVisible}
+          hasLegacyCorrectionReceipt={hasLegacyCorrectionReceipt}
+          receiptAttempt={receiptAttempt}
+          correctedReceiptPending={correctedReceiptPending}
+          unconfirmed={unconfirmed}
+        />
+
+        {/* ---- Designations (ADR-CD-008 / ADR-CD-011) ---- */}
+        <ContributionDesignationsSection designations={designations} />
+
         <ContributionActionsSection
           missingStagedGiftWorkflow={missingStagedGiftWorkflow}
           handleCopyTxn={handleCopyTxn}
@@ -1827,7 +1841,7 @@ export function ContributionDetailSheet({
           canApproveGift={canApproveGift}
           approveActionPending={approveActionPending}
           onApproveStagedGift={onApproveStagedGift}
-          showRefundAction={showRefundAction}
+          showRefundAction={showRefundAction && !postedChangeIntakeId}
           canRefund={canRefund}
           onRefund={onRefund}
           showLinkDonorAction={showLinkDonorAction}
@@ -1858,20 +1872,6 @@ export function ContributionDetailSheet({
             postedOnly={postedOnly}
           />
         )}
-
-        <ContributionDetailsGrid
-          formatDate={formatDate}
-          contribution={contribution}
-          designations={designations}
-          receiptFileVisible={receiptFileVisible}
-          hasLegacyCorrectionReceipt={hasLegacyCorrectionReceipt}
-          receiptAttempt={receiptAttempt}
-          correctedReceiptPending={correctedReceiptPending}
-          unconfirmed={unconfirmed}
-        />
-
-        {/* ---- Designations (ADR-CD-008 / ADR-CD-011) ---- */}
-        <ContributionDesignationsSection designations={designations} />
 
         <ContributionNotesSection contribution={contribution} />
 

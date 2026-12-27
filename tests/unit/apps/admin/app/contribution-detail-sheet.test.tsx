@@ -28,6 +28,7 @@ import {
 } from "vitest";
 import { z } from "zod";
 
+import { buildContributionActionAvailability } from "../../../../../packages/api/src/admin/contribution-operations/action-availability";
 import { readActionBody } from "./contribution-action-answer-fixture";
 import { fullContributionDetail } from "./contribution-detail-fixture";
 import {
@@ -612,6 +613,82 @@ describe("ContributionDetailSheet refund entry point", () => {
     fireEvent.click(refundButton);
     expect(onRefund).not.toHaveBeenCalled();
   });
+
+  it.each([
+    { hasProviderCharge: true, canRefund: true },
+    { hasProviderCharge: true, canRefund: false },
+    { hasProviderCharge: false, canRefund: false },
+  ])(
+    "keeps guidance without a second refund button for a posted gift (charge=$hasProviderCharge, canRefund=$canRefund)",
+    async ({ hasProviderCharge, canRefund }) => {
+      const giftId = "10000000-0000-4000-8000-000000000001";
+
+      const refund = buildContributionActionAvailability({
+        stagedGift: null,
+        paymentStatus: "completed",
+        isLineBasedGift: true,
+        isPostedLineBasedGift: true,
+        refund: {
+          amountCents: 25_000,
+          refundedAmountCents: 0,
+          hasProviderCharge,
+        },
+      }).find((entry) => entry.actionType === "refund");
+
+      assert.isDefined(refund);
+      assert.isString(refund.blockedReason);
+      assert.isString(refund.nextStep);
+      vi.stubGlobal("fetch", async () =>
+        Response.json({
+          giftId,
+          currency: "USD",
+          imported: false,
+          funds: [],
+          canRequest: true,
+          canRefund,
+          requests: [],
+        }),
+      );
+
+      try {
+        const view = render(
+          <ContributionDetailSheet
+            contribution={{ ...firstContribution, id: giftId }}
+            onClose={vi.fn<() => void>()}
+            actionAvailability={[refund]}
+            onRefund={vi.fn<(id: string) => void>()}
+            postedChangeIntakeId={giftId}
+          />,
+        );
+
+        const actions = within(view.getByRole("region", { name: "Actions" }));
+
+        const posted = view.getByRole("region", {
+          name: "Posted gift requests",
+        });
+
+        const picker = await within(posted).findByRole("combobox");
+        expect(
+          view
+            .getByRole("region", { name: "Details" })
+            .compareDocumentPosition(posted),
+        ).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+        expect(actions.getByText(refund.blockedReason)).toBeTruthy();
+        expect(actions.getByText(refund.nextStep)).toBeTruthy();
+        expect(
+          actions.queryByRole("button", { name: "Refund gift" }),
+        ).toBeNull();
+
+        fireEvent.mouseDown(picker);
+        await view.findAllByRole("option");
+        expect(view.queryAllByRole("option", { name: /refund/i })).toHaveLength(
+          canRefund ? 1 : 0,
+        );
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    },
+  );
 
   it("does not make blocked refund focusable while another action is pending", () => {
     const view = render(
@@ -1934,7 +2011,7 @@ describe("ContributionDetailSheet without CRM posting (AL-695)", () => {
     "not_required",
     null,
   ] as const)(
-    "shows no CRM post section or field for a stored status of %s, and keeps the other sections in order",
+    "shows gift details and designations before actions, with no CRM post section or field for a stored status of %s",
     (crmPostStatus) => {
       const view = render(
         <ContributionDetailSheet
@@ -1974,9 +2051,9 @@ describe("ContributionDetailSheet without CRM posting (AL-695)", () => {
           .map((heading) => heading.textContent),
       ).toEqual([
         firstContribution.donorName,
-        "Actions",
         "Details",
         "Designations",
+        "Actions",
         "Notes",
         "Review reason",
         "Recurring giving",
