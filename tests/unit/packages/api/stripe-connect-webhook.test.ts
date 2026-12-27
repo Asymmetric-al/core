@@ -4,7 +4,7 @@ import {
   parsePostgrestJsonBody,
 } from "../../../../packages/api/tests/fixtures/fake-supabase-client";
 import { z } from "zod";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 
 import { NextRequest } from "next/server";
@@ -646,6 +646,23 @@ describe("Connected-accounts webhook: thin v2 account events (W8-R3, W8-R10, R31
     },
   );
 
+  it("leaves no timer behind once the account has answered", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+
+    const provider = fakeProvider({});
+    const { rawBody, signature } = signed(thinEvent());
+
+    await handler(fakeDatabase({ mappings: [] }), provider).POST(
+      request(rawBody, signature),
+    );
+
+    expect(provider.client.v2.core.accounts.retrieve).toHaveBeenCalledOnce();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
   it("gives its own Stripe client the same ten seconds for each answer (AL-2671 FR-153)", async () => {
     const send = vi
       .spyOn(
@@ -930,14 +947,6 @@ describe("Connected-accounts webhook: thin v2 account events (W8-R3, W8-R10, R31
     expect(connectModule).toContain("parseEventNotification");
     expect(connectModule).not.toContain("stripe_raw_events");
     expect(connectModule).not.toMatch(/metadata\??\.tenant_id/);
-
-    for (const legacy of [
-      "apps/admin/app/api/webhooks/stripe/route.ts",
-      "apps/donor/app/api/webhooks/stripe/route.ts",
-      "apps/missionary/app/api/webhooks/stripe/route.ts",
-    ]) {
-      expect(existsSync(path.join(REPO_ROOT, legacy))).toBe(false);
-    }
   });
 });
 

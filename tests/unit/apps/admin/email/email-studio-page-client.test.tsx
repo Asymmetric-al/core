@@ -1052,11 +1052,8 @@ describe("EmailStudio page", () => {
   });
 
   it("sends one persist request when Save template is clicked twice", async () => {
-    let resolvePersist: ((value: StudioReply) => void) | undefined;
-
-    const persistPromise = new Promise<StudioReply>((resolve) => {
-      resolvePersist = resolve;
-    });
+    const { promise: persistPromise, resolve: resolvePersist } =
+      Promise.withResolvers<StudioReply>();
 
     const fetchMock = stubStudioFetch((url, method) => {
       if (method === "POST" && url === "/api/email/templates") {
@@ -1091,7 +1088,7 @@ describe("EmailStudio page", () => {
       ).toHaveLength(1);
     });
 
-    resolvePersist?.(
+    resolvePersist(
       jsonOk(savedAnswer({ id: "tmpl_new", name: "April campaign" })),
     );
 
@@ -1101,11 +1098,8 @@ describe("EmailStudio page", () => {
   });
 
   it("does not open save from the keyboard shortcut while a test send is in flight", async () => {
-    let resolveTestSend: ((value: StudioReply) => void) | undefined;
-
-    const testSendPromise = new Promise<StudioReply>((resolve) => {
-      resolveTestSend = resolve;
-    });
+    const { promise: testSendPromise, resolve: resolveTestSend } =
+      Promise.withResolvers<StudioReply>();
 
     stubStudioFetch((url, method) => {
       if (method === "POST" && url === "/api/email/templates/test-send") {
@@ -1141,7 +1135,7 @@ describe("EmailStudio page", () => {
     expect(pressKey({ key: "s", ctrlKey: true })).toBe(true);
     expect(screen.queryByText("Save email template")).toBeNull();
 
-    resolveTestSend?.(
+    resolveTestSend(
       jsonOk({
         success: true,
         messageId: "msg_1",
@@ -1154,11 +1148,8 @@ describe("EmailStudio page", () => {
   });
 
   it("does not start a test send while a save is in flight", async () => {
-    let resolvePersist: ((value: StudioReply) => void) | undefined;
-
-    const persistPromise = new Promise<StudioReply>((resolve) => {
-      resolvePersist = resolve;
-    });
+    const { promise: persistPromise, resolve: resolvePersist } =
+      Promise.withResolvers<StudioReply>();
 
     const fetchMock = stubStudioFetch((url, method) => {
       if (method === "POST" && url === "/api/email/templates") {
@@ -1202,7 +1193,7 @@ describe("EmailStudio page", () => {
       ),
     ).toHaveLength(0);
 
-    resolvePersist?.(
+    resolvePersist(
       jsonOk(savedAnswer({ id: "tmpl_new", name: "April campaign" })),
     );
     await waitFor(() => {
@@ -2214,7 +2205,7 @@ describe("EmailStudio page", () => {
       ).toBe(false);
     });
 
-    it("after an unknown save whose read fails too, says in the Save dialog and on the page that it is still not confirmed, and Read again releases Save once the templates are read", async () => {
+    it("shows the unconfirmed save in the dialog and on the page until email templates reload", async () => {
       getQueryClient().setQueryDefaults(
         getAdminSurfaceQueryKey("emailTemplates"),
         { retry: false },
@@ -2271,7 +2262,9 @@ describe("EmailStudio page", () => {
       expect(screen.getByText("Template may have been saved")).toBeTruthy();
 
       readable = true;
-      fireEvent.click(screen.getByRole("button", { name: "Read again" }));
+      fireEvent.click(
+        screen.getByRole("button", { name: "Reload email templates" }),
+      );
 
       await waitFor(() =>
         expect(screen.queryByText("Template may have been saved")).toBeNull(),

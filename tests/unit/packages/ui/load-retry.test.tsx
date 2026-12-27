@@ -34,11 +34,13 @@ function Page({
   landing = pageHeading,
   withRetryRef = false,
   loaded = partnersLoaded,
+  resetKey,
 }: {
   onRetry?: Parameters<typeof useLoadRetry>[0]["onRetry"];
   landing?: Landing;
   withRetryRef?: boolean;
   loaded?: ReactNode;
+  resetKey?: unknown;
 }) {
   const retryButton = useRef<HTMLButtonElement>(null);
 
@@ -48,6 +50,7 @@ function Page({
     onRetry,
     landing,
     retryRef: withRetryRef ? retryButton : undefined,
+    resetKey,
   });
 
   const content = load.loading ? <p role="status">Loading partners</p> : loaded;
@@ -72,10 +75,6 @@ function Page({
       </div>
     </main>
   );
-}
-
-function deferred<T>() {
-  return Promise.withResolvers<T>();
 }
 
 afterEach(() => {
@@ -104,7 +103,7 @@ function failToLoad(page: ReactNode, { focus = true } = {}) {
 // 1. While a retry runs.
 
 test("keeps the failure view and its busy Try again up while a retry runs, and ignores a second press", () => {
-  const pending = deferred<{ isError: boolean }>();
+  const pending = Promise.withResolvers<{ isError: boolean }>();
   const onRetry = vi.fn(() => pending.promise);
   const { view, button } = failToLoad(<Page onRetry={onRetry} />);
   fireEvent.click(button);
@@ -125,7 +124,7 @@ test("keeps the failure view and its busy Try again up while a retry runs, and i
 // 2. A retry that fails again.
 
 test("counts a retry that fails again, so its alert is new, and leaves focus on Try again", async () => {
-  const pending = deferred<{ isError: boolean }>();
+  const pending = Promise.withResolvers<{ isError: boolean }>();
 
   const { button, alert } = failToLoad(
     <Page onRetry={() => pending.promise} />,
@@ -142,7 +141,7 @@ test("counts a retry that fails again, so its alert is new, and leaves focus on 
 });
 
 test("puts lost focus back on Try again after a retry that fails again, given its ref", async () => {
-  const pending = deferred<{ isError: boolean }>();
+  const pending = Promise.withResolvers<{ isError: boolean }>();
 
   // A tap on Safari does not focus the button.
   const { button } = failToLoad(
@@ -159,7 +158,7 @@ test("puts lost focus back on Try again after a retry that fails again, given it
 });
 
 test("leaves lost focus alone after a retry that fails again without a ref to Try again", async () => {
-  const pending = deferred<{ isError: boolean }>();
+  const pending = Promise.withResolvers<{ isError: boolean }>();
 
   const { button, alert } = failToLoad(
     <Page onRetry={() => pending.promise} />,
@@ -177,7 +176,7 @@ test("leaves lost focus alone after a retry that fails again without a ref to Tr
 // 3. A retry that works.
 
 test("moves focus from Try again to the landing once a retry works", async () => {
-  const pending = deferred<{ isError: boolean }>();
+  const pending = Promise.withResolvers<{ isError: boolean }>();
   const { button } = failToLoad(<Page onRetry={() => pending.promise} />);
   fireEvent.click(button);
 
@@ -188,7 +187,7 @@ test("moves focus from Try again to the landing once a retry works", async () =>
 });
 
 test("moves lost focus to the landing, found from the pressed Try again, once a retry works", async () => {
-  const pending = deferred<{ isError: boolean }>();
+  const pending = Promise.withResolvers<{ isError: boolean }>();
   const landing = vi.fn<Landing>(pageHeading);
 
   const { button } = failToLoad(
@@ -205,7 +204,7 @@ test("moves lost focus to the landing, found from the pressed Try again, once a 
 });
 
 test("leaves focus that moved elsewhere during a retry where it is", async () => {
-  const pending = deferred<{ isError: boolean }>();
+  const pending = Promise.withResolvers<{ isError: boolean }>();
   const { button } = failToLoad(<Page onRetry={() => pending.promise} />);
   fireEvent.click(button);
   act(() => elsewhere().focus());
@@ -233,7 +232,7 @@ test("moves focus held by the failure view to the landing when the load recovers
 });
 
 test("lands focus held by the failure view however the load recovers, after a retry that failed", async () => {
-  const pending = deferred<{ isError: boolean }>();
+  const pending = Promise.withResolvers<{ isError: boolean }>();
   const { view, button } = failToLoad(<Page onRetry={() => pending.promise} />);
   fireEvent.click(button);
   await act(async () => pending.resolve({ isError: true }));
@@ -313,7 +312,7 @@ test("stops waiting to land once focus is put somewhere", () => {
 // A tapped retry works while its failure view is still up, and the page then
 // renders without anywhere to land; returns a render that adds the landing.
 async function tapRetryThatWorksBeforeALanding() {
-  const pending = deferred<{ isError: boolean }>();
+  const pending = Promise.withResolvers<{ isError: boolean }>();
 
   const landing: Landing = () =>
     document.querySelector<HTMLElement>("[data-landing]");
@@ -563,4 +562,208 @@ test("lands from an element that has left the page with the failure view", () =>
   load.error = null;
   view.rerender(<ReplacedPage />);
   expect(document.activeElement).toBe(heading());
+});
+
+test("clears an in-flight retry immediately when resetKey changes while the next target is loading", async () => {
+  const pendingA = Promise.withResolvers<{ isError: boolean }>();
+  const onRetry = vi.fn(() => pendingA.promise);
+
+  const { view, button } = failToLoad(
+    <Page resetKey="m-1" onRetry={onRetry} />,
+  );
+
+  fireEvent.click(button);
+  expect(screen.getByRole("button", { name: "Trying again…" })).toBe(button);
+
+  load.error = null;
+  load.loading = true;
+  view.rerender(<Page resetKey="m-2" onRetry={onRetry} />);
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(screen.queryByRole("button", { name: /Try/ })).toBeNull();
+  expect(screen.getByRole("status").textContent).toBe("Loading partners");
+  expect(document.activeElement).toBe(heading());
+
+  await act(async () => pendingA.resolve({ isError: true }));
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(screen.getByRole("status").textContent).toBe("Loading partners");
+});
+
+test("keeps focus on an external control when resetKey changes and unmounts the failure view", () => {
+  const pendingA = Promise.withResolvers<{ isError: boolean }>();
+  const onRetry = vi.fn(() => pendingA.promise);
+
+  const { view, button } = failToLoad(
+    <Page resetKey="m-1" onRetry={onRetry} />,
+  );
+
+  fireEvent.click(button);
+  act(() => elsewhere().focus());
+
+  load.error = null;
+  load.loading = true;
+  view.rerender(<Page resetKey="m-2" onRetry={onRetry} />);
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(document.activeElement).toBe(elsewhere());
+});
+
+test("never flashes the previous error or steals focus when resetKey switches to an already-loaded target", async () => {
+  const pendingA = Promise.withResolvers<{ isError: boolean }>();
+  const seenErrors: (string | null)[] = [];
+  const landing = vi.fn<Landing>(pageHeading);
+
+  function SpyPage({ resetKey }: { resetKey: string }) {
+    const retry = useLoadRetry({
+      error: load.error,
+      loading: load.loading,
+      onRetry: () => pendingA.promise,
+      landing,
+      resetKey,
+    });
+
+    seenErrors.push(retry.error);
+
+    return (
+      <main>
+        <h1>Partners</h1>
+        <button type="button">Elsewhere</button>
+        {retry.error === null ? (
+          <p>Partners loaded</p>
+        ) : (
+          <div ref={retry.failureView}>
+            <p role="alert">{retry.error}</p>
+            <button type="button" onClick={retry.retry}>
+              {retry.retrying ? "Trying again…" : "Try again"}
+            </button>
+          </div>
+        )}
+      </main>
+    );
+  }
+
+  const { view, button } = failToLoad(<SpyPage resetKey="m-1" />, {
+    focus: false,
+  });
+
+  fireEvent.click(button);
+  seenErrors.length = 0;
+
+  load.error = null;
+  load.loading = false;
+  view.rerender(<SpyPage resetKey="m-2" />);
+  expect(seenErrors).not.toContain("Offline");
+  expect(screen.getByText("Partners loaded")).toBeTruthy();
+  expect(document.activeElement).toBe(document.body);
+  expect(landing).not.toHaveBeenCalled();
+
+  await act(async () => pendingA.resolve({ isError: false }));
+  expect(document.activeElement).toBe(document.body);
+  expect(landing).not.toHaveBeenCalled();
+});
+
+test("shows the next target's failure immediately and ignores the previous target's settled retry", async () => {
+  const pendingA = Promise.withResolvers<{ isError: boolean }>();
+  const pendingB = Promise.withResolvers<{ isError: boolean }>();
+  const onRetryA = vi.fn(() => pendingA.promise);
+  const onRetryB = vi.fn(() => pendingB.promise);
+
+  const { view, button } = failToLoad(
+    <Page resetKey="m-1" onRetry={onRetryA} />,
+  );
+
+  fireEvent.click(button);
+  expect(screen.getByRole("button", { name: "Trying again…" })).toBe(button);
+
+  load.error = "Second target offline";
+  load.loading = false;
+  view.rerender(<Page resetKey="m-2" onRetry={onRetryB} />);
+
+  const alertB = screen.getByRole("alert");
+  expect(alertB.textContent).toBe("Second target offline");
+  expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
+
+  await act(async () => pendingA.resolve({ isError: true }));
+  expect(screen.getByRole("alert")).toBe(alertB);
+  expect(screen.getByRole("alert").textContent).toBe("Second target offline");
+
+  fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+  expect(onRetryB).toHaveBeenCalledOnce();
+  expect(screen.getByRole("button", { name: "Trying again…" })).toBeTruthy();
+
+  load.error = null;
+  await act(async () => pendingB.resolve({ isError: false }));
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+
+test("does not resurrect a stale retry after switching away and back to the original resetKey", async () => {
+  const pendingA = Promise.withResolvers<{ isError: boolean }>();
+  const pendingA2 = Promise.withResolvers<{ isError: boolean }>();
+
+  const onRetry = vi
+    .fn<() => Promise<{ isError: boolean }>>()
+    .mockReturnValueOnce(pendingA.promise)
+    .mockReturnValueOnce(pendingA2.promise);
+
+  const { view, button } = failToLoad(
+    <Page resetKey="m-1" onRetry={onRetry} />,
+  );
+
+  fireEvent.click(button);
+  expect(screen.getByRole("button", { name: "Trying again…" })).toBe(button);
+
+  load.error = "Second target offline";
+  load.loading = false;
+  view.rerender(<Page resetKey="m-2" onRetry={onRetry} />);
+
+  load.error = "Offline";
+  load.loading = false;
+  view.rerender(<Page resetKey="m-1" onRetry={onRetry} />);
+
+  const retryButton = screen.getByRole("button", { name: "Try again" });
+  const alertBeforeStale = screen.getByRole("alert");
+
+  fireEvent.click(retryButton);
+  expect(onRetry).toHaveBeenCalledTimes(2);
+  expect(screen.getByRole("button", { name: "Trying again…" })).toBe(
+    retryButton,
+  );
+
+  await act(async () => {
+    pendingA.resolve({ isError: true });
+    await new Promise((resolve) => {
+      setTimeout(resolve, 0);
+    });
+  });
+
+  expect(screen.getByRole("alert")).toBe(alertBeforeStale);
+  expect(screen.getByRole("button", { name: "Trying again…" })).toBe(
+    retryButton,
+  );
+
+  load.error = null;
+  await act(async () => pendingA2.resolve({ isError: false }));
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+
+test("drops a stale pending focus landing when resetKey changes before a landing appears", () => {
+  const landing: Landing = () =>
+    document.querySelector<HTMLElement>("[data-landing]");
+
+  const loaded = (
+    <h2 data-landing tabIndex={-1}>
+      Partner list
+    </h2>
+  );
+
+  const { view } = failToLoad(
+    <Page resetKey="m-1" landing={landing} loaded={loaded} />,
+  );
+
+  load.error = null;
+  load.loading = true;
+  view.rerender(<Page resetKey="m-1" landing={landing} loaded={loaded} />);
+  expect(document.activeElement).toBe(document.body);
+
+  load.loading = false;
+  view.rerender(<Page resetKey="m-2" landing={landing} loaded={loaded} />);
+  expect(document.activeElement).toBe(document.body);
 });

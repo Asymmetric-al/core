@@ -1,4 +1,11 @@
-# Identity person anchor (inert)
+# Identity person anchor (removed)
+
+> **Removed on 25 November 2026.** `supabase/migrations/20261125050300_drop_persons_scaffold.sql`
+> dropped `public.persons`, both `person_id` columns, their constraints and their
+> field-policy rows. `public.parties` and `public.account_links` replace them
+> ([ADR-0213](../adr/0213-profile-claim-anchor-and-reserved-person-foundation.md)).
+> The sections on the anchor and the seams are history. The finding on
+> `profiles.tenant_id` at the end is still referenced.
 
 Owner: #2256 (#506 slice c). Migration:
 `supabase/migrations/20261025110000_person_anchor.sql`.
@@ -227,6 +234,16 @@ below record the set as #2256 froze it, not current authorization:
     link in the tenant it is given, by the link's login, reads the profile's
     names only and never reads `profiles.tenant_id`; only its owner may
     execute it.
+  - `crm_note_author_names` (`authz`; AL-2671, the person-record notes
+    migration): caller-token `STABLE SECURITY DEFINER` reader of the names of
+    the profiles that wrote CRM notes of the request's tenant, for the CRM
+    notes list. It takes the tenant from `authz.current_tenant_id()`, answers
+    only where `authz.staff_read()` holds, and lists only authors of notes
+    the caller can read. Only tenant administrators qualify through a
+    restricted note. It finds the authors through `crm_notes.tenant_id`
+    and their own records through
+    `account_links.tenant_id`, reads a profile's names by `id` and never reads
+    `profiles.tenant_id` (checked by the same lexical probe in `issue-2256`).
   - `donor_own_donations`, `update_donor_portal_profile`, and
     `update_own_profile` (AL-2677 WP4b Wave 2A, `20270138010000`): caller-token
     `SECURITY DEFINER` portal reader/commands that look up or update the

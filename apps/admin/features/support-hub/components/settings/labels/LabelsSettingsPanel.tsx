@@ -19,13 +19,12 @@ import {
 } from "@asym/ui/components/shadcn/item";
 import { Pencil, Plus, Tag, Trash2 } from "lucide-react";
 import * as React from "react";
-import { toast } from "sonner";
 
 import { useSupportLabels } from "../../../hooks/use-support-labels";
 import { useDeleteSupportLabel } from "../../../hooks/use-support-mutations";
 import { LABEL_BADGE_VARIANTS } from "../../labels/label-badge-variants";
 import { LabelForm } from "../../labels/LabelForm";
-import { useConfirm } from "../../workspace/confirm-provider";
+import { useConfirmLabelDelete } from "../../labels/use-confirm-label-delete";
 import { SupportEmptySection } from "../../workspace/SupportEmptySection";
 import { SettingsDiscardConfirmation } from "../SettingsEditorSheet";
 import { SettingsListState, isSettingsListPending } from "../SettingsListState";
@@ -50,28 +49,7 @@ export function LabelsSettingsPanel() {
   const editingLabel = editor.record;
   const updateGuard = editor.updateGuard;
 
-  const confirm = useConfirm();
-
-  const handleDelete = async (label: SupportLabel) => {
-    await confirm({
-      title: `Delete the ${label.name} label?`,
-      description: "It is removed from every conversation that still has it.",
-      confirmLabel: "Delete label",
-      action: async () => {
-        try {
-          await deleteLabel.mutateAsync({ id: label.id });
-          toast.success("Label deleted.");
-        } catch (error) {
-          toast.error(
-            error instanceof Error
-              ? error.message
-              : "Could not delete the label.",
-          );
-          throw error;
-        }
-      },
-    });
-  };
+  const handleDelete = useConfirmLabelDelete(deleteLabel);
 
   const createButton = (
     <Button

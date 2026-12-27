@@ -4,13 +4,13 @@
 
 ### Requirement: Identity, Tenant, And Role Resolve Server-Side
 
-The platform MUST establish a request's identity, tenant, and role server-side from a validated session, and the client MUST NOT assert any of them.
+The platform MUST establish identity, tenant, and role server-side. A person's request requires a validated session. An agent outside the app requires its own credential (ADR-0224). The client MUST NOT assert identity, tenant, or role.
 
-Every clause in `openspec/contracts/identity-and-access.md#contract-ff4ce6b4558ae3584acc` MUST apply without exception.
+Every clause in `openspec/contracts/identity-and-access.md#contract-8f2718c90641c2950a79` MUST apply without exception.
 
 #### Scenario: A protected operation runs
 
-- WHEN a request reaches a protected server operation
+- WHEN a person's request reaches a protected server operation
 - THEN the server validates the session and resolves the acting profile,
   tenant, role, and memberships before executing
 - AND the operation uses that server-resolved context, not client-supplied
@@ -19,7 +19,7 @@ Every clause in `openspec/contracts/identity-and-access.md#contract-ff4ce6b4558a
 #### Scenario: An unauthenticated request hits a protected route
 
 - GIVEN no valid session exists and the demo bypass is not enabled
-- WHEN the request reaches a protected route
+- WHEN the request reaches a protected route for a signed-in person
 - THEN the platform denies or redirects to authentication
 - AND it does not fall through to another tenant's context
 

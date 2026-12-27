@@ -16,17 +16,17 @@ export default function SupportReportsLoading() {
 
   return (
     <SupportWorkspaceShell section="reports" title={title}>
-      <div role="status" aria-label="Loading report" className="space-y-4">
+      <div
+        role="status"
+        aria-label="Loading report"
+        className="flex flex-wrap items-end gap-2 rounded-2xl border border-border bg-card p-1.5 shadow-sm sm:gap-4 sm:p-4"
+      >
         <span className="sr-only">Loading report…</span>
-        <Skeleton className="h-9 w-full" />
-        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-          {Array.from({ length: 4 }, (_, index) => (
-            <Skeleton key={index} className="h-24" />
-          ))}
-        </div>
-        <div className="grid gap-4 lg:grid-cols-2">
-          <Skeleton className="h-64" />
-          <Skeleton className="h-64" />
+        <Skeleton className="h-14 w-40" />
+        <Skeleton className="h-14 w-40" />
+        <div className="ml-auto flex gap-2">
+          <Skeleton className="h-8 w-20" />
+          <Skeleton className="h-8 w-24" />
         </div>
       </div>
     </SupportWorkspaceShell>
