@@ -16,7 +16,6 @@ import { useId, useRef } from "react";
 import type { Ref } from "react";
 
 import { Day, Moment } from "../moment";
-import { ReadingFailed } from "../reading-failed";
 import { ReadingStatus } from "../use-entries";
 import { payoutsHref } from "./payout-address";
 import { PayoutAmount } from "./payout-amount";
@@ -116,7 +115,9 @@ function howMany(
     return `${counted(payouts.length, "payout")}${more ? " so far" : ""}, the newest first.`;
   }
 
-  return readings.some(({ completeUntil }) => completeUntil === null)
+  return readings.some(
+    ({ completeUntil, failure }) => completeUntil === null || failure !== null,
+  )
     ? "No payout is read yet."
     : "There are no payouts yet.";
 }
@@ -193,16 +194,12 @@ export function PayoutList({
           ))}
         </ul>
       ) : null}
-      {list.olderFailed ? (
-        <ReadingFailed
-          title="Earlier payouts couldn’t load"
-          old
-          onRetry={list.loadMore}
-        />
-      ) : null}
-      {list.more && !list.olderFailed ? (
+      {list.more ? (
         <ShowMore
           label="Show earlier payouts"
+          failure={
+            list.olderFailed ? "Earlier payouts couldn’t load" : undefined
+          }
           loading={list.loadingMore}
           onMore={list.loadMore}
           countRef={countRef}

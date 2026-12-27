@@ -5,7 +5,6 @@ import { TenantLink as Link } from "@asym/auth/tenant-navigation";
 import { useId, useRef } from "react";
 
 import { Moment } from "../moment";
-import { ReadingFailed } from "../reading-failed";
 import { PayoutAmount } from "./payout-amount";
 import {
   NOT_A_FUND,
@@ -91,6 +90,7 @@ export function PayoutTransactions({
   const headingId = useId();
   const countRef = useRef<HTMLParagraphElement>(null);
   const { changed, more, moreFailed, loadingMore, loadMore, retry } = reading;
+  const failure = moreFailed ? "More transactions couldn’t load" : undefined;
 
   return (
     <section aria-labelledby={headingId} className="flex flex-col gap-2">
@@ -118,25 +118,16 @@ export function PayoutTransactions({
           />
         ))}
       </ul>
-      {changed ? (
-        <ReadingFailed
-          title="This payout was read again while you looked at it"
-          old
-          onRetry={retry}
-        />
-      ) : null}
-      {moreFailed ? (
-        <ReadingFailed
-          title="More transactions couldn’t load"
-          old
-          onRetry={loadMore}
-        />
-      ) : null}
-      {more && !moreFailed ? (
+      {more || changed ? (
         <ShowMore
           label="Show more transactions"
+          failure={
+            changed
+              ? "This payout was read again while you looked at it"
+              : failure
+          }
           loading={loadingMore}
-          onMore={loadMore}
+          onMore={changed ? retry : loadMore}
           countRef={countRef}
         />
       ) : null}

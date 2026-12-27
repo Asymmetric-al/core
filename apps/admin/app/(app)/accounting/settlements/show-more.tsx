@@ -4,20 +4,24 @@ import { Button } from "@asym/ui/components/shadcn/button";
 import { useCallback } from "react";
 import type { RefObject } from "react";
 
+import { ReadingFailed } from "../reading-failed";
+
 export function ShowMore({
   label,
+  failure,
   loading,
   onMore,
   countRef,
 }: {
   label: string;
+  failure?: string;
   loading: boolean;
   onMore: () => void;
   countRef: RefObject<HTMLElement | null>;
 }) {
   const keepFocus = useCallback(
-    (button: HTMLElement | null) => () => {
-      if (button?.contains(document.activeElement)) {
+    (control: HTMLElement | null) => () => {
+      if (control?.contains(document.activeElement)) {
         countRef.current?.focus();
       }
     },
@@ -25,17 +29,20 @@ export function ShowMore({
   );
 
   return (
-    <div>
-      <Button
-        ref={keepFocus}
-        variant="outline"
-        size="sm"
-        onClick={onMore}
-        disabled={loading}
-        focusableWhenDisabled
-      >
-        {loading ? "Loading…" : label}
-      </Button>
+    <div key={failure} ref={keepFocus}>
+      {failure ? (
+        <ReadingFailed title={failure} old onRetry={onMore} />
+      ) : (
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={onMore}
+          disabled={loading}
+          focusableWhenDisabled
+        >
+          {loading ? "Loading…" : label}
+        </Button>
+      )}
     </div>
   );
 }

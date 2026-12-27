@@ -29,12 +29,16 @@ export function usePayouts(legalEntityId: string) {
     retry: false,
   });
 
+  const refused = isNoAccess(query.error);
+  const pages = refused ? [] : (query.data?.pages ?? []);
+  const olderFailed = query.isFetchNextPageError && !refused;
+
   return {
-    readings: query.data?.pages[0]?.readings ?? null,
-    payouts: query.data?.pages.flatMap((page) => page.payouts) ?? [],
-    failed: query.isError && !query.isFetchNextPageError,
-    olderFailed: query.isFetchNextPageError,
-    more: query.hasNextPage,
+    readings: pages[0]?.readings ?? null,
+    payouts: pages.flatMap((page) => page.payouts),
+    failed: query.isError && !olderFailed,
+    olderFailed,
+    more: query.hasNextPage && !refused,
     loadingMore: query.isFetchingNextPage,
     loadMore: () => runDetached(query.fetchNextPage()),
     retry: () => runDetached(query.refetch()),

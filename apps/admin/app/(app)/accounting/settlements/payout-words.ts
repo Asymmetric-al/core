@@ -195,7 +195,7 @@ export function bankLabel(payout: Payout) {
   }
 
   if (difference === null) {
-    return "No bank row near its day";
+    return "No bank row to compare near its day";
   }
 
   return difference === 0
@@ -231,7 +231,7 @@ export function bankInWords({
   }
 
   return bankLines.length === 0
-    ? "There’s no bank row near its day yet. Import the statement for those days in Accounting."
+    ? `For posted ${takesFromBank(payout) ? "withdrawals" : "deposits"} in ${payout.currency.toUpperCase()}, there’s no bank row near its day yet. Check whether the statement for those days is in Accounting.`
     : "No bank row near its day has the same amount.";
 }
 
@@ -258,8 +258,8 @@ export const REASONS: Record<
     says: "Your team posts it in Contributions.",
   },
   not_booked: {
-    title: "Not on the gift yet",
-    says: "The gift doesn’t show this refund or dispute yet.",
+    title: "Not on the gift",
+    says: "The gift has no entry for this refund or dispute.",
   },
   dispute_won: {
     title: "Dispute you won",

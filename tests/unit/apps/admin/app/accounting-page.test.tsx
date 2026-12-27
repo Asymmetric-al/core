@@ -321,6 +321,25 @@ describe("AL-1041: the Accounting page", () => {
     },
   );
 
+  it("stops showing the last payment processor status when access is refused", async () => {
+    answers.payouts = () => Promise.resolve(payoutsWith([READING]));
+    const view = show();
+    await view.findByRole("listitem", {
+      name: "Payment processor: Only test payments read",
+    });
+
+    answers.payouts = refused(403, "No");
+    await act(async () => {
+      await client.refetchQueries();
+    });
+
+    await expect(
+      view.findByRole("listitem", {
+        name: "Payment processor: Couldn’t check",
+      }),
+    ).resolves.toBeTruthy();
+  });
+
   it.each([false, true])(
     "claims nothing is reconciled, exported, synced or ready (setup started: %s)",
     async (started) => {

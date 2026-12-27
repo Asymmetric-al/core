@@ -383,8 +383,8 @@ describe("AL-1080: the payouts page", () => {
     ["gift_not_posted", "Gift not posted yet", /posts it in Contributions/u],
     [
       "not_booked",
-      "Not on the gift yet",
-      /doesn’t show this refund or dispute yet/u,
+      "Not on the gift",
+      /The gift has no entry for this refund or dispute\./u,
     ],
     ["dispute_won", "Dispute you won", /The gift stays as it was/u],
     ["dispute_open", "Open dispute", /until the dispute is decided/u],
@@ -562,7 +562,14 @@ describe("AL-1080: the payouts page", () => {
       { bankLines: [], bankAccountCount: 0 },
       /^No bank account in USD is set up/u,
     ],
-    [{ bankLines: [] }, /^There’s no bank row near its day yet/u],
+    [
+      { bankLines: [] },
+      /^For posted deposits in USD, there’s no bank row near its day yet\. Check whether the statement for those days is in Accounting\.$/u,
+    ],
+    [
+      { bankLines: [], payout: { ...SECOND, amountMinor: -6592 } },
+      /^For posted withdrawals in USD, there’s no bank row near its day yet\./u,
+    ],
     [
       { bankLines: [{ ...BANK_LINE, amountMinor: 6592, differenceMinor: 0 }] },
       /^One bank row near its day has the same amount\. Check/u,
@@ -592,6 +599,16 @@ describe("AL-1080: the payouts page", () => {
       expect(fact(view, "Bank")).toMatch(says);
     },
   );
+
+  it("limits the list’s bank claim to rows it can compare", async () => {
+    answers.list = listed({
+      payouts: [{ ...SECOND, bankDifferenceMinor: null }],
+    });
+    const view = show();
+    const list = await view.findByRole("list", { name: "Your payouts" });
+
+    expect(list.textContent).toContain("No bank row to compare near its day");
+  });
 
   it("says why a payout failed and that it was taken back", async () => {
     answers.payout = paid({
@@ -634,26 +651,57 @@ describe("AL-1080: the payouts page", () => {
     ).toContain("$1.00 less than the payout");
   });
 
-  it("shows a currency the payment processor counts in other units as money, and compares no bank row", async () => {
-    answers.payout = opened({
-      payout: { ...SECOND, currency: "isk", amountMinor: 500_000 },
-      bankLines: [
-        { ...BANK_LINE, amountMinor: 5000, differenceMinor: -495_000 },
+  it.each([
+    [
+      "isk",
+      /^ISK\s5,000$/u,
+      /^2,499 ISK in the payment processor’s smallest unit$/u,
+    ],
+    [
+      "ugx",
+      /^UGX\s5,000$/u,
+      /^2,499 UGX in the payment processor’s smallest unit$/u,
+    ],
+    ["mga", /^MGA\s500,000\.00$/u, /^MGA\s2,499\.00$/u],
+  ] satisfies [string, RegExp, RegExp][])(
+    "shows %s in the right units and compares no bank row",
+    async (currency, total, gifts) => {
+      answers.payout = opened({
+        payout: { ...SECOND, currency, amountMinor: 500_000 },
+        bankLines: [
+          { ...BANK_LINE, amountMinor: 5000, differenceMinor: -495_000 },
+        ],
+      });
+      const view = show(ONE);
+      const table = await parts(view);
+
+      expect(amounts(table, "This payout")[0]).toMatch(total);
+      expect(amounts(table, "Clean water")[1]).toMatch(gifts);
+      expect(fact(view, "Bank")).toBe(
+        `Asym can’t compare ${currency.toUpperCase()} payouts with your bank rows yet.`,
+      );
+      expect(
+        view.queryByRole("list", { name: "Bank rows near its day" }),
+      ).toBeNull();
+    },
+  );
+
+  it("hides the list’s bank difference when the processor counts in other units", async () => {
+    answers.list = listed({
+      payouts: [
+        {
+          ...SECOND,
+          currency: "isk",
+          amountMinor: 500_000,
+          bankDifferenceMinor: -495_000,
+        },
       ],
     });
-    const view = show(ONE);
-    const table = await parts(view);
+    const view = show();
+    const list = await view.findByRole("list", { name: "Your payouts" });
 
-    expect(amounts(table, "This payout")[0]).toMatch(/^ISK\s5,000$/u);
-    expect(amounts(table, "Clean water")[1]).toBe(
-      "2,499 ISK in the payment processor’s smallest unit",
-    );
-    expect(fact(view, "Bank")).toBe(
-      "Asym can’t compare ISK payouts with your bank rows yet.",
-    );
-    expect(
-      view.queryByRole("list", { name: "Bank rows near its day" }),
-    ).toBeNull();
+    expect(list.textContent).toContain("Not compared with your bank rows");
+    expect(list.textContent).not.toContain("Closest bank row");
   });
 
   it("shows more transactions when asked, from the last one on", async () => {
@@ -709,10 +757,12 @@ describe("AL-1080: the payouts page", () => {
     ).toBeNull();
 
     again = true;
-    fireEvent.click(view.getByRole("button", { name: "Try again" }));
-    await expect(
-      view.findByText(/^4 transactions, the newest first/u),
-    ).resolves.toBeTruthy();
+    const retry = within(notice).getByRole("button", { name: "Try again" });
+    retry.focus();
+    fireEvent.click(retry);
+    const count = await view.findByText(/^4 transactions, the newest first/u);
+
+    expect(document.activeElement).toBe(count);
     expect(view.queryByText(/was read again while/u)).toBeNull();
   });
 
@@ -733,7 +783,7 @@ describe("AL-1080: the payouts page", () => {
     ).toBeNull();
   });
 
-  it("keeps the transactions it has when more can’t load", async () => {
+  it("keeps the transactions it has and focuses the count after a successful retry", async () => {
     answers.payout = (url) =>
       url.searchParams.has("after")
         ? lost(url)
@@ -755,6 +805,38 @@ describe("AL-1080: the payouts page", () => {
         "listitem",
       ),
     ).toHaveLength(2);
+
+    answers.payout = paid({}, { transactions: TRANSACTIONS.slice(2) });
+    const retry = view.getByRole("button", { name: "Try again" });
+    retry.focus();
+    fireEvent.click(retry);
+    const count = await view.findByText(/^4 transactions, the newest first/u);
+
+    expect(document.activeElement).toBe(count);
+  });
+
+  it("keeps the payouts it has and focuses the count after a successful retry", async () => {
+    answers.list = listed({ payouts: [SECOND], hasMore: true });
+    const view = show();
+
+    const earlier = await view.findByRole("button", {
+      name: "Show earlier payouts",
+    });
+
+    answers.list = lost;
+    fireEvent.click(earlier);
+    const notice = await view.findByRole("alert");
+
+    expect(notice.textContent).toContain("Earlier payouts couldn’t load");
+    expect(view.getByRole("link", { name: /\$65\.92/u })).toBeTruthy();
+
+    answers.list = listed({ payouts: [FIRST], hasMore: true });
+    const retry = within(notice).getByRole("button", { name: "Try again" });
+    retry.focus();
+    fireEvent.click(retry);
+    const count = await view.findByText(/^2 payouts so far, the newest first/u);
+
+    expect(document.activeElement).toBe(count);
   });
 
   it("shows earlier payouts when asked, from the last one on", async () => {
@@ -806,6 +888,9 @@ describe("AL-1080: the payouts page", () => {
       stopped.findByText(/Asym lost access to your payment account/u),
     ).resolves.toBeTruthy();
     expect(stopped.getByText("The last reading wasn’t complete")).toBeTruthy();
+    expect(
+      stopped.getByText(/in Settings, under Payment accounts\./u),
+    ).toBeTruthy();
     expect(stopped.getByText(/hasn’t read every payout yet/u)).toBeTruthy();
     expect(stopped.getByText("No payout is read yet.")).toBeTruthy();
     expect(stopped.queryByText("There are no payouts yet.")).toBeNull();
@@ -817,6 +902,24 @@ describe("AL-1080: the payouts page", () => {
     await expect(
       none.findByText("There are no payouts yet."),
     ).resolves.toBeTruthy();
+  });
+
+  it("doesn’t claim there are no payouts when the last reading failed after a complete one", async () => {
+    answers.list = listed({
+      readings: PAYOUTS.readings.map((one) => ({
+        ...one,
+        failure: "read_failed",
+      })),
+      payouts: [],
+    });
+    const view = show();
+    await view.findByText("The last reading wasn’t complete");
+
+    expect(
+      view.getByText(/Payouts or their transactions may be missing\./u),
+    ).toBeTruthy();
+    expect(view.queryByText("There are no payouts yet.")).toBeNull();
+    expect(view.getByText("No payout is read yet.")).toBeTruthy();
   });
 
   it("says that only test payments are read, until a real account is", async () => {
@@ -878,6 +981,25 @@ describe("AL-1080: the payouts page", () => {
         .getAttribute("href"),
     ).toBe(`${PAGE}?entity=${ENTITY}`);
     expect(view.queryByText("This payout couldn’t load")).toBeNull();
+  });
+
+  it("takes the list’s amounts away when the request for earlier payouts is refused", async () => {
+    answers.list = listed({ payouts: [SECOND], hasMore: true });
+    const view = show();
+
+    const earlier = await view.findByRole("button", {
+      name: "Show earlier payouts",
+    });
+
+    expect(view.getByRole("link", { name: /\$65\.92/u })).toBeTruthy();
+    answers.list = json({ error: "No" }, { status: 403 });
+    fireEvent.click(earlier);
+    const notice = await view.findByRole("alert");
+
+    expect(document.body.textContent).not.toContain("$65.92");
+    expect(notice.textContent).toContain("Your payouts couldn’t load");
+    expect(view.queryByText(/payout so far/u)).toBeNull();
+    expect(view.queryByText("Show earlier payouts")).toBeNull();
   });
 
   it("takes a payout’s amounts away when it may not be read anymore", async () => {
