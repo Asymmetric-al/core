@@ -393,7 +393,9 @@ const localStackFiles = (files: readonly string[], read: ReadFile) =>
 
 function testMatcher(glob: string) {
   const suffix =
-    process.platform === "linux" && /^[\w*./-]+$/.test(glob)
+    process.platform === "linux" &&
+    !glob.includes("..") &&
+    /^[\w*./-]+$/.test(glob)
       ? path.posix.basename(glob).split("*").at(-1)
       : undefined;
 
@@ -669,11 +671,14 @@ export function skippedTestProblems(files: readonly string[], read: ReadFile) {
       return [];
     }
 
-    const cases = casesIn(file).filter(
-      ({ title, skips }) => skips.length > 0 || title.includes(MANUAL),
-    );
+    const cases = casesIn(file);
 
-    if (cases.length === 0) {
+    if (
+      !runs.some(({ tag, leftOut }) => tag || leftOut) &&
+      !cases.some(
+        ({ title, skips }) => skips.length > 0 || title.includes(MANUAL),
+      )
+    ) {
       return [];
     }
 

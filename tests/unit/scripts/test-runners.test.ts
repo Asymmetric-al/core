@@ -102,6 +102,17 @@ describe("every test file runs in CI or is a listed manual tool (AL-3537)", () =
     ).toEqual([]);
   });
 
+  it("lets Node normalize parent segments in manual patterns", () => {
+    expect(
+      problemsOf({
+        [manualTestsFile]: JSON.stringify({
+          [`${SPEC}/tmp/..`]: "Run locally when the checkout flow changes",
+        }),
+        [SPEC]: "",
+      }),
+    ).toEqual([]);
+  });
+
   it.each([
     "tests/e2e/stray.spec.ts",
     "tests/e2e/development-smoke/stray.spec.ts",
@@ -534,6 +545,17 @@ describe("a test that every CI run skips is reported (AL-3618)", () => {
     ).toEqual([]);
     expect(reads).toBe(1);
   });
+
+  it.each(["--grep", "--grep-invert"])(
+    "still rejects invalid %s on an ordinary case with multiple runs",
+    (option) => {
+      const steps = `${STEP}      - run: node cli.js test ${SPEC} ${option} "["\n`;
+
+      expect(() => skipsOf(withSpec('test("pays", run);', steps))).toThrow(
+        SyntaxError,
+      );
+    },
+  );
 
   it.each([
     ['test("pays", () => test.s\\u006bip());', 1],
