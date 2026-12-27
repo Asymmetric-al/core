@@ -172,6 +172,23 @@ const offers = z.array(
   }),
 );
 
+function ambiguousTotal(step: Step, refunds: Refund[]) {
+  const [one, two] = refunds;
+
+  if (step.kind !== "total" || !one || !two || one.amount !== two.amount) {
+    return false;
+  }
+
+  const sameState = (one.failed === undefined) === (two.failed === undefined);
+
+  const eitherFits =
+    step.cents === one.amount &&
+    one.made <= step.second &&
+    two.made <= step.second;
+
+  return sameState || eitherFits;
+}
+
 test.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires migrated PostgreSQL", () =>
   expect(ADMIN_URL).toBeTruthy(),
 );
@@ -232,6 +249,8 @@ describe.skipIf(!ADMIN_URL)("refunds and their totals in any order", () => {
     const id = await send(f, step, ids, refunds);
     await kit.lastAttempt(id);
     await kit.run(id);
+
+    return id;
   }
 
   async function settle(f: Gift, kinds: string[]) {
@@ -334,9 +353,9 @@ describe.skipIf(!ADMIN_URL)("refunds and their totals in any order", () => {
     120_000,
   );
 
-  it(`hides no missing money and leaves nothing without a way out, in ${SAMPLED_WORLDS * SAMPLED_ORDERS} orders from seed ${SEED}`, async () => {
+  it(`hides no missing money and leaves only ambiguous totals open with complete evidence, in ${SAMPLED_WORLDS * SAMPLED_ORDERS} orders from seed ${SEED}`, async () => {
     const wrong: unknown[] = [];
-    const seen = { missing: 0, complete: 0, waited: 0 };
+    const seen = { missing: 0, complete: 0, settled: 0, ambiguous: 0 };
 
     for (const { refunds, reading, missing, orders } of sampled()) {
       await inTx(db, async () => {
@@ -346,9 +365,15 @@ describe.skipIf(!ADMIN_URL)("refunds and their totals in any order", () => {
         for (const [place, order] of orders.entries()) {
           await branch(async () => {
             const kinds = place % 2 === 0 ? [] : ["already_recorded"];
+            const ambiguous = new Set<string>();
 
             for (const step of order) {
-              await take(f, step, ids, refunds);
+              const id = await take(f, step, ids, refunds);
+
+              if (ambiguousTotal(step, refunds)) {
+                ambiguous.add(id);
+              }
+
               await settle(f, kinds);
             }
 
@@ -357,16 +382,40 @@ describe.skipIf(!ADMIN_URL)("refunds and their totals in any order", () => {
 
             if (missing) {
               seen.missing += 1;
-            } else {
-              seen.complete += 1;
-              seen.waited += open > 0 ? 1 : 0;
-              await settle(f, ["refunds_fit"]);
+
+              if (open === 0) {
+                wrong.push({ refunds, reading, missing, order });
+              }
+
+              return;
             }
 
-            const after = await left(f);
+            seen.complete += 1;
+            const before = offers.parse(await kit.items(f.finance));
+            const expected = before.filter(({ id }) => ambiguous.has(id));
 
-            if (missing ? open === 0 : after > 0) {
-              wrong.push({ refunds, reading, missing, order, after });
+            for (const { message } of expected) {
+              expect(message).toBeDefined();
+              expect(message?.settle).toBeUndefined();
+            }
+
+            await settle(f, ["refunds_fit"]);
+            const after = await left(f);
+            const remaining = offers.parse(await kit.items(f.finance));
+            seen.settled += open > after ? 1 : 0;
+            seen.ambiguous += after > 0 ? 1 : 0;
+
+            if (
+              after !== expected.length ||
+              remaining.length !== after ||
+              remaining.some(
+                ({ id, message }) =>
+                  !ambiguous.has(id) ||
+                  !message ||
+                  message.settle !== undefined,
+              )
+            ) {
+              wrong.push({ refunds, reading, missing, order, after, expected });
             }
           });
         }
@@ -376,7 +425,8 @@ describe.skipIf(!ADMIN_URL)("refunds and their totals in any order", () => {
     expect(wrong, JSON.stringify(wrong.slice(0, 2))).toHaveLength(0);
     expect(seen.missing).toBeGreaterThan(10);
     expect(seen.complete).toBeGreaterThan(20);
-    expect(seen.waited).toBeGreaterThan(5);
+    expect(seen.settled).toBeGreaterThan(5);
+    expect(seen.ambiguous).toBeGreaterThan(0);
   }, 180_000);
 
   describe("on two connections", () => {
@@ -397,6 +447,7 @@ describe.skipIf(!ADMIN_URL)("refunds and their totals in any order", () => {
     async function race<L, R>(
       first: () => Promise<L>,
       right: () => Promise<R>,
+      whileBlocked?: () => Promise<void>,
     ) {
       await db.query("begin");
       const pid = await pidOf(second);
@@ -408,6 +459,7 @@ describe.skipIf(!ADMIN_URL)("refunds and their totals in any order", () => {
         waiting.catch(() => undefined);
         pending.push(waiting);
         const blocked = await blockedBy(db, pid);
+        await whileBlocked?.();
         await db.query("commit");
 
         return { blocked, second: await waiting };
@@ -417,12 +469,12 @@ describe.skipIf(!ADMIN_URL)("refunds and their totals in any order", () => {
       }
     }
 
-    const paid: Step = {
+    const paid = {
       kind: "refund",
       index: 0,
       status: "succeeded",
       second: 1,
-    };
+    } satisfies Step;
 
     const total: Step = { kind: "total", cents: 4000, second: 1 };
 
@@ -453,39 +505,81 @@ describe.skipIf(!ADMIN_URL)("refunds and their totals in any order", () => {
       },
     );
 
+    async function offeredTotal(state: "processed" | "stopped") {
+      const f = await charged();
+      const ids = [reference("re")];
+      const refunds = [paidAt(4000, 1)];
+      await take(f, { ...paid, status: "pending" }, ids, refunds);
+      const sent = await send(f, { ...total, second: 3 }, ids, refunds);
+      await kit.lastAttempt(sent);
+      await kit.run(sent);
+      await take(f, { ...paid, second: 5 }, ids, refunds);
+      const seen = await kit.stopped(f.finance, sent);
+      expect(seen.message.settle).toBe("already_recorded");
+
+      if (state === "processed") {
+        await take(f, paid, ids, refunds);
+      }
+
+      const failure = await send(
+        f,
+        { ...paid, status: "failed", second: 2 },
+        ids,
+        refunds,
+      );
+
+      return { f, seen, failure };
+    }
+
+    it.each(["settle", "retry"] as const)(
+      "reopens an automatically ended total during a stale %s command",
+      async (action) => {
+        const { f, seen, failure } = await committed(db, () =>
+          offeredTotal("processed"),
+        );
+
+        await expect(kit.event(seen.id)).resolves.toMatchObject({
+          status: "processed",
+          outcome: { outcome: "total_explained" },
+        });
+
+        const result = await race(
+          () =>
+            db.query(
+              "select id from public.stripe_connect_events where tenant_id=$1 and id=$2 for no key update",
+              [f.A.tenant, seen.id],
+            ),
+          () => beside.run(failure),
+          async () => {
+            await expect(kit[action](f.finance, seen)).resolves.toMatchObject({
+              ok: false,
+              code: "55000",
+              hint: "PARKED_GENERATION_CHANGED",
+            });
+          },
+        );
+
+        expect(result.blocked).toBe(true);
+        expect(result.second.outcome).toBe("applied");
+        const back = await committed(db, () => kit.stopped(f.finance, seen.id));
+        expect(back.generation).toBeGreaterThan(seen.generation);
+        expect(back.message.returnedBy?.amount).toBe(4000);
+        await expect(kit.decisions(seen.id)).resolves.toHaveLength(0);
+        await expect(kit.refundRows(f)).resolves.toMatchObject([
+          { state: "failed" },
+        ]);
+      },
+    );
+
     it.each([
       ["a person settles", true],
       ["the failure is recorded", false],
     ])(
       "keeps the total on the list when its refund fails while %s first",
       async (_, personFirst) => {
-        const { f, seen, failure } = await committed(db, async () => {
-          const made = await charged();
-          const ids = [reference("re")];
-
-          const step = (status: string, at: number): Step => ({
-            kind: "refund",
-            index: 0,
-            status,
-            second: at,
-          });
-
-          await take(made, step("pending", 1), ids, [paidAt(4000, 1)]);
-          const waiting = await send(made, { ...total, second: 3 }, ids, []);
-          await kit.lastAttempt(waiting);
-          await kit.run(waiting);
-          await take(made, step("succeeded", 5), ids, [paidAt(4000, 1)]);
-
-          return {
-            f: made,
-            seen: await kit.stopped(made.finance, waiting),
-            failure: await send(made, step("failed", 2), ids, [
-              paidAt(4000, 1),
-            ]),
-          };
-        });
-
-        expect(seen.message.settle).toBe("already_recorded");
+        const { f, seen, failure } = await committed(db, () =>
+          offeredTotal("stopped"),
+        );
 
         const settling = (client: Client) => () =>
           kit.settle(f.finance, seen, undefined, client);

@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 import type { Locator, Page } from "@playwright/test";
 
 import { adminBaseURL } from "./base-urls";
+import { serveParkedRefundTotal } from "./fixtures/parked-refund-total";
 import { installDemoSessionInBrowser } from "./helpers/install-demo-session";
 import { hideNextDevOverlay } from "./helpers/next-dev-overlay";
 import { waitForOverlayOpen } from "./helpers/overlay";
@@ -282,6 +283,77 @@ test("the gift card keeps fund, amount and receipt in view at narrow widths", as
     .tap();
   await expect(box).toBeChecked();
   await expect(page.getByRole("dialog")).toBeHidden();
+});
+
+test("on a phone a returned refund total needs a reason and a Stripe check covering all named refunds", async ({
+  page,
+}) => {
+  const { decisions, stopped } = await serveParkedRefundTotal(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(
+    new URL(demoTenantPath("/contributions?parked=open"), adminBaseURL).href,
+  );
+  await expect(
+    page.getByRole("button", {
+      name: "Review parked payments",
+      expanded: true,
+    }),
+  ).toBeVisible({ timeout: 60_000 });
+
+  const row = page.getByRole("listitem").filter({
+    has: page.getByRole("heading", { name: "Refunds in all: $40.27" }),
+  });
+
+  await expect(row).toBeVisible({ timeout: 60_000 });
+  await expect(row).toContainText(
+    "$40.27 failed or was canceled on March 5, 2026",
+  );
+  await expect(row).toContainText(
+    "fits the refund of $40.27 on March 3, 2026 (failed or canceled)",
+  );
+  await expect(row).toContainText(
+    "$25.13 on March 8, 2026 (paid back), which this total doesn't count",
+  );
+  await row.getByRole("button", { name: "Settle without a change" }).tap();
+
+  const reason = row.getByRole("textbox", { name: "Decision reason" });
+
+  const check = row.getByRole("checkbox", {
+    name: /checked in Stripe.*no refund besides the ones named here/,
+  });
+
+  const save = row.getByRole("button", { name: "Save decision" });
+  await expect(reason).toBeFocused();
+  await check.tap();
+  await expect(check).toBeChecked();
+  await expect(save).toBeDisabled();
+  await check.tap();
+  await expect(check).not.toBeChecked();
+  const note = "Only the two listed refunds appear in Stripe";
+  await reason.fill(note);
+  await expect(save).toBeDisabled();
+  expect(decisions).toHaveLength(0);
+  await check.press("Space");
+  await expect(save).toBeEnabled();
+  await save.tap();
+
+  await expect(
+    page
+      .getByRole("status")
+      .filter({ hasText: "Message settled. No gift was changed." }),
+  ).toBeFocused();
+  await expect(page.getByText("No parked payments.")).toBeVisible();
+  expect(decisions).toEqual([
+    {
+      kind: "event",
+      id: stopped.id,
+      generation: 2,
+      action: "abandon",
+      confirmed: true,
+      reason: note,
+      message: { seen: stopped.message.seen, as: "refunds_fit" },
+    },
+  ]);
 });
 
 test("CRM notes and the location list show full titles on a phone", async ({

@@ -1394,6 +1394,7 @@ describe("AL-2681 WP8c pull request 1, issue 2857 items 20, 21, 27, 28 and 29: t
 
   it.each([
     ["awaiting_staff_posting", 1, 0],
+    ["total_explained", 1, 0],
     ["waiting_for_evidence", 0, 1],
   ] as const)(
     "counts a refund reduction answered %s",

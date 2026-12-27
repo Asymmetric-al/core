@@ -82,7 +82,7 @@ const steps = new Map<string, string>([
   ["refund_in_flight", "Wait until that refund is done, then try again."],
   [
     "total_incomplete",
-    `Check which refund is missing on the gift. Once Core holds it, this ends by itself or can be settled here. If none is missing, support has to look at it.`,
+    "Compare the gift with Stripe. If a refund is missing, wait for Core to record it. If none is missing or you can't tell which refunds make up this total, ask support to review it.",
   ],
 ]);
 
@@ -220,7 +220,7 @@ function fittingRefunds(message: ParkedProviderMessage, day: DayWords) {
       ? ` Core also knows the ${namedRefunds(otherRefunds, currency, day)}, which this total doesn't count.`
       : "";
 
-  return `${fits}${others} Check in Stripe that this payment has no refund besides the ones named here, then settle it. Nothing changes on the gift. If Stripe shows another one, don't settle it.`;
+  return `${fits}${others} Check in Stripe that each refund on this payment matches exactly one shown here by amount and status. Compare the dates where shown. Settle only if both lists match in full. Nothing changes on the gift.`;
 }
 
 function causeOf(message: ParkedProviderMessage, day: DayWords) {
@@ -243,6 +243,19 @@ function nextStep(message: ParkedProviderMessage, day: DayWords): string {
 
   if (message.settle) {
     return settleSteps[message.settle];
+  }
+
+  if (
+    message.cause === "total_incomplete" &&
+    message.countedRefunds &&
+    message.countedRefunds.length > 0
+  ) {
+    const refunds = [
+      ...message.countedRefunds,
+      ...(message.otherRefunds ?? []),
+    ];
+
+    return `Core knows the ${namedRefunds(refunds, message.currency, day)}. You need the amounts and currency to check this total. Leave this message open and ask support to review it.`;
   }
 
   if (message.canIdentify) {

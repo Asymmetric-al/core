@@ -374,7 +374,7 @@ function confirmationLabel(action: Action, item: ParkedProviderWorkItem) {
   }
 
   if (action === "abandon" && item.message?.settle === "refunds_fit") {
-    return "I checked in Stripe that this payment has no refund besides the ones named here";
+    return "I checked in Stripe that each refund matches and found no refund besides the ones named here";
   }
 
   return action === "identify"
