@@ -58,7 +58,7 @@ const failure = z.object({
 export const onAccount = (
   account: string,
   line: string,
-  amount: number,
+  amount: number | string,
 ): JsonObject => ({
   side: "account",
   field_account_id: account,
@@ -66,7 +66,10 @@ export const onAccount = (
   amount_minor: amount,
 });
 
-export const onControl = (line: string, amount: number): JsonObject => ({
+export const onControl = (
+  line: string,
+  amount: number | string,
+): JsonObject => ({
   side: "control",
   posted_gift_line_id: line,
   amount_minor: amount,
@@ -159,7 +162,7 @@ export async function openAccount(
 export async function giftWithLines(
   db: Client,
   org: Scope,
-  amounts: readonly number[],
+  amounts: readonly (number | bigint)[],
   { date = "2026-03-04", currency = "usd" } = {},
 ): Promise<Gift> {
   const donor = await addDonor(db, org.tenant);
@@ -167,33 +170,22 @@ export async function giftWithLines(
   const gift = randomUUID();
   const lines = amounts.map(() => randomUUID());
 
+  await db.query(
+    `INSERT INTO public.posted_gifts
+       (id, tenant_id, source_occurrence_key, posting_kind, donor_id, legal_entity_id,
+        amount, currency, gift_date, receipt_eligibility, posted_by_mode)
+     SELECT $1::uuid, $2::uuid, 'manual:' || $1::uuid::text, 'manual', $3, $4, sum(a), $5, $6, 'eligible', 'human'
+       FROM unnest($7::bigint[]) AS a`,
+    [gift, org.tenant, donor, org.entity, currency, date, amounts],
+  );
+
   const { rows } = await db.query(
-    `WITH gift AS (
-       INSERT INTO public.posted_gifts
-         (id, tenant_id, source_occurrence_key, posting_kind, donor_id, legal_entity_id,
-          amount, currency, gift_date, receipt_eligibility, posted_by_mode)
-       SELECT $1::uuid, $2::uuid, 'manual:' || $1::uuid::text, 'manual', $3, $4, sum(a), $5, $6, 'eligible', 'human'
-         FROM unnest($8::bigint[]) AS a
-       RETURNING id, tenant_id, legal_entity_id, currency
-     )
-     INSERT INTO public.posted_gift_lines
+    `INSERT INTO public.posted_gift_lines
        (id, tenant_id, posted_gift_id, legal_entity_id, currency, line_number, fund_id, amount)
-     SELECT l.id, g.tenant_id, g.id, g.legal_entity_id, g.currency, l.place, $9, l.amount
-       FROM gift AS g
-      CROSS JOIN ROWS FROM (unnest($7::uuid[]), unnest($8::bigint[]))
-             WITH ORDINALITY AS l(id, amount, place)
+     SELECT l.id, $1, $2, $3, $4, l.place, $5, l.amount
+       FROM ROWS FROM (unnest($6::uuid[]), unnest($7::bigint[])) WITH ORDINALITY AS l(id, amount, place)
      RETURNING id`,
-    [
-      gift,
-      org.tenant,
-      donor,
-      org.entity,
-      currency,
-      date,
-      lines,
-      [...amounts],
-      fund,
-    ],
+    [org.tenant, gift, org.entity, currency, fund, lines, amounts],
   );
 
   if (rows.length !== amounts.length) {
@@ -257,9 +249,15 @@ export async function countsOf(db: Client, tenants: readonly string[]) {
   return { occurrences, entries, coverage };
 }
 
+interface LineAmounts {
+  readonly account: string;
+  readonly amount: number;
+  readonly control?: number;
+}
+
 export const both = (
-  first: { readonly account: string; readonly amount: number },
-  second: { readonly account: string; readonly amount: number },
+  first: LineAmounts,
+  second: LineAmounts,
   { id, lines }: Gift,
 ): Occurrence => {
   const [one = "", two = ""] = lines;
@@ -268,9 +266,9 @@ export const both = (
     gift: id,
     entries: [
       onAccount(first.account, one, first.amount),
-      onControl(one, -first.amount),
+      onControl(one, first.control ?? -first.amount),
       onAccount(second.account, two, second.amount),
-      onControl(two, -second.amount),
+      onControl(two, second.control ?? -second.amount),
     ],
     coverage: [covered(one), covered(two)],
   };
@@ -292,8 +290,8 @@ export async function postEntry(
   const { rows } = await db.query(
     `INSERT INTO public.posted_gift_entries
        (tenant_id, posted_gift_id, posted_gift_line_id, legal_entity_id, currency,
-        entry_kind, amount_delta_cents, source_key)
-     VALUES ($1, $2, $3, $4, 'usd', 'correction_delta', $5, gen_random_uuid()::text) RETURNING id`,
+        entry_kind, amount_delta_cents, source_key, created_at)
+     VALUES ($1, $2, $3, $4, 'usd', 'correction_delta', $5, gen_random_uuid()::text, clock_timestamp()) RETURNING id`,
     [org.tenant, gift, line, org.entity, amount],
   );
 

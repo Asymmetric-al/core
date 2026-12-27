@@ -323,48 +323,67 @@ BEGIN
       USING ERRCODE = '23514';
   END IF;
 
-  -- An old entry without a line doesn't say how much of it each line had.
+  -- A move can net to zero at any size. Match each line's credits and debits
+  -- separately to Giving, with opposite signs on the control side.
+  -- A successor identifies the change and adds no money.
   IF EXISTS (
-    SELECT 1
-      FROM private.field_account_occurrences AS o
-      JOIN public.posted_gift_entries AS p
-        ON p.tenant_id = o.tenant_id AND p.posted_gift_id = o.posted_gift_id
-     WHERE o.tenant_id = p_tenant_id
-       AND o.id = p_occurrence_id
-       AND p.posted_gift_line_id IS NULL
-  ) THEN
-    RETURN;
-  END IF;
-
-  IF EXISTS (
-    SELECT 1
-      FROM (
-        SELECT e.posted_gift_line_id, pg_catalog.sum(e.amount_minor::NUMERIC) AS minor
-          FROM private.field_account_entries AS e
-         WHERE e.tenant_id = p_tenant_id
-           AND e.occurrence_id = p_occurrence_id
-           AND e.side = 'account'
-         GROUP BY e.posted_gift_line_id
-      ) AS stored
-      FULL JOIN (
-        SELECT c.posted_gift_line_id,
-               pg_catalog.sum(
-                 CASE c.source_kind
-                   WHEN 'line' THEN l.amount
-                   WHEN 'entry' THEN p.amount_delta_cents
-                   WHEN 'successor' THEN 0
-                 END::NUMERIC
-               ) AS minor
-          FROM private.field_account_coverage AS c
-          LEFT JOIN public.posted_gift_lines AS l
-            ON c.source_kind = 'line' AND l.id = c.source_id AND l.tenant_id = c.tenant_id
-          LEFT JOIN public.posted_gift_entries AS p
-            ON c.source_kind = 'entry' AND p.id = c.source_id AND p.tenant_id = c.tenant_id
-         WHERE c.tenant_id = p_tenant_id
-           AND c.occurrence_id = p_occurrence_id
-         GROUP BY c.posted_gift_line_id
-      ) AS named USING (posted_gift_line_id)
-     WHERE (stored.minor = named.minor) IS NOT TRUE
+    WITH facts AS MATERIALIZED (
+      SELECT c.posted_gift_id, c.posted_gift_line_id AS line_id, c.source_id,
+             CASE c.source_kind
+               WHEN 'line' THEN (
+                 SELECT l.amount FROM public.posted_gift_lines AS l
+                  WHERE l.tenant_id = c.tenant_id AND l.id = c.source_id
+               )
+               WHEN 'entry' THEN (
+                 SELECT p.amount_delta_cents FROM public.posted_gift_entries AS p
+                  WHERE p.tenant_id = c.tenant_id AND p.posted_gift_id = c.posted_gift_id
+                    AND p.id = c.source_id AND p.posted_gift_line_id = c.posted_gift_line_id
+               )
+               WHEN 'successor' THEN 0
+             END AS direct_minor
+        FROM private.field_account_coverage AS c
+       WHERE c.tenant_id = p_tenant_id AND c.occurrence_id = p_occurrence_id
+    ), ordered AS MATERIALIZED (
+      -- Only a covered gift-wide entry needs replay. Unnumbered history comes first.
+      SELECT e.id, e.posted_gift_id, e.posted_gift_line_id, pg_catalog.row_number() OVER (
+               ORDER BY e.entry_number NULLS FIRST, e.created_at, e.effective_at,
+                        e.posted_gift_line_id NULLS FIRST, e.id
+             ) AS position
+        FROM public.posted_gift_entries AS e
+       WHERE e.tenant_id = p_tenant_id
+         AND e.posted_gift_id = (SELECT DISTINCT posted_gift_id FROM facts WHERE direct_minor IS NULL)
+    ), shares AS MATERIALIZED (
+      -- Giving owns the split. The difference between adjacent prefixes is
+      -- the entry's share, even when other lines will be counted later.
+      SELECT e.id, b.line_id, b.cents - a.cents AS minor
+        FROM ordered AS e
+        CROSS JOIN LATERAL private.historic_designated_balances(p_tenant_id, e.posted_gift_id,
+          ARRAY(SELECT later.id FROM ordered AS later WHERE later.position >= e.position)) AS a
+        JOIN LATERAL private.historic_designated_balances(p_tenant_id, e.posted_gift_id,
+          ARRAY(SELECT later.id FROM ordered AS later WHERE later.position > e.position)) AS b
+          ON b.line_id = a.line_id
+       WHERE e.posted_gift_line_id IS NULL AND b.cents <> a.cents
+         AND e.id = ANY (ARRAY(SELECT source_id FROM facts WHERE direct_minor IS NULL))
+    ), amounts AS (
+      SELECT e.posted_gift_line_id AS line_id, e.amount_minor AS minor, e.side
+        FROM private.field_account_entries AS e
+       WHERE e.tenant_id = p_tenant_id AND e.occurrence_id = p_occurrence_id
+      UNION ALL
+      SELECT f.line_id, COALESCE(f.direct_minor, s.minor), 'source'
+        FROM facts AS f
+        LEFT JOIN shares AS s ON f.direct_minor IS NULL AND s.id = f.source_id AND s.line_id = f.line_id
+    )
+    SELECT 1 FROM amounts
+     GROUP BY line_id
+    HAVING pg_catalog.bool_or(minor IS NULL)
+        OR pg_catalog.sum(GREATEST(minor, 0)) FILTER (WHERE side = 'account')
+           IS DISTINCT FROM pg_catalog.sum(GREATEST(minor, 0)) FILTER (WHERE side = 'source')
+        OR pg_catalog.sum(LEAST(minor, 0)) FILTER (WHERE side = 'account')
+           IS DISTINCT FROM pg_catalog.sum(LEAST(minor, 0)) FILTER (WHERE side = 'source')
+        OR pg_catalog.sum(GREATEST(minor, 0)) FILTER (WHERE side = 'control')
+           IS DISTINCT FROM -pg_catalog.sum(LEAST(minor, 0)) FILTER (WHERE side = 'source')
+        OR pg_catalog.sum(LEAST(minor, 0)) FILTER (WHERE side = 'control')
+           IS DISTINCT FROM -pg_catalog.sum(GREATEST(minor, 0)) FILTER (WHERE side = 'source')
   ) THEN
     RAISE EXCEPTION 'field_account_coverage_amount'
       USING ERRCODE = '23514';
@@ -377,7 +396,7 @@ REVOKE ALL ON FUNCTION private.check_field_account_occurrence(UUID, UUID)
   FROM PUBLIC, anon, authenticated, service_role, tenant_guard;
 
 COMMENT ON FUNCTION private.check_field_account_occurrence(UUID, UUID) IS
-  'Refuses an occurrence without both sides, that does not add up to zero, that covers nothing, that changes a line whose own amount was never counted, or whose entries for a line differ from the facts it names for that line. The last does not apply to a gift with an old entry that names no line. Every kind is held to all of this: a later kind that needs an exception, such as an opening figure (#1221), must be named here (AL-1140).';
+  'Refuses an occurrence without both sides, that does not add up to zero, that covers nothing, that changes a line whose own amount was never counted, or whose credits or debits differ from the covered facts on any line. Giving supplies each line''s share of a gift-wide entry. Every kind is held to all of this: a later kind that needs an exception, such as an opening figure (#1221), must be named here (AL-1140).';
 
 CREATE FUNCTION private.field_account_occurrence_complete()
 RETURNS TRIGGER

@@ -71,6 +71,8 @@ const NONE = { occurrences: 0, entries: 0, coverage: 0 };
 
 const ONE = { occurrences: 1, entries: 2, coverage: 1 };
 
+const MAX_MINOR = 9_223_372_036_854_775_807n;
+
 const CLOSED = { code: "23514", message: "field_account_occurrence_closed" };
 
 const insideOneTransaction = (file: string) =>
@@ -169,7 +171,7 @@ describe.skipIf(!ADMIN_URL)(
       });
     });
 
-    it("carries a real gift through a move to another fund and a refund", async () => {
+    it("requires full account and control amounts for a real move before covering it and applying a refund", async () => {
       await inTx(db, async () => {
         const kit = postingKit(db);
         const { A, admin } = await kit.world();
@@ -209,21 +211,31 @@ describe.skipIf(!ADMIN_URL)(
         const moved = await factsOf("posted_gift_entries", gift);
         const successors = await factsOf("posted_gift_successors", gift);
         expect([moved.length, successors.length]).toEqual([2, 1]);
-        await expect(
+
+        const move = (amount: number, control = amount) =>
           change({
             kind: "gift_moved",
             entries: [
-              onAccount(x, line, -10_000),
-              onAccount(y, line, 10_000),
-              onControl(line, 10_000),
-              onControl(line, -10_000),
+              onAccount(x, line, -amount),
+              onAccount(y, line, amount),
+              onControl(line, control),
+              onControl(line, -control),
             ],
             coverage: [
               ...moved.map(({ id }) => covered(line, id, "entry")),
               ...successors.map(({ id }) => covered(line, id, "successor")),
             ],
-          }),
-        ).resolves.toBe("committed");
+          });
+
+        await expect(move(1)).resolves.toBe("field_account_coverage_amount");
+        await expect(move(1, 10_000)).resolves.toBe(
+          "field_account_coverage_amount",
+        );
+        await expect(move(10_000, 1)).resolves.toBe(
+          "field_account_coverage_amount",
+        );
+        await expect(countsOf(db, [org.tenant])).resolves.toEqual(ONE);
+        await expect(move(10_000)).resolves.toBe("committed");
         await expect(positions(db, org.tenant)).resolves.toEqual({
           [x]: "0",
           [y]: "10000",
@@ -297,31 +309,68 @@ describe.skipIf(!ADMIN_URL)(
       },
     );
 
-    it("adds amounts whose sum no longer fits a whole number of 64 bits, and refuses one that doesn't fit itself", async () => {
+    it("keeps checking the original amount when the gift has an old entry without a line", async () => {
       await inTx(db, async () => {
         const org = await supportOrg(db);
         const gift = await giftWithLines(db, org, [100]);
         const line = firstLine(gift);
         await allowOldEntries(db);
         await postEntry(db, org, gift.id, null, -1);
-        const most = "9223372036854775807";
 
-        const given = (minor: string): Occurrence => ({
-          ...received(org.x, gift, 100),
-          entries: [
-            { ...onAccount(org.x, line, 1), amount_minor: minor },
-            { ...onAccount(org.x, line, 1), amount_minor: minor },
-            { ...onControl(line, 1), amount_minor: `-${minor}` },
-            { ...onControl(line, 1), amount_minor: `-${minor}` },
-          ],
+        await expect(
+          atCommit(db, () =>
+            append(db, org, {
+              gift: gift.id,
+              entries: [
+                onAccount(org.x, line, MAX_MINOR.toString()),
+                onAccount(org.x, line, MAX_MINOR.toString()),
+                onControl(line, (-MAX_MINOR).toString()),
+                onControl(line, (-MAX_MINOR).toString()),
+              ],
+              coverage: [covered(line)],
+            }),
+          ),
+        ).resolves.toBe("field_account_coverage_amount");
+        await expect(countsOf(db, [org.tenant])).resolves.toEqual(NONE);
+        await expect(
+          atCommit(db, () => append(db, org, received(org.x, gift, 100))),
+        ).resolves.toBe("committed");
+      });
+    });
+
+    it("adds two posted gifts beyond 64 bits across months and refuses an oversized entry", async () => {
+      await inTx(db, async () => {
+        const org = await supportOrg(db);
+
+        const first = await giftWithLines(db, org, [MAX_MINOR], {
+          date: "2026-02-04",
         });
 
-        await expect(
-          atCommit(db, () => append(db, org, given("9223372036854775808"))),
-        ).resolves.toMatch(/^22003 /u);
-        await expect(
-          atCommit(db, () => append(db, org, given(most))),
-        ).resolves.toBe("committed");
+        const second = await giftWithLines(db, org, [MAX_MINOR], {
+          date: "2026-03-04",
+        });
+
+        const credit = (gift: Gift, amount: bigint) => {
+          const line = firstLine(gift);
+
+          return atCommit(db, () =>
+            append(db, org, {
+              gift: gift.id,
+              entries: [
+                onAccount(org.x, line, amount.toString()),
+                onControl(line, (-amount).toString()),
+              ],
+              coverage: [covered(line)],
+            }),
+          );
+        };
+
+        await expect(credit(first, MAX_MINOR + 1n)).resolves.toMatch(
+          /^22003 /u,
+        );
+        await expect(countsOf(db, [org.tenant])).resolves.toEqual(NONE);
+        await expect(credit(first, MAX_MINOR)).resolves.toBe("committed");
+        await expect(credit(second, MAX_MINOR)).resolves.toBe("committed");
         await expect(positions(db, org.tenant)).resolves.toEqual({
           [org.x]: "18446744073709551614",
           control: "-18446744073709551614",
@@ -489,6 +538,71 @@ describe.skipIf(!ADMIN_URL)(
       });
     });
 
+    it("checks each historic share at the time of the entry and leaves rejected facts available", async () => {
+      await inTx(db, async () => {
+        const org = await supportOrg(db);
+        const gift = await giftWithLines(db, org, [100, 200]);
+        const [first = "", second = ""] = gift.lines;
+        await allowOldEntries(db);
+        const before = await postEntry(db, org, gift.id, second, -100);
+        const old = await postEntry(db, org, gift.id, null, -21);
+        const after = await postEntry(db, org, gift.id, first, 50);
+
+        const store = (occurrence: Occurrence) =>
+          atCommit(db, () => append(db, org, occurrence));
+
+        const pair = (x: number, y: number) =>
+          both(
+            { account: org.x, amount: x },
+            { account: org.y, amount: y },
+            gift,
+          );
+
+        const split = (x: number, y: number) =>
+          store({
+            ...pair(x, y),
+            kind: "gift_correction",
+            coverage: [
+              covered(first, old, "entry"),
+              covered(second, old, "entry"),
+            ],
+          });
+
+        await expect(store(pair(100, 200))).resolves.toBe("committed");
+        await expect(
+          store({
+            ...received(org.y, { id: gift.id, lines: [second] }, -100),
+            kind: "gift_correction",
+            coverage: [covered(second, before, "entry")],
+          }),
+        ).resolves.toBe("committed");
+        await expect(split(-11, -10)).resolves.toBe(
+          "field_account_coverage_amount",
+        );
+        await expect(countsOf(db, [org.tenant])).resolves.toEqual({
+          occurrences: 2,
+          entries: 6,
+          coverage: 3,
+        });
+        await expect(split(-10, -11)).resolves.toBe("committed");
+
+        const later = (amount: number) =>
+          store({
+            ...received(org.x, gift, amount),
+            kind: "gift_correction",
+            coverage: [covered(first, after, "entry")],
+          });
+
+        await expect(later(49)).resolves.toBe("field_account_coverage_amount");
+        await expect(later(50)).resolves.toBe("committed");
+        await expect(positions(db, org.tenant)).resolves.toEqual({
+          [org.x]: "140",
+          [org.y]: "89",
+          control: "-229",
+        });
+      });
+    });
+
     it("covers only facts of the gift itself, for the line they are about", async () => {
       await inTx(db, async () => {
         const org = await supportOrg(db);
@@ -557,6 +671,32 @@ describe.skipIf(!ADMIN_URL)(
             }),
           ),
         ).resolves.toMatch(/field_account_source_unknown/u);
+      });
+    });
+
+    it("rejects swapped controls even when the gift total balances", async () => {
+      await inTx(db, async () => {
+        const org = await supportOrg(db);
+        const gift = await giftWithLines(db, org, [100, 200]);
+
+        const store = (first: number, second: number) =>
+          atCommit(db, () =>
+            append(
+              db,
+              org,
+              both(
+                { account: org.x, amount: 100, control: first },
+                { account: org.y, amount: 200, control: second },
+                gift,
+              ),
+            ),
+          );
+
+        await expect(store(-200, -100)).resolves.toBe(
+          "field_account_coverage_amount",
+        );
+        await expect(countsOf(db, [org.tenant])).resolves.toEqual(NONE);
+        await expect(store(-100, -200)).resolves.toBe("committed");
       });
     });
 
