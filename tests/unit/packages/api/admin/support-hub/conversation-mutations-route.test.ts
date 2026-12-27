@@ -1,9 +1,12 @@
+import { ROUTE_REFUSAL_HEADER } from "@asym/database/request-scope-headers";
 import type { JsonObject } from "@asym/database/types";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { PATCH as assign } from "../../../../../../apps/admin/app/api/admin/support/conversations/[id]/assign/route";
 import { PATCH as labels } from "../../../../../../apps/admin/app/api/admin/support/conversations/[id]/labels/route";
 import { PATCH as priority } from "../../../../../../apps/admin/app/api/admin/support/conversations/[id]/priority/route";
+import { GET as detail } from "../../../../../../apps/admin/app/api/admin/support/conversations/[id]/route";
 import { PATCH as status } from "../../../../../../apps/admin/app/api/admin/support/conversations/[id]/status/route";
+import { GET as inbox } from "../../../../../../apps/admin/app/api/admin/support/conversations/route";
 import { strictTableClient } from "../../../../../../packages/api/tests/fixtures/strict-table-client";
 import {
   administrator,
@@ -26,12 +29,27 @@ const visible = {
 let conversationState: "present" | "withdrawn" | "failure" | "empty" =
   "present";
 
+let unavailable: { table: string; method: string; status: number } | null =
+  null;
+
+const transferCheck = vi.fn();
+
 const insertChild = vi.fn<(table: string, row: unknown) => Response>(() => {
   throw new Error("Unexpected conversation insert");
 });
 
 const staff = staffRequests("support-actions", async (url, request) => {
   const table = url.pathname.slice("/rest/v1/".length);
+
+  if (table === "rpc/support_conversation_was_transferred") {
+    transferCheck();
+
+    return Response.json(false);
+  }
+
+  if (unavailable?.table === table && unavailable.method === request.method) {
+    return new Response(null, { status: unavailable.status });
+  }
 
   if (request.method === "POST") {
     return insertChild(table, await request.json());
@@ -103,6 +121,8 @@ describe("Support conversation actions", () => {
   beforeEach(() => {
     staff.select(administrator);
     conversationState = "present";
+    unavailable = null;
+    transferCheck.mockClear();
     insertChild.mockReset();
   });
 
@@ -206,6 +226,75 @@ describe("Support conversation actions", () => {
       );
     },
   );
+
+  it.each([200, 204, 404])(
+    "rejects a bodyless Data API %i instead of confirming a missing or empty conversation",
+    async (code) => {
+      unavailable = {
+        method: "GET",
+        table: "support_conversations",
+        status: code,
+      };
+      const base = "https://admin.example.test/api/admin/support/conversations";
+
+      const read = await detail(
+        new Request(`${base}/visible`, { headers: staff.headers() }),
+        {
+          params: Promise.resolve({ id: "visible" }),
+        },
+      );
+
+      expect.soft(read.status).toBe(500);
+      expect.soft(read.headers.has(ROUTE_REFUSAL_HEADER)).toBe(false);
+      expect.soft(transferCheck).not.toHaveBeenCalled();
+
+      const list = await inbox(new Request(base, { headers: staff.headers() }));
+      expect.soft(list.status).toBe(500);
+
+      const label = await patch("labels", "visible", {
+        labelId: "label-finance",
+      });
+
+      expect.soft(label.status).toBe(500);
+      expect.soft(label.headers.has(ROUTE_REFUSAL_HEADER)).toBe(false);
+      expect(insertChild).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(["PATCH", "GET"])(
+    "keeps a bodyless %s on assignment unconfirmed",
+    async (method) => {
+      unavailable = { method, table: "support_conversations", status: 404 };
+      insertChild.mockReturnValueOnce(new Response(null, { status: 201 }));
+
+      const response = await patch("assign", "visible", {
+        assigneeAgentId: "helper",
+      });
+
+      expect(response.status).toBe(500);
+      expect(response.headers.has(ROUTE_REFUSAL_HEADER)).toBe(false);
+      expect(insertChild).toHaveBeenCalledTimes(method === "GET" ? 1 : 0);
+      await expect(response.json()).resolves.toEqual({
+        error: "Failed to assign conversation.",
+      });
+    },
+  );
+
+  it("does not acknowledge a label removal without the existing label rows", async () => {
+    unavailable = {
+      table: "support_conversation_labels",
+      method: "GET",
+      status: 404,
+    };
+
+    const response = await patch("labels", "visible", {
+      labelId: "label-finance",
+      mode: "remove",
+    });
+
+    expect(response.status).toBe(500);
+    expect(response.headers.has(ROUTE_REFUSAL_HEADER)).toBe(false);
+  });
 
   it("returns the visible conversation when reapplying its priority", async () => {
     const response = await patch("priority", "visible", { priority: "high" });

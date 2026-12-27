@@ -273,7 +273,11 @@ async function readList<TRow>(
   const { data, error } = await query;
   assertDb(error, operation);
 
-  return data ?? [];
+  if (!Array.isArray(data)) {
+    throw new SupportHubDbError(`${operation}: missing rows`);
+  }
+
+  return data;
 }
 
 async function readEveryRow<TRow>(
@@ -303,14 +307,17 @@ async function readSingle<TData>(
   return data;
 }
 
-async function readMaybeSingle<TData>(
-  query: PromiseLike<{ data: TData; error: DbErrorLike }>,
+async function readOptionalRow<TRow>(
+  query: PromiseLike<{ data: TRow[] | null; error: DbErrorLike }>,
   operation: string,
-): Promise<NonNullable<TData> | null> {
-  const { data, error } = await query;
-  assertDb(error, operation);
+): Promise<TRow | null> {
+  const rows = await readList(query, operation);
 
-  return data ?? null;
+  if (rows.length > 1) {
+    throw new SupportHubDbError(`${operation}: unexpected row count`);
+  }
+
+  return rows[0] ?? null;
 }
 
 async function runDelete(
@@ -862,14 +869,13 @@ async function updateConversationById(
 ): Promise<void> {
   const { scope, supabase } = tenantScope();
 
-  const updated = await readMaybeSingle(
+  const updated = await readOptionalRow(
     supabase
       .from("support_conversations")
       .update({ ...patch, updated_at: nowIso() })
       .eq("tenant_id", scope)
       .eq("id", id)
-      .select("id")
-      .maybeSingle(),
+      .select("id"),
     "support_conversations.update",
   );
 
@@ -996,13 +1002,12 @@ export const supabaseSupportHubAdapter: SupportHubAdapter = {
     async get(id) {
       const { scope, supabase } = tenantScope();
 
-      const row = await readMaybeSingle(
+      const row = await readOptionalRow(
         supabase
           .from("support_conversations")
           .select("*")
           .eq("tenant_id", scope)
-          .eq("id", id)
-          .maybeSingle(),
+          .eq("id", id),
         "support_conversations.select",
       );
 
@@ -1925,13 +1930,12 @@ export const supabaseSupportHubAdapter: SupportHubAdapter = {
     async setDefault(id) {
       const { scope, supabase } = tenantScope();
 
-      const targetRow = await readMaybeSingle(
+      const targetRow = await readOptionalRow(
         supabase
           .from("support_signatures")
           .select("*")
           .eq("tenant_id", scope)
-          .eq("id", id)
-          .maybeSingle(),
+          .eq("id", id),
         "support_signatures.select",
       );
 
