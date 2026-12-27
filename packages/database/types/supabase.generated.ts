@@ -18936,6 +18936,23 @@ export type Database = {
         Args: { p_user_id: string | null };
         Returns: number;
       };
+      agent_read_accounting_report: {
+        Args: {
+          p_access_digest: string | null;
+          p_address: string | null;
+          p_first_month: string | null;
+          p_last_month: string | null;
+        };
+        Returns: Json;
+      };
+      agent_read_accounting_report_gaps: {
+        Args: {
+          p_access_digest: string | null;
+          p_address: string | null;
+          p_last_month: string | null;
+        };
+        Returns: Json;
+      };
       append_eve_admin_memory_audit: {
         Args: {
           p_action: string | null;
@@ -21133,6 +21150,10 @@ export type Database = {
         };
         Returns: Json;
       };
+      end_agent_connection_by_token: {
+        Args: { p_client_id: string | null; p_digest: string | null };
+        Returns: Json;
+      };
       end_sealed_care_emergency: {
         Args: { p_emergency_id: string | null };
         Returns: Json;
@@ -21209,6 +21230,28 @@ export type Database = {
           p_tenant_id: string;
         };
         Returns: boolean;
+      };
+      exchange_agent_code: {
+        Args: {
+          p_access_digest: string | null;
+          p_address: string | null;
+          p_challenge: string | null;
+          p_client_id: string | null;
+          p_code_digest: string | null;
+          p_redirect_uri: string | null;
+          p_refresh_digest: string | null;
+        };
+        Returns: Json;
+      };
+      exchange_agent_refresh: {
+        Args: {
+          p_access_digest: string | null;
+          p_address: string | null;
+          p_client_id: string | null;
+          p_new_refresh_digest: string | null;
+          p_refresh_digest: string | null;
+        };
+        Returns: Json;
       };
       expire_eve_audit_event: {
         Args: { p_audit_event_id: string | null };
@@ -23858,6 +23901,26 @@ export type Database = {
           tenant_id: string;
         }[];
       };
+      read_payout: {
+        Args: {
+          p_after: string | null;
+          p_legal_entity_id: string | null;
+          p_limit: number | null;
+          p_payout_id: string | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
+      read_payouts: {
+        Args: {
+          p_before_created_at: string | null;
+          p_before_payout_id: string | null;
+          p_legal_entity_id: string | null;
+          p_limit: number | null;
+          p_tenant_id: string;
+        };
+        Returns: Json;
+      };
       read_protected_landing: {
         Args: {
           p_landing_digest: string | null;
@@ -26406,6 +26469,10 @@ export type Database = {
         };
         Returns: Json;
       };
+      take_agent_request: {
+        Args: { p_access_digest: string | null; p_address: string | null };
+        Returns: Json;
+      };
       take_intake_attempt: {
         Args: {
           p_address: string | null;
@@ -26529,6 +26596,10 @@ export type Database = {
       touch_operator_domain_verification_check: {
         Args: { p_attempt_id: string | null; p_tenant_id: string };
         Returns: Json;
+      };
+      trim_agent_credentials: {
+        Args: { p_limit: number | null };
+        Returns: number;
       };
       trim_sign_in_windows: {
         Args: Record<PropertyKey, never>;

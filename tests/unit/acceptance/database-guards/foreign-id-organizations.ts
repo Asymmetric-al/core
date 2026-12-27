@@ -324,12 +324,25 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
       assignment_id: holder.assignment,
       scope: "all_legal_entities",
     }),
+    "authz.agent_authorization_requests": ({ staff: maker, marker }) => ({
+      assignment_id: maker.assignment,
+      issued_for_host: `agents-${marker.toLowerCase()}.example.org`,
+      code_challenge: "A".repeat(43),
+      redirect_uri: "https://client.example/callback",
+      client_id: "https://client.example/metadata",
+    }),
+    "authz.agent_connections": ({ staff: maker, marker }) => ({
+      allowed_by_assignment_id: maker.assignment,
+      capabilities: ["accounting.view"],
+      issued_for_host: `agents-${marker.toLowerCase()}.example.org`,
+    }),
     "authz.service_account_capability_grants": () => ({
       capability: "accounting.view",
     }),
     "authz.service_accounts": ({ staff: maker }) => ({
       owner_membership_id: maker.assignment,
     }),
+    "private.agent_request_counts": () => ({ bucket: "live" }),
     "private.accounting_account_commands": ({ rows, marker }) => ({
       command_id: rows.get("private.accounting_accounts")?.account_id,
       account_id: rows.get("private.accounting_accounts")?.account_id,
@@ -1241,6 +1254,30 @@ const EXPLICIT = new Map<string, (organization: Organization) => Row>(
       currency: "usd",
       fee_parts: "[]",
       evidence_sha256: hexDigest(),
+    }),
+    "private.settlement_member_lists": ({ rows }) => ({
+      settlement_account_id: rows.get("private.settlement_accounts")?.id,
+      payout_id: rows.get("private.processor_payouts")?.payout_id,
+    }),
+    "private.settlement_snapshots": ({ rows, cents }) => ({
+      settlement_account_id: rows.get("private.settlement_accounts")?.id,
+      payout_id: rows.get("private.processor_payouts")?.payout_id,
+      revision: 1,
+      payout_revision: 1,
+      member_count: 1,
+      amount: cents,
+      fee: 0,
+      net: cents,
+      problems: "{debit_missing}",
+      pages: 1,
+      evidence_sha256: hexDigest(),
+    }),
+    "private.settlement_snapshot_members": ({ rows }) => ({
+      settlement_account_id: rows.get("private.settlement_accounts")?.id,
+      payout_id: rows.get("private.processor_payouts")?.payout_id,
+      snapshot_revision: 1,
+      component_id: rows.get("private.settlement_components")?.component_id,
+      component_revision: 1,
     }),
   }),
 );

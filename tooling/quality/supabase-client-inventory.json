@@ -1028,6 +1028,15 @@
     "database": "generated"
   },
   {
+    "file": "packages/api/src/agents/database.ts",
+    "scope": "production",
+    "line": 116,
+    "column": 22,
+    "kind": "call",
+    "name": "getAdminClient",
+    "database": "generated"
+  },
+  {
     "file": "packages/api/src/auth/account-claim-request.ts",
     "scope": "production",
     "line": 273,
@@ -3448,7 +3457,7 @@
   {
     "file": "packages/api/src/workflows/functions/settlement-schedule.ts",
     "scope": "production",
-    "line": 242,
+    "line": 263,
     "column": 18,
     "kind": "call",
     "name": "requireWorkflowAdminClient",
@@ -10161,6 +10170,15 @@
     "column": 24,
     "kind": "call",
     "name": "createFakeSupabaseClient",
+    "database": "generated"
+  },
+  {
+    "file": "tests/unit/acceptance/issue-2681/fair-mail-turns.realstack.acceptance.test.ts",
+    "scope": "test",
+    "line": 538,
+    "column": 24,
+    "kind": "call",
+    "name": "receiptClient",
     "database": "generated"
   },
   {
