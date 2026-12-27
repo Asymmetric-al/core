@@ -1,4 +1,4 @@
--- Rollback of 20270357366456_al2671_person_record_notes.sql. The person record's
+-- Rollback of 20270357366465_al2671_person_record_notes.sql. The person record's
 -- timeline reader and the notes list return, byte for byte, to the text in
 -- force before it, with their owners and grants, and the author-name reader
 -- and the index are dropped. No stored row changes.
