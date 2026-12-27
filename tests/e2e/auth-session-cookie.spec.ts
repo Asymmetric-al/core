@@ -1154,6 +1154,7 @@ test.describe("typed work and an ended session (AL-2671, FR-74)", () => {
     page,
   }) => {
     const { person, field, typeANote } = await showTheRecords(page);
+    await stopAssignmentReads(page);
     const read = theRecordRead(page);
     await endTheSessionOnceTheRouteAdmits(person.userId, typeANote);
     const address = page.url();
@@ -1163,6 +1164,7 @@ test.describe("typed work and an ended session (AL-2671, FR-74)", () => {
       "asym-session-end=expired.",
     );
     await expect(heldNotice(page)).toBeVisible();
+    await allowSessionReads(page);
     const readAgain = theRecordRead(page);
     await comeBackInANewTab(page, person);
     expect((await readAgain).status()).toBe(200);
