@@ -355,6 +355,73 @@ describe.skipIf(!ADMIN_URL)(
         }
       }));
 
+    it("gives a restricted note on the record to an administrator of its organization under its own type, and to no other reader under any type", () =>
+      inTx(db, async () => {
+        const { admin, staff, donor, worker, adminB, iris } = await world();
+
+        const restricted = await save(admin, {
+          body: "Zanzibar bequest",
+          title: "Sealed matter",
+          visibility: "restricted",
+          linkedId: iris,
+        });
+
+        const open = await save(staff, { body: "Open", linkedId: iris });
+        await writtenAt(restricted, 10);
+        await writtenAt(open, 20);
+
+        expect(
+          (await onRecord(admin, iris)).map((row) => [
+            row.id,
+            row.type,
+            row.title,
+            row.description,
+          ]),
+        ).toEqual([
+          [
+            restricted,
+            "crm_note_restricted",
+            "Sealed matter",
+            "Zanzibar bequest",
+          ],
+          [open, "crm_note", "Call", "Open"],
+        ]);
+
+        for (const [who, theirs] of [
+          [staff, [open]],
+          [adminB, []],
+        ] as const) {
+          const rows = await onRecord(who, iris);
+          const answered = JSON.stringify(rows);
+
+          expect(rows.map((row) => row.id)).toEqual(theirs);
+          expect(answered).not.toContain(restricted);
+          expect(answered).not.toContain("Sealed matter");
+          expect(answered).not.toContain("Zanzibar bequest");
+        }
+
+        for (const who of [donor, worker]) {
+          await expect(
+            asCaller(db, who, RECORD, [iris, 50]),
+          ).resolves.toMatchObject({ ok: false, code: "42501" });
+        }
+
+        expect(
+          readText(
+            readColumn(
+              (
+                await db.query(
+                  "SELECT pg_catalog.pg_get_function_result('public.staff_donor_activities(uuid, integer)'::regprocedure) AS answer",
+                )
+              ).rows[0],
+              "answer",
+            ),
+          ),
+        ).toBe(
+          "TABLE(id uuid, type text, title text, description text, amount bigint, date timestamp with time zone, created_at timestamp with time zone)",
+        );
+      }));
+
     it("names and links the person of a note saved without a label, in the list and in its search, and keeps a label that was stored", () =>
       inTx(db, async () => {
         const { A, B, staff, adminB, iris, tomas, other } = await world();
