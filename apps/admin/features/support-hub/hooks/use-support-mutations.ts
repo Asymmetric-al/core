@@ -588,62 +588,75 @@ function useSetDefaultRow<Input extends { id: string }>(
   );
 }
 
-export function useAssignSupportConversation() {
+function useMissingConversationHandler() {
+  const forget = useForgetSupportConversation();
+
+  return (
+    client: QueryClient,
+    { conversationId }: { conversationId: string },
+  ) => {
+    forget(conversationId);
+    client
+      .refetchQueries({
+        queryKey: supportHubQueryKeys.conversation(conversationId),
+        exact: true,
+        type: "active",
+      })
+      .catch(globalThis.reportError);
+  };
+}
+
+function useConversationWrite<Input extends { conversationId: string }, Output>(
+  send: (input: Input) => Promise<Output>,
+) {
+  const onNotFound = useMissingConversationHandler();
+
   return useSupportWrite(
-    (input: AssignConversationInput) =>
-      conversationTarget(input.conversationId),
-    (input: AssignConversationInput) =>
-      writeConversation(input.conversationId, "assign", "PATCH", input),
+    (input: Input) => conversationTarget(input.conversationId),
+    send,
+    onNotFound,
+  );
+}
+
+export function useAssignSupportConversation() {
+  return useConversationWrite((input: AssignConversationInput) =>
+    writeConversation(input.conversationId, "assign", "PATCH", input),
   );
 }
 
 export function useSetSupportConversationStatus() {
-  return useSupportWrite(
-    (input: SetConversationStatusInput) =>
-      conversationTarget(input.conversationId),
-    (input: SetConversationStatusInput) =>
-      writeConversation(input.conversationId, "status", "PATCH", input),
+  return useConversationWrite((input: SetConversationStatusInput) =>
+    writeConversation(input.conversationId, "status", "PATCH", input),
   );
 }
 
 export function useSnoozeSupportConversation() {
-  return useSupportWrite(
-    (input: SnoozeConversationInput) =>
-      conversationTarget(input.conversationId),
-    (input: SnoozeConversationInput) =>
-      writeConversation(input.conversationId, "snooze", "PATCH", input),
+  return useConversationWrite((input: SnoozeConversationInput) =>
+    writeConversation(input.conversationId, "snooze", "PATCH", input),
   );
 }
 
 export function useUnsnoozeSupportConversation() {
-  return useSupportWrite(
-    (input: UnsnoozeConversationInput) =>
-      conversationTarget(input.conversationId),
-    (input: UnsnoozeConversationInput) =>
-      writeConversation(input.conversationId, "snooze", "DELETE", undefined),
+  return useConversationWrite((input: UnsnoozeConversationInput) =>
+    writeConversation(input.conversationId, "snooze", "DELETE", undefined),
   );
 }
 
 export function useSetSupportConversationPriority() {
-  return useSupportWrite(
-    (input: SetConversationPriorityInput) =>
-      conversationTarget(input.conversationId),
-    (input: SetConversationPriorityInput) =>
-      writeConversation(input.conversationId, "priority", "PATCH", input),
+  return useConversationWrite((input: SetConversationPriorityInput) =>
+    writeConversation(input.conversationId, "priority", "PATCH", input),
   );
 }
 
 export function useToggleSupportLabel() {
-  return useSupportWrite(
-    (input: ToggleConversationLabelInput) =>
-      conversationTarget(input.conversationId),
-    (input: ToggleConversationLabelInput) =>
-      writeConversation(input.conversationId, "labels", "PATCH", input),
+  return useConversationWrite((input: ToggleConversationLabelInput) =>
+    writeConversation(input.conversationId, "labels", "PATCH", input),
   );
 }
 
 export function useTransferSupportConversation() {
   const forget = useForgetSupportConversation();
+  const onNotFound = useMissingConversationHandler();
 
   return useSupportWrite(
     ({ conversationId }: { conversationId: string }): SupportTarget => ({
@@ -666,29 +679,12 @@ export function useTransferSupportConversation() {
 
       return answer;
     },
+    onNotFound,
   );
 }
 
-function useMissingMessageHandler() {
-  const forget = useForgetSupportConversation();
-
-  return (
-    client: QueryClient,
-    { conversationId }: { conversationId: string },
-  ) => {
-    forget(conversationId);
-    client
-      .refetchQueries({
-        queryKey: supportHubQueryKeys.conversation(conversationId),
-        exact: true,
-        type: "active",
-      })
-      .catch(globalThis.reportError);
-  };
-}
-
 export function useAddSupportPrivateNote() {
-  const onNotFound = useMissingMessageHandler();
+  const onNotFound = useMissingConversationHandler();
 
   return useSupportWrite(
     (input: AddPrivateNoteInput) => messagesTarget(input.conversationId),
@@ -699,7 +695,7 @@ export function useAddSupportPrivateNote() {
 }
 
 export function useSendSupportReply() {
-  const onNotFound = useMissingMessageHandler();
+  const onNotFound = useMissingConversationHandler();
 
   return useSupportWrite(
     (input: SendReplyInput) => messagesTarget(input.conversationId),
@@ -889,9 +885,7 @@ export function useApplyRoundRobinAssignment() {
   const conversations = useSupportConversations();
   const agents = useSupportAgents();
 
-  return useSupportWrite(
-    (input: ApplyRoundRobinAssignmentInput) =>
-      conversationTarget(input.conversationId),
+  return useConversationWrite(
     async (input: ApplyRoundRobinAssignmentInput): Promise<string | null> => {
       const conversation = conversations.data.find(
         (row) => row.id === input.conversationId,

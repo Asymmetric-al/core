@@ -1653,6 +1653,36 @@ describe("support inbox: withdrawn conversation retries", () => {
     expect(error).not.toHaveBeenCalledWith("Could not save this message");
   });
 
+  it("drops an inactive conversation's retry when an assignment confirms it is gone", async () => {
+    await failReply();
+    const late = holdMessageWrite(`${detail}/assign`);
+
+    try {
+      fireEvent.click(screen.getByRole("button", { name: "Assigned to Me" }));
+      fireEvent.click(
+        await screen.findByRole("menuitem", { name: "Unassign" }),
+      );
+      await waitFor(() =>
+        expect(requests.fetchSupport).toHaveBeenCalledWith(
+          `${detail}/assign`,
+          expect.objectContaining({ method: "PATCH" }),
+        ),
+      );
+      fireEvent.click(boardCard("Address update"));
+      await waitFor(() => expect(observed.selectedConversationId).toBe("two"));
+      expect(screen.getByText("Reply failed")).toBeTruthy();
+      fixture.rows = ROWS.slice(1);
+    } finally {
+      await act(async () => late.resolve(missingMessage()));
+    }
+
+    expect(screen.queryByText("Reply failed")).toBeNull();
+    expect(
+      requests.client.getQueryData(keys.conversation("one")),
+    ).toBeUndefined();
+    expect(observed.selectedConversationId).toBe("two");
+  });
+
   it("withdraws an inactive thread on its note's confirmed 404 and preserves the current draft retry", async () => {
     initial = { selectedConversationId: "one" };
     renderInbox();
