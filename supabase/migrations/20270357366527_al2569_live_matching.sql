@@ -52,7 +52,7 @@
 -- Recovery. A second run stops at ADD CONSTRAINT (42P07) and changes nothing. This file has
 -- committed when this read-only check is true:
 --   SELECT to_regclass('private.crm_duplicate_filings') IS NOT NULL;
--- Down: rollback_20270357404000_al2569_live_matching.sql, after the rollback of 20270357404001 and
+-- Down: rollback_20270357366527_al2569_live_matching.sql, after the rollback of 20270357404001 and
 -- only while nothing was filed. After the first filing, repair forward.
 
 BEGIN;
