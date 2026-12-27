@@ -1520,6 +1520,99 @@ test("asks for a new confirmation when the policy turns a confirmed request into
   expect(postedBodies(fetcher)).toEqual([]);
 });
 
+test.each([
+  {
+    initialLimit: 60_000,
+    refreshedLimit: 50_000,
+    title: "Refund gift",
+    reason: "Reason",
+    confirm: "Confirm this refund",
+    button: "Queue refund",
+    pending: "Queueing refund…",
+    execute: true,
+  },
+  {
+    initialLimit: 50_000,
+    refreshedLimit: 60_000,
+    title: "Request refund",
+    reason: "Request reason",
+    confirm: "Confirm this request",
+    button: "Submit for approval",
+    pending: "Submitting request…",
+    execute: undefined,
+  },
+])(
+  "keeps the original $button wording and command when retrying after a policy change",
+  async ({
+    initialLimit,
+    refreshedLimit,
+    title,
+    reason,
+    confirm,
+    button,
+    pending,
+    execute,
+  }) => {
+    const retry = delayed();
+
+    const approval = {
+      ...governed.approval,
+      secondApproverAmountCents: initialLimit,
+    };
+
+    const write = vi
+      .fn<() => Promise<Response>>()
+      .mockResolvedValueOnce(Response.json({}, { status: 500 }))
+      .mockImplementationOnce(retry.write);
+
+    const fetcher = show(write, { ...governed, approval, requests: [] });
+    await chooseRefund("200.01");
+    fireEvent.change(screen.getByLabelText(reason), {
+      target: { value: "Donor asked" },
+    });
+    fireEvent.click(screen.getByRole("checkbox", { name: confirm }));
+    const submit = screen.getByRole("button", { name: button });
+    approval.secondApproverAmountCents = refreshedLimit;
+    fireEvent.click(submit);
+    expect((await screen.findByRole("alert")).textContent).toMatch(
+      /could not confirm/i,
+    );
+    expect(screen.getByText(/Refunds above/).textContent).toContain(
+      `$${refreshedLimit / 100}.00`,
+    );
+    expect(submit).toHaveProperty("disabled", false);
+    expect.soft(submit.textContent).toBe(button);
+    expect
+      .soft(screen.getByLabelText("Proposed change").textContent)
+      .toContain(title);
+    expect.soft(screen.queryByText(`${title}: $200.01`)).toBeTruthy();
+    expect.soft(screen.queryByLabelText(reason)).toBeTruthy();
+    expect.soft(screen.queryByRole("checkbox", { name: confirm })).toBeTruthy();
+    fireEvent.click(submit);
+    await waitFor(() => expect(submit).toHaveProperty("disabled", true));
+    const [original, replay] = postedBodies(fetcher);
+    assert.isDefined(original);
+    expect(original).toMatchObject({
+      action: "refund",
+      key: expect.any(String),
+      proposal: { amountCents: 20_001 },
+      revision: 4,
+    });
+    expect("execute" in original ? original.execute : undefined).toBe(execute);
+    expect(replay).toEqual(original);
+    expect.soft(submit.textContent).toBe(pending);
+    expect.soft(screen.getByRole("status").textContent).toBe(pending);
+    await act(async () =>
+      retry.finish(
+        Response.json({
+          id: requestId,
+          status: execute ? "queued" : "pending",
+        }),
+      ),
+    );
+  },
+);
+
 test("tells a person who can neither act nor ask what to do, and who can change the rule", async () => {
   show(vi.fn(), {
     ...governed,
