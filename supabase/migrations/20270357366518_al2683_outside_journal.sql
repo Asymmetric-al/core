@@ -29,10 +29,11 @@
 --    through private.queue_recurring_change, so the provider is asked again with
 --    the idempotency key of the first request. unsent is a stop that holds here
 --    but can't be sent, because the provider account is disconnected: somebody
---    has to end the subscription there. left_out is for a decision that was
---    itself the damage, such as an organization closed by mistake: its row keeps
---    the position and does nothing else, so the decision can be made for good
---    later and is then recorded as a new one.
+--    has to end the subscription there, and every run names it until that is
+--    done. left_out is for a decision that was itself the damage, such as an
+--    organization closed by mistake: its row keeps the position and does nothing
+--    else, so the decision can be made for good later and is then recorded as a
+--    new one.
 -- 5. The trigger require_settled_recurring_gifts refuses to close an
 --    organization with open monthly gifts. In a restored database old rows look
 --    open although all was settled when the organization closed. It now lets a
@@ -211,7 +212,14 @@ BEGIN
 
     -- A closed organization collects nothing, and nobody there can act on a gift.
     IF v_status = 'closed' OR g.commitment_status IN ('stop_pending', 'cancelled', 'not_started') THEN
-      RETURN 'held';
+      -- A stop that waits for a disconnected account is named in every run until the
+      -- subscription has ended, so a lost list can be made again.
+      RETURN CASE WHEN v_status <> 'closed' AND g.commitment_status = 'stop_pending' AND EXISTS (
+        SELECT 1 FROM public.recurring_provider_ops AS o
+         WHERE o.tenant_id = p_tenant_id AND o.group_id = g.id
+           AND o.request_kind = 'cancel_subscription' AND o.status = 'parked'
+           AND o.park_reason = 'binding_disconnected')
+        THEN 'unsent' ELSE 'held' END;
     END IF;
 
     IF p_leave_out THEN

@@ -394,10 +394,13 @@ describe.skipIf(!ADMIN_URL)(
         await expect(cancelsOf(gift)).resolves.toMatchObject([
           { status: "parked", park_reason: "binding_disconnected" },
         ]);
+        await expect(stopAgain(gift)).resolves.toBe("unsent");
+        await expect(cancelsOf(gift)).resolves.toHaveLength(1);
         await subscriptionEvent(db, gift, null, {
           type: "customer.subscription.deleted",
           status: "canceled",
         });
+        await expect(stopAgain(gift)).resolves.toBe("held");
         await expect(close(gift.side.tenant)).resolves.toMatchObject({
           ok: true,
         });

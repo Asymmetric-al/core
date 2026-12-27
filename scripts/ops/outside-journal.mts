@@ -163,7 +163,7 @@ function replayReport(
     `Already held: ${records("held").length}`,
     ...listed(apply ? "Applied again" : "Would apply again", "applied"),
     ...listed(
-      `${apply ? "Stopped" : "Would stop"} here, but the provider can't be asked, because its account is disconnected`,
+      "Stopped, but the provider can't be asked, because its account is disconnected",
       "unsent",
     ),
     ...listed(apply ? "Left out" : "Would leave out", "left_out"),

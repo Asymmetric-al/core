@@ -289,6 +289,11 @@ refuses every address that is not on this machine. A hosted store and its
 schedule wait for the owner's decision. Until then step 4 of
 [a hosted restore](#restoring-a-hosted-database) stays hand work.
 
+Whoever can write to the store can close an organization through the next replay,
+because `replay` believes the store. So a hosted store needs a login of its own
+for the one database that writes, files that nobody can change once they are
+there, and a person who reads the list of `replay` before `--apply`.
+
 It holds two kinds of decision. Every other row of the table in step 4 stays hand
 work, a monthly gift that staff or the provider ended among them.
 
@@ -340,9 +345,11 @@ login is `postgres`: no other role can reach the tables.
   database could then go on writing. So run `expect-restore` for every restore.
   `replay` lists what it applied, what the provider can't be asked for, what began
   after the backup, and what it can't apply yet, and ends with 0 only when nothing
-  is left to apply. It refuses when the store changes while it runs. Until then, run
-  it again as often as needed. `--older-backup` admits a backup from before the
-  journal started; the decisions between the two are not in it.
+  is left to apply. Until then, run it again as often as needed. Just before it
+  commits, it looks at the store once more and refuses if that has changed. A
+  decision that arrives later is not in its list, and the next `write` refuses.
+  `--older-backup` admits a backup from before the journal started; the decisions
+  between the two are not in it.
 
 **Leave out a decision that was itself the damage.** If you restore because an
 organization was closed by mistake, the journal holds that closing too, and
@@ -365,8 +372,10 @@ after every subscription has ended at the provider.
 
 - **"The provider can't be asked"** names a gift whose payment account is
   disconnected in the backup. The gift is stopped here, but nobody has told the
-  provider, and `replay` lists it only once. Look the subscription up in Stripe
-  and end it there if it is still active, or the donor is charged again.
+  provider. Look the subscription up in Stripe and end it there if it is still
+  active, or the donor is charged again. `replay` names the gift until Core knows
+  that the subscription has ended. So if you lost the list, run `replay` without
+  `--apply` once more.
 - **"Can't be applied yet"** names a gift that the backup holds unfinished, for
   example while its checkout was still open. Once the new project answers, send
   the events of that subscription again from Stripe, then run `replay --apply`

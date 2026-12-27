@@ -507,19 +507,14 @@ describe.skipIf(!ADMIN_URL)(
       await expectRun([url, "write"], 0, "Written: 1");
       await expectRun([url, "expect-restore"], 0);
 
-      const unsent = `the provider can't be asked, because its account is disconnected: 1\n- ${head().last}: monthly_gift_stopped of`;
+      const unsent = `Stopped, but the provider can't be asked, because its account is disconnected: 1\n- ${head().last}: monthly_gift_stopped of`;
 
-      await expectRun(
-        [backup, "replay"],
-        0,
-        "Would apply again: 0\n",
-        `Would stop here, but ${unsent}`,
-      );
+      await expectRun([backup, "replay"], 0, "Would apply again: 0\n", unsent);
       await expectRun(
         [backup, "replay", "--apply"],
         0,
         "Applied again: 0\n",
-        `Stopped here, but ${unsent}`,
+        unsent,
         `monthly gift ${gift.group}`,
         "Complete for generation",
       );
@@ -528,6 +523,7 @@ describe.skipIf(!ADMIN_URL)(
         gift: "stop_pending",
         cancel: "parked",
       });
+      await expectRun([backup, "replay"], 0, unsent);
       await restored.end();
     });
   },
